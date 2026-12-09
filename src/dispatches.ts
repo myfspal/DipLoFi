@@ -128,9 +128,9 @@ const GENERAL: readonly string[] = [
 
 const BY_GENRE: Record<GenreId, readonly string[]> = {
   lofi: [
-    'Rain on the chancery window. Cable half-drafted. Perfect.',
+    'Rain on the Chancellery window. Cable half-drafted. Perfect.',
     'Tape hiss: the original white-noise machine.',
-    'The chancery after hours, where the real drafting happens.',
+    'The Chancellery after hours, where the real drafting happens.',
     'The upright bass has asked for the floor. Briefly.',
   ],
   piano: [
@@ -142,14 +142,14 @@ const BY_GENRE: Record<GenreId, readonly string[]> = {
   bossa: [
     'Representational event: you, a veranda, zero guests.',
     'The consulate veranda at four p.m. Nobody is in a hurry.',
-    'Official position on the shaker: strongly in favour.',
+    'Official position on the shaker: strongly in favor.',
     'Unhurried, by long-standing bilateral agreement.',
   ],
   tropical: [
     'Island post. The differential is the sunset.',
     'Danger pay does not apply. It is a marimba.',
     'R&R, but make it a work day.',
-    'Visiting delegation: one pan flute, travelling light.',
+    'Visiting delegation: one pan flute, traveling light.',
   ],
   indie: [
     'Sunset terrace. The reception starts after one more build.',
@@ -162,10 +162,10 @@ const BY_GENRE: Record<GenreId, readonly string[]> = {
     'Interpretation is provided. The vowels need none.',
   ],
   synthwave: [
-    'Night cable, 1984. The telex is humming.',
+    'Night cable, 2049. Rain on neon glass, spinners overhead.',
     'Secure fax line to the future.',
     'The decade is over. The gated snare remains accredited.',
-    'Hotline established with a striped sun.',
+    'Corridor clearance granted across Sector Four.',
   ],
   liquid: [
     'Diplomatic courier: 170 BPM, hand-carried.',
@@ -183,8 +183,8 @@ const BY_GENRE: Record<GenreId, readonly string[]> = {
     'No press. No minutes. Just the pulse.',
   ],
   ambient: [
-    'Orbital attaché reporting: no borders visible from here.',
-    'Accredited to all nations simultaneously.',
+    'Orbital attaché reporting: charting uncharted worlds at 0 KB/s.',
+    'Accredited to all star systems simultaneously.',
     'Weightless. Also meeting-less.',
     'Overflight clearance: granted, permanently.',
   ],

@@ -162,14 +162,17 @@ const HARMONY: Record<GenreId, HarmonySpec> = {
     ],
   },
   ambient: {
-    scale: 'lydian', keys: [0, 2, 3, 5, 7, 9, 10], barsPerChord: 2,
+    // Haunting futuristic "Mass Effect menu" cosmic minor/Dorian harmonies
+    scale: 'dorian', melodyScale: 'minor', keys: [2, 4, 5, 7, 9, 0], barsPerChord: 2,
     A: [
-      [[0, 'lyd'], [2, 'add9'], [9, 'min9'], [7, 'sus2']],
-      [[5, 'maj9'], [0, 'maj9'], [2, 'sus2'], [9, 'min11']],
+      [[0, 'min9'], [8, 'maj7'], [10, 'sus2'], [0, 'madd9']],
+      [[0, 'min11'], [5, 'min9'], [8, 'maj9'], [7, 'sus4']],
+      [[0, 'madd9'], [10, 'add9'], [8, 'maj7'], [5, 'min9']],
     ],
     B: [
-      [[9, 'min9'], [5, 'maj9'], [0, 'lyd'], [7, 'add9']],
-      [[0, 'six9'], [7, 'sus4'], [2, 'add9'], [0, 'lyd']],
+      [[8, 'maj9'], [10, 'sus2'], [0, 'min9'], [3, 'maj7']],
+      [[5, 'min9'], [8, 'maj7'], [10, 'add9'], [0, 'min11']],
+      [[3, 'maj9'], [10, 'sus2'], [5, 'min9'], [0, 'madd9']],
     ],
   },
   piano: {

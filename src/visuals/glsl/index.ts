@@ -1,3 +1,4 @@
+import { BLADE_RUNNER } from './bladeRunner';
 import { COMMON, MAIN } from './common';
 import { CLOUD_SEA } from './cloudSea';
 import { DEEP_FIELD } from './deepField';
@@ -7,7 +8,7 @@ import { RANGE } from './range';
 
 export { BLIT_FRAGMENT, VERTEX_SHADER } from './common';
 
-export const WORLD_COUNT = 9;
+export const WORLD_COUNT = 10;
 
 /** Assembles the fragment shader for a single world (index as in WORLD_INDEX). */
 export function buildFragmentShader(world: number): string {
@@ -15,5 +16,6 @@ export function buildFragmentShader(world: number): string {
   if (world === 5) return COMMON + RANGE + MAIN('renderRange');
   if (world === 6) return COMMON + CLOUD_SEA + MAIN('renderCloudSea');
   if (world === 7) return COMMON + NIGHT_TRAIN + MAIN('renderNightTrain');
-  return COMMON + DEEP_FIELD + MAIN('renderDeepField');
+  if (world === 8) return COMMON + DEEP_FIELD + MAIN('renderDeepField');
+  return COMMON + BLADE_RUNNER + MAIN('renderBladeRunner');
 }

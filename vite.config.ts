@@ -60,8 +60,24 @@ function offlineServiceWorker(): Plugin {
         if (/\.woff2?$/.test(name)) return /-latin-(wght|opsz|full|standard)-normal/.test(name);
         return true;
       });
-      const precache = ['./manifest.webmanifest', './icon.svg', ...files.filter((f) => f !== 'index.html').map((f) => `./${f}`)];
-      const version = createHash('sha256').update(precache.join('|')).digest('hex').slice(0, 12);
+      const staticAssets = ['manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];
+      const precache = [
+        ...staticAssets.map((f) => `./${f}`),
+        ...files.filter((f) => f !== 'index.html').map((f) => `./${f}`),
+      ];
+      const hash = createHash('sha256').update(precache.join('|'));
+      const indexEntry = bundle['index.html'];
+      if (indexEntry && indexEntry.type === 'asset') {
+        hash.update(typeof indexEntry.source === 'string' ? indexEntry.source : Buffer.from(indexEntry.source));
+      }
+      for (const f of staticAssets) {
+        try {
+          hash.update(readFileSync(`public/${f}`));
+        } catch {
+          // ignore if missing
+        }
+      }
+      const version = hash.digest('hex').slice(0, 12);
       const source = `/* Generated at build time. Everything the app needs is precached and served cache-first. */
 const CACHE = 'diplofi-${version}';
 const PRECACHE = ${JSON.stringify(precache)};

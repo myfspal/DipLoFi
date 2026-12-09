@@ -18,9 +18,13 @@ type Ctx = BaseAudioContext;
  * NOISE + PHYSICALLY-MODELLED SAMPLE BANK (rendered in JS on first use)
  * ========================================================================= */
 
+import type { AmbienceModeId } from '../state';
+
 export interface NoiseBuffers {
   white: AudioBuffer;
   pink: AudioBuffer;
+  brown: AudioBuffer;
+  hearth: AudioBuffer;
   vinylCrackle: AudioBuffer;
 }
 
@@ -33,7 +37,7 @@ export function createNoiseBuffers(ctx: Ctx): NoiseBuffers {
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   }
 
-  // 5 s stereo pink noise (Paul Kellet's filter) for rain, surf and breath.
+  // 5 s stereo pink noise (Paul Kellet's filter) for rain, surf, cabin and breath.
   const pink = ctx.createBuffer(2, sr * 5, sr);
   for (let ch = 0; ch < 2; ch++) {
     const d = pink.getChannelData(ch);
@@ -49,8 +53,48 @@ export function createNoiseBuffers(ctx: Ctx): NoiseBuffers {
       d[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362) * 0.095;
       b6 = w * 0.115926;
     }
-    // Crossfade the loop seam so the 5 s repeat is not audible as a tick.
     const xf = Math.floor(sr * 0.05);
+    for (let i = 0; i < xf; i++) {
+      const a = i / xf;
+      d[i] = d[i] * a + d[d.length - xf + i] * (1 - a);
+    }
+  }
+
+  // 6 s stereo warm Brownian noise (-6 dB/oct leaky integrator) for deep focus masking.
+  const brown = ctx.createBuffer(2, sr * 6, sr);
+  for (let ch = 0; ch < 2; ch++) {
+    const d = brown.getChannelData(ch);
+    let last = 0;
+    for (let i = 0; i < d.length; i++) {
+      const w = Math.random() * 2 - 1;
+      last = (last + 0.024 * w) / 1.024;
+      d[i] = last * 3.1;
+    }
+    const xf = Math.floor(sr * 0.08);
+    for (let i = 0; i < xf; i++) {
+      const a = i / xf;
+      d[i] = d[i] * a + d[d.length - xf + i] * (1 - a);
+    }
+  }
+
+  // 8 s warm hearth crackle: soft ember pop clusters + low wood-fire rumble.
+  const hearth = ctx.createBuffer(2, sr * 8, sr);
+  for (let ch = 0; ch < 2; ch++) {
+    const d = hearth.getChannelData(ch);
+    let rumble = 0;
+    let crack = 0;
+    let crackLp = 0;
+    for (let i = 0; i < d.length; i++) {
+      const w = Math.random() * 2 - 1;
+      rumble = rumble * 0.985 + w * 0.015;
+      const r = Math.random();
+      if (r < 0.00018) crack = (Math.random() * 2 - 1) * (0.45 + Math.random() * 0.55);
+      else if (r < 0.0012) crack += (Math.random() * 2 - 1) * 0.14;
+      crack *= 0.78;
+      crackLp = crackLp * 0.45 + crack * 0.55;
+      d[i] = rumble * 1.45 + crackLp * 0.55;
+    }
+    const xf = Math.floor(sr * 0.08);
     for (let i = 0; i < xf; i++) {
       const a = i / xf;
       d[i] = d[i] * a + d[d.length - xf + i] * (1 - a);
@@ -74,7 +118,7 @@ export function createNoiseBuffers(ctx: Ctx): NoiseBuffers {
     }
   }
 
-  return { white, pink, vinylCrackle };
+  return { white, pink, brown, hearth, vinylCrackle };
 }
 
 export type PluckPreset = 'nylon' | 'koto' | 'harp';
@@ -403,14 +447,14 @@ export class SampleBank {
  * ========================================================================= */
 
 export class AmbienceBed {
-  private rainGain: GainNode;
+  private bedGains: Record<AmbienceModeId, GainNode>;
   private vinylGain: GainNode;
   private sources: AudioScheduledSourceNode[] = [];
 
   constructor(ctx: Ctx, bus: AudioEffectsBus, buffers: NoiseBuffers) {
-    this.rainGain = ctx.createGain();
-    this.rainGain.gain.value = 0.0001;
-
+    // 1. Rain (stereo pink with dual incommensurate gust LFOs)
+    const rainGain = ctx.createGain();
+    rainGain.gain.value = 0.0001;
     const body = biquad(ctx);
     body.type = 'bandpass';
     body.frequency.value = 820;
@@ -429,7 +473,6 @@ export class AmbienceBed {
     srcB.loop = true;
     srcB.playbackRate.value = 1.07;
 
-    // Two incommensurate slow LFOs: gusts never line up into an obvious cycle.
     const lfo = ctx.createOscillator();
     lfo.frequency.value = 0.09;
     const lfo2 = ctx.createOscillator();
@@ -444,12 +487,72 @@ export class AmbienceBed {
     depth2.connect(body.frequency);
 
     srcA.connect(body);
-    body.connect(this.rainGain);
+    body.connect(rainGain);
     srcB.connect(high);
     high.connect(highTrim);
-    highTrim.connect(this.rainGain);
-    this.rainGain.connect(bus.ambienceIn);
+    highTrim.connect(rainGain);
+    rainGain.connect(bus.ambienceIn);
 
+    // 2. Brown Focus Noise (deep warm chatter mask)
+    const brownGain = ctx.createGain();
+    brownGain.gain.value = 0.0001;
+    const brownLP = biquad(ctx);
+    brownLP.type = 'lowpass';
+    brownLP.frequency.value = 460;
+    brownLP.Q.value = 0.5;
+    const bSrc = ctx.createBufferSource();
+    bSrc.buffer = buffers.brown;
+    bSrc.loop = true;
+    bSrc.connect(brownLP);
+    brownLP.connect(brownGain);
+    brownGain.connect(bus.ambienceIn);
+
+    // 3. Jet Cabin Hum (35,000 ft widebody cabin air + gentle dual turbine drone)
+    const cabinGain = ctx.createGain();
+    cabinGain.gain.value = 0.0001;
+    const cabinLP = biquad(ctx);
+    cabinLP.type = 'lowpass';
+    cabinLP.frequency.value = 340;
+    const cabinHP = biquad(ctx);
+    cabinHP.type = 'highpass';
+    cabinHP.frequency.value = 55;
+    const cSrc = ctx.createBufferSource();
+    cSrc.buffer = buffers.brown;
+    cSrc.loop = true;
+    cSrc.playbackRate.value = 0.92;
+    cSrc.connect(cabinHP);
+    cabinHP.connect(cabinLP);
+    cabinLP.connect(cabinGain);
+
+    const turb1 = ctx.createOscillator();
+    turb1.type = 'sine';
+    turb1.frequency.value = 114;
+    const turb2 = ctx.createOscillator();
+    turb2.type = 'sine';
+    turb2.frequency.value = 171.4;
+    const turbMix = ctx.createGain();
+    turbMix.gain.value = 0.048;
+    turb1.connect(turbMix);
+    turb2.connect(turbMix);
+    turbMix.connect(cabinGain);
+    cabinGain.connect(bus.ambienceIn);
+
+    // 4. Warm Hearth (low fire rumble + stochastic wood crackle)
+    const hearthGain = ctx.createGain();
+    hearthGain.gain.value = 0.0001;
+    const hearthLP = biquad(ctx);
+    hearthLP.type = 'lowpass';
+    hearthLP.frequency.value = 4200;
+    const hSrc = ctx.createBufferSource();
+    hSrc.buffer = buffers.hearth;
+    hSrc.loop = true;
+    hSrc.connect(hearthLP);
+    hearthLP.connect(hearthGain);
+    hearthGain.connect(bus.ambienceIn);
+
+    this.bedGains = { rain: rainGain, brown: brownGain, cabin: cabinGain, hearth: hearthGain };
+
+    // 5. Vinyl dust & crackle
     this.vinylGain = ctx.createGain();
     this.vinylGain.gain.value = 0.0001;
     const vinylHP = biquad(ctx);
@@ -466,16 +569,19 @@ export class AmbienceBed {
     vinylLP.connect(this.vinylGain);
     this.vinylGain.connect(bus.ambienceIn);
 
-    for (const s of [srcA, srcB, lfo, lfo2, vSrc]) {
+    for (const s of [srcA, srcB, lfo, lfo2, bSrc, cSrc, turb1, turb2, hSrc, vSrc]) {
       s.start();
       this.sources.push(s);
     }
   }
 
-  setLevels(ctx: Ctx, rain: number, vinyl: number, active: boolean): void {
-    const rTarget = active ? Math.max(0.0001, rain * rain * 0.5) : 0.0001;
+  setLevels(ctx: Ctx, level: number, vinyl: number, active: boolean, mode: AmbienceModeId = 'rain'): void {
+    const scales: Record<AmbienceModeId, number> = { rain: 0.5, brown: 0.44, cabin: 0.52, hearth: 0.56 };
+    for (const key of ['rain', 'brown', 'cabin', 'hearth'] as const) {
+      const target = active && key === mode ? Math.max(0.0001, level * level * scales[key]) : 0.0001;
+      this.bedGains[key].gain.setTargetAtTime(target, ctx.currentTime, 0.18);
+    }
     const vTarget = active ? Math.max(0.0001, vinyl * vinyl * 0.42) : 0.0001;
-    this.rainGain.gain.setTargetAtTime(rTarget, ctx.currentTime, 0.14);
     this.vinylGain.gain.setTargetAtTime(vTarget, ctx.currentTime, 0.14);
   }
 
@@ -716,7 +822,7 @@ export function playMallet(
  * PADS, STABS, PLUCK SYNTH
  * ========================================================================= */
 
-export type PadType = 'juno' | 'glass' | 'dark' | 'strings' | 'brass' | 'super';
+export type PadType = 'juno' | 'glass' | 'dark' | 'strings' | 'brass' | 'super' | 'spaceBrass';
 
 export interface PadOptions {
   type?: PadType;
@@ -736,17 +842,20 @@ export function playPad(
   const v = new Voice(ctx);
   const type = opts.type ?? 'juno';
   const brightness = opts.brightness ?? 0.55;
-  const attack = Math.min(opts.attack ?? 0.35, duration * 0.5);
+  const attack = Math.min(opts.attack ?? 0.35, duration * 0.55);
   const release = opts.release ?? 0.7;
 
   const filter = biquad(ctx);
   filter.type = 'lowpass';
-  const base = (type === 'dark' ? 240 : type === 'glass' ? 900 : 420) + brightness * (type === 'super' ? 5200 : 2600);
-  filter.Q.value = type === 'brass' ? 2.2 : 0.9;
-  if (type === 'brass') {
-    filter.frequency.setValueAtTime(base * 0.25, time);
-    filter.frequency.exponentialRampToValueAtTime(base * 1.5, time + Math.max(0.12, attack));
-    filter.frequency.exponentialRampToValueAtTime(base * 0.7, time + duration);
+  const base =
+    (type === 'dark' ? 240 : type === 'glass' ? 900 : type === 'spaceBrass' ? 320 : 420) +
+    brightness * (type === 'super' ? 5200 : type === 'spaceBrass' ? 2100 : 2600);
+  filter.Q.value = type === 'brass' ? 2.2 : type === 'spaceBrass' ? 2.6 : 0.9;
+  if (type === 'brass' || type === 'spaceBrass') {
+    // CS-80 / Mass Effect haunting slow bloom: opens slowly into warm upper harmonics then sighs away.
+    filter.frequency.setValueAtTime(Math.max(140, base * 0.22), time);
+    filter.frequency.exponentialRampToValueAtTime(base * (type === 'spaceBrass' ? 1.65 : 1.5), time + Math.max(0.18, attack * 1.15));
+    filter.frequency.exponentialRampToValueAtTime(Math.max(180, base * 0.45), time + duration + release * 0.5);
   } else {
     filter.frequency.setValueAtTime(base * 0.6, time);
     filter.frequency.exponentialRampToValueAtTime(base * 1.3, time + Math.min(duration * 0.45, 1.4));
@@ -760,33 +869,35 @@ export function playPad(
   amp.gain.setTargetAtTime(0.0001, time + duration, release / 3);
 
   filter.connect(amp);
-  let dest: AudioNode = out;
+  let dest: AudioNode = v.to(out);
   if (opts.gate && opts.sixteenth) {
     const gate = ctx.createGain();
     gate.gain.setValueAtTime(0, time);
     const steps = Math.ceil(duration / opts.sixteenth);
     for (let s = 0; s < steps; s++) {
-      const v = opts.gate[s % opts.gate.length];
+      const val = opts.gate[s % opts.gate.length];
       const t0 = time + s * opts.sixteenth;
-      gate.gain.setTargetAtTime(v, t0, 0.004);
-      if (v > 0) gate.gain.setTargetAtTime(v * 0.25, t0 + opts.sixteenth * 0.62, 0.012);
+      gate.gain.setTargetAtTime(val, t0, 0.004);
+      if (val > 0) gate.gain.setTargetAtTime(val * 0.25, t0 + opts.sixteenth * 0.62, 0.012);
     }
-    gate.connect(v.to(out));
+    gate.connect(dest);
     dest = gate;
   }
   amp.connect(dest);
 
-  const kind: EnsembleKind = type === 'super' ? 'saw3' : type === 'glass' ? 'tri2' : type === 'strings' ? 'sawsq' : 'saw2';
-  const stop = time + duration + release + 0.4;
+  const kind: EnsembleKind =
+    type === 'super' || type === 'spaceBrass' ? 'saw3' : type === 'glass' ? 'tri2' : type === 'strings' ? 'sawsq' : 'saw2';
+  const stop = time + duration + release + 0.45;
   for (const midi of voicing) {
     const { buffer, rate } = bank.ensemble(kind, midi);
     const src = v.src(ctx.createBufferSource());
     src.buffer = buffer;
     src.loop = true;
-    const r = rate * (1 + (Math.random() - 0.5) * 0.003);
-    if (type === 'brass') {
-      src.playbackRate.setValueAtTime(r * 0.983, time);
-      src.playbackRate.linearRampToValueAtTime(r, time + 0.09);
+    const r = rate * (1 + (Math.random() - 0.5) * (type === 'spaceBrass' ? 0.005 : 0.003));
+    if (type === 'brass' || type === 'spaceBrass') {
+      const bendSec = type === 'spaceBrass' ? 0.42 : 0.09;
+      src.playbackRate.setValueAtTime(r * (type === 'spaceBrass' ? 0.988 : 0.983), time);
+      src.playbackRate.linearRampToValueAtTime(r, time + bendSec);
     } else {
       src.playbackRate.value = r;
     }
@@ -794,6 +905,110 @@ export function playPad(
     src.start(time, Math.random() * buffer.duration);
     src.stop(stop);
   }
+}
+
+/**
+ * Slowed-down Mass Effect ("Vigil" / "Uncharted Worlds") analog pulse arpeggio:
+ * warm slightly detuned saw+triangle through a velvety resonant low-pass sweep,
+ * designed to bloom inside stereo dotted-eighth delay and hall reverb.
+ */
+export function playVigilArp(
+  ctx: Ctx, out: AudioNode, midi: number, time: number, duration: number, velocity: number,
+  brightness = 0.5, pan = 0
+): void {
+  const v = new Voice(ctx);
+  const freq = midiToFreq(midi);
+  const stop = time + duration + 0.55;
+
+  const o1 = v.src(ctx.createOscillator());
+  o1.type = 'sawtooth';
+  o1.frequency.setValueAtTime(freq, time);
+  o1.detune.value = -6;
+
+  const o2 = v.src(ctx.createOscillator());
+  o2.type = 'triangle';
+  o2.frequency.setValueAtTime(freq, time);
+  o2.detune.value = 6;
+
+  const sub = v.src(ctx.createOscillator());
+  sub.type = 'sine';
+  sub.frequency.setValueAtTime(freq * 0.5, time);
+  const subG = ctx.createGain();
+  subG.gain.value = 0.25;
+
+  const filter = biquad(ctx);
+  filter.type = 'lowpass';
+  filter.Q.value = 3.1;
+  const peakCut = Math.min(7200, freq * (2.6 + brightness * 4.5));
+  const floorCut = Math.max(220, freq * 1.15);
+  filter.frequency.setValueAtTime(floorCut, time);
+  filter.frequency.exponentialRampToValueAtTime(peakCut, time + 0.045);
+  filter.frequency.exponentialRampToValueAtTime(floorCut, time + Math.max(0.18, duration * 0.95));
+
+  const amp = ctx.createGain();
+  const peak = 0.28 * velocity;
+  amp.gain.setValueAtTime(0.0001, time);
+  amp.gain.linearRampToValueAtTime(peak, time + 0.022);
+  amp.gain.setTargetAtTime(peak * 0.45, time + 0.05, 0.18);
+  amp.gain.setTargetAtTime(0.0001, time + duration, 0.16);
+
+  o1.connect(filter);
+  o2.connect(filter);
+  sub.connect(subG);
+  subG.connect(filter);
+  filter.connect(amp);
+  amp.connect(v.to(out, pan));
+
+  for (const o of [o1, o2, sub]) {
+    o.start(time);
+    o.stop(stop);
+  }
+}
+
+/** Haunting lone CS-80 / Mass Effect cosmic brass melody voice with slow pitch bloom & resonant swell. */
+export function playSpaceBrassLead(
+  ctx: Ctx, out: AudioNode, bank: SampleBank, midi: number, time: number, duration: number,
+  velocity: number, pan = 0
+): void {
+  const v = new Voice(ctx);
+  const { buffer, rate } = bank.ensemble('saw3', midi);
+  const src = v.src(ctx.createBufferSource());
+  src.buffer = buffer;
+  src.loop = true;
+  src.playbackRate.setValueAtTime(rate * 0.985, time);
+  src.playbackRate.linearRampToValueAtTime(rate, time + Math.min(0.45, duration * 0.35));
+
+  const vib = v.src(ctx.createOscillator());
+  vib.frequency.value = 4.6;
+  const vd = ctx.createGain();
+  vd.gain.setValueAtTime(0, time);
+  vd.gain.linearRampToValueAtTime(rate * 0.0055, time + Math.min(0.9, duration * 0.6));
+  vib.connect(vd);
+  vd.connect(src.playbackRate);
+
+  const filter = biquad(ctx);
+  filter.type = 'lowpass';
+  filter.Q.value = 2.4;
+  const f0 = midiToFreq(midi);
+  filter.frequency.setValueAtTime(Math.max(240, f0 * 1.1), time);
+  filter.frequency.exponentialRampToValueAtTime(Math.min(4800, f0 * 4.4), time + Math.min(1.1, duration * 0.5));
+  filter.frequency.exponentialRampToValueAtTime(Math.max(220, f0 * 1.25), time + duration + 0.6);
+
+  const amp = ctx.createGain();
+  const peak = 0.34 * velocity;
+  amp.gain.setValueAtTime(0.0001, time);
+  amp.gain.linearRampToValueAtTime(peak, time + Math.min(0.55, duration * 0.4));
+  amp.gain.setTargetAtTime(0.0001, time + duration, 0.35);
+
+  src.connect(filter);
+  filter.connect(amp);
+  amp.connect(v.to(out, pan));
+
+  const stop = time + duration + 1.1;
+  src.start(time, Math.random() * buffer.duration);
+  src.stop(stop);
+  vib.start(time);
+  vib.stop(stop);
 }
 
 /** Dub-techno chord stab: the whole chord through a resonant band-pass with a short pluck envelope. */
@@ -1503,7 +1718,7 @@ export function playRiser(ctx: Ctx, out: AudioNode, buffers: NoiseBuffers, time:
   bp.frequency.exponentialRampToValueAtTime(7200, time + duration);
   const amp = ctx.createGain();
   amp.gain.setValueAtTime(0.0001, time);
-  amp.gain.exponentialRampToValueAtTime(1.3 * level, time + duration * 0.96);
+  amp.gain.exponentialRampToValueAtTime(Math.max(0.0001, 1.3 * level), time + duration * 0.96);
   amp.gain.setTargetAtTime(0.0001, time + duration, 0.02);
   src.connect(bp);
   bp.connect(amp);

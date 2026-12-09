@@ -119,10 +119,11 @@ function bootstrap(): void {
       if (media) media.playbackState = state.isPlaying ? 'playing' : 'paused';
     }
     if (changed.has('timer')) {
-      // A running focus sprint slowly moves the sky toward the next time of day.
       const t = state.timer;
       const total = t.focusMinutes * 60;
-      renderer.setSprintProgress(t.running && t.mode === 'focus' ? 1 - t.remainingSeconds / total : null);
+      const focusRunning = t.running && t.mode === 'focus';
+      renderer.setSprintProgress(focusRunning ? 1 - t.remainingSeconds / total : null);
+      audio.setSprintEndTime(focusRunning && t.handoverNote ? t.endsAt : null);
     }
   });
 

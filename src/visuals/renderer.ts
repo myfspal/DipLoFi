@@ -6,6 +6,7 @@ import { createNoiseData, NOISE_SIZE } from './noiseTexture';
 import { mixSky, skyAt, SkyState, TOD_INDEX } from './sky';
 
 const WORLD_INDEX: Record<WorldId, number> = {
+  bladeRunner: 9,
   endlessRange: 5,
   cloudSea: 6,
   nightTrain: 7,
@@ -681,6 +682,14 @@ export class WorldRenderer {
       const j = this.journey.deepField();
       gl.uniform4iv(u.u_cell, j.cell);
       gl.uniform4fv(u.u_frac, j.frac);
+      gl.uniform4fv(u.u_pA, j.pA);
+    } else if (world === 9) {
+      const j = this.journey.bladeRunner(this.pointerX, this.pointerY, s.sunAlt);
+      gl.uniform4iv(u.u_cell, j.cell);
+      gl.uniform4fv(u.u_frac, j.frac);
+      gl.uniform3fv(u.u_ro, j.ro);
+      gl.uniform3fv(u.u_fw, j.fw);
+      gl.uniform3fv(u.u_sun, j.sun);
       gl.uniform4fv(u.u_pA, j.pA);
     }
 

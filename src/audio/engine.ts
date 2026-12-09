@@ -53,17 +53,17 @@ type MixLayer = 'drums' | 'bass' | 'chords' | 'melody' | 'vocals';
  */
 export const STATION_MIX_DB: Record<GenreId, Record<MixLayer, number>> = {
   lofi: { drums: -0.6, bass: -9.6, chords: 2.3, melody: 4.6, vocals: -13.6 },
-  piano: { drums: 0.4, bass: -11, chords: 3.3, melody: 8.2, vocals: -8.8 },
-  bossa: { drums: 7.7, bass: -5.5, chords: 1.2, melody: 8.2, vocals: -8.2 },
-  tropical: { drums: -3.3, bass: -9.1, chords: -3.8, melody: 15.9, vocals: -8 },
+  piano: { drums: 0.4, bass: -11, chords: 3.3, melody: 7.4, vocals: -8.8 },
+  bossa: { drums: 7.7, bass: -5.5, chords: 1.2, melody: 8.0, vocals: -8.2 },
+  tropical: { drums: -3.3, bass: -9.1, chords: -3.8, melody: 11.5, vocals: -8 },
   indie: { drums: -3.8, bass: -7.8, chords: -8.3, melody: 6.8, vocals: -9.3 },
   stutter: { drums: -3, bass: -9.4, chords: -4.2, melody: 6.6, vocals: -8.3 },
   synthwave: { drums: -6.2, bass: -10.7, chords: -13, melody: 4.4, vocals: -10 },
   liquid: { drums: -3.2, bass: -11.8, chords: -4.9, melody: 8.1, vocals: -10.9 },
   garage: { drums: -6.4, bass: -15.9, chords: -13, melody: 9.2, vocals: -11.6 },
-  dub: { drums: -7.7, bass: -8.5, chords: -3.2, melody: 10.2, vocals: 0.3 },
-  ambient: { drums: 6, bass: -10.9, chords: -8.9, melody: 11.4, vocals: -9.8 },
-  zen: { drums: -4.4, bass: -10.5, chords: -3.4, melody: 21, vocals: -9.9 },
+  dub: { drums: -7.7, bass: -8.5, chords: -3.2, melody: 9.2, vocals: 0.3 },
+  ambient: { drums: -1.5, bass: -10.2, chords: -7.6, melody: 6.2, vocals: -9.8 },
+  zen: { drums: -4.4, bass: -10.5, chords: -3.4, melody: 12.0, vocals: -9.9 },
 };
 
 const SLIDER_OF: Record<MixLayer, 'drumsLevel' | 'bass' | 'chords' | 'melody' | 'vocals'> = {
@@ -105,11 +105,14 @@ export class DipLoFiAudioEngine {
   private tickGapMs = 25;
   private suspendTimer: number | null = null;
   private resumeAttemptMs = 0;
+  private pendingUiTimers = new Set<number>();
+  private uiEpoch = 0;
 
   private config: DipLoFiConfig;
   private volume = 0.8;
   private muted = false;
   private isPlaying = false;
+  private sprintEndsAt: number | null = null;
 
   private freqBins: Uint8Array<ArrayBuffer> = new Uint8Array(new ArrayBuffer(128));
   private smoothEnergy = 0;
@@ -124,8 +127,6 @@ export class DipLoFiAudioEngine {
   private ensureContext(): void {
     if (this.ctx) return;
     const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    // 'playback' asks for a larger, cheaper output buffer: fewer dropouts and less CPU on a
-    // throttled work laptop. Latency is irrelevant for a radio.
     const ctx = new AudioCtx({ latencyHint: 'playback' });
     this.ctx = ctx;
     this.bus = createEffectsBus(ctx);
@@ -137,16 +138,28 @@ export class DipLoFiAudioEngine {
       onChord: (label, time) => this.atAudioTime(time, () => this.events.onChord?.(label)),
       onSection: (type, chapter, time) => this.atAudioTime(time, () => this.events.onSection?.(type, chapter)),
     });
-    // Timer chimes bypass the master fader so a sprint can end audibly while the music is paused.
+    this.sequencer.sprintEndsAt = this.sprintEndsAt;
     this.chimeOut = ctx.createGain();
     this.chimeOut.connect(ctx.destination);
     ctx.addEventListener('statechange', () => this.handleStateChange());
     this.applyRealtimeParams();
   }
 
+  private clearPendingUiTimers(): void {
+    this.uiEpoch++;
+    for (const id of this.pendingUiTimers) clearTimeout(id);
+    this.pendingUiTimers.clear();
+  }
+
   private atAudioTime(time: number, fn: () => void): void {
     if (!this.ctx) return;
-    window.setTimeout(fn, Math.max(0, (time - this.ctx.currentTime) * 1000));
+    const epoch = this.uiEpoch;
+    const delayMs = Math.max(0, (time - this.ctx.currentTime) * 1000);
+    const id = window.setTimeout(() => {
+      this.pendingUiTimers.delete(id);
+      if (epoch === this.uiEpoch && this.isPlaying) fn();
+    }, delayMs);
+    this.pendingUiTimers.add(id);
   }
 
   /* ----------------------------------------------------------------------- *
@@ -176,7 +189,6 @@ export class DipLoFiAudioEngine {
       );
       const url = URL.createObjectURL(blob);
       const worker = new Worker(url);
-      // Revoke only once the script has had time to load; some engines fail the fetch otherwise.
       window.setTimeout(() => URL.revokeObjectURL(url), 5000);
       let ticked = false;
       worker.onmessage = () => {
@@ -186,7 +198,6 @@ export class DipLoFiAudioEngine {
       worker.onerror = useFallback;
       worker.postMessage('start');
       this.worker = worker;
-      // A worker blocked by policy often fails without throwing. No tick within 400 ms → fall back.
       this.watchdog = window.setTimeout(() => {
         this.watchdog = null;
         if (!ticked && this.isPlaying) useFallback();
@@ -223,14 +234,12 @@ export class DipLoFiAudioEngine {
       return;
     }
 
-    // Measure how often we are really being called and look ahead far enough to bridge the gap.
     const nowMs = performance.now();
     const gap = nowMs - this.lastTickMs;
     this.lastTickMs = nowMs;
     this.tickGapMs = Math.max(gap, this.tickGapMs * 0.7);
     const lookahead = Math.min(2.6, Math.max(0.16, (this.tickGapMs / 1000) * 2.4));
 
-    // After sleep or a long stall, skip ahead instead of machine-gunning the missed notes.
     if (seq.nextTime < ctx.currentTime - 0.25) seq.nextTime = ctx.currentTime + 0.05;
 
     let guard = 0;
@@ -238,7 +247,7 @@ export class DipLoFiAudioEngine {
   }
 
   /* ----------------------------------------------------------------------- *
-   * Interruptions (sleep/wake, Bluetooth route change, phone call, OS policy)
+   * Interruptions
    * ----------------------------------------------------------------------- */
 
   private tryResume(): void {
@@ -256,9 +265,9 @@ export class DipLoFiAudioEngine {
     this.tryResume();
     window.setTimeout(() => {
       if (this.isPlaying && this.ctx && this.ctx.state !== 'running') {
-        // Could not recover without a user gesture: be honest in the UI rather than show "playing" over silence.
         this.isPlaying = false;
         this.stopClock();
+        this.clearPendingUiTimers();
         this.events.onInterrupted?.();
       }
     }, 2500);
@@ -294,11 +303,11 @@ export class DipLoFiAudioEngine {
     if (!this.isPlaying) return;
     this.isPlaying = false;
     this.stopClock();
+    this.clearPendingUiTimers();
     const ctx = this.ctx;
     if (ctx && this.bus && this.ambience) {
       this.bus.setMasterVolume(0, true, 0.06);
-      this.ambience.setLevels(ctx, 0, 0, false);
-      // Once the fade is done, stop the audio thread entirely: a paused tab should cost no CPU.
+      this.ambience.setLevels(ctx, 0, 0, false, this.config.ambienceMode);
       this.suspendTimer = window.setTimeout(() => {
         this.suspendTimer = null;
         if (!this.isPlaying && this.ctx?.state === 'running') this.ctx.suspend().catch(() => undefined);
@@ -310,14 +319,24 @@ export class DipLoFiAudioEngine {
     return this.isPlaying;
   }
 
+  setSprintEndTime(endsAt: number | null): void {
+    this.sprintEndsAt = endsAt;
+    if (this.sequencer) this.sequencer.sprintEndsAt = endsAt;
+  }
+
   updateConfig(next: DipLoFiConfig): void {
     const prev = this.config;
     this.config = { ...next };
     if (!this.sequencer) return;
-    const structural = next.seed !== prev.seed || next.genre !== prev.genre;
+    const structural =
+      next.seed !== prev.seed ||
+      next.genre !== prev.genre ||
+      next.layerSeeds?.chords !== prev.layerSeeds?.chords ||
+      next.layerSeeds?.drums !== prev.layerSeeds?.drums ||
+      next.layerSeeds?.melody !== prev.layerSeeds?.melody;
+    if (structural) this.clearPendingUiTimers();
     this.sequencer.setConfig(next);
     if (!structural) {
-      // A raised slider is auditioned immediately, whatever the arrangement is doing right now.
       for (const [key, layer] of SLIDER_LAYERS) {
         if ((next[key] as number) > (prev[key] as number) + 0.02) this.sequencer.touch(layer);
       }
@@ -331,7 +350,7 @@ export class DipLoFiAudioEngine {
     if (this.bus && this.isPlaying) this.bus.setMasterVolume(this.volume, this.muted);
   }
 
-  /** Soft bell figure for sprint transitions. Audible even when the music is paused (but not when muted). */
+  /** Soft bell figure for sprint transitions. Scales perceptually with volume so quiet desks are never startled. */
   playFocusChime(isBreakStarting: boolean): void {
     this.ensureContext();
     const ctx = this.ctx;
@@ -340,7 +359,8 @@ export class DipLoFiAudioEngine {
     const ring = (): void => {
       if (!this.chimeOut) return;
       const now = ctx.currentTime + 0.05;
-      this.chimeOut.gain.setValueAtTime(this.muted ? 0 : Math.max(0.35, this.volume) * 0.9, now);
+      const level = this.muted ? 0 : Math.min(0.9, Math.max(0.08, this.volume * this.volume * 1.15));
+      this.chimeOut.gain.setValueAtTime(level, now);
       const notes = isBreakStarting ? [67, 71, 74, 79] : [76, 72, 67, 64];
       notes.forEach((n, i) => playMallet(ctx, this.chimeOut!, bank, 'bell', n, now + i * 0.16, 0.9, 0));
     };
@@ -362,7 +382,7 @@ export class DipLoFiAudioEngine {
     if (!this.ctx || !this.bus || !this.ambience) return;
     applyMixer(this.bus, this.config);
     if (this.isPlaying) this.bus.setMasterVolume(this.volume, this.muted);
-    this.ambience.setLevels(this.ctx, this.config.rain, this.config.vinyl, this.isPlaying);
+    this.ambience.setLevels(this.ctx, this.config.rain, this.config.vinyl, this.isPlaying, this.config.ambienceMode);
   }
 
   /** Smoothed real-time audio metrics for the visuals. */

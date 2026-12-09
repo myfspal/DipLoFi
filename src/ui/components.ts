@@ -1,7 +1,9 @@
 import type { DipLoFiAudioEngine } from '../audio/engine';
-import { generateDiplomaticSeed } from '../audio/prng';
 import { pickSprintLine } from '../dispatches';
 import {
+  AMBIENCE_META,
+  AMBIENCE_MODES,
+  AmbienceModeId,
   AppState,
   decodeConfigFromHash,
   DipLoFiConfig,
@@ -12,6 +14,7 @@ import {
   GENRE_ORDER,
   GENRES,
   GenreId,
+  LockKey,
   sanitizeSeed,
   Store,
   TASKINGS,
@@ -56,7 +59,7 @@ const LAYER_SLIDERS: SliderSpec[] = [
 ];
 
 const ATMOS_SLIDERS: SliderSpec[] = [
-  { key: 'rain', label: 'Rain' },
+  { key: 'rain', label: 'Rain', sub: 'soft window gusts' },
   { key: 'vinyl', label: 'Vinyl & tape', sub: 'crackle, wobble, grit' },
 ];
 
@@ -85,7 +88,7 @@ function sliderRow(spec: SliderSpec): string {
   return `
     <div class="slider-row">
       <label class="slider-label-row" for="slider-${spec.key}">
-        <span>${spec.label}${spec.sub ? ` <span class="slider-label-sub">${spec.sub}</span>` : ''}</span>
+        <span><span id="lbl-slider-${spec.key}">${spec.label}</span>${spec.sub ? ` <span class="slider-label-sub" id="sub-slider-${spec.key}">${spec.sub}</span>` : ''}</span>
         <span class="slider-val" id="val-${spec.key}">0%</span>
       </label>
       <input type="range" id="slider-${spec.key}" data-pct="${spec.key}" min="0" max="100" step="1" />
@@ -131,10 +134,8 @@ export class DipLoFiUI {
     this.sync(this.store.get());
 
     this.store.subscribe((state) => this.sync(state));
-    // The interval only repaints; the deadline itself is wall-clock, so a throttled
-    // background tab or a sleeping laptop cannot make the sprint run long.
-    this.timerInterval = window.setInterval(() => this.tickTimer(), 500);
-    document.addEventListener('visibilitychange', () => this.tickTimer());
+    this.timerInterval = window.setInterval(() => this.tickTimers(), 500);
+    document.addEventListener('visibilitychange', () => this.tickTimers());
   }
 
   /* ----------------------------------------------------------------------- *
@@ -177,6 +178,10 @@ export class DipLoFiUI {
       .map((id) => `<option value="${id}">${DRUM_PATTERNS[id]}</option>`)
       .join('');
 
+    const ambienceChoices = AMBIENCE_MODES.map(
+      (id) => `<button type="button" class="choice-btn is-centered" data-ambience="${id}">${AMBIENCE_META[id].label}</button>`
+    ).join('');
+
     const worldChoice = (id: WorldId): string => {
       const w = WORLDS[id];
       return `
@@ -208,7 +213,7 @@ export class DipLoFiUI {
           <div class="brand-mark">${ICONS.globe}<span>Embassy Focus Frequency</span></div>
           <h1 class="landing-title">DipLoFi</h1>
           <p class="landing-subtitle">
-            Focus music that composes itself in your browser — twelve stations, endless variations,
+            Focus music that composes itself in your browser — twelve stations, endless worlds,
             nothing streamed. Pick a tasking or a station and press play.
           </p>
 
@@ -222,6 +227,9 @@ export class DipLoFiUI {
             <button type="button" class="btn-primary" id="btn-tune-in">
               ${ICONS.play}<span id="tune-in-label">${this.options.resumed ? 'Resume Last Session' : 'Tune In'}</span>
             </button>
+            <button type="button" class="btn-secondary" id="btn-landing-daily" title="Same daily mix for every post today">
+              ${ICONS.globe}<span>Today’s Cable</span>
+            </button>
             <button type="button" class="btn-secondary" id="btn-landing-random">
               ${ICONS.shuffle}<span>Random Dispatch</span>
             </button>
@@ -229,7 +237,7 @@ export class DipLoFiUI {
           <div class="landing-footnote">
             <span>0 KB/s streamed</span><span>·</span>
             <span>No accounts, ads or trackers</span><span>·</span>
-            <span>Keeps playing in background tabs</span>
+            <span>Works offline &amp; in background tabs</span>
           </div>
         </section>
       </main>
@@ -313,7 +321,19 @@ export class DipLoFiUI {
               </div>
 
               <div class="control-section">
-                <h2 class="section-heading">Atmosphere</h2>
+                <h2 class="section-heading">Lock &amp; Mutate</h2>
+                <p class="section-note">Freeze the parts you love, then press <kbd>N</kbd> or Mutate to reroll only the rest.</p>
+                <div class="lock-row">
+                  <button type="button" class="choice-btn is-centered" data-lock="chords">Chords</button>
+                  <button type="button" class="choice-btn is-centered" data-lock="drums">Beat</button>
+                  <button type="button" class="choice-btn is-centered" data-lock="melody">Melody</button>
+                </div>
+                <button type="button" class="small-action-btn" id="btn-mutate">Mutate unlocked parts (N)</button>
+              </div>
+
+              <div class="control-section">
+                <h2 class="section-heading">Focus Atmosphere</h2>
+                <div class="option-grid-4">${ambienceChoices}</div>
                 ${ATMOS_SLIDERS.map(sliderRow).join('')}
                 <button type="button" class="small-action-btn" id="btn-reset-mix">Reset to station defaults</button>
               </div>
@@ -330,13 +350,16 @@ export class DipLoFiUI {
 
               <div class="control-section">
                 <h2 class="section-heading">Cable code</h2>
-                <p class="section-note">The same code always composes the same piece. Share it, or the full link.</p>
+                <p class="section-note">The same code always composes the same piece. Share it, or tune to Today’s Morning Cable.</p>
                 <div class="seed-row">
                   <input type="text" class="seed-input" id="input-seed" maxlength="24" aria-label="Cable code" autocomplete="off" spellcheck="false" />
                   <button type="button" class="small-action-btn" id="btn-apply-seed">Go</button>
                   <button type="button" class="small-action-btn" id="btn-new-seed">New</button>
                 </div>
-                <button type="button" class="small-action-btn" id="btn-copy-link">Copy link to this mix</button>
+                <div class="seed-row">
+                  <button type="button" class="small-action-btn" id="btn-copy-link" style="flex:1">Copy mix link</button>
+                  <button type="button" class="small-action-btn" id="btn-drawer-daily">Today’s Cable</button>
+                </div>
               </div>
 
               <div class="control-section">
@@ -434,6 +457,24 @@ export class DipLoFiUI {
                 <p class="section-note">The chime rings even if the music is paused, and the countdown shows in the tab title.</p>
                 <button type="button" class="small-action-btn" id="btn-timer-chime">Preview the chime</button>
               </div>
+
+              <div class="control-section">
+                <h2 class="section-heading">Wind-Down &amp; Transitions</h2>
+                <div class="toggle-row">
+                  <div class="toggle-meta">
+                    <span class="toggle-title" id="lbl-handover">Handover note</span>
+                    <span class="toggle-desc">Ease drums &amp; layers into a calm cadence in the final 30 s</span>
+                  </div>
+                  <button type="button" class="switch-btn" id="toggle-handover" role="switch" aria-checked="true" aria-labelledby="lbl-handover"></button>
+                </div>
+                <div class="toggle-row">
+                  <div class="toggle-meta">
+                    <span class="toggle-title" id="lbl-quiet">Quiet hours (20 min)</span>
+                    <span class="toggle-desc" id="quiet-desc">Gradually fade energy, drums &amp; voices into a midnight hush</span>
+                  </div>
+                  <button type="button" class="switch-btn" id="toggle-quiet" role="switch" aria-checked="false" aria-labelledby="lbl-quiet"></button>
+                </div>
+              </div>
             </div>
           </div>
         </aside>
@@ -461,7 +502,7 @@ export class DipLoFiUI {
                 <button type="button" class="hud-icon-btn" id="btn-mute" title="Mute (M)" aria-label="Mute" aria-pressed="false">${ICONS.volume}</button>
                 <input type="range" class="volume-slider" id="slider-volume" min="0" max="100" step="1" aria-label="Volume" />
               </div>
-              <button type="button" class="dock-customize-btn" id="btn-customize" aria-expanded="false" aria-controls="briefing-drawer">
+              <button type="button" class="dock-customize-btn" id="btn-customize" aria-label="Customize mix and backdrop" aria-expanded="false" aria-controls="briefing-drawer">
                 ${ICONS.sliders}<span>Customize</span>
               </button>
             </div>
@@ -511,6 +552,11 @@ export class DipLoFiUI {
     });
 
     $('btn-tune-in').addEventListener('click', () => void this.enterAndPlay());
+    $('btn-landing-daily').addEventListener('click', () => {
+      const label = this.store.applyDailyCable();
+      void this.enterAndPlay();
+      this.showToast(`Today’s Morning Cable: ${label}`, 3600);
+    });
     $('btn-landing-random').addEventListener('click', () => {
       this.store.randomizeAll();
       void this.enterAndPlay();
@@ -520,7 +566,6 @@ export class DipLoFiUI {
       btn.addEventListener('click', () => {
         const fromLanding = !this.store.get().hasEntered;
         this.selectStation(btn.dataset.genre as GenreId);
-        // On the landing card a station tile is the play button: one click, music.
         if (fromLanding) void this.enterAndPlay();
       });
     });
@@ -562,7 +607,6 @@ export class DipLoFiUI {
         const body = this.root.querySelector<HTMLElement>('.drawer-body');
         if (body) body.scrollTop = 0;
       });
-      // Arrow keys move between tabs, as the tablist role promises.
       btn.addEventListener('keydown', (e) => {
         if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
         const tabs = Array.from(this.root.querySelectorAll<HTMLButtonElement>('[data-tab]'));
@@ -575,6 +619,10 @@ export class DipLoFiUI {
 
     $('btn-share-code').addEventListener('click', () => void this.copyShareUrl());
     $('btn-copy-link').addEventListener('click', () => void this.copyShareUrl());
+    $('btn-drawer-daily').addEventListener('click', () => {
+      const label = this.store.applyDailyCable();
+      this.showToast(`Today’s Morning Cable: ${label}`, 3600);
+    });
 
     $('btn-timer-pill').addEventListener('click', () => {
       const s = this.store.get();
@@ -589,7 +637,6 @@ export class DipLoFiUI {
     $('shortcuts-modal').addEventListener('click', (e) => {
       if (e.target === $('shortcuts-modal')) this.store.updateUI({ shortcutsOpen: false });
     });
-    // The dialog has one focusable control; keep Tab inside it while it is open.
     $('shortcuts-modal').addEventListener('keydown', (e) => {
       if (e.key === 'Tab') {
         e.preventDefault();
@@ -597,11 +644,11 @@ export class DipLoFiUI {
       }
     });
 
-    // Cable code
+    // Cable code & Lock/Mutate
     const applySeed = () => {
       const seed = sanitizeSeed(($('input-seed') as HTMLInputElement).value);
       if (!seed) return;
-      this.store.updateConfig({ seed });
+      this.store.updateConfig({ seed, layerSeeds: {}, locks: { chords: false, drums: false, melody: false } });
       ($('input-seed') as HTMLInputElement).blur();
       this.showToast(`Tuned to cable code ${seed}`);
     };
@@ -610,6 +657,28 @@ export class DipLoFiUI {
       if (e.key === 'Enter') applySeed();
     });
     $('btn-new-seed').addEventListener('click', () => this.newVariation());
+    $('btn-mutate').addEventListener('click', () => this.newVariation());
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-lock]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const key = btn.dataset.lock as LockKey;
+        const locked = this.store.toggleLock(key);
+        const label = key === 'drums' ? 'Beat' : key === 'chords' ? 'Chords' : 'Melody';
+        this.showToast(locked ? `${label} locked — stays frozen on New Variation` : `${label} unlocked`);
+      });
+    });
+
+    // Focus Ambience Mode
+    this.root.querySelectorAll<HTMLButtonElement>('[data-ambience]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mode = btn.dataset.ambience as AmbienceModeId;
+        const cur = this.store.get().config;
+        const patch: Partial<DipLoFiConfig> = { ambienceMode: mode };
+        if (cur.rain < 0.15) patch.rain = 0.36;
+        this.store.updateConfig(patch);
+        this.showToast(`Atmosphere: ${AMBIENCE_META[mode].sliderLabel}`);
+      });
+    });
 
     // Sliders
     this.root.querySelectorAll<HTMLInputElement>('[data-pct]').forEach((input) => {
@@ -617,8 +686,9 @@ export class DipLoFiUI {
         const key = input.dataset.pct as PctKey;
         const v = Number(input.value) / 100;
         const patch: Partial<DipLoFiConfig> = { [key]: v };
-        // Turning the rain up brings the rain on screen too.
-        if (key === 'rain' && v > 0.25 && this.store.get().config.weather === 'clear') patch.weather = 'rain';
+        if (key === 'rain' && v > 0.25 && this.store.get().config.ambienceMode === 'rain' && this.store.get().config.weather === 'clear') {
+          patch.weather = 'rain';
+        }
         this.store.updateConfig(patch);
       });
     });
@@ -631,7 +701,7 @@ export class DipLoFiUI {
     $('btn-reset-mix').addEventListener('click', () => {
       const cfg = this.store.get().config;
       const meta = GENRES[cfg.genre];
-      this.store.updateConfig({ ...meta.defaultMix, bpm: meta.defaultBpm });
+      this.store.updateConfig({ ...meta.defaultMix, bpm: meta.defaultBpm, locks: { chords: false, drums: false, melody: false }, layerSeeds: {} });
       this.showToast(`${meta.name} restored to station defaults`);
     });
 
@@ -664,7 +734,7 @@ export class DipLoFiUI {
       this.showToast(`Opened the pouch: ${pouch.name}`);
     });
 
-    // Backdrop — choosing one by hand pins it, so the next station change does not undo the choice.
+    // Backdrop
     const pin = (patch: Partial<DipLoFiConfig>) => {
       const wasFollowing = this.store.get().followStation;
       this.store.updateConfig(patch);
@@ -686,7 +756,10 @@ export class DipLoFiUI {
       btn.addEventListener('click', () => {
         const weather = btn.dataset.weather as WeatherId;
         const patch: Partial<DipLoFiConfig> = { weather };
-        if (weather === 'rain' && this.store.get().config.rain < 0.15) patch.rain = 0.38;
+        if (weather === 'rain' && this.store.get().config.rain < 0.15) {
+          patch.rain = 0.38;
+          patch.ambienceMode = 'rain';
+        }
         pin(patch);
       });
     });
@@ -706,7 +779,7 @@ export class DipLoFiUI {
       this.showToast(next ? 'Laptop saver on' : 'Full visual detail');
     });
 
-    // Sprint timer
+    // Sprint timer, Handover Note & Quiet Hours
     $('btn-timer-toggle').addEventListener('click', () => this.toggleTimer());
     $('btn-timer-reset').addEventListener('click', () => {
       const t = this.store.get().timer;
@@ -727,6 +800,13 @@ export class DipLoFiUI {
       });
     });
     $('btn-timer-chime').addEventListener('click', () => this.audio.playFocusChime(true));
+
+    $('toggle-handover').addEventListener('click', () => {
+      const next = !this.store.get().timer.handoverNote;
+      this.store.updateTimer({ handoverNote: next });
+      this.showToast(next ? 'Handover note on — sprints resolve gently' : 'Handover note off');
+    });
+    $('toggle-quiet').addEventListener('click', () => this.toggleQuietHours());
   }
 
   /* ----------------------------------------------------------------------- *
@@ -766,9 +846,16 @@ export class DipLoFiUI {
   }
 
   newVariation(): void {
-    const seed = generateDiplomaticSeed();
-    this.store.updateConfig({ seed });
-    this.showToast(`New variation: ${seed}`);
+    const locks = this.store.get().config.locks;
+    const lockedCount = (locks.chords ? 1 : 0) + (locks.drums ? 1 : 0) + (locks.melody ? 1 : 0);
+    const seed = this.store.mutateVariation();
+    if (lockedCount === 3) {
+      this.showToast('All 3 parts are locked — unlock one to mutate');
+    } else if (lockedCount > 0) {
+      this.showToast(`Mutated unlocked parts (${seed})`);
+    } else {
+      this.showToast(`New variation: ${seed}`);
+    }
   }
 
   randomDispatch(): void {
@@ -790,7 +877,32 @@ export class DipLoFiUI {
     }
   }
 
-  private tickTimer(): void {
+  toggleQuietHours(): void {
+    const s = this.store.get();
+    if (s.quietHours.active) {
+      this.store.updateQuietHours({ active: false, startedAt: null, endsAt: null });
+      this.showToast('Quiet hours cancelled');
+      return;
+    }
+    const now = Date.now();
+    const durMs = s.quietHours.durationMinutes * 60 * 1000;
+    this.store.updateQuietHours({
+      active: true,
+      startedAt: now,
+      endsAt: now + durMs,
+      startEnergy: s.config.energy,
+      startDrums: s.config.drumsLevel,
+      startVocals: s.config.vocals,
+    });
+    this.showToast(`Quiet hours started — fading gently over ${s.quietHours.durationMinutes} min`, 4200);
+  }
+
+  private tickTimers(): void {
+    this.tickSprint();
+    this.tickQuietHours();
+  }
+
+  private tickSprint(): void {
     const { timer } = this.store.get();
     if (!timer.running || timer.endsAt === null) return;
     const left = (timer.endsAt - Date.now()) / 1000;
@@ -803,7 +915,6 @@ export class DipLoFiUI {
     const wasFocus = timer.mode === 'focus';
     this.audio.playFocusChime(wasFocus);
     if (wasFocus) {
-      // The break starts by itself — nobody wants to click a button to be allowed to rest.
       const secs = timer.breakMinutes * 60;
       this.store.updateTimer({
         mode: 'break', remainingSeconds: secs, running: true, endsAt: Date.now() + secs * 1000,
@@ -816,6 +927,34 @@ export class DipLoFiUI {
     }
   }
 
+  private tickQuietHours(): void {
+    const { quietHours, config } = this.store.get();
+    if (!quietHours.active || !quietHours.startedAt || !quietHours.endsAt) return;
+    const now = Date.now();
+    const total = Math.max(1, quietHours.endsAt - quietHours.startedAt);
+    const p = Math.max(0, Math.min(1, (now - quietHours.startedAt) / total));
+    const energy = Math.max(0.08, quietHours.startEnergy * (1 - p * 0.85));
+    const drumsLevel = quietHours.startDrums * Math.pow(1 - p, 1.35);
+    const vocals = quietHours.startVocals * Math.max(0.15, 1 - p * 0.85);
+    const patch: Partial<DipLoFiConfig> = {};
+    if (Math.abs(energy - config.energy) >= 0.01) patch.energy = energy;
+    if (Math.abs(drumsLevel - config.drumsLevel) >= 0.01) patch.drumsLevel = drumsLevel;
+    if (Math.abs(vocals - config.vocals) >= 0.01) patch.vocals = vocals;
+    if (p > 0.5 && config.timeOfDay !== 'midnight') patch.timeOfDay = 'midnight';
+    if (Object.keys(patch).length > 0) this.store.updateConfig(patch, false);
+
+    // Refresh remaining minutes text in UI
+    const desc = document.getElementById('quiet-desc');
+    if (desc) {
+      const leftSec = Math.max(0, (quietHours.endsAt - now) / 1000);
+      desc.textContent = p >= 1 ? 'Midnight hush reached.' : `Fading into quiet hush · ${formatClock(leftSec)} left`;
+    }
+    if (p >= 1) {
+      this.store.updateQuietHours({ active: false, startedAt: null, endsAt: null });
+      this.showToast('Quiet hours complete — resting in midnight hush', 5000);
+    }
+  }
+
   private async copyShareUrl(): Promise<void> {
     const cfg = this.store.get().config;
     const url = `${window.location.origin}${window.location.pathname}${encodeConfigToHash(cfg)}`;
@@ -823,7 +962,6 @@ export class DipLoFiUI {
       await navigator.clipboard.writeText(url);
       this.showToast(`Link copied — ${cfg.seed}`);
     } catch {
-      // Clipboard API is blocked on some managed browsers; the link is already in the address bar.
       this.showToast('Copy the address bar — the link there is this exact mix', 4200);
     }
   }
@@ -842,12 +980,13 @@ export class DipLoFiUI {
    * ----------------------------------------------------------------------- */
 
   private sync(state: AppState): void {
-    const { config, timer } = state;
+    const { config, timer, quietHours } = state;
     const meta = GENRES[config.genre];
     const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
     document.body.classList.toggle('crt-enabled', config.crt);
     document.body.classList.toggle('zen-mode', state.zenMode && state.hasEntered);
+    document.body.classList.toggle('drawer-is-open', state.drawerOpen);
 
     $('landing-overlay').classList.toggle('is-hidden', state.hasEntered);
     $('landing-overlay').toggleAttribute('inert', state.hasEntered);
@@ -864,7 +1003,6 @@ export class DipLoFiUI {
     $('hud-bpm-readout').textContent = `${Math.round(config.bpm)} BPM`;
     $('hud-seed-label').textContent = config.seed;
 
-    // Whisper line cross-fades when it changes.
     if (state.dispatchLine !== this.lastWhisper) {
       this.lastWhisper = state.dispatchLine;
       const w = $('dispatch-whisper');
@@ -874,10 +1012,13 @@ export class DipLoFiUI {
       w.classList.add('is-fresh');
     }
 
-    // Sprint pill + tab title
     const idle = !timer.running && timer.mode === 'focus' && timer.remainingSeconds === timer.focusMinutes * 60;
-    $('btn-timer-pill').classList.toggle('is-accent', timer.running);
-    $('hud-timer-label').textContent = idle ? 'Sprint' : `${timer.mode === 'break' ? 'Break ' : ''}${formatClock(timer.remainingSeconds)}`;
+    $('btn-timer-pill').classList.toggle('is-accent', timer.running || quietHours.active);
+    $('hud-timer-label').textContent = idle
+      ? quietHours.active
+        ? 'Quiet'
+        : 'Sprint'
+      : `${timer.mode === 'break' ? 'Break ' : ''}${formatClock(timer.remainingSeconds)}`;
     const title = timer.running
       ? `${formatClock(timer.remainingSeconds)} · ${timer.mode === 'focus' ? 'Sprint' : 'Break'} — DipLoFi`
       : this.baseTitle;
@@ -914,9 +1055,6 @@ export class DipLoFiUI {
       this.drawerReturn = keyboardFocused();
       window.setTimeout(() => $(`tab-${state.drawerTab}`)?.focus({ preventScroll: true }), 80);
     }
-    // Closing the drawer must not strand focus inside a panel that is now inert. It goes back to
-    // whatever the keyboard user came from; for mouse and shortcut users it is simply released,
-    // so the next Space pauses the music instead of pressing a button they never focused.
     if (!state.drawerOpen && wasOpen) {
       if (drawer.contains(document.activeElement)) releaseFocus(this.drawerReturn);
       this.drawerReturn = null;
@@ -935,6 +1073,13 @@ export class DipLoFiUI {
     const seedInput = $('input-seed') as HTMLInputElement;
     if (document.activeElement !== seedInput) seedInput.value = config.seed;
 
+    // Dynamic ambience slider label & subtitle
+    const ambMeta = AMBIENCE_META[config.ambienceMode];
+    const ambLbl = $('lbl-slider-rain');
+    if (ambLbl) ambLbl.textContent = ambMeta.sliderLabel;
+    const ambSub = $('sub-slider-rain');
+    if (ambSub) ambSub.textContent = ambMeta.sub;
+
     for (const spec of ALL_SLIDERS) {
       const input = $(`slider-${spec.key}`) as HTMLInputElement;
       const pct = Math.round(config[spec.key] * 100);
@@ -952,7 +1097,17 @@ export class DipLoFiUI {
 
     ($('select-drum-pattern') as HTMLSelectElement).value = config.drumPattern;
 
-    // Pouch list (rebuilt only when it changes; names go in as text, never as markup)
+    // Lock & Mutate buttons
+    this.root.querySelectorAll<HTMLButtonElement>('[data-lock]').forEach((btn) => {
+      const key = btn.dataset.lock as LockKey;
+      const locked = config.locks[key];
+      btn.classList.toggle('is-active', locked);
+      btn.setAttribute('aria-pressed', String(locked));
+      const base = key === 'drums' ? 'Beat' : key === 'chords' ? 'Chords' : 'Melody';
+      btn.textContent = locked ? `Locked: ${base}` : base;
+    });
+
+    // Pouch list
     const pouchKey = state.pouches.map((p) => `${p.name}\u0000${p.hash}`).join('\u0001');
     if (pouchKey !== this.lastPouchKey) {
       this.lastPouchKey = pouchKey;
@@ -984,7 +1139,6 @@ export class DipLoFiUI {
       }
     }
 
-    // Backdrop
     const mark = (sel: string, attr: string, value: string) => {
       this.root.querySelectorAll<HTMLButtonElement>(sel).forEach((btn) => {
         const active = btn.dataset[attr] === value;
@@ -992,6 +1146,7 @@ export class DipLoFiUI {
         btn.setAttribute('aria-pressed', String(active));
       });
     };
+    mark('[data-ambience]', 'ambience', config.ambienceMode);
     mark('[data-world]', 'world', config.world);
     mark('[data-tod]', 'tod', config.timeOfDay);
     mark('[data-weather]', 'weather', config.weather);
@@ -1005,6 +1160,11 @@ export class DipLoFiUI {
     setSwitch('toggle-follow', state.followStation);
     setSwitch('toggle-crt', config.crt);
     setSwitch('toggle-lowpower', config.lowPower);
+    setSwitch('toggle-handover', timer.handoverNote);
+    setSwitch('toggle-quiet', quietHours.active);
+    if (!quietHours.active) {
+      $('quiet-desc').textContent = 'Gradually fade energy, drums & voices into a midnight hush';
+    }
 
     // Sprint panel
     $('timer-mode-label').textContent = timer.mode === 'focus' ? 'Cable drafting sprint' : 'Diplomatic tea break';
@@ -1013,7 +1173,6 @@ export class DipLoFiUI {
     $('sprint-count').textContent = `Sprints completed today: ${timer.completedSprints}`;
     mark('[data-cadence]', 'cadence', `${timer.focusMinutes}-${timer.breakMinutes}`);
 
-    // Shortcuts dialog: move focus in on open, hand it back on close.
     const modal = $('shortcuts-modal');
     const modalWasOpen = modal.classList.contains('is-open');
     modal.classList.toggle('is-open', state.shortcutsOpen);

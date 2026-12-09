@@ -54,15 +54,15 @@ const FORMS: Record<FormId, Array<[SectionType, number]>> = {
 
 /** What each section asks of each layer (0 = silent, 1 = everything the station has). */
 const TARGETS: Record<SectionType, Intensities> = {
-  intro: { drums: 0.15, bass: 0.0, chords: 0.6, melody: 0.3, vocals: 0.25 },
-  grooveA: { drums: 0.6, bass: 0.7, chords: 0.7, melody: 0.5, vocals: 0.4 },
-  build: { drums: 0.75, bass: 0.7, chords: 0.8, melody: 0.62, vocals: 0.55 },
+  intro: { drums: 0.12, bass: 0.0, chords: 0.52, melody: 0.28, vocals: 0.22 },
+  grooveA: { drums: 0.62, bass: 0.72, chords: 0.7, melody: 0.52, vocals: 0.42 },
+  build: { drums: 0.78, bass: 0.68, chords: 0.82, melody: 0.64, vocals: 0.58 },
   peak: { drums: 1.0, bass: 1.0, chords: 1.0, melody: 1.0, vocals: 1.0 },
-  breakdown: { drums: 0.0, bass: 0.2, chords: 0.75, melody: 0.4, vocals: 0.85 },
-  grooveB: { drums: 0.7, bass: 0.8, chords: 0.7, melody: 0.7, vocals: 0.55 },
-  build2: { drums: 0.8, bass: 0.6, chords: 0.85, melody: 0.7, vocals: 0.65 },
+  breakdown: { drums: 0.0, bass: 0.06, chords: 0.62, melody: 0.36, vocals: 0.82 },
+  grooveB: { drums: 0.72, bass: 0.82, chords: 0.72, melody: 0.72, vocals: 0.56 },
+  build2: { drums: 0.82, bass: 0.58, chords: 0.86, melody: 0.72, vocals: 0.68 },
   peak2: { drums: 1.0, bass: 1.0, chords: 1.0, melody: 1.0, vocals: 1.0 },
-  outro: { drums: 0.3, bass: 0.45, chords: 0.6, melody: 0.3, vocals: 0.25 },
+  outro: { drums: 0.18, bass: 0.28, chords: 0.52, melody: 0.25, vocals: 0.22 },
 };
 
 /** The "no journey" mix: where every layer sits when the listener wants a steady loop. */
@@ -70,7 +70,7 @@ const STEADY: Intensities = { drums: 0.62, bass: 0.72, chords: 0.72, melody: 0.5
 
 /** Overall section energy, used for visuals and transition decisions. */
 export const SECTION_ENERGY: Record<SectionType, number> = {
-  intro: 0.22, grooveA: 0.55, build: 0.72, peak: 1.0, breakdown: 0.3, grooveB: 0.65, build2: 0.78, peak2: 1.0, outro: 0.3,
+  intro: 0.2, grooveA: 0.56, build: 0.74, peak: 1.0, breakdown: 0.22, grooveB: 0.68, build2: 0.8, peak2: 1.0, outro: 0.24,
 };
 
 /**
@@ -80,9 +80,9 @@ export const SECTION_ENERGY: Record<SectionType, number> = {
  * @param progress 0..1 position inside the section (builds ramp up across it)
  */
 export function layerIntensities(type: SectionType, journey: number, energy: number, progress: number): Intensities {
-  const contrast = Math.min(1, 0.12 + journey * 1.1);
+  const contrast = Math.min(1, 0.14 + journey * 1.15);
   const energyScale = 0.5 + energy * 0.62;
-  const ramp = type === 'build' || type === 'build2' ? 0.85 + progress * 0.3 : type === 'outro' ? 1.1 - progress * 0.4 : 1;
+  const ramp = type === 'build' || type === 'build2' ? 0.84 + progress * 0.32 : type === 'outro' ? 1.08 - progress * 0.5 : 1;
   const out = {} as Intensities;
   for (const k of Object.keys(STEADY) as LayerName[]) {
     const v = STEADY[k] + (TARGETS[type][k] * ramp - STEADY[k]) * contrast;
@@ -92,7 +92,7 @@ export function layerIntensities(type: SectionType, journey: number, energy: num
 }
 
 export function sectionEnergy(type: SectionType, journey: number, energy: number): number {
-  const contrast = Math.min(1, 0.12 + journey * 1.1);
+  const contrast = Math.min(1, 0.14 + journey * 1.15);
   return Math.max(0, Math.min(1, (0.6 + (SECTION_ENERGY[type] - 0.6) * contrast) * (0.5 + energy * 0.62)));
 }
 
@@ -189,7 +189,6 @@ export function buildMotif(
 
   const layout: Array<[Cell | null, number]> = [];
   if (prog.barsPerChord === 1) {
-    // statement, repeat, contrast, return (classic AABA at bar level)
     for (let bar = 0; bar < phraseBars; bar++) {
       const pos = bar % 4;
       layout.push(pos === 2 ? [b, anchorB] : [a, anchorA]);
@@ -208,7 +207,6 @@ export function buildMotif(
     if (!cell) return [];
     const chord = prog.chords[Math.floor(bar / prog.barsPerChord) % prog.chords.length];
     const notes = realise(cell, chord, ladder, anchor, profile);
-    // The last bar of the phrase resolves: end on a long chord tone.
     if (bar === phraseBars - 1 && notes.length > 1) {
       const last = notes[notes.length - 1];
       last.dur = Math.max(last.dur, Math.min(6, 16 - last.step));
@@ -228,6 +226,12 @@ export interface ChapterSpec {
   vocal: MelodyProfile;
 }
 
+export interface ChapterSeeds {
+  chords: string;
+  drums: string;
+  melody: string;
+}
+
 export interface Chapter {
   index: number;
   key: number;
@@ -240,11 +244,12 @@ export interface Chapter {
   motifB: Motif;
   vocalA: Motif;
   vocalB: Motif;
-  /** Per-chapter random stream for palette choices made by the station style. */
+  /** Per-chapter random streams split by musical role so Lock & Mutate stays faithful. */
   rng: SeededRng;
+  drumsRng: SeededRng;
+  melodyRng: SeededRng;
 }
 
-/** Key of chapter `index`: chapter 0 is picked by the seed, later ones may modulate to a related key. */
 function chapterKey(seed: string, genre: GenreId, index: number, journey: number): number {
   const h = harmonyFor(genre);
   let key = new SeededRng(`${seed}:${genre}:key`).pick(h.keys);
@@ -256,17 +261,19 @@ function chapterKey(seed: string, genre: GenreId, index: number, journey: number
 }
 
 export function buildChapter(
-  seed: string, genre: GenreId, index: number, spec: ChapterSpec, bpm: number, journey: number
+  seeds: ChapterSeeds, genre: GenreId, index: number, spec: ChapterSpec, bpm: number, journey: number
 ): Chapter {
-  const rng = new SeededRng(`${seed}:${genre}:chapter:${index}`);
+  const chordRng = new SeededRng(`${seeds.chords}:${genre}:chapter:${index}`);
+  const melodyRng = new SeededRng(`${seeds.melody}:${genre}:melody:${index}`);
+  const drumsRng = new SeededRng(`${seeds.drums}:${genre}:drums:${index}`);
   const h = harmonyFor(genre);
-  const key = chapterKey(seed, genre, index, journey);
-  const progA = buildProgression(genre, key, 'A', rng);
-  const progB = buildProgression(genre, key, 'B', rng);
+  const key = chapterKey(seeds.chords, genre, index, journey);
+  const progA = buildProgression(genre, key, 'A', chordRng);
+  const progB = buildProgression(genre, key, 'B', chordRng);
   const phraseBars = progA.chords.length * progA.barsPerChord;
   const barSec = (60 / bpm) * 4;
   const phraseSec = phraseBars * barSec;
-  const lengthScale = 1.55 - journey * 1.0; // Journey high → sections turn over faster
+  const lengthScale = 1.55 - journey * 1.0;
 
   const sections: Section[] = [];
   let bar = 0;
@@ -287,11 +294,13 @@ export function buildChapter(
     phraseBars,
     sections,
     totalBars: bar,
-    motifA: buildMotif(rng, progA, spec.lead, melodyScale),
-    motifB: buildMotif(rng, progB, spec.lead, melodyScale),
-    vocalA: buildMotif(rng, progA, spec.vocal, melodyScale),
-    vocalB: buildMotif(rng, progB, spec.vocal, melodyScale),
-    rng,
+    motifA: buildMotif(melodyRng, progA, spec.lead, melodyScale),
+    motifB: buildMotif(melodyRng, progB, spec.lead, melodyScale),
+    vocalA: buildMotif(melodyRng, progA, spec.vocal, melodyScale),
+    vocalB: buildMotif(melodyRng, progB, spec.vocal, melodyScale),
+    rng: chordRng,
+    drumsRng,
+    melodyRng,
   };
 }
 

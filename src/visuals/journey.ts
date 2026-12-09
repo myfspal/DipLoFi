@@ -120,6 +120,7 @@ export class Journey {
   private cloudZ = 0;
   private train = 0;
   private zoom = 0;
+  private cityZ = 0;
   private grid = 0;
   private morph = 0;
 
@@ -140,6 +141,7 @@ export class Journey {
       this.train += push * 0.42;
       this.morph += push * 0.0016;
     } else if (world === 8) this.zoom += push * 0.022;
+    else if (world === 9) this.cityZ += push * 0.58;
     else if (world === 3) this.grid = (this.grid + dt * motion * 1.85) % 1;
   }
 
@@ -150,6 +152,7 @@ export class Journey {
     this.train += seconds * 0.42;
     this.morph += seconds * 0.0016;
     this.zoom += seconds * 0.022;
+    this.cityZ += seconds * 0.58;
     this.grid = (this.grid + seconds * 1.85) % 1;
   }
 
@@ -239,6 +242,23 @@ export class Journey {
       frac: [zf, rot, 0, 0],
       // hue bias, nebula density, dust amount, galaxy presence
       pA: [this.seedF[0], 0.55 + this.seedF[1] * 0.6, 0.3 + this.seedF[3] * 0.6, this.seedF[2]],
+    };
+  }
+
+  // -- Rain Corridor 2049 (Blade Runner Megacity) --------------------------
+  bladeRunner(pointerX: number, pointerY: number, sunAlt: number) {
+    const [zc, zf] = split(this.cityZ + this.off[0]);
+    const swayX = Math.sin(this.cityZ * 0.14 + this.seedF[1] * 6.28) * 0.46;
+    const altY = 4.6 + Math.sin(this.cityZ * 0.09 + this.seedF[2] * 6.28) * 0.68;
+    const az = (this.seedF[3] - 0.5) * 0.9;
+    return {
+      cell: [this.off[1] & 0xffff, zc, 0, 0],
+      frac: [0, zf, 0, 0],
+      ro: [swayX, altY, 0],
+      fw: [-swayX * 0.18 + pointerX * 0.16, 0.06 + pointerY * 0.08, 1.0],
+      sun: [Math.sin(az) * Math.cos(sunAlt), Math.sin(sunAlt), Math.cos(az) * Math.cos(sunAlt)],
+      // neon hue bias, fog density, spinner traffic density, sign brightness
+      pA: [this.seedF[0], 0.85 + this.seedF[1] * 0.4, 0.68 + this.seedF[2] * 0.24, 0.95 + this.seedF[3] * 0.25],
     };
   }
 }

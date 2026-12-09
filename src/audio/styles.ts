@@ -14,7 +14,7 @@ import type { BassStyle, HatType, KickKit, PadType, PercType, SnareKit, Vowel } 
 export type Tone =
   | 'rhodes' | 'piano' | 'nylon' | 'koto' | 'harp'
   | 'marimba' | 'vibes' | 'kalimba' | 'bell' | 'steelpan' | 'glass'
-  | 'pluck' | 'soft' | 'saw' | 'sine' | 'whistle' | 'flute' | 'shaku';
+  | 'pluck' | 'soft' | 'saw' | 'sine' | 'whistle' | 'flute' | 'shaku' | 'spaceBrass';
 
 /** A 16-step lane, or two alternating bars. X=accent x=normal o=soft -=ghost r=roll .=rest */
 export type Lane = string | [string, string];
@@ -114,7 +114,7 @@ export interface DrumKitSpec {
 }
 
 export interface ChordLayer {
-  mode: 'roll' | 'pad' | 'gated' | 'stabs' | 'arp' | 'comp' | 'broken' | 'dubstab';
+  mode: 'roll' | 'pad' | 'gated' | 'stabs' | 'arp' | 'comp' | 'broken' | 'dubstab' | 'vigil';
   /** Chord-intensity window in which this layer plays. */
   min: number;
   max?: number;
@@ -193,8 +193,9 @@ export const STYLES: Record<GenreId, StyleSpec> = {
     routing: route([0.08, 0, 0], [0, 0, 0.6], [0.3, 0.12, 0.6], [0.32, 0.3, 0.2], [0.45, 0.35, 0.25]),
     bass: { tones: ['pluck', 'moog'], lo: 'R.....r...r.....', hi: ['R..r..r...r..r..', 'R..r..r...r..o..'], legato: 0.7 },
     chords: [
-      { mode: 'pad', min: 0.25, pad: 'glass', attack: 0.2, gain: 0.5 },
-      { mode: 'stabs', min: 0.4, tones: ['marimba', 'steelpan', 'kalimba'], pattern: ['x..x..x...x..x..', 'x..x..x..x..x.x.'], dur: 2 },
+      { mode: 'pad', min: 0.15, pad: 'glass', attack: 0.25, gain: 0.45 },
+      { mode: 'stabs', min: 0.52, tones: ['marimba', 'steelpan', 'kalimba'], pattern: ['x..x..x...x..x..', 'x..x..x..x..x.x.'], dur: 2, gain: 1.08 },
+      { mode: 'pad', min: 0.86, pad: 'juno', attack: 0.2, bright: 0.65, gain: 0.42 },
     ],
     lead: {
       tones: ['flute', 'steelpan', 'pluck'],
@@ -269,22 +270,27 @@ export const STYLES: Record<GenreId, StyleSpec> = {
   },
 
   ambient: {
+    // Haunting, futuristic "slowed-down Mass Effect menu" space ambient:
+    // slow filter-swept analog pulse arpeggio (Vigil / Uncharted Worlds),
+    // slow-blooming CS-80 cosmic brass swells, deep sub drone, distant choir & glass shimmer.
     grid: 'pulse',
-    kit: { kick: 'soft', snare: 'brush', hat: 'tick', open: 'ride', p: 'wood', q: 'wood', clapTail: 0.5 },
-    swing: 0, humanize: 0.02, lateSnare: 0, form: 'drift', fill: 'none', riser: false, duck: 0, delayFeel: 'quarter',
-    routing: route([0.3, 0.1, 0], [0.05, 0, 0], [0.6, 0.15, 0], [0.65, 0.45, 0], [0.7, 0.35, 0]),
-    bass: { tones: ['sub'], lo: 'R...............', hi: 'R...............', legato: 1, sustain: true },
+    kit: { kick: 'deep', snare: 'brush', hat: 'tick', open: 'ride', p: 'wood', q: 'taiko', clapTail: 0.65 },
+    swing: 0, humanize: 0.015, lateSnare: 0, form: 'drift', fill: 'none', riser: true, duck: 0.18, delayFeel: 'dotted',
+    routing: route([0.38, 0.15, 0], [0.08, 0, 0], [0.64, 0.36, 0.12], [0.68, 0.52, 0.08], [0.74, 0.42, 0.1]),
+    bass: { tones: ['sub', 'reese'], lo: 'R...............', hi: ['R...............', 'R.......f.......'], legato: 1, glide: true, sustain: true },
     chords: [
-      { mode: 'pad', min: 0, pad: 'glass', attack: 2.4, bright: 0.4, gain: 0.85 },
-      { mode: 'pad', min: 0.6, pad: 'dark', attack: 3, octave: -12, gain: 0.5 },
+      { mode: 'pad', min: 0, pad: 'spaceBrass', attack: 2.8, bright: 0.48, gain: 0.78 },
+      { mode: 'vigil', min: 0.34, pattern: ['x.x.x.x.x.x.x.x.', 'x.x.x.x.x.x.x...'], order: 'updown', octave: 0, dur: 2.2, gain: 0.72 },
+      { mode: 'pad', min: 0.62, pad: 'dark', attack: 3.2, octave: -12, bright: 0.35, gain: 0.52 },
+      { mode: 'pad', min: 0.85, pad: 'glass', attack: 2.4, octave: 12, bright: 0.55, gain: 0.32 },
     ],
     lead: {
-      tones: ['bell', 'glass', 'harp'],
-      profile: { lo: 72, hi: 91, slots: [0, 6, 12, 4, 10], count: [1, 2], durs: [6, 8], chordOnly: true, space: 0.7 },
+      tones: ['spaceBrass', 'glass', 'sine', 'bell'], peakOctave: true,
+      profile: { lo: 67, hi: 86, slots: [0, 4, 8, 12, 6, 10], weights: [4, 2, 3, 2, 1, 1], count: [1, 3], durs: [6, 8, 10], space: 0.65, leap: 0.25 },
     },
     vocal: {
-      profile: { lo: 62, hi: 77, slots: [0, 8], count: [1, 1], durs: [10], chordOnly: true },
-      stutter: 0, oohs: 0.2, vowels: [['oo', 'ah'], ['ah', 'oo']], chopGain: 0.6,
+      profile: { lo: 60, hi: 74, slots: [0, 8], count: [1, 1], durs: [10], chordOnly: true, space: 0.55 },
+      stutter: 0, oohs: 0.35, vowels: [['oo', 'oh'], ['oh', 'oo'], ['ah', 'oo']], chopGain: 0.65, choirGain: 0.9,
     },
     extra: 'shimmer', drone: true,
   },
@@ -296,11 +302,12 @@ export const STYLES: Record<GenreId, StyleSpec> = {
     routing: route([0.1, 0, 0], [0.05, 0, 0], [0.34, 0.03, 0], [0.38, 0.06, 0], [0.6, 0.2, 0]),
     bass: { tones: ['sub'], lo: '................', hi: 'R...............', legato: 1, sustain: true },
     chords: [
-      { mode: 'broken', min: 0, tones: ['piano'], pattern: ['0.2.1.2.0.2.1.2.', '0.1.2.1.3.1.2.1.'], octave: -12, gain: 0.72 },
-      { mode: 'pad', min: 0.8, pad: 'strings', attack: 1.6, bright: 0.3, gain: 0.28 },
+      { mode: 'broken', min: 0, tones: ['piano'], pattern: ['0.2.1.2.0.2.1.2.', '0.1.2.1.3.1.2.1.'], octave: -12, gain: 0.68 },
+      { mode: 'pad', min: 0.68, pad: 'strings', attack: 1.8, bright: 0.34, gain: 0.42 },
+      { mode: 'roll', min: 0.84, tones: ['piano'], pattern: ['X...............', 'X.......o.......'], gain: 0.55 },
     ],
     lead: {
-      tones: ['piano'],
+      tones: ['piano'], peakOctave: true,
       profile: { lo: 67, hi: 86, slots: [0, 2, 4, 6, 8, 10, 12, 14, 3, 11], weights: [4, 2, 3, 2, 4, 2, 3, 2, 1, 1], count: [3, 6], durs: [2, 3, 4, 6], leap: 0.2 },
     },
     vocal: {
@@ -357,10 +364,11 @@ export const STYLES: Record<GenreId, StyleSpec> = {
     bass: { tones: ['reese'], lo: 'R...............', hi: ['R.....r...R.....', 'R.....r...R..f..'], legato: 0.95, sustain: true },
     chords: [
       { mode: 'roll', min: 0, tones: ['rhodes', 'piano'], pattern: ['X.........o.....', '......o.........'] },
-      { mode: 'pad', min: 0.4, pad: 'juno', attack: 0.6, gain: 0.5 },
+      { mode: 'pad', min: 0.58, pad: 'juno', attack: 0.6, gain: 0.55 },
+      { mode: 'pad', min: 0.86, pad: 'strings', attack: 0.4, octave: 12, bright: 0.6, gain: 0.35 },
     ],
     lead: {
-      tones: ['piano', 'sine', 'vibes'],
+      tones: ['piano', 'sine', 'vibes'], peakOctave: true,
       profile: { lo: 69, hi: 86, slots: [0, 3, 6, 8, 11, 14, 4, 12], count: [2, 4], durs: [3, 4, 6], space: 0.5 },
     },
     vocal: {
@@ -397,7 +405,8 @@ export const STYLES: Record<GenreId, StyleSpec> = {
     bass: { tones: ['sub'], lo: '................', hi: 'R...............', legato: 1, sustain: true },
     chords: [
       { mode: 'roll', min: 0, tones: ['koto', 'harp'], pattern: ['X...............', 'X.......o.......'] },
-      { mode: 'pad', min: 0.45, pad: 'glass', attack: 3, bright: 0.35, gain: 0.4 },
+      { mode: 'pad', min: 0.64, pad: 'glass', attack: 3, bright: 0.38, gain: 0.48 },
+      { mode: 'pad', min: 0.86, pad: 'spaceBrass', attack: 3.2, octave: -12, bright: 0.3, gain: 0.32 },
     ],
     lead: {
       tones: ['shaku', 'koto'],

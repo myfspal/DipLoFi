@@ -147,35 +147,35 @@ vec3 renderRange(vec2 uv) {
     vec3 p = ro + rd * tw;
     vec2 wq = p.xz + u_frac.xy;
     float foot = tw * 1.3 / (focal * u_resolution.y);
-    float rip = 1.0 - smoothstep(0.05, 0.4, foot * 9.0);
-    vec2 w1 = noised(wq * 9.0 + vec2(u_time * 0.35, u_time * 0.22), u_cell.xy * 9 + 3).yz;
-    vec2 w2 = noised(wq * 23.0 - vec2(u_time * 0.5, u_time * 0.31), u_cell.xy * 23 + 11).yz;
-    vec3 wn = normalize(vec3((w1 * 0.035 + w2 * 0.018) * rip, 1.0).xzy);
+    float rip = 1.0 - smoothstep(0.015, 0.16, foot * 9.0);
+    vec2 w1 = noised(wq * 6.5 + vec2(u_time * 0.28, u_time * 0.18), u_cell.xy * 7 + 3).yz;
+    vec2 w2 = noised(wq * 15.0 - vec2(u_time * 0.4, u_time * 0.25), u_cell.xy * 15 + 11).yz;
+    vec3 wn = normalize(vec3((w1 * 0.026 + w2 * 0.012) * rip, 1.0).xzy);
     vec3 rr = reflect(rd, wn);
     rr.y = abs(rr.y);
     vec3 refl = skyDome(rr, true, u_pC.x);
     refl = mix(refl, u_skyMid * 1.2 + u_horizon * 0.4, cirrus(rr) * 0.35);
 
-    // mirrored ridgelines: a short, coarse march along the reflected ray
+    // mirrored ridgelines: smooth analytical transition into fogged silhouette
     float rtm = 0.08;
     float rhit = 0.0;
     for (int i = 0; i < 18; i++) {
       vec3 q = p + rr * rtm;
       if (q.y > maxH) break;
       float d = q.y - hM(q.xz);
-      if (d < 0.004 * (tw + rtm)) { rhit = 1.0; break; }
-      rtm += d * 0.6 + 0.03;
+      if (d < 0.008 * (tw + rtm)) { rhit = smoothstep(0.012 * (tw + rtm), -0.002, d); break; }
+      rtm += d * 0.55 + 0.025;
       if (rtm > 9.0) break;
     }
     vec3 sil = mix(u_c0, u_c1, 0.4) * (u_skyMid * 0.9 + u_horizon * 0.25) * (0.35 + u_sky.z * 0.5);
-    refl = mix(refl, rangeFog(sil, rr, tw + rtm, 0.3), rhit * 0.86);
+    refl = mix(refl, rangeFog(sil, rr, tw + rtm, 0.3), rhit * 0.84);
 
     float depthW = clamp((wl - hM(p.xz)) * 7.0, 0.0, 1.0);
     vec3 body = mix(vec3(0.05, 0.2, 0.2) * (0.3 + u_sky.z), u_skyTop * 0.4, depthW) * (0.5 + u_sky.z * 0.5);
     float fres = 0.22 + 0.78 * pow(1.0 - max(dot(-rd, wn), 0.0), 4.0);
     col = mix(body, refl, fres);
     float sunPow = mix(1.0, 0.5, u_sky.w) * smoothstep(-0.05, 0.03, u_sun.y);
-    col += u_sunCol * pow(max(dot(rr, u_sun), 0.0), 220.0) * 2.2 * sunPow * (0.8 + u_bass * 0.3);
+    col += u_sunCol * pow(max(dot(rr, u_sun), 0.0), 160.0) * 1.8 * sunPow * (0.8 + u_bass * 0.3);
     // shoreline foam
     col += (u_horizon * 0.4 + 0.25) * (1.0 - smoothstep(0.0, 0.07, depthW)) * 0.22 * u_sky.z;
     col = rangeFog(col, rd, tw, wl);

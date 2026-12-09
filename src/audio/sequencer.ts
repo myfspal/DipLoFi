@@ -36,8 +36,10 @@ import {
   playRhodes,
   playRiser,
   playSnare,
+  playSpaceBrassLead,
   playStab,
   playSynthPluck,
+  playVigilArp,
   playVocalChop,
   SampleBank,
   withVoiceGain,
@@ -61,15 +63,10 @@ const PATTERN_TO_GRID: Record<Exclude<DrumPatternId, 'auto'>, GridId> = {
 
 const VELOCITY: Record<string, number> = { X: 1, x: 0.78, o: 0.55, '-': 0.3, r: 0.62 };
 
-/**
- * Per-tone loudness trims (gain, not velocity) so every lead/keys palette lands at
- * a similar level. Derived from an offline render of the same phrase per tone:
- * sustained tones are matched on RMS, plucked ones are capped by their peak.
- */
 export const TONE_TRIM: Record<Tone, number> = {
   rhodes: 1.07, piano: 0.74, nylon: 1.68, koto: 1.43, harp: 1.45,
   marimba: 1.95, vibes: 1.3, kalimba: 1.88, bell: 1.55, steelpan: 2.07, glass: 1.74,
-  pluck: 2.11, soft: 0.91, saw: 1.5, sine: 0.76, whistle: 0.68, flute: 0.6, shaku: 0.6,
+  pluck: 2.11, soft: 0.91, saw: 1.5, sine: 0.76, whistle: 0.68, flute: 0.6, shaku: 0.6, spaceBrass: 0.95,
 };
 
 const CHORD_OPEN: Record<SectionType, number> = {
@@ -112,17 +109,22 @@ function laneAt(lane: Lane | undefined, bar: number, step: number): string {
   return s[step] ?? '.';
 }
 
-/**
- * Turns a station style + chapter into scheduled Web Audio voices, one 16th
- * note at a time. It has no clock of its own: the live engine calls
- * `scheduleNext()` from its lookahead timer, and the offline audit calls it in
- * a tight loop against an OfflineAudioContext.
- */
+function seedsChanged(a: DipLoFiConfig, b: DipLoFiConfig): boolean {
+  return (
+    a.seed !== b.seed ||
+    a.genre !== b.genre ||
+    a.layerSeeds?.chords !== b.layerSeeds?.chords ||
+    a.layerSeeds?.drums !== b.layerSeeds?.drums ||
+    a.layerSeeds?.melody !== b.layerSeeds?.melody
+  );
+}
+
 export class Sequencer {
   nextTime = 0;
-  /** Smoothed arrangement energy 0..1 for visuals. */
   energyNow = 0.5;
   sectionNow: SectionType = 'intro';
+  /** Wall-clock ms when an active Focus Sprint ends (Handover Note gentle cadence). */
+  sprintEndsAt: number | null = null;
 
   private cfg: DipLoFiConfig;
   private style: StyleSpec;
@@ -154,18 +156,22 @@ export class Sequencer {
     this.restart();
   }
 
-  /** New station or cable code: fade out everything that is ringing and start a fresh journey. */
+  /** New station, cable code, or BPM update. */
   setConfig(next: DipLoFiConfig): void {
-    const structural = next.seed !== this.cfg.seed || next.genre !== this.cfg.genre;
+    const prev = this.cfg;
+    const structural = seedsChanged(prev, next);
+    const bpmChanged = next.bpm !== prev.bpm;
     this.cfg = { ...next };
     if (structural) {
       this.style = STYLES[next.genre];
       this.mix = this.bus.newEpoch(0.45);
       this.restart();
+    } else if (bpmChanged) {
+      // Keep dotted-eighth / quarter echoes tightly locked when the listener drags Tempo.
+      this.bus.setDelayTimeForBpm(next.bpm, this.style.delayFeel);
     }
   }
 
-  /** A mixer slider was raised: make that layer audible right away instead of at the next section. */
   touch(layer: LayerName): void {
     this.boostUntil[layer] = this.absBar + 3;
     if (layer === 'vocals' || layer === 'melody') this.audition.add(layer);
@@ -183,19 +189,23 @@ export class Sequencer {
   }
 
   private loadChapter(): void {
-    const spec = { form: this.style.form, lead: this.style.lead.profile, vocal: this.style.vocal.profile };
-    this.chapter = buildChapter(this.cfg.seed, this.cfg.genre, this.chapterIndex, spec, this.cfg.bpm, this.cfg.journey);
-    const r = this.chapter.rng;
-    this.palette = {
-      lead: r.pick(this.style.lead.tones),
-      bass: r.pick(this.style.bass.tones),
-      chordTones: this.style.chords.map((l) => (l.tones ? r.pick(l.tones) : 'rhodes')),
-      variant: r.int(0, 1),
+    const ls = this.cfg.layerSeeds ?? {};
+    const seeds = {
+      chords: ls.chords ?? this.cfg.seed,
+      drums: ls.drums ?? this.cfg.seed,
+      melody: ls.melody ?? this.cfg.seed,
     };
-    this.rng = new SeededRng(`${this.cfg.seed}:${this.cfg.genre}:live:${this.chapterIndex}`);
+    const spec = { form: this.style.form, lead: this.style.lead.profile, vocal: this.style.vocal.profile };
+    this.chapter = buildChapter(seeds, this.cfg.genre, this.chapterIndex, spec, this.cfg.bpm, this.cfg.journey);
+    this.palette = {
+      lead: this.chapter.melodyRng.pick(this.style.lead.tones),
+      bass: this.chapter.rng.pick(this.style.bass.tones),
+      chordTones: this.style.chords.map((l) => (l.tones ? this.chapter.rng.pick(l.tones) : 'rhodes')),
+      variant: this.chapter.drumsRng.int(0, 1),
+    };
+    this.rng = new SeededRng(`${seeds.melody}:${this.cfg.genre}:live:${this.chapterIndex}`);
   }
 
-  /** Schedules one 16th note at `nextTime` and advances. */
   scheduleNext(): void {
     const six = 60 / this.cfg.bpm / 4;
     if (this.step === 0) this.beginBar(this.nextTime, six);
@@ -237,6 +247,17 @@ export class Sequencer {
     const contrast = Math.min(1, 0.12 + cfg.journey * 1.1);
 
     const I = layerIntensities(section.type, cfg.journey, cfg.energy, progress);
+    // Handover Note: in the final ~28 seconds of a Focus Sprint, ease gently into a resolving outro cadence.
+    if (this.sprintEndsAt !== null) {
+      const secLeft = (this.sprintEndsAt - Date.now()) / 1000;
+      if (secLeft > 0 && secLeft <= 28) {
+        const ease = secLeft / 28; // 1 → 0 as 00:00 approaches
+        I.drums *= ease * ease;
+        I.bass *= 0.25 + 0.75 * ease;
+        I.melody *= 0.35 + 0.65 * ease;
+        I.vocals *= 0.4 + 0.6 * ease;
+      }
+    }
     // The sliders set level; they also nudge density so "more" really is more.
     I.vocals = Math.min(1, I.vocals * (0.55 + cfg.vocals * 0.9));
     I.melody = Math.min(1, I.melody * (0.6 + cfg.melody * 0.8));
@@ -332,9 +353,14 @@ export class Sequencer {
     const { cfg, style, ctx, mix, buffers } = this;
     const b = this.barState;
     if (b.tier === 0) return;
-    // A beatless station still answers its Drums slider: with the pattern on Auto it
-    // gets a brushed boom-bap instead of silence.
-    const auto: GridId = style.grid === 'none' && cfg.drumsLevel > 0.05 ? 'boombap' : style.grid;
+    // Beatless & sparse-pulse stations still answer the Drums slider cleanly:
+    // Felt Piano gets brushed boom-bap; Space Ambient steps up to a deep halftime pulse above 45%.
+    const auto: GridId =
+      style.grid === 'none' && cfg.drumsLevel > 0.05
+        ? 'boombap'
+        : style.grid === 'pulse' && cfg.drumsLevel > 0.45
+          ? 'halftime'
+          : style.grid;
     const gridId = cfg.drumPattern === 'auto' ? auto : PATTERN_TO_GRID[cfg.drumPattern];
     const grid = DRUM_GRIDS[gridId][b.tier - 1];
     const step = this.step;
@@ -343,7 +369,6 @@ export class Sequencer {
     const wet = mix.wet.drums;
     const dyn = (0.82 + b.I.drums * 0.18) * (0.92 + Math.random() * 0.16);
     const jitter = Math.random() * style.humanize * 0.4;
-    // In a fill bar the last beat is cleared for the fill itself.
     const cleared = b.fillBar && step >= 12;
 
     const lane = (key: LaneKey): number => {
@@ -386,7 +411,6 @@ export class Sequencer {
       if (inst === 'taiko') playPerc(ctx, out, time + jitter, v * dyn, 'taiko', 0);
     }
 
-    // ---- Fill into the next section ----------------------------------------
     if (b.fillBar && step >= 8) {
       if (style.fill === 'snare') {
         const hits: Record<number, number> = { 8: 0.4, 10: 0.5, 12: 0.6, 13: 0.68, 14: 0.8, 15: 0.92 };
@@ -402,7 +426,6 @@ export class Sequencer {
     const { cfg, style, ctx, mix } = this;
     const b = this.barState;
     if (b.I.bass < 0.12) return;
-    // Classic pre-drop gap: the bass steps out for the last beat of a build.
     if (b.lastBarOfBuild && this.step >= 12) return;
     const lane = b.I.bass < 0.62 ? style.bass.lo : style.bass.hi;
     const str = typeof lane === 'string' ? lane : lane[(this.absBar + this.palette.variant) % 2];
@@ -451,7 +474,7 @@ export class Sequencer {
           if (step === 0 && b.isChordStart) {
             playPad(ctx, out, this.bank, voicing.map((n) => n + oct), time, chordSec * 0.98, gain, {
               type: layer.pad, attack: layer.attack, brightness: (layer.bright ?? 0.5) * (0.6 + bright * 0.6),
-              release: style.form === 'drift' ? 2.4 : 0.7,
+              release: style.form === 'drift' ? 2.6 : 0.7,
             });
           }
           break;
@@ -465,6 +488,21 @@ export class Sequencer {
             });
           }
           break;
+        case 'vigil': {
+          // Slowed-down Mass Effect ("Vigil" / "Uncharted Worlds") breathing analog pulse arpeggio.
+          // Evolves slowly across bars & chapters with breathing pauses so 4-hour sessions stay fresh.
+          if (ch === '.') break;
+          if (b.section.type === 'breakdown' && b.barInSection % 2 === 1) break;
+          const breath = 0.5 + 0.5 * Math.sin(this.absBar * 0.37 + step * 0.19);
+          const seq = voicing.length > 2 ? [...voicing, ...voicing.slice(1, -1).reverse()] : voicing;
+          const shift = this.chapterIndex % 3 === 2 && this.arpPos % (seq.length * 2) >= seq.length ? 12 : 0;
+          const n = seq[this.arpPos % seq.length] + oct + shift;
+          this.arpPos++;
+          const vel = (VELOCITY[ch] ?? 0.75) * gain * (0.65 + 0.35 * breath);
+          const pan = Math.sin(this.arpPos * 0.65) * 0.42;
+          playVigilArp(ctx, out, n, time, (layer.dur ?? 2.0) * six, vel, 0.25 + bright * 0.55 + breath * 0.25, pan);
+          break;
+        }
         case 'roll': {
           if (ch === '.') break;
           const full = ch === 'X';
@@ -497,7 +535,6 @@ export class Sequencer {
         }
         case 'dubstab': {
           if (ch === '.') break;
-          // The stab's filter wanders slowly over minutes — the whole point of dub techno.
           const drift = 0.3 + 0.35 * (0.5 + 0.5 * Math.sin(this.absBar * 0.19)) + this.energyNow * 0.2;
           playStab(ctx, out, voicing, time, (VELOCITY[ch] ?? 0.7) * gain * 0.75, drift, six * 1.4);
           break;
@@ -530,7 +567,6 @@ export class Sequencer {
     const step = this.step;
     const out = mix.melody;
 
-    // Chiptune layer: square-wave arpeggios that work on every station.
     if (cfg.chiptune > 0.18 && cfg.melody > 0.02 && b.I.chords > 0.1) {
       const every = cfg.chiptune > 0.6 ? 1 : 2;
       if (step % every === 0 && this.rng.chance(0.55 + cfg.chiptune * 0.4)) {
@@ -548,14 +584,12 @@ export class Sequencer {
     let played = false;
     for (const note of notes) {
       if (note.step !== step) continue;
-      // Odd repeats of the phrase thin out the ornamental notes so the hook breathes.
       const thin = b.phraseIndex % 2 === 1 && !peak ? 0.12 : 0;
       if (note.rank > I - thin) continue;
       let midi = note.midi;
       if (peak && (style.lead.peakOctave || b.section.type === 'peak2') && midi + 12 <= 93 && b.phraseIndex % 2 === 1) midi += 12;
       const vel = note.vel * (0.75 + I * 0.25) * (style.lead.gain ?? 1);
       this.lead(out, midi, human(), note.dur * six, vel);
-      // Final peak: a quiet harmony a third/fourth below on the strong notes.
       if (b.section.type === 'peak2' && note.rank < 0.3 && cfg.melody > 0.4) {
         const below = b.chord.pcs.includes((midi - 3 + 120) % 12) ? midi - 3 : b.chord.pcs.includes((midi - 4 + 120) % 12) ? midi - 4 : midi - 5;
         this.lead(out, below, human(), note.dur * six, vel * 0.45);
@@ -574,7 +608,7 @@ export class Sequencer {
   private lead(out: AudioNode, midi: number, time: number, dur: number, vel: number): void {
     const chip = this.cfg.chiptune;
     let tone = this.palette.lead;
-    const synth = tone === 'soft' || tone === 'saw' || tone === 'sine' || tone === 'whistle' || tone === 'pluck';
+    const synth = tone === 'soft' || tone === 'saw' || tone === 'sine' || tone === 'whistle' || tone === 'pluck' || tone === 'spaceBrass';
     if (chip > 0.5 && !synth) tone = 'soft';
     this.tone(tone, out, midi, time, dur, vel, Math.sin(this.absBar * 0.7 + this.step) * 0.3);
   }
@@ -587,7 +621,6 @@ export class Sequencer {
     const step = this.step;
     const v = style.vocal;
 
-    // Sustained choir that follows the harmony.
     if (step === 0 && b.isChordStart && I >= v.oohs) {
       const top = b.chord.voicing.slice(-3).map((n) => foldInto(n, 57, 74));
       const [from, to] = this.rng.pick(v.vowels);
@@ -651,44 +684,46 @@ export class Sequencer {
   }
 }
 
-/** Plays any palette tone through the right synthesiser, with the per-tone loudness trim applied. */
 export function playTone(
   ctx: BaseAudioContext, out: AudioNode, bank: SampleBank, buffers: NoiseBuffers, tone: Tone, midi: number,
   time: number, dur: number, velocity: number, pan = 0, damp = false, vinyl = 0.2, chiptune = 0
 ): void {
   const vel = Math.min(1.3, velocity);
   withVoiceGain(TONE_TRIM[tone], () => {
-  switch (tone) {
-    case 'rhodes':
-      playRhodes(ctx, out, bank, midi, time, dur, vel, vinyl, 0.5);
-      break;
-    case 'piano':
-      playPiano(ctx, out, bank, midi, time, dur, vel, pan);
-      break;
-    case 'nylon':
-    case 'koto':
-    case 'harp':
-      playPluck(ctx, out, bank, tone, midi, time, vel, pan, damp ? dur : 0);
-      break;
-    case 'marimba':
-    case 'vibes':
-    case 'kalimba':
-    case 'bell':
-    case 'steelpan':
-    case 'glass':
-      playMallet(ctx, out, bank, tone, midi, time, vel, pan);
-      break;
-    case 'pluck':
-      playSynthPluck(ctx, out, midi, time, dur, vel, 0.55, chiptune, pan);
-      break;
-    case 'flute':
-      playFlute(ctx, out, buffers, midi, time, dur, vel, 0.35, pan);
-      break;
-    case 'shaku':
-      playFlute(ctx, out, buffers, midi, time, dur, vel, 0.85, pan, 1);
-      break;
-    default:
-      playLead(ctx, out, midi, time, dur, vel, tone, chiptune, pan);
-  }
+    switch (tone) {
+      case 'rhodes':
+        playRhodes(ctx, out, bank, midi, time, dur, vel, vinyl, 0.5);
+        break;
+      case 'piano':
+        playPiano(ctx, out, bank, midi, time, dur, vel, pan);
+        break;
+      case 'nylon':
+      case 'koto':
+      case 'harp':
+        playPluck(ctx, out, bank, tone, midi, time, vel, pan, damp ? dur : 0);
+        break;
+      case 'marimba':
+      case 'vibes':
+      case 'kalimba':
+      case 'bell':
+      case 'steelpan':
+      case 'glass':
+        playMallet(ctx, out, bank, tone, midi, time, vel, pan);
+        break;
+      case 'pluck':
+        playSynthPluck(ctx, out, midi, time, dur, vel, 0.55, chiptune, pan);
+        break;
+      case 'flute':
+        playFlute(ctx, out, buffers, midi, time, dur, vel, 0.35, pan);
+        break;
+      case 'shaku':
+        playFlute(ctx, out, buffers, midi, time, dur, vel, 0.85, pan, 1);
+        break;
+      case 'spaceBrass':
+        playSpaceBrassLead(ctx, out, bank, midi, time, dur, vel, pan);
+        break;
+      default:
+        playLead(ctx, out, midi, time, dur, vel, tone, chiptune, pan);
+    }
   });
 }
