@@ -1,0 +1,15 @@
+{
+  "name": "diplofi",
+  "version": "1.0.0",
+  "description": "Zero-bandwidth procedural choose-your-own-adventure focus music generator for diplomats, students, and deep work.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.2",
+    "vite": "^6.0.3"
+  }
+}
