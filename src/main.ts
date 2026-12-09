@@ -1,94 +1,200 @@
+import '@fontsource-variable/inter/wght.css';
+import '@fontsource-variable/fraunces/opsz.css';
+import '@fontsource-variable/jetbrains-mono/wght.css';
 import './styles/index.css';
 import { DipLoFiAudioEngine } from './audio/engine';
-import {
-  createDefaultConfig,
-  decodeConfigFromHash,
-  GENRE_ORDER,
-  GENRES,
-  Store,
-} from './state';
-import { DipLoFiUI } from './ui/components';
+import { pickDispatch } from './dispatches';
+import { createDefaultConfig, decodeConfigFromHash, GENRE_ORDER, GENRES, loadPrefs, Store } from './state';
+import { DipLoFiUI, sectionLabel } from './ui/components';
 import { WorldRenderer } from './visuals/renderer';
 
+/**
+ * A silent, looping <audio> element played alongside the Web Audio graph.
+ * Browsers only route hardware media keys, headset buttons and lock-screen
+ * controls to pages with a playing media element, and iOS only lets Web Audio
+ * through the ring/silent switch when one is active.
+ */
+function createSilentAnchor(): HTMLAudioElement | null {
+  try {
+    const sampleRate = 8000;
+    const samples = sampleRate / 2;
+    const bytes = new Uint8Array(44 + samples);
+    const view = new DataView(bytes.buffer);
+    const ascii = (offset: number, text: string) => {
+      for (let i = 0; i < text.length; i++) bytes[offset + i] = text.charCodeAt(i);
+    };
+    ascii(0, 'RIFF');
+    view.setUint32(4, 36 + samples, true);
+    ascii(8, 'WAVEfmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true);
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate, true);
+    view.setUint16(32, 1, true);
+    view.setUint16(34, 8, true);
+    ascii(36, 'data');
+    view.setUint32(40, samples, true);
+    bytes.fill(128, 44);
+    const el = new Audio(URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' })));
+    el.loop = true;
+    el.preload = 'auto';
+    return el;
+  } catch {
+    return null;
+  }
+}
+
 function bootstrap(): void {
+  const prefs = loadPrefs();
   const fromHash = decodeConfigFromHash(window.location.hash);
-  const initialConfig = fromHash ?? createDefaultConfig('lofi');
+  // No link in the address bar → pick up where the last visit left off.
+  const fromLast = fromHash ? null : decodeConfigFromHash(prefs.lastHash);
+  const initialConfig = fromHash ?? fromLast ?? createDefaultConfig('lofi');
 
-  const store = new Store(initialConfig);
+  const store = new Store(initialConfig, prefs);
+  let ui: DipLoFiUI | null = null;
 
-  const audio = new DipLoFiAudioEngine(initialConfig, (chordLabel) => {
-    store.updateUI({ currentChordLabel: chordLabel });
+  const audio = new DipLoFiAudioEngine(store.get().config, {
+    onChord: (label) => store.updateUI({ currentChordLabel: label }),
+    onSection: (type, chapter) => {
+      const patch: { sectionLabel: string; dispatchLine?: string } = { sectionLabel: sectionLabel(type) };
+      // The whisper line reacts to the music's arc: always at a new chapter, often at the big moments.
+      const genre = store.get().config.genre;
+      if (type === 'intro' && chapter > 0) patch.dispatchLine = pickDispatch({ genre, section: 'chapter' });
+      else if ((type === 'build' || type === 'peak' || type === 'peak2' || type === 'breakdown') && Math.random() < 0.6) {
+        patch.dispatchLine = pickDispatch({ genre, section: type === 'peak2' ? 'peak' : type });
+      }
+      store.updateUI(patch);
+    },
+    onInterrupted: () => {
+      store.updateUI({ isPlaying: false });
+      ui?.showToast('The system interrupted audio — press play to resume', 5000);
+    },
   });
+  audio.setVolume(store.get().volume, store.get().muted);
 
   const worldCanvas = document.getElementById('world-canvas') as HTMLCanvasElement;
   const overlayCanvas = document.getElementById('overlay-canvas') as HTMLCanvasElement;
-  const renderer = new WorldRenderer(worldCanvas, overlayCanvas, initialConfig, () => audio.getMetrics());
+  const renderer = new WorldRenderer(worldCanvas, overlayCanvas, store.get().config, () => audio.getMetrics());
 
   const appRoot = document.getElementById('app') as HTMLElement;
-  const ui = new DipLoFiUI(appRoot, store, audio);
+  ui = new DipLoFiUI(appRoot, store, audio, { resumed: !fromHash && !!fromLast });
+  const view = ui;
 
-  // Sync audio & visual engines cleanly on store changes
+  // ---- Hardware media keys / lock-screen controls ---------------------------
+  const anchor = createSilentAnchor();
+  const media = 'mediaSession' in navigator ? navigator.mediaSession : null;
+  const describeStation = (): void => {
+    if (!media || typeof MediaMetadata === 'undefined') return;
+    const g = GENRES[store.get().config.genre];
+    media.metadata = new MediaMetadata({ title: g.name, artist: `DipLoFi · ${g.postTitle}`, album: store.get().config.seed });
+  };
+  if (media) {
+    const on = (action: MediaSessionAction, handler: () => void): void => {
+      try {
+        media.setActionHandler(action, handler);
+      } catch {
+        /* action not supported by this browser */
+      }
+    };
+    on('play', () => { if (!store.get().isPlaying) void view.togglePlayback(); });
+    on('pause', () => { if (store.get().isPlaying) void view.togglePlayback(); });
+    on('nexttrack', () => view.stepStation(1));
+    on('previoustrack', () => view.stepStation(-1));
+    describeStation();
+  }
+
+  // ---- Store → engines -----------------------------------------------------
   store.subscribe((state, changed) => {
     if (changed.has('config')) {
       audio.updateConfig(state.config);
       renderer.updateConfig(state.config);
+      if (changed.has('config.genre') || changed.has('config.seed')) describeStation();
     }
-    if (changed.has('volume') || changed.has('muted')) {
-      audio.setVolume(state.volume, state.muted);
+    if (changed.has('volume') || changed.has('muted')) audio.setVolume(state.volume, state.muted);
+    if (changed.has('isPlaying')) {
+      if (state.isPlaying) anchor?.play().catch(() => undefined);
+      else anchor?.pause();
+      if (media) media.playbackState = state.isPlaying ? 'playing' : 'paused';
+    }
+    if (changed.has('timer')) {
+      // A running focus sprint slowly moves the sky toward the next time of day.
+      const t = state.timer;
+      const total = t.focusMinutes * 60;
+      renderer.setSprintProgress(t.running && t.mode === 'focus' ? 1 - t.remainingSeconds / total : null);
     }
   });
 
-  // Global Keyboard Shortcuts (respecting active text inputs)
+  // A fresh line every so often, so the whisper never becomes wallpaper.
+  window.setInterval(() => {
+    const s = store.get();
+    if (s.isPlaying && !document.hidden) store.updateUI({ dispatchLine: pickDispatch({ genre: s.config.genre }) });
+  }, 95_000);
+
+  // ---- Keyboard --------------------------------------------------------------
   window.addEventListener('keydown', (e) => {
-    const tag = (e.target as HTMLElement | null)?.tagName;
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    const target = e.target as HTMLElement | null;
+    const tag = target?.tagName;
+    const typing = tag === 'TEXTAREA' || tag === 'SELECT' || (tag === 'INPUT' && (target as HTMLInputElement).type !== 'range');
     if (e.metaKey || e.ctrlKey || e.altKey) return;
 
     const state = store.get();
-
-    if (e.code === 'Space') {
-      e.preventDefault();
-      ui.togglePlayback();
-    } else if (e.key === 'm' || e.key === 'M') {
-      store.updateUI({ muted: !state.muted });
-      ui.showToast(!state.muted ? 'Audio muted' : 'Audio restored');
-    } else if (e.key === 'r' || e.key === 'R') {
-      store.randomizeAll();
-      if (!state.hasEntered) {
-        ui.enterAndPlay();
-      }
-      ui.showToast(`Random Dispatch: ${GENRES[store.get().config.genre].name}`);
-    } else if (e.key === 'h' || e.key === 'H') {
-      if (state.hasEntered) {
-        store.updateUI({ zenMode: !state.zenMode });
-      }
-    } else if (e.key === 'c' || e.key === 'C') {
-      if (state.hasEntered) {
-        store.updateUI({ drawerOpen: !state.drawerOpen, zenMode: false });
-      }
-    } else if (e.key === '?' || (e.shiftKey && e.key === '/')) {
-      store.updateUI({ shortcutsOpen: !state.shortcutsOpen });
-    } else if (e.key === 'Escape') {
+    if (e.key === 'Escape') {
       if (state.shortcutsOpen) store.updateUI({ shortcutsOpen: false });
+      else if (typing) target?.blur();
       else if (state.drawerOpen) store.updateUI({ drawerOpen: false });
       else if (state.zenMode) store.updateUI({ zenMode: false });
-    } else if (/^[1-6]$/.test(e.key)) {
-      const idx = Number(e.key) - 1;
-      const genre = GENRE_ORDER[idx];
-      if (genre) {
-        store.selectGenre(genre);
-        ui.showToast(`${GENRES[genre].name} — ${GENRES[genre].postTitle}`);
-      }
+      return;
+    }
+    if (typing) return;
+    // Space/Enter on a focused control should press that control, not also toggle playback.
+    const onControl = tag === 'BUTTON' || tag === 'A' || tag === 'INPUT';
+    const key = e.key.toLowerCase();
+
+    if (e.code === 'Space') {
+      if (onControl && tag !== 'INPUT') return;
+      e.preventDefault();
+      void view.togglePlayback();
+    } else if (key === 'm') {
+      store.updateUI({ muted: !state.muted });
+      view.showToast(!state.muted ? 'Muted' : 'Sound restored');
+    } else if (key === 'r') {
+      view.randomDispatch();
+    } else if (key === 'n') {
+      if (state.hasEntered) view.newVariation();
+    } else if (key === 't') {
+      if (state.hasEntered) view.toggleTimer();
+    } else if (key === 'h') {
+      if (state.hasEntered) store.updateUI({ zenMode: !state.zenMode, drawerOpen: state.zenMode ? state.drawerOpen : false });
+    } else if (key === 'c') {
+      if (state.hasEntered) store.updateUI({ drawerOpen: !state.drawerOpen, zenMode: false });
+    } else if (e.key === '?' || (e.shiftKey && e.key === '/')) {
+      store.updateUI({ shortcutsOpen: !state.shortcutsOpen });
+    } else if (e.key === '[' || e.key === ']') {
+      view.stepStation(e.key === ']' ? 1 : -1);
+    } else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && tag !== 'INPUT') {
+      e.preventDefault();
+      const volume = Math.max(0, Math.min(1, state.volume + (e.key === 'ArrowUp' ? 0.05 : -0.05)));
+      store.updateUI({ volume, muted: false });
+    } else if (/^[0-9]$/.test(e.key) && tag !== 'INPUT') {
+      const genre = GENRE_ORDER[e.key === '0' ? 9 : Number(e.key) - 1];
+      if (genre) view.selectStation(genre);
     }
   });
 
-  // Support browser back/forward or pasted hash changes
+  // A pasted or navigated-to link replaces the mix but never the listener's own hardware choice.
   window.addEventListener('hashchange', () => {
     const decoded = decodeConfigFromHash(window.location.hash);
-    if (decoded) {
-      store.updateConfig(decoded, false);
-    }
+    if (decoded) store.updateConfig({ ...decoded, lowPower: store.get().config.lowPower }, false);
   });
+
+  // Offline: after the first visit the whole app is served from the browser's own cache.
+  if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('./sw.js').catch(() => undefined);
+    });
+  }
 }
 
 bootstrap();

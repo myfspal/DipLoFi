@@ -1,0 +1,694 @@
+import type { DipLoFiConfig, DrumPatternId } from '../state';
+import {
+  approachNote,
+  buildChapter,
+  Chapter,
+  Intensities,
+  layerIntensities,
+  LayerName,
+  Section,
+  sectionAt,
+  sectionEnergy,
+  SectionType,
+} from './arrangement';
+import type { AudioEffectsBus, Mix } from './effects';
+import {
+  BassStyle,
+  HatType,
+  NoiseBuffers,
+  PercType,
+  playBass,
+  playChoir,
+  playClap,
+  playCrash,
+  playDownlifter,
+  playDrone,
+  playFlute,
+  playHat,
+  playImpact,
+  playKick,
+  playLead,
+  playMallet,
+  playPad,
+  playPerc,
+  playPiano,
+  playPluck,
+  playRhodes,
+  playRiser,
+  playSnare,
+  playStab,
+  playSynthPluck,
+  playVocalChop,
+  SampleBank,
+  withVoiceGain,
+} from './instruments';
+import { SeededRng } from './prng';
+import { ChordLayer, DRUM_GRIDS, GridId, Lane, LaneKey, STYLES, StyleSpec, Tone } from './styles';
+import { ChordStep, foldInto, Progression } from './theory';
+
+const HAT_TYPES: readonly string[] = ['closed', 'open', 'shaker', 'ride', 'tick', 'dusty'];
+
+const PATTERN_TO_GRID: Record<Exclude<DrumPatternId, 'auto'>, GridId> = {
+  boombap: 'boombap',
+  fourOnFloor: 'fourOnFloor',
+  stutterBreak: 'stutterBreak',
+  halftime: 'halftime',
+  twoStep: 'twoStep',
+  breakbeat: 'breakbeat',
+  bossa: 'bossa',
+  none: 'none',
+};
+
+const VELOCITY: Record<string, number> = { X: 1, x: 0.78, o: 0.55, '-': 0.3, r: 0.62 };
+
+/**
+ * Per-tone loudness trims (gain, not velocity) so every lead/keys palette lands at
+ * a similar level. Derived from an offline render of the same phrase per tone:
+ * sustained tones are matched on RMS, plucked ones are capped by their peak.
+ */
+export const TONE_TRIM: Record<Tone, number> = {
+  rhodes: 1.07, piano: 0.74, nylon: 1.68, koto: 1.43, harp: 1.45,
+  marimba: 1.95, vibes: 1.3, kalimba: 1.88, bell: 1.55, steelpan: 2.07, glass: 1.74,
+  pluck: 2.11, soft: 0.91, saw: 1.5, sine: 0.76, whistle: 0.68, flute: 0.6, shaku: 0.6,
+};
+
+const CHORD_OPEN: Record<SectionType, number> = {
+  intro: 0.6, grooveA: 0.8, build: 1, peak: 1, breakdown: 0.5, grooveB: 0.85, build2: 1, peak2: 1, outro: 0.6,
+};
+
+interface Palette {
+  lead: Tone;
+  bass: BassStyle;
+  chordTones: Tone[];
+  variant: number;
+}
+
+interface BarState {
+  section: Section;
+  nextSection: Section | null;
+  barInSection: number;
+  barInPhrase: number;
+  phraseIndex: number;
+  prog: Progression;
+  chord: ChordStep;
+  nextChord: ChordStep;
+  chordIndex: number;
+  isChordStart: boolean;
+  chordBarsLeft: number;
+  I: Intensities;
+  tier: number;
+  fillBar: boolean;
+  lastBarOfBuild: boolean;
+}
+
+export interface SequencerEvents {
+  onChord?: (label: string, time: number) => void;
+  onSection?: (type: SectionType, chapter: number, time: number) => void;
+}
+
+function laneAt(lane: Lane | undefined, bar: number, step: number): string {
+  if (!lane) return '.';
+  const s = typeof lane === 'string' ? lane : lane[bar % 2];
+  return s[step] ?? '.';
+}
+
+/**
+ * Turns a station style + chapter into scheduled Web Audio voices, one 16th
+ * note at a time. It has no clock of its own: the live engine calls
+ * `scheduleNext()` from its lookahead timer, and the offline audit calls it in
+ * a tight loop against an OfflineAudioContext.
+ */
+export class Sequencer {
+  nextTime = 0;
+  /** Smoothed arrangement energy 0..1 for visuals. */
+  energyNow = 0.5;
+  sectionNow: SectionType = 'intro';
+
+  private cfg: DipLoFiConfig;
+  private style: StyleSpec;
+  private mix: Mix;
+  private chapter!: Chapter;
+  private chapterIndex = 0;
+  private palette!: Palette;
+  private bar = 0;
+  private absBar = 0;
+  private step = 0;
+  private rng!: SeededRng;
+  private barState!: BarState;
+  private arpPos = 0;
+  private lastBass: number | null = null;
+  private boostUntil: Record<LayerName, number> = { drums: -1, bass: -1, chords: -1, melody: -1, vocals: -1 };
+  private audition = new Set<LayerName>();
+
+  constructor(
+    private readonly ctx: BaseAudioContext,
+    private readonly bus: AudioEffectsBus,
+    private readonly buffers: NoiseBuffers,
+    private readonly bank: SampleBank,
+    config: DipLoFiConfig,
+    private readonly events: SequencerEvents = {}
+  ) {
+    this.cfg = { ...config };
+    this.style = STYLES[config.genre];
+    this.mix = bus.newEpoch(0.01);
+    this.restart();
+  }
+
+  /** New station or cable code: fade out everything that is ringing and start a fresh journey. */
+  setConfig(next: DipLoFiConfig): void {
+    const structural = next.seed !== this.cfg.seed || next.genre !== this.cfg.genre;
+    this.cfg = { ...next };
+    if (structural) {
+      this.style = STYLES[next.genre];
+      this.mix = this.bus.newEpoch(0.45);
+      this.restart();
+    }
+  }
+
+  /** A mixer slider was raised: make that layer audible right away instead of at the next section. */
+  touch(layer: LayerName): void {
+    this.boostUntil[layer] = this.absBar + 3;
+    if (layer === 'vocals' || layer === 'melody') this.audition.add(layer);
+  }
+
+  private restart(): void {
+    this.chapterIndex = 0;
+    this.bar = 0;
+    this.step = 0;
+    this.arpPos = 0;
+    this.lastBass = null;
+    this.loadChapter();
+    this.bus.setRouting(this.style.routing);
+    this.bus.setDelayTimeForBpm(this.cfg.bpm, this.style.delayFeel);
+  }
+
+  private loadChapter(): void {
+    const spec = { form: this.style.form, lead: this.style.lead.profile, vocal: this.style.vocal.profile };
+    this.chapter = buildChapter(this.cfg.seed, this.cfg.genre, this.chapterIndex, spec, this.cfg.bpm, this.cfg.journey);
+    const r = this.chapter.rng;
+    this.palette = {
+      lead: r.pick(this.style.lead.tones),
+      bass: r.pick(this.style.bass.tones),
+      chordTones: this.style.chords.map((l) => (l.tones ? r.pick(l.tones) : 'rhodes')),
+      variant: r.int(0, 1),
+    };
+    this.rng = new SeededRng(`${this.cfg.seed}:${this.cfg.genre}:live:${this.chapterIndex}`);
+  }
+
+  /** Schedules one 16th note at `nextTime` and advances. */
+  scheduleNext(): void {
+    const six = 60 / this.cfg.bpm / 4;
+    if (this.step === 0) this.beginBar(this.nextTime, six);
+    this.scheduleStep(this.nextTime, six);
+    this.nextTime += six;
+    this.step++;
+    if (this.step >= 16) {
+      this.step = 0;
+      this.bar++;
+      this.absBar++;
+      if (this.bar >= this.chapter.totalBars) {
+        this.bar = 0;
+        this.chapterIndex++;
+        this.loadChapter();
+      }
+    }
+  }
+
+  /* ---------------------------------------------------------------------
+   * Bar-level decisions: where are we in the form, what should each layer do
+   * ------------------------------------------------------------------- */
+  private beginBar(time: number, six: number): void {
+    const { cfg, style, chapter } = this;
+    const section = sectionAt(chapter, this.bar);
+    const idx = chapter.sections.indexOf(section);
+    const nextSection = chapter.sections[idx + 1] ?? null;
+    const barInSection = this.bar - section.startBar;
+    const prog = section.bank === 'A' ? chapter.progA : chapter.progB;
+    const barInPhrase = barInSection % chapter.phraseBars;
+    const chordIndex = Math.floor(barInPhrase / prog.barsPerChord) % prog.chords.length;
+    const barInChord = barInPhrase % prog.barsPerChord;
+    const chord = prog.chords[chordIndex];
+    const isLastBar = barInSection === section.bars - 1;
+    const nextProg = isLastBar && nextSection ? (nextSection.bank === 'A' ? chapter.progA : chapter.progB) : prog;
+    const nextChord =
+      isLastBar && nextSection ? nextProg.chords[0] : prog.chords[(chordIndex + 1) % prog.chords.length];
+    const barSec = six * 16;
+    const progress = barInSection / section.bars;
+    const contrast = Math.min(1, 0.12 + cfg.journey * 1.1);
+
+    const I = layerIntensities(section.type, cfg.journey, cfg.energy, progress);
+    // The sliders set level; they also nudge density so "more" really is more.
+    I.vocals = Math.min(1, I.vocals * (0.55 + cfg.vocals * 0.9));
+    I.melody = Math.min(1, I.melody * (0.6 + cfg.melody * 0.8));
+    I.drums = Math.min(1, I.drums * (0.75 + cfg.drumsLevel * 0.45));
+    for (const k of Object.keys(I) as LayerName[]) {
+      if (this.boostUntil[k] >= this.absBar) I[k] = Math.max(I[k], 0.92);
+    }
+    if (cfg.vocals < 0.02) I.vocals = 0;
+    if (cfg.melody < 0.02) I.melody = 0;
+    if (cfg.drumsLevel < 0.02) I.drums = 0;
+    if (cfg.bass < 0.02) I.bass = 0;
+    if (cfg.chords < 0.02) I.chords = 0;
+
+    const tier = I.drums < 0.08 ? 0 : I.drums < 0.34 ? 1 : I.drums < 0.62 ? 2 : I.drums < 0.9 ? 3 : 4;
+    const isBuild = section.type === 'build' || section.type === 'build2';
+    const risingNext = !!nextSection && sectionEnergy(nextSection.type, 1, 1) > sectionEnergy(section.type, 1, 1);
+    const fillBar = isLastBar && style.fill !== 'none' && tier >= 2 && (isBuild || risingNext) && contrast > 0.3;
+
+    this.barState = {
+      section, nextSection, barInSection, barInPhrase,
+      phraseIndex: Math.floor(barInSection / chapter.phraseBars),
+      prog, chord, nextChord, chordIndex,
+      isChordStart: barInChord === 0,
+      chordBarsLeft: prog.barsPerChord - barInChord,
+      I, tier, fillBar,
+      lastBarOfBuild: isLastBar && isBuild && contrast > 0.3,
+    };
+
+    this.sectionNow = section.type;
+    this.energyNow = sectionEnergy(section.type, cfg.journey, cfg.energy);
+
+    // ---- Section boundary: filter moves, impacts, lifts --------------------
+    if (barInSection === 0) {
+      this.events.onSection?.(section.type, this.chapterIndex, time);
+      const sectionSec = section.bars * barSec;
+      const open = 1 - (1 - CHORD_OPEN[section.type]) * contrast;
+      if (isBuild) {
+        this.bus.rampChordTone(1 - 0.45 * contrast, time, 0.2);
+        this.bus.rampChordTone(1, time + 0.25, sectionSec);
+      } else {
+        this.bus.rampChordTone(open, time, Math.min(2, barSec));
+      }
+      this.bus.rampLift(0, time, 0.06);
+      const fx = contrast * (0.35 + cfg.energy * 0.65);
+      if ((section.type === 'peak' || section.type === 'peak2') && style.riser && fx > 0.25) {
+        playImpact(this.ctx, this.mix.fx, this.mix.wet.fx, this.buffers, time, fx);
+      } else if (section.type === 'breakdown' && style.riser && fx > 0.25) {
+        playDownlifter(this.ctx, this.mix.fx, this.buffers, time, Math.min(3.5, barSec * 2), fx * 0.5);
+      } else if ((section.type === 'peak' || section.type === 'peak2') && tier >= 2 && fx > 0.25) {
+        playCrash(this.ctx, this.mix.drums, this.buffers, time, 0.5 * fx);
+      }
+    }
+
+    // ---- Riser + high-pass lift into the next section ----------------------
+    if (isBuild && style.riser && contrast > 0.3) {
+      const riserBars = Math.max(1, Math.min(section.bars, Math.round(6 / barSec)));
+      if (barInSection === section.bars - riserBars) {
+        const dur = riserBars * barSec;
+        playRiser(this.ctx, this.mix.fx, this.buffers, time, dur, contrast * (0.3 + cfg.energy * 0.5));
+        this.bus.rampLift(0.5 * contrast, time, dur);
+      }
+    }
+
+    // ---- Drone bed for beatless stations -----------------------------------
+    if (style.drone && barInPhrase === 0 && I.chords > 0.05) {
+      const phraseSec = chapter.phraseBars * barSec;
+      playDrone(this.ctx, this.mix.chords, 36 + ((chapter.key + 12 - 0) % 12), time, phraseSec, 0.35 + I.chords * 0.4);
+    }
+  }
+
+  /* ---------------------------------------------------------------------
+   * One 16th note
+   * ------------------------------------------------------------------- */
+  private scheduleStep(base: number, six: number): void {
+    const { style } = this;
+    const b = this.barState;
+    const step = this.step;
+    const swing = step % 2 === 1 ? six * style.swing : 0;
+    const time = base + swing;
+    const human = (): number => time + Math.random() * style.humanize;
+
+    if (step === 0 && b.isChordStart) this.events.onChord?.(b.chord.label, time);
+
+    this.drums(time, six);
+    this.bass(time, six);
+    this.chords(time, six, human);
+    this.melody(human, six);
+    this.vocals(human, six);
+    this.extras(time, six);
+  }
+
+  private drums(time: number, six: number): void {
+    const { cfg, style, ctx, mix, buffers } = this;
+    const b = this.barState;
+    if (b.tier === 0) return;
+    // A beatless station still answers its Drums slider: with the pattern on Auto it
+    // gets a brushed boom-bap instead of silence.
+    const auto: GridId = style.grid === 'none' && cfg.drumsLevel > 0.05 ? 'boombap' : style.grid;
+    const gridId = cfg.drumPattern === 'auto' ? auto : PATTERN_TO_GRID[cfg.drumPattern];
+    const grid = DRUM_GRIDS[gridId][b.tier - 1];
+    const step = this.step;
+    const kit = style.kit;
+    const out = mix.drums;
+    const wet = mix.wet.drums;
+    const dyn = (0.82 + b.I.drums * 0.18) * (0.92 + Math.random() * 0.16);
+    const jitter = Math.random() * style.humanize * 0.4;
+    // In a fill bar the last beat is cleared for the fill itself.
+    const cleared = b.fillBar && step >= 12;
+
+    const lane = (key: LaneKey): number => {
+      const ch = laneAt(grid[key], this.absBar + this.palette.variant, step);
+      return ch === '.' ? 0 : VELOCITY[ch] ?? 0;
+    };
+    const isRoll = (key: LaneKey): boolean => laneAt(grid[key], this.absBar + this.palette.variant, step) === 'r';
+
+    const k = lane('k');
+    if (k > 0 && !cleared) {
+      playKick(ctx, out, time, k * dyn, kit.kick);
+      this.bus.triggerSidechain(time, style.duck * k, six * 3);
+    }
+    const s = lane('s');
+    if (s > 0 && !cleared) playSnare(ctx, out, wet, buffers, time + style.lateSnare + jitter, s * dyn, kit.snare);
+    const c = lane('c');
+    if (c > 0 && !cleared) {
+      playClap(ctx, out, wet, buffers, time + jitter, c * dyn * 0.9, kit.clapTail);
+      if (kit.snare === 'big' && c >= 1) playSnare(ctx, out, wet, buffers, time, 0.7 * dyn, 'big');
+    }
+    const h = lane('h');
+    if (h > 0) {
+      const pan = step % 4 === 2 ? 0.18 : -0.12;
+      if (isRoll('h')) {
+        playHat(ctx, out, buffers, time, h * dyn, kit.hat, pan);
+        playHat(ctx, out, buffers, time + six / 2, h * dyn * 0.8, kit.hat, pan);
+      } else {
+        playHat(ctx, out, buffers, time + jitter, h * dyn, kit.hat, pan);
+      }
+    }
+    const o = lane('o');
+    if (o > 0) playHat(ctx, out, buffers, time, o * dyn, kit.open, 0.22);
+    for (const key of ['p', 'q'] as const) {
+      const v = lane(key);
+      if (v <= 0) continue;
+      const inst = kit[key];
+      const pan = key === 'p' ? -0.25 : 0.3;
+      if (HAT_TYPES.includes(inst)) playHat(ctx, out, buffers, time + jitter, v * dyn, inst as HatType, pan);
+      else playPerc(ctx, inst === 'taiko' ? wet : out, time + jitter, v * dyn * (inst === 'taiko' ? 0.5 : 1), inst as PercType, pan);
+      if (inst === 'taiko') playPerc(ctx, out, time + jitter, v * dyn, 'taiko', 0);
+    }
+
+    // ---- Fill into the next section ----------------------------------------
+    if (b.fillBar && step >= 8) {
+      if (style.fill === 'snare') {
+        const hits: Record<number, number> = { 8: 0.4, 10: 0.5, 12: 0.6, 13: 0.68, 14: 0.8, 15: 0.92 };
+        if (hits[step]) playSnare(ctx, out, wet, buffers, time, hits[step] * dyn, kit.snare);
+      } else if (style.fill === 'toms') {
+        const toms: Record<number, PercType> = { 10: 'tomHigh', 11: 'tomHigh', 12: 'tomMid', 13: 'tomMid', 14: 'tomLow', 15: 'tomLow' };
+        if (toms[step]) playPerc(ctx, out, time, (0.6 + (step - 10) * 0.07) * dyn, toms[step], (step - 12.5) * 0.18);
+      }
+    }
+  }
+
+  private bass(time: number, six: number): void {
+    const { cfg, style, ctx, mix } = this;
+    const b = this.barState;
+    if (b.I.bass < 0.12) return;
+    // Classic pre-drop gap: the bass steps out for the last beat of a build.
+    if (b.lastBarOfBuild && this.step >= 12) return;
+    const lane = b.I.bass < 0.62 ? style.bass.lo : style.bass.hi;
+    const str = typeof lane === 'string' ? lane : lane[(this.absBar + this.palette.variant) % 2];
+    const ch = str[this.step];
+    if (!ch || ch === '.') return;
+    if (style.bass.sustain && str.trim().replace(/\./g, '').length <= 1 && !b.isChordStart && style.form === 'drift') return;
+
+    let gap = 1;
+    while (this.step + gap < 16 && str[this.step + gap] === '.') gap++;
+    const root = b.chord.rootMidi;
+    let midi = root;
+    if (ch === 'o') midi = root + 12;
+    else if (ch === 'f') midi = root + 7 > 47 ? root - 5 : root + 7;
+    else if (ch === 'a') midi = approachNote(b.nextChord.rootMidi, root);
+    else if (ch === 't') midi = root + (b.chord.minor ? 3 : 4);
+    let dur = gap * six * style.bass.legato;
+    if (style.bass.sustain && gap + this.step >= 16) dur = Math.max(dur, gap * six + (b.chordBarsLeft - 1) * six * 16 * 0.98);
+    const tone: BassStyle = cfg.chiptune > 0.6 ? 'chip' : this.palette.bass;
+    const vel = (ch === 'R' ? 1 : 0.8) * (0.85 + b.I.bass * 0.15);
+    const glide = style.bass.glide && this.lastBass !== null && this.lastBass !== midi && this.rng.chance(0.5) ? this.lastBass : undefined;
+    playBass(ctx, mix.bass, midi, time, dur, vel, tone, glide);
+    this.lastBass = midi;
+  }
+
+  private chords(time: number, six: number, human: () => number): void {
+    const { cfg, style, ctx, mix } = this;
+    const b = this.barState;
+    const I = b.I.chords;
+    if (I <= 0.02) return;
+    const step = this.step;
+    const barSec = six * 16;
+    const chordSec = b.chordBarsLeft * barSec;
+    const out = mix.chords;
+    const voicing = b.chord.voicing;
+    const bright = 0.35 + cfg.warmth * 0.4 + this.energyNow * 0.25;
+
+    style.chords.forEach((layer: ChordLayer, li: number) => {
+      if (I < layer.min || (layer.max !== undefined && I >= layer.max)) return;
+      const gain = (layer.gain ?? 1) * (0.8 + I * 0.2);
+      const oct = layer.octave ?? 0;
+      const tone = this.palette.chordTones[li];
+      const ch = laneAt(layer.pattern, this.absBar + this.palette.variant, step);
+
+      switch (layer.mode) {
+        case 'pad':
+          if (step === 0 && b.isChordStart) {
+            playPad(ctx, out, this.bank, voicing.map((n) => n + oct), time, chordSec * 0.98, gain, {
+              type: layer.pad, attack: layer.attack, brightness: (layer.bright ?? 0.5) * (0.6 + bright * 0.6),
+              release: style.form === 'drift' ? 2.4 : 0.7,
+            });
+          }
+          break;
+        case 'gated':
+          if (step === 0) {
+            const str = typeof layer.pattern === 'string' ? layer.pattern : layer.pattern?.[b.chordIndex % 2] ?? '';
+            const gate = Array.from(str).map((c) => (c === '.' ? 0 : VELOCITY[c] ?? 0.8));
+            playPad(ctx, out, this.bank, voicing, time, barSec * 0.99, gain, {
+              type: layer.pad, attack: 0.01, brightness: (layer.bright ?? 0.6) * (0.6 + bright * 0.6), release: 0.1,
+              gate, sixteenth: six,
+            });
+          }
+          break;
+        case 'roll': {
+          if (ch === '.') break;
+          const full = ch === 'X';
+          const notes = full ? voicing : voicing.slice(-2);
+          const spread = tone === 'koto' || tone === 'harp' ? 0.07 : tone === 'nylon' ? 0.03 : 0.022;
+          let gap = 1;
+          const str = typeof layer.pattern === 'string' ? layer.pattern : layer.pattern![(this.absBar + this.palette.variant) % 2];
+          while (step + gap < 16 && str[step + gap] === '.') gap++;
+          const dur = full && step + gap >= 16 ? gap * six + (b.chordBarsLeft - 1) * barSec : gap * six;
+          const t0 = human();
+          notes.forEach((n, i) => {
+            const vel = (full ? 0.85 : 0.55) * gain * (0.9 + Math.random() * 0.2) / Math.sqrt(notes.length / 2);
+            this.tone(tone, out, n + oct, t0 + i * spread, dur * 0.95, vel, (n - 62) * 0.03);
+          });
+          break;
+        }
+        case 'stabs':
+        case 'comp': {
+          if (ch === '.') break;
+          const vel = (VELOCITY[ch] ?? 0.7) * gain;
+          const notes = layer.mode === 'stabs' ? voicing.slice(-3) : voicing;
+          const t0 = human();
+          const strum = layer.mode === 'comp' ? 0.011 : 0;
+          const up = layer.mode === 'comp' && step % 4 !== 0;
+          notes.forEach((n, i) => {
+            const order = up ? notes.length - 1 - i : i;
+            this.tone(tone, out, n + oct, t0 + order * strum, (layer.dur ?? 2) * six, (vel * 1.5) / Math.sqrt(notes.length), (n - 62) * 0.035, layer.mode === 'comp');
+          });
+          break;
+        }
+        case 'dubstab': {
+          if (ch === '.') break;
+          // The stab's filter wanders slowly over minutes — the whole point of dub techno.
+          const drift = 0.3 + 0.35 * (0.5 + 0.5 * Math.sin(this.absBar * 0.19)) + this.energyNow * 0.2;
+          playStab(ctx, out, voicing, time, (VELOCITY[ch] ?? 0.7) * gain * 0.75, drift, six * 1.4);
+          break;
+        }
+        case 'arp': {
+          if (ch === '.') break;
+          const seq = layer.order === 'updown' && voicing.length > 2 ? [...voicing, ...voicing.slice(1, -1).reverse()] : voicing;
+          const n = seq[this.arpPos % seq.length] + oct + (this.arpPos % (seq.length * 2) >= seq.length && layer.order === 'up' ? 12 : 0);
+          this.arpPos++;
+          playSynthPluck(ctx, out, n, time, (layer.dur ?? 1) * six, (VELOCITY[ch] ?? 0.7) * gain * 1.15, 0.2 + bright * 0.7, cfg.chiptune, step % 4 < 2 ? -0.3 : 0.3);
+          break;
+        }
+        case 'broken': {
+          if (ch === '.') break;
+          const str = typeof layer.pattern === 'string' ? layer.pattern : layer.pattern![this.palette.variant];
+          const d = Number(str[step]);
+          if (Number.isNaN(d)) break;
+          const n = d === 0 ? b.chord.rootMidi + 12 : voicing[(d - 1) % voicing.length] + oct;
+          const vel = (step === 0 ? 0.8 : step % 4 === 0 ? 0.62 : 0.48) * gain * (0.85 + Math.random() * 0.3);
+          this.tone(tone, out, foldInto(n, 40, 64), human(), six * (step === 0 ? 8 : 4), vel, -0.2);
+          break;
+        }
+      }
+    });
+  }
+
+  private melody(human: () => number, six: number): void {
+    const { cfg, style, mix, chapter } = this;
+    const b = this.barState;
+    const step = this.step;
+    const out = mix.melody;
+
+    // Chiptune layer: square-wave arpeggios that work on every station.
+    if (cfg.chiptune > 0.18 && cfg.melody > 0.02 && b.I.chords > 0.1) {
+      const every = cfg.chiptune > 0.6 ? 1 : 2;
+      if (step % every === 0 && this.rng.chance(0.55 + cfg.chiptune * 0.4)) {
+        const v = b.chord.voicing;
+        const n = v[(step / every + this.absBar) % v.length] + (step % 8 < 4 ? 12 : 24);
+        playSynthPluck(this.ctx, out, n, human(), six * 0.9, 0.5 * cfg.chiptune, 0.8, 1, step % 4 < 2 ? -0.5 : 0.5);
+      }
+    }
+
+    const I = b.I.melody;
+    if (I <= 0.02) return;
+    const motif = b.section.motif === 'A' ? chapter.motifA : chapter.motifB;
+    const notes = motif[b.barInPhrase] ?? [];
+    const peak = b.section.type === 'peak' || b.section.type === 'peak2';
+    let played = false;
+    for (const note of notes) {
+      if (note.step !== step) continue;
+      // Odd repeats of the phrase thin out the ornamental notes so the hook breathes.
+      const thin = b.phraseIndex % 2 === 1 && !peak ? 0.12 : 0;
+      if (note.rank > I - thin) continue;
+      let midi = note.midi;
+      if (peak && (style.lead.peakOctave || b.section.type === 'peak2') && midi + 12 <= 93 && b.phraseIndex % 2 === 1) midi += 12;
+      const vel = note.vel * (0.75 + I * 0.25) * (style.lead.gain ?? 1);
+      this.lead(out, midi, human(), note.dur * six, vel);
+      // Final peak: a quiet harmony a third/fourth below on the strong notes.
+      if (b.section.type === 'peak2' && note.rank < 0.3 && cfg.melody > 0.4) {
+        const below = b.chord.pcs.includes((midi - 3 + 120) % 12) ? midi - 3 : b.chord.pcs.includes((midi - 4 + 120) % 12) ? midi - 4 : midi - 5;
+        this.lead(out, below, human(), note.dur * six, vel * 0.45);
+      }
+      played = true;
+    }
+    if (!played && this.audition.has('melody') && step % 2 === 0) {
+      this.audition.delete('melody');
+      const v = b.chord.voicing;
+      this.lead(out, foldInto(v[v.length - 1], style.lead.profile.lo, style.lead.profile.hi), human(), six * 4, 0.85);
+    } else if (played) {
+      this.audition.delete('melody');
+    }
+  }
+
+  private lead(out: AudioNode, midi: number, time: number, dur: number, vel: number): void {
+    const chip = this.cfg.chiptune;
+    let tone = this.palette.lead;
+    const synth = tone === 'soft' || tone === 'saw' || tone === 'sine' || tone === 'whistle' || tone === 'pluck';
+    if (chip > 0.5 && !synth) tone = 'soft';
+    this.tone(tone, out, midi, time, dur, vel, Math.sin(this.absBar * 0.7 + this.step) * 0.3);
+  }
+
+  private vocals(human: () => number, six: number): void {
+    const { style, ctx, mix, buffers, chapter } = this;
+    const b = this.barState;
+    const I = b.I.vocals;
+    if (I <= 0.02) return;
+    const step = this.step;
+    const v = style.vocal;
+
+    // Sustained choir that follows the harmony.
+    if (step === 0 && b.isChordStart && I >= v.oohs) {
+      const top = b.chord.voicing.slice(-3).map((n) => foldInto(n, 57, 74));
+      const [from, to] = this.rng.pick(v.vowels);
+      const chordSec = b.chordBarsLeft * six * 16;
+      playChoir(ctx, mix.vocals, this.bank, buffers, top, human(), chordSec * 0.92, (0.55 + I * 0.35) * (v.choirGain ?? 1), from === 'ee' ? 'ah' : from, to === 'ee' ? 'oo' : to);
+    }
+
+    const motif = b.section.motif === 'A' ? chapter.vocalA : chapter.vocalB;
+    const notes = motif[b.barInPhrase] ?? [];
+    let played = false;
+    for (const note of notes) {
+      if (note.step !== step || note.rank > I) continue;
+      this.chop(note.midi, human(), note.dur, six, note.vel * (0.75 + I * 0.25));
+      played = true;
+    }
+    if (!played && this.audition.has('vocals') && step % 2 === 0) {
+      this.audition.delete('vocals');
+      const tones = b.chord.voicing;
+      this.chop(foldInto(tones[tones.length - 2] ?? tones[0], v.profile.lo, v.profile.hi), human(), 4, six, 0.9);
+    } else if (played) {
+      this.audition.delete('vocals');
+    }
+  }
+
+  private chop(midi: number, time: number, durSteps: number, six: number, vel: number): void {
+    const v = this.style.vocal;
+    const [from, to] = this.rng.pick(v.vowels);
+    let steps = durSteps;
+    let stutter = 1;
+    if (this.rng.chance(v.stutter)) {
+      steps = Math.max(2, durSteps);
+      stutter = Math.min(6, steps * (this.rng.chance(0.3) ? 2 : 1));
+    }
+    playVocalChop(this.ctx, this.mix.vocals, this.bank, this.buffers, midi, time, steps * six * (stutter > 1 ? 1 : 0.92), vel * (v.chopGain ?? 1), {
+      from, to, stutter, scoop: this.rng.range(0.1, 0.8), pan: this.rng.range(-0.4, 0.4),
+    });
+  }
+
+  private extras(time: number, six: number): void {
+    const { style, mix } = this;
+    const b = this.barState;
+    if (!style.extra || b.I.melody <= 0.02) return;
+    if (style.extra === 'shimmer') {
+      if (this.rng.chance(0.035 + b.I.melody * 0.05)) {
+        const pcs = b.chord.voicing;
+        const n = foldInto(this.rng.pick(pcs), 84, 98);
+        playMallet(this.ctx, mix.wet.melody, this.bank, this.rng.chance(0.5) ? 'glass' : 'bell', n, time + Math.random() * six, 0.5 + b.I.melody * 0.4, this.rng.range(-0.7, 0.7));
+      }
+    } else if (style.extra === 'chimes') {
+      if (this.rng.chance(0.02 + b.I.melody * 0.03)) {
+        const n = foldInto(this.rng.pick(b.chord.voicing), 86, 100);
+        const t = time + Math.random() * six;
+        playMallet(this.ctx, mix.wet.melody, this.bank, 'bell', n, t, 0.5, this.rng.range(-0.8, 0.8));
+        if (this.rng.chance(0.5)) playMallet(this.ctx, mix.wet.melody, this.bank, 'bell', n + 7, t + 0.11, 0.35, this.rng.range(-0.8, 0.8));
+      }
+    }
+  }
+
+  private tone(tone: Tone, out: AudioNode, midi: number, time: number, dur: number, velocity: number, pan = 0, damp = false): void {
+    playTone(this.ctx, out, this.bank, this.buffers, tone, midi, time, dur, velocity, pan, damp, this.cfg.vinyl, this.cfg.chiptune);
+  }
+}
+
+/** Plays any palette tone through the right synthesiser, with the per-tone loudness trim applied. */
+export function playTone(
+  ctx: BaseAudioContext, out: AudioNode, bank: SampleBank, buffers: NoiseBuffers, tone: Tone, midi: number,
+  time: number, dur: number, velocity: number, pan = 0, damp = false, vinyl = 0.2, chiptune = 0
+): void {
+  const vel = Math.min(1.3, velocity);
+  withVoiceGain(TONE_TRIM[tone], () => {
+  switch (tone) {
+    case 'rhodes':
+      playRhodes(ctx, out, bank, midi, time, dur, vel, vinyl, 0.5);
+      break;
+    case 'piano':
+      playPiano(ctx, out, bank, midi, time, dur, vel, pan);
+      break;
+    case 'nylon':
+    case 'koto':
+    case 'harp':
+      playPluck(ctx, out, bank, tone, midi, time, vel, pan, damp ? dur : 0);
+      break;
+    case 'marimba':
+    case 'vibes':
+    case 'kalimba':
+    case 'bell':
+    case 'steelpan':
+    case 'glass':
+      playMallet(ctx, out, bank, tone, midi, time, vel, pan);
+      break;
+    case 'pluck':
+      playSynthPluck(ctx, out, midi, time, dur, vel, 0.55, chiptune, pan);
+      break;
+    case 'flute':
+      playFlute(ctx, out, buffers, midi, time, dur, vel, 0.35, pan);
+      break;
+    case 'shaku':
+      playFlute(ctx, out, buffers, midi, time, dur, vel, 0.85, pan, 1);
+      break;
+    default:
+      playLead(ctx, out, midi, time, dur, vel, tone, chiptune, pan);
+  }
+  });
+}

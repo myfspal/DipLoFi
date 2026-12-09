@@ -76,6 +76,42 @@ export class SeededRng {
   chance(probability: number): boolean {
     return this.next() < probability;
   }
+
+  /** Weighted pick: weights need not sum to 1. */
+  weighted<T>(items: readonly T[], weights: readonly number[]): T {
+    let total = 0;
+    for (const w of weights) total += w;
+    let r = this.next() * total;
+    for (let i = 0; i < items.length; i++) {
+      r -= weights[i];
+      if (r <= 0) return items[i];
+    }
+    return items[items.length - 1];
+  }
+}
+
+/** Hands out every item once in random order before repeating any of them. */
+export class ShuffleBag<T> {
+  private queue: T[] = [];
+  private last: T | undefined;
+
+  constructor(private readonly items: readonly T[]) {}
+
+  next(): T {
+    if (this.queue.length === 0) {
+      this.queue = [...this.items];
+      for (let i = this.queue.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [this.queue[i], this.queue[j]] = [this.queue[j], this.queue[i]];
+      }
+      // Never repeat the same line across a reshuffle boundary.
+      if (this.queue.length > 1 && this.queue[this.queue.length - 1] === this.last) {
+        this.queue.unshift(this.queue.pop() as T);
+      }
+    }
+    this.last = this.queue.pop() as T;
+    return this.last;
+  }
 }
 
 export function generateDiplomaticSeed(): string {

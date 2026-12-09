@@ -1,8 +1,15 @@
 import { AudioMetrics } from '../audio/engine';
-import { DipLoFiConfig, TimeOfDayId, WeatherId, WorldId } from '../state';
-import { FRAGMENT_SHADER, VERTEX_SHADER } from './shaders';
+import { DipLoFiConfig, WeatherId, WorldId } from '../state';
+import { BLIT_FRAGMENT, buildFragmentShader, VERTEX_SHADER } from './glsl/index';
+import { Journey } from './journey';
+import { createNoiseData, NOISE_SIZE } from './noiseTexture';
+import { mixSky, skyAt, SkyState, TOD_INDEX } from './sky';
 
 const WORLD_INDEX: Record<WorldId, number> = {
+  endlessRange: 5,
+  cloudSea: 6,
+  nightTrain: 7,
+  deepField: 8,
   studyWindow: 0,
   tropicalCoast: 1,
   cascadeValley: 2,
@@ -10,12 +17,49 @@ const WORLD_INDEX: Record<WorldId, number> = {
   orbitalHorizon: 4,
 };
 
-const TOD_INDEX: Record<TimeOfDayId, number> = {
-  dawn: 0,
-  golden: 1,
-  twilight: 2,
-  midnight: 3,
-};
+/** Raymarched worlds: rendered at 30 FPS and a conservative starting resolution. */
+const HEAVY_WORLDS = new Set([5, 6]);
+
+const UNIFORM_NAMES = [
+  'u_resolution',
+  'u_time',
+  'u_bass',
+  'u_energy',
+  'u_highs',
+  'u_intensity',
+  'u_pointer',
+  'u_rain',
+  'u_skyTop',
+  'u_skyMid',
+  'u_horizon',
+  'u_accent',
+  'u_sunCol',
+  'u_sky',
+  'u_cell',
+  'u_frac',
+  'u_seed',
+  'u_pA',
+  'u_pB',
+  'u_pC',
+  'u_pD',
+  'u_c0',
+  'u_c1',
+  'u_c2',
+  'u_ro',
+  'u_fw',
+  'u_sun',
+  'u_gridPhase',
+  'u_layerFrac',
+  'u_layerCell',
+  'u_noise',
+] as const;
+
+type UniformMap = Record<string, WebGLUniformLocation | null>;
+
+interface WorldProgram {
+  program: WebGLProgram;
+  uniforms: UniformMap;
+}
 
 interface Particle {
   x: number;
@@ -28,33 +72,97 @@ interface Particle {
   phase: number;
 }
 
+export interface RendererDebugInfo {
+  webgl: boolean;
+  world: number;
+  scale: number;
+  width: number;
+  height: number;
+  frameMs: number;
+  targetMs: number;
+  scaleChanges: number;
+  reducedMotion: boolean;
+  contextLost: boolean;
+  shaderErrors: string[];
+}
+
+const FULL_CYCLE_SEC = 24 * 60; // Living Sky: one full day every 24 minutes
+const TRANSITION_SEC = 0.9;
+
 /**
- * Dual-layer Procedural Visual Renderer:
- * 1. WebGL2 full-screen shader world (with automatic Canvas2D atmospheric fallback)
- * 2. Lightweight 2D Canvas overlay for rain streaks, mist, and drifting starlight motes
- * 3. Built-in "Embassy Laptop Saver" Low-Power mode (caps to 20 FPS & 0.65x DPR)
+ * Dual-layer procedural visual renderer.
+ *
+ * 1. WebGL2 world layer. Every world is its own lazily compiled program; four
+ *    of them are infinite, seed-driven journeys (see journey.ts).
+ * 2. Canvas2D overlay for rain streaks, mist and drifting starlight motes.
+ *
+ * Built for a locked-down 13" work laptop with integrated graphics:
+ *  - dynamic resolution: the internal render size follows measured frame time
+ *    (with hysteresis and probe back-off) instead of assuming the GPU can
+ *    afford 1.5x DPR; CSS upscales the canvas;
+ *  - raymarched worlds run at 30 FPS, Low-Power mode at 20 FPS and reduced size;
+ *  - rendering stops entirely while the tab is hidden;
+ *  - prefers-reduced-motion freezes all travel, scroll and twinkle;
+ *  - a lost WebGL context (GPU process reset, driver update, dock/undock) is
+ *    restored instead of leaving a black canvas for the rest of the day;
+ *  - if WebGL2 or a shader is unavailable, a Canvas2D scene is painted instead.
  */
 export class WorldRenderer {
   private worldCanvas: HTMLCanvasElement;
   private overlayCanvas: HTMLCanvasElement;
   private overlayCtx: CanvasRenderingContext2D | null;
+  private world2d: CanvasRenderingContext2D | null = null;
   private gl: WebGL2RenderingContext | null = null;
-  private program: WebGLProgram | null = null;
+  private programs = new Map<number, WorldProgram | null>();
+  private blit: { program: WebGLProgram; tex: WebGLUniformLocation | null; alpha: WebGLUniformLocation | null } | null = null;
+  private noiseTex: WebGLTexture | null = null;
+  private snapshotTex: WebGLTexture | null = null;
+  private contextLost = false;
+  private shaderErrors: string[] = [];
 
-  private uniforms: Record<string, WebGLUniformLocation | null> = {};
   private config: DipLoFiConfig;
   private getMetrics: () => AudioMetrics;
+  private journey = new Journey();
 
   private rafId = 0;
-  private startMs = performance.now();
   private lastFrameMs = 0;
+  private simTime = 0; // seconds fed to u_time; kept small (see wrapClock)
   private pointerX = 0;
   private pointerY = 0;
   private targetPointerX = 0;
   private targetPointerY = 0;
 
+  // Sky
+  private sky: SkyState;
+  private driftSec = 0;
+  private sprintProgress: number | null = null;
+
+  // Transitions
+  private activeWorld: number;
+  private fadeAlpha = 0;
+
+  // Dynamic resolution
+  private scale = 1;
+  private emaMs = 0;
+  private framesSinceChange = 0;
+  private lastScaleChangeMs = 0;
+  private nextProbeMs = 0;
+  private probeBackoffMs = 8000;
+  private probedAtMs = -1;
+  private scaleBeforeProbe = 0;
+  private scaleChanges = 0;
+  private stallFrames = 0;
+
+  // Motion preference
+  private motionQuery: MediaQueryList | null = null;
+  private reducedMotion = false;
+
+  // Weather overlay
   private particles: Particle[] = [];
   private activeWeather: WeatherId;
+  private overlayDirty = true;
+  private moteSprite: HTMLCanvasElement | null = null;
+  private mistSprite: HTMLCanvasElement | null = null;
 
   constructor(
     worldCanvas: HTMLCanvasElement,
@@ -68,10 +176,23 @@ export class WorldRenderer {
     this.config = { ...initialConfig };
     this.activeWeather = initialConfig.weather;
     this.getMetrics = getMetrics;
+    this.activeWorld = WORLD_INDEX[initialConfig.world] ?? 0;
+    this.sky = skyAt(TOD_INDEX[initialConfig.timeOfDay] ?? 3);
+    this.journey.setSeed(initialConfig.seed);
+
+    if (typeof window.matchMedia === 'function') {
+      this.motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+      this.reducedMotion = this.motionQuery.matches;
+      this.motionQuery.addEventListener?.('change', this.handleMotionChange);
+    }
+
+    this.worldCanvas.addEventListener('webglcontextlost', this.handleContextLost);
+    this.worldCanvas.addEventListener('webglcontextrestored', this.handleContextRestored);
 
     this.initWebGL();
+    this.buildSprites();
     this.seedParticles(initialConfig.weather);
-    this.handleResize();
+    this.resetScale();
 
     window.addEventListener('resize', this.handleResize);
     window.addEventListener('pointermove', this.handlePointerMove, { passive: true });
@@ -80,81 +201,650 @@ export class WorldRenderer {
     this.rafId = requestAnimationFrame(this.loop);
   }
 
+  // ---------------------------------------------------------------------
+  // Public API
+  // ---------------------------------------------------------------------
+
+  updateConfig(next: DipLoFiConfig): void {
+    const prev = this.config;
+    this.config = { ...next };
+
+    if (next.timeOfDay !== prev.timeOfDay || next.skyDrift !== prev.skyDrift) this.driftSec = 0;
+
+    const nextWorld = WORLD_INDEX[next.world] ?? 0;
+    const seedChanged = next.seed !== prev.seed;
+    const lookChanged = nextWorld !== this.activeWorld || (seedChanged && this.activeWorld >= 5);
+    // Capture the frame on screen (old world, old seed) and dissolve it into the new one.
+    if (lookChanged) this.beginTransition();
+    if (seedChanged) this.journey.setSeed(next.seed);
+    if (nextWorld !== this.activeWorld) {
+      const profileChanged = HEAVY_WORLDS.has(nextWorld) !== HEAVY_WORLDS.has(this.activeWorld);
+      this.activeWorld = nextWorld;
+      if (profileChanged) this.resetScale();
+    }
+    if (next.lowPower !== prev.lowPower) this.resetScale();
+    if (next.weather !== this.activeWeather) this.seedParticles(next.weather);
+  }
+
+  /**
+   * Optional: tie the sky to a focus sprint. Pass 0..1 as the sprint elapses and
+   * the selected time of day deepens toward the next one (golden hour slides
+   * into twilight, twilight into night); pass null when no sprint is running.
+   * Ignored while Living Sky (config.skyDrift) is on.
+   */
+  setSprintProgress(progress: number | null): void {
+    this.sprintProgress = progress === null ? null : Math.max(0, Math.min(1, progress));
+  }
+
+  /** Diagnostics for tests and for a future "render stats" readout. */
+  getDebugInfo(): RendererDebugInfo {
+    return {
+      webgl: !!this.gl && !this.contextLost,
+      world: this.activeWorld,
+      scale: this.scale,
+      width: this.worldCanvas.width,
+      height: this.worldCanvas.height,
+      frameMs: this.emaMs,
+      targetMs: this.targetMs(),
+      scaleChanges: this.scaleChanges,
+      reducedMotion: this.reducedMotion,
+      contextLost: this.contextLost,
+      shaderErrors: [...this.shaderErrors],
+    };
+  }
+
+  /** Test hook: pretend `seconds` of travel and sky drift have elapsed. */
+  debugSkip(seconds: number): void {
+    this.journey.skip(seconds);
+    this.simTime += seconds;
+    if (this.config.skyDrift) this.driftSec += seconds;
+    this.wrapClock(false);
+  }
+
+  /** Test hook: draw one frame immediately (bypasses rAF pacing). */
+  debugRenderNow(settleSky = true): void {
+    if (settleSky) this.sky = this.targetSky();
+    this.fadeAlpha = 0;
+    this.renderFrame(0, performance.now());
+  }
+
+  dispose(): void {
+    cancelAnimationFrame(this.rafId);
+    window.removeEventListener('resize', this.handleResize);
+    window.removeEventListener('pointermove', this.handlePointerMove);
+    document.removeEventListener('visibilitychange', this.handleVisibility);
+    this.worldCanvas.removeEventListener('webglcontextlost', this.handleContextLost);
+    this.worldCanvas.removeEventListener('webglcontextrestored', this.handleContextRestored);
+    this.motionQuery?.removeEventListener?.('change', this.handleMotionChange);
+  }
+
+  // ---------------------------------------------------------------------
+  // WebGL setup
+  // ---------------------------------------------------------------------
+
   private initWebGL(): void {
+    this.programs.clear();
+    this.blit = null;
+    this.noiseTex = null;
+    this.snapshotTex = null;
     try {
-      const gl = this.worldCanvas.getContext('webgl2', {
-        alpha: false,
-        antialias: false,
-        depth: false,
-        stencil: false,
-        powerPreference: 'default',
-      });
+      const gl =
+        this.gl ??
+        this.worldCanvas.getContext('webgl2', {
+          alpha: false,
+          antialias: false,
+          depth: false,
+          stencil: false,
+          powerPreference: 'default',
+        });
       if (!gl) return;
-
-      const vs = this.compileShader(gl, gl.VERTEX_SHADER, VERTEX_SHADER);
-      const fs = this.compileShader(gl, gl.FRAGMENT_SHADER, FRAGMENT_SHADER);
-      if (!vs || !fs) return;
-
-      const prog = gl.createProgram();
-      if (!prog) return;
-      gl.attachShader(prog, vs);
-      gl.attachShader(prog, fs);
-      gl.linkProgram(prog);
-      if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
-        console.warn('DipLoFi shader link error:', gl.getProgramInfoLog(prog));
-        return;
-      }
+      this.gl = gl;
 
       const buf = gl.createBuffer();
       gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-      gl.bufferData(
-        gl.ARRAY_BUFFER,
-        new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]),
-        gl.STATIC_DRAW
-      );
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]), gl.STATIC_DRAW);
+      // Attribute 0 is bound to a_position for every program (see link()).
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
 
-      const posLoc = gl.getAttribLocation(prog, 'a_position');
-      gl.enableVertexAttribArray(posLoc);
-      gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
+      // Value-noise lattice (see noiseTexture.ts)
+      const tex = gl.createTexture();
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, NOISE_SIZE, NOISE_SIZE, 0, gl.RGBA, gl.FLOAT, createNoiseData());
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+      this.noiseTex = tex;
 
-      gl.useProgram(prog);
-      this.gl = gl;
-      this.program = prog;
-
-      const names = [
-        'u_resolution',
-        'u_time',
-        'u_world',
-        'u_timeOfDay',
-        'u_bass',
-        'u_energy',
-        'u_highs',
-        'u_pointer',
-        'u_rain',
-      ];
-      for (const n of names) {
-        this.uniforms[n] = gl.getUniformLocation(prog, n);
+      const blitProg = this.link(gl, VERTEX_SHADER, BLIT_FRAGMENT, 'blit');
+      if (blitProg) {
+        this.blit = {
+          program: blitProg,
+          tex: gl.getUniformLocation(blitProg, 'u_tex'),
+          alpha: gl.getUniformLocation(blitProg, 'u_alpha'),
+        };
       }
-    } catch {
+    } catch (err) {
+      this.shaderErrors.push(`init: ${String(err)}`);
       this.gl = null;
     }
   }
 
-  private compileShader(gl: WebGL2RenderingContext, type: number, src: string): WebGLShader | null {
-    const sh = gl.createShader(type);
-    if (!sh) return null;
-    gl.shaderSource(sh, src);
-    gl.compileShader(sh);
-    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
-      console.warn('DipLoFi shader compile error:', gl.getShaderInfoLog(sh));
-      gl.deleteShader(sh);
+  private link(gl: WebGL2RenderingContext, vsSrc: string, fsSrc: string, label: string): WebGLProgram | null {
+    const compile = (type: number, src: string): WebGLShader | null => {
+      const sh = gl.createShader(type);
+      if (!sh) return null;
+      gl.shaderSource(sh, src);
+      gl.compileShader(sh);
+      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+        const log = gl.getShaderInfoLog(sh) ?? 'unknown';
+        if (!gl.isContextLost()) {
+          this.shaderErrors.push(`${label}: ${log}`);
+          console.warn(`DipLoFi shader compile error (${label}):`, log);
+        }
+        gl.deleteShader(sh);
+        return null;
+      }
+      return sh;
+    };
+    const vs = compile(gl.VERTEX_SHADER, vsSrc);
+    const fs = compile(gl.FRAGMENT_SHADER, fsSrc);
+    if (!vs || !fs) return null;
+    const prog = gl.createProgram();
+    if (!prog) return null;
+    gl.attachShader(prog, vs);
+    gl.attachShader(prog, fs);
+    gl.bindAttribLocation(prog, 0, 'a_position');
+    gl.linkProgram(prog);
+    gl.deleteShader(vs);
+    gl.deleteShader(fs);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+      if (!gl.isContextLost()) {
+        const log = gl.getProgramInfoLog(prog) ?? 'unknown';
+        this.shaderErrors.push(`${label}: ${log}`);
+        console.warn(`DipLoFi shader link error (${label}):`, log);
+      }
       return null;
     }
-    return sh;
+    return prog;
+  }
+
+  /** Compile a world's program on first use. Returns null if it cannot be built. */
+  private programFor(world: number): WorldProgram | null {
+    const gl = this.gl;
+    if (!gl || this.contextLost) return null;
+    if (this.programs.has(world)) return this.programs.get(world) ?? null;
+    const program = this.link(gl, VERTEX_SHADER, buildFragmentShader(world), `world ${world}`);
+    let entry: WorldProgram | null = null;
+    if (program) {
+      const uniforms: UniformMap = {};
+      for (const n of UNIFORM_NAMES) uniforms[n] = gl.getUniformLocation(program, n);
+      entry = { program, uniforms };
+    }
+    if (!gl.isContextLost()) this.programs.set(world, entry);
+    return entry;
+  }
+
+  private handleContextLost = (e: Event): void => {
+    e.preventDefault(); // required, or the browser never restores the context
+    this.contextLost = true;
+    this.programs.clear();
+    this.blit = null;
+    this.fadeAlpha = 0;
+  };
+
+  private handleContextRestored = (): void => {
+    this.contextLost = false;
+    this.initWebGL();
+    this.applyCanvasSize();
+    // recompiling the shaders stalls a few frames; do not let the governor read that as load
+    this.emaMs = 0;
+    this.framesSinceChange = 0;
+    this.lastScaleChangeMs = performance.now();
+  };
+
+  // ---------------------------------------------------------------------
+  // Sizing & dynamic resolution
+  // ---------------------------------------------------------------------
+
+  private targetMs(): number {
+    if (this.reducedMotion) return 250;
+    if (this.config.lowPower) return 50;
+    return HEAVY_WORLDS.has(this.activeWorld) ? 33.3 : 16.7;
+  }
+
+  private scaleBounds(): { min: number; max: number; start: number } {
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    const heavy = HEAVY_WORLDS.has(this.activeWorld);
+    if (this.config.lowPower) {
+      return heavy ? { min: 0.28, max: 0.5, start: 0.38 } : { min: 0.3, max: 0.65, start: 0.65 };
+    }
+    return heavy
+      ? { min: 0.35, max: Math.min(dpr, 1.0), start: 0.5 }
+      : { min: 0.35, max: dpr, start: Math.min(dpr, 1.25) };
+  }
+
+  private resetScale(): void {
+    const b = this.scaleBounds();
+    this.scale = Math.max(b.min, Math.min(b.max, b.start));
+    this.emaMs = 0;
+    this.framesSinceChange = 0;
+    this.lastScaleChangeMs = performance.now();
+    this.probeBackoffMs = 8000;
+    this.nextProbeMs = this.lastScaleChangeMs + 4000;
+    this.probedAtMs = -1;
+    this.applyCanvasSize();
+  }
+
+  private applyCanvasSize(): void {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const cw = Math.max(1, Math.floor(w * this.scale));
+    const ch = Math.max(1, Math.floor(h * this.scale));
+    if (this.worldCanvas.width !== cw || this.worldCanvas.height !== ch) {
+      this.worldCanvas.width = cw;
+      this.worldCanvas.height = ch;
+    }
+
+    const overlayDpr = this.config.lowPower ? 1 : Math.min(window.devicePixelRatio || 1, 1.5);
+    const ow = Math.max(1, Math.floor(w * overlayDpr));
+    const oh = Math.max(1, Math.floor(h * overlayDpr));
+    if (this.overlayCanvas.width !== ow || this.overlayCanvas.height !== oh) {
+      this.overlayCanvas.width = ow;
+      this.overlayCanvas.height = oh;
+    }
+    this.overlayCtx?.setTransform(overlayDpr, 0, 0, overlayDpr, 0, 0);
+    this.overlayDirty = true;
+  }
+
+  private setScale(next: number, now: number): void {
+    const b = this.scaleBounds();
+    const clamped = Math.max(b.min, Math.min(b.max, next));
+    if (Math.abs(clamped - this.scale) < 0.02) return;
+    this.scale = clamped;
+    this.scaleChanges++;
+    this.lastScaleChangeMs = now;
+    this.framesSinceChange = 0;
+    this.emaMs = 0;
+    this.applyCanvasSize();
+  }
+
+  /**
+   * Frame-time governor. rAF intervals lengthen as soon as the GPU cannot keep
+   * up, so they are a portable load signal (no timer-query extension needed).
+   *  - sustained slow frames  -> shrink the render size proportionally;
+   *  - sustained on-time frames -> occasionally probe one step up; a probe that
+   *    immediately causes slow frames is rolled back and the next probe is
+   *    pushed out exponentially (8 s -> 16 s ... 10 min), so quality never
+   *    oscillates visibly.
+   */
+  private governScale(deltaMs: number, now: number): void {
+    if (this.reducedMotion) return;
+    // One long frame is a hiccup (GC, tab switch, shader compile) and is ignored;
+    // three in a row is a machine that genuinely cannot keep up.
+    if (deltaMs > 400) {
+      if (++this.stallFrames < 3) return;
+      deltaMs = 400;
+    } else {
+      this.stallFrames = 0;
+    }
+    // The first frames after a resize or world switch include buffer reallocation
+    // and lazy shader compilation: not evidence about steady-state cost.
+    if (this.framesSinceChange++ < 2) return;
+    this.emaMs = this.emaMs === 0 ? deltaMs : this.emaMs * 0.88 + deltaMs * 0.12;
+    const target = this.targetMs();
+    // Normally wait for 14 frames of evidence; when badly over budget, 4 is plenty.
+    const enough = this.framesSinceChange >= 14 || (this.framesSinceChange >= 4 && this.emaMs > target * 3);
+    if (!enough || now - this.lastScaleChangeMs < 1100) return;
+
+    const b = this.scaleBounds();
+    if (this.emaMs > target * 1.3) {
+      if (this.probedAtMs > 0 && now - this.probedAtMs < 6000) {
+        // The last upscale was too ambitious: go back and wait longer before trying again.
+        this.probeBackoffMs = Math.min(this.probeBackoffMs * 2, 600000);
+        this.nextProbeMs = now + this.probeBackoffMs;
+        this.probedAtMs = -1;
+        this.setScale(this.scaleBeforeProbe, now);
+        return;
+      }
+      if (this.scale > b.min + 0.01) {
+        const ratio = Math.sqrt(target / this.emaMs) * 0.96;
+        this.nextProbeMs = now + this.probeBackoffMs;
+        this.setScale(this.scale * Math.max(0.6, Math.min(0.92, ratio)), now);
+      }
+    } else if (this.emaMs < target * 1.12 && now >= this.nextProbeMs && this.scale < b.max - 0.01) {
+      this.scaleBeforeProbe = this.scale;
+      this.probedAtMs = now;
+      this.nextProbeMs = now + this.probeBackoffMs;
+      this.setScale(this.scale * 1.15, now);
+    }
+  }
+
+  private handleResize = (): void => {
+    this.applyCanvasSize();
+  };
+
+  private handlePointerMove = (e: PointerEvent): void => {
+    this.targetPointerX = (e.clientX / Math.max(1, window.innerWidth)) * 2 - 1;
+    this.targetPointerY = -((e.clientY / Math.max(1, window.innerHeight)) * 2 - 1);
+  };
+
+  private handleVisibility = (): void => {
+    if (!document.hidden) {
+      this.lastFrameMs = performance.now();
+      this.emaMs = 0;
+      this.framesSinceChange = 0;
+      // Nobody was watching: a free moment to re-base the shader clock.
+      this.wrapClock(false);
+    }
+  };
+
+  private handleMotionChange = (e: MediaQueryListEvent): void => {
+    this.reducedMotion = e.matches;
+    this.resetScale();
+  };
+
+  // ---------------------------------------------------------------------
+  // Frame loop
+  // ---------------------------------------------------------------------
+
+  private loop = (now: number): void => {
+    this.rafId = requestAnimationFrame(this.loop);
+
+    // No rendering at all while the tab is hidden (audio keeps playing).
+    if (document.hidden) return;
+
+    // 2 ms of tolerance: a 60 Hz display delivers frames 16.6 ms apart, and
+    // v1's strict "< 16" test dropped every frame that arrived a hair early.
+    const delta = now - this.lastFrameMs;
+    if (delta < this.targetMs() - 2) return;
+    this.lastFrameMs = now;
+    const dt = Math.min(0.1, delta / 1000 || 0.016);
+
+    this.governScale(delta, now);
+    this.renderFrame(dt, now);
+  };
+
+  private targetSky(): SkyState {
+    const base = TOD_INDEX[this.config.timeOfDay] ?? 3;
+    let tod = base;
+    if (this.config.skyDrift) {
+      tod = base + (this.driftSec / FULL_CYCLE_SEC) * 4;
+    } else if (this.sprintProgress !== null && base < 3) {
+      tod = base + this.sprintProgress;
+    }
+    return skyAt(tod);
+  }
+
+  /** Keep u_time small so sin()/fract() phases stay precise for days. */
+  private wrapClock(allowFade: boolean): void {
+    const LIMIT = 4 * 3600;
+    if (this.simTime < (allowFade ? LIMIT : 1800)) return;
+    if (allowFade) this.beginTransition();
+    this.simTime %= 600;
+  }
+
+  private renderFrame(dt: number, _now: number): void {
+    const motion = this.reducedMotion ? 0 : 1;
+    const metrics = this.getMetrics();
+    const intensity = Number.isFinite(metrics.intensity) ? metrics.intensity : 0.5;
+
+    this.simTime += dt * motion;
+    this.wrapClock(true);
+    if (this.config.skyDrift) this.driftSec += dt;
+    this.journey.advance(dt, this.activeWorld, intensity, motion);
+
+    // Selected time of day / drift / sprint ease in over ~2 s instead of cutting.
+    const k = dt <= 0 ? 0 : 1 - Math.exp(-dt / 0.55);
+    this.sky = mixSky(this.sky, this.targetSky(), k);
+
+    this.pointerX += (this.targetPointerX - this.pointerX) * 0.04;
+    this.pointerY += (this.targetPointerY - this.pointerY) * 0.04;
+
+    const prog = this.programFor(this.activeWorld);
+    if (prog && this.gl) {
+      this.renderWebGL(prog, metrics, intensity);
+      if (this.fadeAlpha > 0) this.drawTransition(dt);
+    } else {
+      this.fadeAlpha = 0;
+      this.renderCanvas2DFallback(metrics);
+    }
+
+    this.renderWeatherOverlay(dt, this.simTime, metrics);
+  }
+
+  private renderWebGL(prog: WorldProgram, metrics: AudioMetrics, intensity: number): void {
+    const gl = this.gl!;
+    const u = prog.uniforms;
+    const s = this.sky;
+    const w = this.worldCanvas.width;
+    const h = this.worldCanvas.height;
+    const calm = this.reducedMotion ? 0 : 1; // no audio-reactive pulsing either
+
+    gl.viewport(0, 0, w, h);
+    gl.disable(gl.BLEND);
+    gl.useProgram(prog.program);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.noiseTex);
+    gl.uniform1i(u.u_noise, 0);
+
+    gl.uniform2f(u.u_resolution, w, h);
+    gl.uniform1f(u.u_time, this.simTime);
+    gl.uniform1f(u.u_bass, metrics.bass * calm);
+    gl.uniform1f(u.u_energy, metrics.energy * calm);
+    gl.uniform1f(u.u_highs, metrics.highs * calm);
+    gl.uniform1f(u.u_intensity, intensity);
+    gl.uniform2f(u.u_pointer, this.pointerX, this.pointerY);
+    gl.uniform1f(u.u_rain, this.config.weather === 'rain' ? Math.max(0.5, this.config.rain) : this.config.rain);
+    gl.uniform3fv(u.u_skyTop, s.skyTop);
+    gl.uniform3fv(u.u_skyMid, s.skyMid);
+    gl.uniform3fv(u.u_horizon, s.horizon);
+    gl.uniform3fv(u.u_accent, s.accent);
+    gl.uniform3fv(u.u_sunCol, s.sunCol);
+    gl.uniform4f(u.u_sky, s.night, s.sunAlt, s.ambient, s.moon);
+    gl.uniform4fv(u.u_seed, this.journey.seedF);
+    gl.uniform1f(u.u_gridPhase, this.journey.gridPhase);
+
+    const world = this.activeWorld;
+    if (world === 5) {
+      const j = this.journey.range(this.pointerX, this.pointerY, s.sunAlt);
+      gl.uniform4iv(u.u_cell, j.cell);
+      gl.uniform4fv(u.u_frac, j.frac);
+      gl.uniform3fv(u.u_ro, j.ro);
+      gl.uniform3fv(u.u_fw, j.fw);
+      gl.uniform3fv(u.u_sun, j.sun);
+      gl.uniform4fv(u.u_pA, j.pA);
+      gl.uniform4fv(u.u_pB, j.pB);
+      gl.uniform4fv(u.u_pC, j.pC);
+      gl.uniform4fv(u.u_pD, j.pD);
+      gl.uniform3fv(u.u_c0, j.c0);
+      gl.uniform3fv(u.u_c1, j.c1);
+      gl.uniform3fv(u.u_c2, j.c2);
+    } else if (world === 6) {
+      const j = this.journey.cloudSea(this.pointerX, this.pointerY, s.sunAlt);
+      gl.uniform4iv(u.u_cell, j.cell);
+      gl.uniform4fv(u.u_frac, j.frac);
+      gl.uniform3fv(u.u_ro, j.ro);
+      gl.uniform3fv(u.u_fw, j.fw);
+      gl.uniform3fv(u.u_sun, j.sun);
+      gl.uniform4fv(u.u_pA, j.pA);
+    } else if (world === 7) {
+      const j = this.journey.nightTrain();
+      gl.uniform1iv(u.u_layerCell, j.layerCell);
+      gl.uniform1fv(u.u_layerFrac, j.layerFrac);
+      gl.uniform4iv(u.u_cell, j.cell);
+      gl.uniform4fv(u.u_frac, j.frac);
+      gl.uniform4fv(u.u_pA, j.pA);
+    } else if (world === 8) {
+      const j = this.journey.deepField();
+      gl.uniform4iv(u.u_cell, j.cell);
+      gl.uniform4fv(u.u_frac, j.frac);
+      gl.uniform4fv(u.u_pA, j.pA);
+    }
+
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+  }
+
+  // ---------------------------------------------------------------------
+  // World / seed transitions: dissolve from a snapshot of the last frame
+  // ---------------------------------------------------------------------
+
+  private beginTransition(): void {
+    const gl = this.gl;
+    if (!gl || this.contextLost || !this.blit || this.reducedMotion) return;
+    try {
+      // Re-draw the outgoing world so the back buffer is defined, then copy it.
+      const prog = this.programFor(this.activeWorld);
+      if (!prog) return;
+      const m = this.getMetrics();
+      this.renderWebGL(prog, m, Number.isFinite(m.intensity) ? m.intensity : 0.5);
+      if (!this.snapshotTex) this.snapshotTex = gl.createTexture();
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, this.snapshotTex);
+      gl.copyTexImage2D(gl.TEXTURE_2D, 0, gl.RGB, 0, 0, this.worldCanvas.width, this.worldCanvas.height, 0);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.activeTexture(gl.TEXTURE0);
+      this.fadeAlpha = 1;
+    } catch {
+      this.fadeAlpha = 0;
+    }
+  }
+
+  private drawTransition(dt: number): void {
+    const gl = this.gl;
+    if (!gl || !this.blit || !this.snapshotTex) {
+      this.fadeAlpha = 0;
+      return;
+    }
+    this.fadeAlpha = Math.max(0, this.fadeAlpha - dt / TRANSITION_SEC);
+    if (this.fadeAlpha <= 0) return;
+    const a = this.fadeAlpha * this.fadeAlpha * (3 - 2 * this.fadeAlpha);
+    gl.useProgram(this.blit.program);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, this.snapshotTex);
+    gl.uniform1i(this.blit.tex, 1);
+    gl.uniform1f(this.blit.alpha, a);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+    gl.disable(gl.BLEND);
+    gl.activeTexture(gl.TEXTURE0);
+  }
+
+  // ---------------------------------------------------------------------
+  // Canvas2D fallback (no WebGL2, or a shader the driver rejected)
+  // ---------------------------------------------------------------------
+
+  private renderCanvas2DFallback(metrics: AudioMetrics): void {
+    // A canvas that already owns a WebGL context can never hand out a 2D one
+    // (v1 painted nothing in that case); fall back to the overlay canvas.
+    let ctx: CanvasRenderingContext2D | null = null;
+    let w = this.worldCanvas.width;
+    let h = this.worldCanvas.height;
+    if (!this.gl) {
+      this.world2d = this.world2d ?? this.worldCanvas.getContext('2d');
+      ctx = this.world2d;
+    }
+    if (!ctx) {
+      ctx = this.overlayCtx;
+      w = window.innerWidth;
+      h = window.innerHeight;
+      this.overlayDirty = true;
+    }
+    if (!ctx) return;
+
+    const css = (c: [number, number, number], mul = 1) => {
+      // match the shader's filmic curve so fallback colours sit in the same range
+      const f = (v: number) => Math.round(255 * Math.pow(Math.max(0, (v * mul) / (v * mul + 0.88)), 0.94));
+      return `rgb(${f(c[0])}, ${f(c[1])}, ${f(c[2])})`;
+    };
+    const s = this.sky;
+    const world = this.activeWorld;
+    const space = world === 4 || world === 8;
+    const horizonY = space ? 1 : world === 0 ? 0.66 : world === 2 ? 0.74 : 0.56;
+
+    const grad = ctx.createLinearGradient(0, 0, 0, h * horizonY);
+    grad.addColorStop(0, css(s.skyTop, space ? 0.55 : 1));
+    grad.addColorStop(0.6, css(s.skyMid, space ? 0.5 : 1));
+    grad.addColorStop(1, css(space ? s.skyMid : s.horizon, space ? 0.8 : 1));
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+
+    // Sun / moon glow
+    const cx = w * (space ? 0.68 : 0.5);
+    const cy = h * (space ? 0.3 : horizonY - 0.1);
+    const r = Math.min(w, h) * (0.13 + metrics.bass * 0.02);
+    const orb = ctx.createRadialGradient(cx, cy, r * 0.1, cx, cy, r * 2.4);
+    const sc = s.sunCol.map((v) => Math.round(v * 255));
+    orb.addColorStop(0, `rgba(${sc[0]}, ${sc[1]}, ${sc[2]}, 0.5)`);
+    orb.addColorStop(1, `rgba(${sc[0]}, ${sc[1]}, ${sc[2]}, 0)`);
+    ctx.fillStyle = orb;
+    ctx.fillRect(0, 0, w, h);
+
+    if (!space) {
+      // Layered silhouettes: ridges for landscapes, a flat sea / plain otherwise.
+      const layers = world === 1 || world === 3 ? 1 : 4;
+      const seed = this.journey.seedF[0] * 40;
+      for (let i = 0; i < layers; i++) {
+        const t = i / Math.max(1, layers - 1);
+        const base = h * (horizonY + (layers === 1 ? 0 : (t - 0.35) * 0.2));
+        const amp = layers === 1 ? 0 : h * (0.1 - t * 0.05) * (world === 6 ? 0.45 : 1);
+        ctx.fillStyle = css(mix3(s.skyMid, s.skyTop, 0.3 + t * 0.6), 0.75 - t * 0.35);
+        ctx.beginPath();
+        ctx.moveTo(0, h);
+        for (let x = 0; x < w + 12; x += 12) {
+          const q = (x / h) * (1.6 + i * 0.9) + seed + i * 7.3;
+          const y = base - amp * (Math.sin(q) * 0.6 + Math.sin(q * 2.3 + 1.1) * 0.3 + Math.sin(q * 5.1 + 0.4) * 0.1);
+          ctx.lineTo(x, y);
+        }
+        ctx.lineTo(w, h);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------------
+  // Weather overlay
+  // ---------------------------------------------------------------------
+
+  /** Pre-rendered sprites: v1 built a new radial gradient per mote, per frame. */
+  private buildSprites(): void {
+    const mote = document.createElement('canvas');
+    mote.width = mote.height = 64;
+    const mc = mote.getContext('2d');
+    if (mc) {
+      const g = mc.createRadialGradient(32, 32, 0, 32, 32, 32);
+      g.addColorStop(0, 'rgba(255, 232, 178, 1)');
+      g.addColorStop(1, 'rgba(255, 232, 178, 0)');
+      mc.fillStyle = g;
+      mc.fillRect(0, 0, 64, 64);
+      this.moteSprite = mote;
+    }
+    const mist = document.createElement('canvas');
+    mist.width = 256;
+    mist.height = 96;
+    const sc = mist.getContext('2d');
+    if (sc) {
+      sc.translate(128, 48);
+      sc.scale(1, 96 / 256);
+      const g = sc.createRadialGradient(0, 0, 0, 0, 0, 128);
+      g.addColorStop(0, 'rgba(218, 228, 240, 1)');
+      g.addColorStop(1, 'rgba(218, 228, 240, 0)');
+      sc.fillStyle = g;
+      sc.fillRect(-128, -128, 256, 256);
+      this.mistSprite = mist;
+    }
   }
 
   private seedParticles(weather: WeatherId): void {
     this.activeWeather = weather;
+    this.overlayDirty = true;
     const count = weather === 'rain' ? 115 : weather === 'starlight' ? 48 : weather === 'mist' ? 18 : 0;
     this.particles = [];
     for (let i = 0; i < count; i++) {
@@ -195,142 +885,33 @@ export class WorldRenderer {
     }
   }
 
-  updateConfig(next: DipLoFiConfig): void {
-    const lowPowerChanged = next.lowPower !== this.config.lowPower;
-    const weatherChanged = next.weather !== this.activeWeather;
-    this.config = { ...next };
-
-    if (lowPowerChanged) {
-      this.handleResize();
-    }
-    if (weatherChanged) {
-      this.seedParticles(next.weather);
-    }
-  }
-
-  private handleResize = (): void => {
-    const w = window.innerWidth;
-    const h = window.innerHeight;
-    const dpr = this.config.lowPower ? 0.65 : Math.min(window.devicePixelRatio || 1, 1.5);
-
-    this.worldCanvas.width = Math.max(1, Math.floor(w * dpr));
-    this.worldCanvas.height = Math.max(1, Math.floor(h * dpr));
-
-    const overlayDpr = this.config.lowPower ? 1 : Math.min(window.devicePixelRatio || 1, 1.5);
-    this.overlayCanvas.width = Math.max(1, Math.floor(w * overlayDpr));
-    this.overlayCanvas.height = Math.max(1, Math.floor(h * overlayDpr));
-    if (this.overlayCtx) {
-      this.overlayCtx.setTransform(overlayDpr, 0, 0, overlayDpr, 0, 0);
-    }
-  };
-
-  private handlePointerMove = (e: PointerEvent): void => {
-    this.targetPointerX = (e.clientX / Math.max(1, window.innerWidth)) * 2 - 1;
-    this.targetPointerY = -((e.clientY / Math.max(1, window.innerHeight)) * 2 - 1);
-  };
-
-  private handleVisibility = (): void => {
-    if (!document.hidden) {
-      this.lastFrameMs = performance.now();
-    }
-  };
-
-  private loop = (now: number): void => {
-    this.rafId = requestAnimationFrame(this.loop);
-
-    // Pause visual rendering completely when tab is hidden (zero battery drain while audio plays!)
-    if (document.hidden) return;
-
-    const minDelta = this.config.lowPower ? 50 : 16; // 20 FPS in Low-Power mode vs 60 FPS
-    if (now - this.lastFrameMs < minDelta) return;
-    const dt = Math.min(0.1, (now - this.lastFrameMs) / 1000 || 0.016);
-    this.lastFrameMs = now;
-
-    this.pointerX += (this.targetPointerX - this.pointerX) * 0.04;
-    this.pointerY += (this.targetPointerY - this.pointerY) * 0.04;
-
-    const elapsed = (now - this.startMs) / 1000;
-    const metrics = this.getMetrics();
-
-    if (this.gl && this.program) {
-      this.renderWebGL(elapsed, metrics);
-    } else {
-      this.renderCanvas2DFallback(elapsed, metrics);
-    }
-
-    this.renderWeatherOverlay(dt, elapsed, metrics);
-  };
-
-  private renderWebGL(elapsed: number, metrics: AudioMetrics): void {
-    const gl = this.gl!;
-    gl.viewport(0, 0, this.worldCanvas.width, this.worldCanvas.height);
-    gl.useProgram(this.program);
-
-    gl.uniform2f(this.uniforms.u_resolution, this.worldCanvas.width, this.worldCanvas.height);
-    gl.uniform1f(this.uniforms.u_time, elapsed);
-    gl.uniform1i(this.uniforms.u_world, WORLD_INDEX[this.config.world]);
-    gl.uniform1i(this.uniforms.u_timeOfDay, TOD_INDEX[this.config.timeOfDay]);
-    gl.uniform1f(this.uniforms.u_bass, metrics.bass);
-    gl.uniform1f(this.uniforms.u_energy, metrics.energy);
-    gl.uniform1f(this.uniforms.u_highs, metrics.highs);
-    gl.uniform2f(this.uniforms.u_pointer, this.pointerX, this.pointerY);
-    gl.uniform1f(this.uniforms.u_rain, this.config.weather === 'rain' ? Math.max(0.5, this.config.rain) : this.config.rain);
-
-    gl.drawArrays(gl.TRIANGLES, 0, 6);
-  }
-
-  /** Clean lightweight Canvas2D gradient fallback if WebGL2 is unavailable */
-  private renderCanvas2DFallback(_elapsed: number, metrics: AudioMetrics): void {
-    const ctx = this.worldCanvas.getContext('2d');
-    if (!ctx) return;
-    const w = this.worldCanvas.width;
-    const h = this.worldCanvas.height;
-    const grad = ctx.createLinearGradient(0, 0, 0, h);
-    if (this.config.timeOfDay === 'golden') {
-      grad.addColorStop(0, '#102436');
-      grad.addColorStop(0.55, '#4b3b3d');
-      grad.addColorStop(1, '#d17847');
-    } else if (this.config.timeOfDay === 'dawn') {
-      grad.addColorStop(0, '#162038');
-      grad.addColorStop(0.6, '#47435c');
-      grad.addColorStop(1, '#d89b82');
-    } else if (this.config.timeOfDay === 'twilight') {
-      grad.addColorStop(0, '#0a1426');
-      grad.addColorStop(0.6, '#1c2f47');
-      grad.addColorStop(1, '#995c50');
-    } else {
-      grad.addColorStop(0, '#060b14');
-      grad.addColorStop(0.65, '#0e1929');
-      grad.addColorStop(1, '#26384d');
-    }
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, w, h);
-
-    // Subtle pulsing horizon orb
-    const cx = w * 0.5;
-    const cy = h * 0.45;
-    const r = Math.min(w, h) * (0.14 + metrics.bass * 0.03);
-    const orb = ctx.createRadialGradient(cx, cy, r * 0.1, cx, cy, r * 2.2);
-    orb.addColorStop(0, 'rgba(242, 206, 138, 0.55)');
-    orb.addColorStop(1, 'rgba(242, 206, 138, 0)');
-    ctx.fillStyle = orb;
-    ctx.fillRect(0, 0, w, h);
-  }
-
-  private renderWeatherOverlay(dt: number, elapsed: number, metrics: AudioMetrics): void {
+  private renderWeatherOverlay(dtRaw: number, elapsed: number, metrics: AudioMetrics): void {
     const ctx = this.overlayCtx;
     if (!ctx) return;
     const w = window.innerWidth;
     const h = window.innerHeight;
-    ctx.clearRect(0, 0, w, h);
+    // When the 2D fallback has just painted the scene onto this canvas, draw
+    // the weather on top of it instead of clearing.
+    const sceneOnOverlay = !!this.gl && (this.contextLost || !this.programs.get(this.activeWorld));
 
     const weather = this.config.weather;
-    if (weather === 'clear' || this.particles.length === 0) return;
+    if (weather === 'clear' || this.particles.length === 0) {
+      // Nothing to draw: clear once, then leave the canvas alone (v1 cleared a
+      // full-screen canvas 60 times a second for nothing).
+      if (this.overlayDirty && !sceneOnOverlay) {
+        ctx.clearRect(0, 0, w, h);
+        this.overlayDirty = false;
+      }
+      return;
+    }
+    if (!sceneOnOverlay) ctx.clearRect(0, 0, w, h);
+    this.overlayDirty = true;
 
-    const rainIntensity = weather === 'rain' ? 0.55 + this.config.rain * 0.55 : 1;
+    const dt = this.reducedMotion ? 0 : dtRaw;
+    const calm = this.reducedMotion ? 0 : 1;
 
     if (weather === 'rain') {
-      ctx.lineCap = 'round';
+      const rainIntensity = 0.55 + this.config.rain * 0.55;
       for (const p of this.particles) {
         p.x += p.vx * dt * rainIntensity;
         p.y += p.vy * dt * rainIntensity;
@@ -339,17 +920,24 @@ export class WorldRenderer {
           p.x = Math.random() * 1.15;
         }
         if (p.x < -0.05) p.x += 1.1;
-
-        const px = p.x * w;
-        const py = p.y * h;
-        ctx.strokeStyle = `rgba(210, 226, 245, ${p.alpha * Math.min(1, rainIntensity)})`;
-        ctx.lineWidth = p.size;
+      }
+      ctx.lineCap = 'round';
+      // Three alpha buckets -> three strokes, instead of 115 style changes.
+      for (let bucket = 0; bucket < 3; bucket++) {
+        const alpha = (0.18 + bucket * 0.085) * Math.min(1, rainIntensity);
+        ctx.strokeStyle = `rgba(210, 226, 245, ${alpha})`;
+        ctx.lineWidth = 0.9 + bucket * 0.3;
         ctx.beginPath();
-        ctx.moveTo(px, py);
-        ctx.lineTo(px + p.vx * 18, py + p.len);
+        for (const p of this.particles) {
+          if (Math.min(2, Math.floor((p.alpha - 0.14) / 0.085)) !== bucket) continue;
+          const px = p.x * w;
+          const py = p.y * h;
+          ctx.moveTo(px, py);
+          ctx.lineTo(px + p.vx * 18, py + p.len);
+        }
         ctx.stroke();
       }
-    } else if (weather === 'starlight') {
+    } else if (weather === 'starlight' && this.moteSprite) {
       for (const p of this.particles) {
         p.x += (p.vx + Math.sin(elapsed * 0.6 + p.phase) * 0.008) * dt;
         p.y += p.vy * dt;
@@ -360,40 +948,24 @@ export class WorldRenderer {
         if (p.x < -0.02) p.x = 1.02;
         if (p.x > 1.02) p.x = -0.02;
 
-        const pulse = 0.55 + 0.45 * Math.sin(elapsed * 1.6 + p.phase) + metrics.highs * 0.35;
-        const r = p.size * (1 + metrics.energy * 0.45);
-        const px = p.x * w;
-        const py = p.y * h;
-
-        const g = ctx.createRadialGradient(px, py, 0, px, py, r * 3.5);
-        g.addColorStop(0, `rgba(255, 232, 178, ${Math.min(0.95, p.alpha * pulse)})`);
-        g.addColorStop(1, 'rgba(255, 232, 178, 0)');
-        ctx.fillStyle = g;
-        ctx.beginPath();
-        ctx.arc(px, py, r * 3.5, 0, Math.PI * 2);
-        ctx.fill();
+        const pulse = 0.55 + 0.45 * Math.sin(elapsed * 1.6 + p.phase) + metrics.highs * 0.35 * calm;
+        const r = p.size * (1 + metrics.energy * 0.45 * calm) * 3.5;
+        ctx.globalAlpha = Math.max(0, Math.min(0.95, p.alpha * pulse));
+        ctx.drawImage(this.moteSprite, p.x * w - r, p.y * h - r, r * 2, r * 2);
       }
-    } else if (weather === 'mist') {
+      ctx.globalAlpha = 1;
+    } else if (weather === 'mist' && this.mistSprite) {
       for (const p of this.particles) {
         p.x += p.vx * dt;
         if (p.x > 1.25) p.x = -0.25;
-        const px = p.x * w;
-        const py = p.y * h;
-        const g = ctx.createRadialGradient(px, py, 0, px, py, p.len);
-        g.addColorStop(0, `rgba(218, 228, 240, ${p.alpha})`);
-        g.addColorStop(1, 'rgba(218, 228, 240, 0)');
-        ctx.fillStyle = g;
-        ctx.beginPath();
-        ctx.ellipse(px, py, p.len, p.size, 0, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.globalAlpha = p.alpha;
+        ctx.drawImage(this.mistSprite, p.x * w - p.len, p.y * h - p.size, p.len * 2, p.size * 2);
       }
+      ctx.globalAlpha = 1;
     }
   }
+}
 
-  dispose(): void {
-    cancelAnimationFrame(this.rafId);
-    window.removeEventListener('resize', this.handleResize);
-    window.removeEventListener('pointermove', this.handlePointerMove);
-    document.removeEventListener('visibilitychange', this.handleVisibility);
-  }
+function mix3(a: [number, number, number], b: [number, number, number], t: number): [number, number, number] {
+  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 }

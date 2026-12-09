@@ -1,0 +1,11 @@
+{
+  "name": "DipLoFi — Zero-Bandwidth Focus Radio",
+  "short_name": "DipLoFi",
+  "description": "Procedural focus music and infinite worlds, generated in your browser. Nothing streamed.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#090d14",
+  "theme_color": "#0d1117",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

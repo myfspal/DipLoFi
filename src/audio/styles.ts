@@ -1,0 +1,412 @@
+import type { GenreId } from '../state';
+import type { FormId, MelodyProfile } from './arrangement';
+import type { BusRouting } from './effects';
+import type { BassStyle, HatType, KickKit, PadType, PercType, SnareKit, Vowel } from './instruments';
+
+/**
+ * Station definitions. Each station is data: its own drum grid and kit, bass
+ * figure, chord layers, lead palette, vocal behaviour, swing, routing and song
+ * form. Keeping this declarative is what makes the stations *different* —
+ * v1 pushed all six through the same pad + root-note bass + 4-bar loop, so
+ * the only audible differences were tempo and kick pattern.
+ */
+
+export type Tone =
+  | 'rhodes' | 'piano' | 'nylon' | 'koto' | 'harp'
+  | 'marimba' | 'vibes' | 'kalimba' | 'bell' | 'steelpan' | 'glass'
+  | 'pluck' | 'soft' | 'saw' | 'sine' | 'whistle' | 'flute' | 'shaku';
+
+/** A 16-step lane, or two alternating bars. X=accent x=normal o=soft -=ghost r=roll .=rest */
+export type Lane = string | [string, string];
+export type LaneKey = 'k' | 's' | 'c' | 'h' | 'o' | 'p' | 'q';
+export type Tier = Partial<Record<LaneKey, Lane>>;
+/** Four density tiers: 1 = barely there … 4 = everything. */
+export type DrumGrid = [Tier, Tier, Tier, Tier];
+
+export type GridId =
+  | 'boombap' | 'fourOnFloor' | 'tropical' | 'stutterBreak' | 'halftime' | 'synth'
+  | 'twoStep' | 'breakbeat' | 'bossa' | 'dub' | 'zen' | 'pulse' | 'none';
+
+export const DRUM_GRIDS: Record<GridId, DrumGrid> = {
+  boombap: [
+    { h: 'o...o...o...o...', p: '....o.......o...' },
+    { k: 'X......x..x.....', s: '....X.......X...', h: 'x.o.x.o.x.o.x.o.' },
+    { k: ['X......x..x.....', 'X.....x...x..x..'], s: '....X.......X...', h: 'x.o-x.o.x-o.x.o-' },
+    { k: ['X......x..x.....', 'X..x...x..x..x..'], s: ['....X..-....X...', '....X.......X.-.'], h: 'x-o-x.o-x-o.x-o-', o: '..............o.' },
+  ],
+  fourOnFloor: [
+    { h: '..x...x...x...x.' },
+    { k: 'X...X...X...X...', h: '..x...x...x...x.' },
+    { k: 'X...X...X...X...', c: '....X.......X...', o: '..x...x...x...x.', h: 'o-.-o-.-o-.-o-.-' },
+    { k: 'X...X...X...X...', c: '....X.......X...', o: '..x...x...x...x.', h: 'o-.-o-.-o-.-o-.-', p: '-o-o-o-o-o-o-o-o', q: ['...........x....', '......x......x..'] },
+  ],
+  tropical: [
+    { p: 'o-o-o-o-o-o-o-o-' },
+    { k: 'X...X...X...X...', c: '....x.......x...', p: 'o-o-o-o-o-o-o-o-' },
+    { k: 'X...X...X...X...', c: '....X.......X...', p: 'x-o-x-o-x-o-x-o-', q: ['...x..x......x.x', '...x..x...x..x..'], o: '..o...o...o...o.' },
+    { k: 'X...X..xX...X...', c: '....X.......X...', p: 'x-o-x-o-x-o-x-o-', q: ['.x.x..x..x...x.x', '...x.xx...x..x.x'], o: '..o...o...o...o.', h: '......-.......-.' },
+  ],
+  stutterBreak: [
+    { h: 'x...x...x...x...', p: '....o.......o...' },
+    { k: 'X.....x...x.....', c: '....X.......X...', h: 'x.x.x.x.x.x.x.x.' },
+    { k: ['X.....x...x..x..', 'X..x..x...x.....'], c: '....X.......X...', h: 'x.xrx.x.x.xrx.xr', p: '..x......x......', q: ['................', '.............xx.'] },
+    { k: ['X.....x...x..x..', 'X..x..x...x...x.'], c: '....X.......X...', s: '....x.......x..-', h: 'xrxrx.xrxrx.xrrr', p: '..x..x...x...x..', q: ['..........x.....', '............xxx.'], o: '......o.......o.' },
+  ],
+  halftime: [
+    { h: 'o...o...o...o...' },
+    { k: 'X.........x.....', s: '........X.......', h: 'x.o.x.o.x.o.x.o.' },
+    { k: ['X.........x.....', 'X......x..x.....'], s: '........X.......', h: 'x.o-x.o.x-o.x.o.', o: '..............o.' },
+    { k: ['X..x......x.....', 'X......x..x..x..'], s: '........X.....-.', h: 'x-o-x-orx-o-x-o-', o: '......o.......o.', p: '....o.......o...' },
+  ],
+  synth: [
+    { h: 'x.x.x.x.x.x.x.x.' },
+    { k: 'X...X...X...X...', s: '....X.......X...', h: 'x.o.x.o.x.o.x.o.' },
+    { k: 'X...X...X...X...', s: '....X.......X...', h: 'xoxoxoxoxoxoxoxo', o: '..............o.' },
+    { k: 'X...X...X..xX...', s: '....X.......X...', c: '....x.......x...', h: 'xoxoxoxoxoxoxoxo', o: '......o.......o.', q: ['................', '..........x.x.x.'] },
+  ],
+  twoStep: [
+    { h: '..x...x...x...x.', p: '...o.....o......' },
+    { k: 'X.........x.....', c: '....X.......X...', h: '..x...x...x...x.' },
+    { k: ['X.........x.....', 'X......x..x.....'], c: '....X.......X...', h: '-.x--.x.-.x--.x.', p: ['...x.....x......', '...x.........x..'] },
+    { k: ['X.....x...x.....', 'X......x..x..x..'], c: '....X.......X...', s: '.......-.......-', h: 'x-x--.x-x-x--.x-', p: ['...x.....x...x..', '.x.x.........x..'], o: '..............o.' },
+  ],
+  breakbeat: [
+    { h: 'x.x.x.x.x.x.x.x.' },
+    { k: 'X.........X.....', s: '....X.......X...', h: 'x.x.x.x.x.x.x.x.' },
+    { k: ['X.........X.....', 'X.........X..x..'], s: ['....X..-....X...', '....X..-.-..X...'], h: 'x.x.x.x.x.x.x.x.', o: 'x...x...x...x...' },
+    { k: ['X.....x...X.....', 'X.........X..x..'], s: ['....X..-.-..X..-', '....X.-..-..X.-.'], h: 'xoxoxoxoxoxoxoxo', o: 'x...x...x...x...', p: '-.-.-.-.-.-.-.-.' },
+  ],
+  bossa: [
+    { h: 'o-x-o-x-o-x-o-x-' },
+    { h: 'o-x-o-x-o-x-o-x-', p: ['x..x..x...x..x..', '..x..x..x..x..x.'] },
+    { k: 'x.....o.x.....o.', h: 'o-x-o-x-o-x-o-x-', p: ['x..x..x...x..x..', '..x..x..x..x..x.'] },
+    { k: 'x.....o.x.....o.', h: 'o-x-o-x-o-x-o-x-', p: ['x..x..x...x..x..', '..x..x..x..x..x.'], s: '....o.......o...' },
+  ],
+  dub: [
+    { h: '..x...x...x...x.' },
+    { k: 'X...X...X...X...', h: '..x...x...x...x.' },
+    { k: 'X...X...X...X...', h: '-.x--.x.-.x--.x.', p: ['......x.........', '.............x..'], c: '....o.......o...' },
+    { k: 'X...X...X...X...', h: '-.x--.x--.x--.x-', p: ['......x......x..', '...x.........x..'], c: '....o.......o...', o: '..o...o...o...o.' },
+  ],
+  zen: [
+    {},
+    { p: ['X...............', '................'], q: ['................', '......o.........'] },
+    { p: ['X.........o.....', '................'], q: ['......o.........', '..o.......o.....'] },
+    { p: ['X.........o.....', 'x...............'], q: ['......o.....o...', '..o.......o.....'], h: '....-.......-...' },
+  ],
+  pulse: [
+    {},
+    {},
+    { k: ['o...............', '................'] },
+    { k: 'o.........-.....', h: '....-.......-...' },
+  ],
+  none: [{}, {}, {}, {}],
+};
+
+export interface DrumKitSpec {
+  kick: KickKit;
+  snare: SnareKit;
+  hat: HatType;
+  open: HatType;
+  p: PercType | HatType;
+  q: PercType | HatType;
+  clapTail: number;
+}
+
+export interface ChordLayer {
+  mode: 'roll' | 'pad' | 'gated' | 'stabs' | 'arp' | 'comp' | 'broken' | 'dubstab';
+  /** Chord-intensity window in which this layer plays. */
+  min: number;
+  max?: number;
+  tones?: Tone[];
+  pad?: PadType;
+  attack?: number;
+  bright?: number;
+  pattern?: Lane;
+  gain?: number;
+  octave?: number;
+  dur?: number;
+  order?: 'up' | 'updown';
+}
+
+export interface StyleSpec {
+  grid: GridId;
+  kit: DrumKitSpec;
+  swing: number;
+  humanize: number;
+  lateSnare: number;
+  form: FormId;
+  fill: 'snare' | 'toms' | 'none';
+  riser: boolean;
+  duck: number;
+  delayFeel: 'dotted' | 'quarter' | 'triplet';
+  routing: BusRouting;
+  bass: { tones: BassStyle[]; lo: Lane; hi: Lane; legato: number; glide?: boolean; sustain?: boolean };
+  chords: ChordLayer[];
+  lead: { tones: Tone[]; profile: MelodyProfile; gain?: number; peakOctave?: boolean };
+  vocal: {
+    profile: MelodyProfile;
+    stutter: number;
+    /** Chord-intensity above which a sustained choir joins (2 = never). */
+    oohs: number;
+    vowels: Array<[Vowel, Vowel]>;
+    chopGain?: number;
+    choirGain?: number;
+  };
+  extra?: 'shimmer' | 'chimes';
+  drone?: boolean;
+}
+
+const route = (
+  drums: [number, number, number], bass: [number, number, number], chords: [number, number, number],
+  melody: [number, number, number], vocals: [number, number, number]
+): BusRouting => {
+  const r = ([reverb, delay, duck]: [number, number, number]) => ({ reverb, delay, duck });
+  return { drums: r(drums), bass: r(bass), chords: r(chords), melody: r(melody), vocals: r(vocals), fx: r([0.35, 0.15, 0]) };
+};
+
+export const STYLES: Record<GenreId, StyleSpec> = {
+  lofi: {
+    grid: 'boombap',
+    kit: { kick: 'dusty', snare: 'dusty', hat: 'dusty', open: 'open', p: 'rim', q: 'wood', clapTail: 0.1 },
+    swing: 0.11, humanize: 0.012, lateSnare: 0.016, form: 'song', fill: 'none', riser: false, duck: 0.35, delayFeel: 'dotted',
+    routing: route([0.05, 0, 0], [0, 0, 0.5], [0.22, 0.04, 0.5], [0.3, 0.22, 0.15], [0.5, 0.3, 0.2]),
+    bass: { tones: ['upright', 'sub'], lo: 'R.........r.....', hi: ['R......r..f.....', 'R.........r...a.'], legato: 0.9 },
+    chords: [
+      { mode: 'roll', min: 0, tones: ['rhodes', 'piano', 'nylon'], pattern: ['X.........o.....', 'X......o........'] },
+      { mode: 'pad', min: 0.88, pad: 'glass', attack: 0.8, gain: 0.3 },
+    ],
+    lead: {
+      tones: ['vibes', 'whistle', 'piano', 'soft'],
+      profile: { lo: 67, hi: 84, slots: [0, 2, 3, 6, 7, 8, 10, 11, 14], weights: [3, 1, 2, 3, 1, 2, 3, 1, 2], count: [3, 5], durs: [2, 3, 4], leap: 0.15 },
+    },
+    vocal: {
+      profile: { lo: 58, hi: 72, slots: [0, 6, 8, 12], count: [1, 2], durs: [4, 6], chordOnly: true },
+      stutter: 0.1, oohs: 0.6, vowels: [['oo', 'oh'], ['oh', 'oo'], ['oo', 'oo']], chopGain: 0.8,
+    },
+  },
+
+  tropical: {
+    grid: 'tropical',
+    kit: { kick: 'soft', snare: 'tight', hat: 'closed', open: 'open', p: 'shaker', q: 'conga', clapTail: 0.25 },
+    swing: 0.03, humanize: 0.005, lateSnare: 0, form: 'song', fill: 'toms', riser: true, duck: 0.55, delayFeel: 'dotted',
+    routing: route([0.08, 0, 0], [0, 0, 0.6], [0.3, 0.12, 0.6], [0.32, 0.3, 0.2], [0.45, 0.35, 0.25]),
+    bass: { tones: ['pluck', 'moog'], lo: 'R.....r...r.....', hi: ['R..r..r...r..r..', 'R..r..r...r..o..'], legato: 0.7 },
+    chords: [
+      { mode: 'pad', min: 0.25, pad: 'glass', attack: 0.2, gain: 0.5 },
+      { mode: 'stabs', min: 0.4, tones: ['marimba', 'steelpan', 'kalimba'], pattern: ['x..x..x...x..x..', 'x..x..x..x..x.x.'], dur: 2 },
+    ],
+    lead: {
+      tones: ['flute', 'steelpan', 'pluck'],
+      profile: { lo: 72, hi: 88, slots: [0, 2, 3, 4, 6, 8, 10, 11, 12, 14], count: [4, 6], durs: [1, 2, 2, 3], leap: 0.2 },
+    },
+    vocal: {
+      profile: { lo: 62, hi: 76, slots: [2, 6, 10, 14, 4, 12], count: [2, 3], durs: [2, 3], chordOnly: true },
+      stutter: 0.25, oohs: 0.85, vowels: [['ah', 'oh'], ['eh', 'ah'], ['oh', 'ah']],
+    },
+  },
+
+  indie: {
+    grid: 'fourOnFloor',
+    kit: { kick: 'punch', snare: 'crisp', hat: 'closed', open: 'open', p: 'shaker', q: 'rim', clapTail: 0.4 },
+    swing: 0, humanize: 0.003, lateSnare: 0, form: 'house', fill: 'snare', riser: true, duck: 0.8, delayFeel: 'dotted',
+    routing: route([0.07, 0, 0], [0, 0, 0.85], [0.36, 0.08, 0.9], [0.36, 0.34, 0.3], [0.55, 0.4, 0.4]),
+    bass: { tones: ['moog'], lo: '..r...r...r...r.', hi: 'R.rrR.rrR.rrR.ro', legato: 0.55 },
+    chords: [
+      { mode: 'pad', min: 0, pad: 'juno', attack: 0.5, bright: 0.5 },
+      { mode: 'arp', min: 0.5, tones: ['pluck'], pattern: 'XxoxXxoxXxoxXxox', order: 'updown', octave: 12, dur: 1.1, gain: 0.55 },
+    ],
+    lead: {
+      tones: ['sine', 'soft', 'saw'],
+      profile: { lo: 69, hi: 84, slots: [0, 3, 6, 8, 11, 14], count: [2, 4], durs: [3, 4, 6], space: 0.6 },
+    },
+    vocal: {
+      profile: { lo: 60, hi: 74, slots: [0, 6, 10, 3, 12], count: [1, 3], durs: [3, 4, 8], chordOnly: true },
+      stutter: 0.3, oohs: 0.45, vowels: [['oo', 'ah'], ['oh', 'oo'], ['ah', 'oh']],
+    },
+  },
+
+  stutter: {
+    grid: 'stutterBreak',
+    kit: { kick: 'punch', snare: 'big', hat: 'closed', open: 'open', p: 'rim', q: 'tomMid', clapTail: 0.7 },
+    swing: 0.04, humanize: 0.004, lateSnare: 0, form: 'song', fill: 'toms', riser: true, duck: 0.75, delayFeel: 'dotted',
+    routing: route([0.1, 0, 0], [0, 0, 0.7], [0.32, 0.1, 0.8], [0.35, 0.3, 0.25], [0.45, 0.4, 0.3]),
+    bass: { tones: ['sub'], lo: 'R...............', hi: ['R.....r...r.....', 'R.....r...r..f..'], legato: 1, sustain: true },
+    chords: [
+      { mode: 'pad', min: 0, max: 0.5, pad: 'juno', attack: 0.3 },
+      { mode: 'gated', min: 0.5, pad: 'super', pattern: ['x.xx..x.x.xx.x..', 'x..x.xx.x.x.xx.x'], bright: 0.7 },
+      { mode: 'pad', min: 0.9, pad: 'brass', attack: 0.14, gain: 0.45 },
+    ],
+    lead: {
+      tones: ['kalimba', 'bell', 'pluck'],
+      profile: { lo: 72, hi: 86, slots: [0, 3, 4, 6, 8, 10, 11, 14], count: [3, 5], durs: [1, 2, 3] },
+    },
+    vocal: {
+      profile: { lo: 60, hi: 76, slots: [0, 2, 3, 6, 8, 10, 11, 12, 14], count: [3, 6], durs: [1, 2, 2, 3], leap: 0.3 },
+      stutter: 0.55, oohs: 0.8, vowels: [['ah', 'oo'], ['eh', 'ah'], ['oh', 'ee'], ['ee', 'ah'], ['ah', 'ah']],
+    },
+  },
+
+  synthwave: {
+    grid: 'synth',
+    kit: { kick: 'punch', snare: 'gated', hat: 'closed', open: 'open', p: 'shaker', q: 'tomMid', clapTail: 0.6 },
+    swing: 0, humanize: 0.002, lateSnare: 0, form: 'song', fill: 'toms', riser: true, duck: 0.55, delayFeel: 'dotted',
+    routing: route([0.08, 0, 0], [0, 0, 0.6], [0.34, 0.1, 0.65], [0.34, 0.42, 0.2], [0.5, 0.3, 0.3]),
+    bass: { tones: ['octave'], lo: 'R.r.r.r.r.r.r.r.', hi: 'R.rorrorR.rorror', legato: 0.6 },
+    chords: [
+      { mode: 'pad', min: 0, pad: 'strings', attack: 0.25, bright: 0.6 },
+      { mode: 'arp', min: 0.4, max: 0.85, tones: ['pluck'], pattern: 'x.x.x.x.x.x.x.x.', order: 'up', octave: 12, dur: 1.6, gain: 0.55 },
+      { mode: 'arp', min: 0.85, tones: ['pluck'], pattern: 'XxxxXxxxXxxxXxxx', order: 'updown', octave: 12, dur: 1, gain: 0.5 },
+    ],
+    lead: {
+      tones: ['saw'], peakOctave: true,
+      profile: { lo: 67, hi: 84, slots: [0, 4, 6, 8, 10, 12, 14], count: [2, 4], durs: [4, 6, 8], leap: 0.25 },
+    },
+    vocal: {
+      profile: { lo: 60, hi: 72, slots: [0, 8], count: [1, 1], durs: [8], chordOnly: true },
+      stutter: 0, oohs: 0.4, vowels: [['ah', 'ah'], ['oh', 'ah']], chopGain: 0.7,
+    },
+  },
+
+  ambient: {
+    grid: 'pulse',
+    kit: { kick: 'soft', snare: 'brush', hat: 'tick', open: 'ride', p: 'wood', q: 'wood', clapTail: 0.5 },
+    swing: 0, humanize: 0.02, lateSnare: 0, form: 'drift', fill: 'none', riser: false, duck: 0, delayFeel: 'quarter',
+    routing: route([0.3, 0.1, 0], [0.05, 0, 0], [0.6, 0.15, 0], [0.65, 0.45, 0], [0.7, 0.35, 0]),
+    bass: { tones: ['sub'], lo: 'R...............', hi: 'R...............', legato: 1, sustain: true },
+    chords: [
+      { mode: 'pad', min: 0, pad: 'glass', attack: 2.4, bright: 0.4, gain: 0.85 },
+      { mode: 'pad', min: 0.6, pad: 'dark', attack: 3, octave: -12, gain: 0.5 },
+    ],
+    lead: {
+      tones: ['bell', 'glass', 'harp'],
+      profile: { lo: 72, hi: 91, slots: [0, 6, 12, 4, 10], count: [1, 2], durs: [6, 8], chordOnly: true, space: 0.7 },
+    },
+    vocal: {
+      profile: { lo: 62, hi: 77, slots: [0, 8], count: [1, 1], durs: [10], chordOnly: true },
+      stutter: 0, oohs: 0.2, vowels: [['oo', 'ah'], ['ah', 'oo']], chopGain: 0.6,
+    },
+    extra: 'shimmer', drone: true,
+  },
+
+  piano: {
+    grid: 'none',
+    kit: { kick: 'soft', snare: 'brush', hat: 'shaker', open: 'ride', p: 'rim', q: 'wood', clapTail: 0.2 },
+    swing: 0, humanize: 0.02, lateSnare: 0, form: 'drift', fill: 'none', riser: false, duck: 0, delayFeel: 'quarter',
+    routing: route([0.1, 0, 0], [0.05, 0, 0], [0.34, 0.03, 0], [0.38, 0.06, 0], [0.6, 0.2, 0]),
+    bass: { tones: ['sub'], lo: '................', hi: 'R...............', legato: 1, sustain: true },
+    chords: [
+      { mode: 'broken', min: 0, tones: ['piano'], pattern: ['0.2.1.2.0.2.1.2.', '0.1.2.1.3.1.2.1.'], octave: -12, gain: 0.72 },
+      { mode: 'pad', min: 0.8, pad: 'strings', attack: 1.6, bright: 0.3, gain: 0.28 },
+    ],
+    lead: {
+      tones: ['piano'],
+      profile: { lo: 67, hi: 86, slots: [0, 2, 4, 6, 8, 10, 12, 14, 3, 11], weights: [4, 2, 3, 2, 4, 2, 3, 2, 1, 1], count: [3, 6], durs: [2, 3, 4, 6], leap: 0.2 },
+    },
+    vocal: {
+      profile: { lo: 60, hi: 74, slots: [0, 8], count: [1, 1], durs: [8], chordOnly: true },
+      stutter: 0, oohs: 0.35, vowels: [['oo', 'oo'], ['oo', 'oh']], chopGain: 0.5, choirGain: 0.8,
+    },
+  },
+
+  bossa: {
+    grid: 'bossa',
+    kit: { kick: 'soft', snare: 'brush', hat: 'shaker', open: 'ride', p: 'rim', q: 'wood', clapTail: 0.1 },
+    swing: 0, humanize: 0.009, lateSnare: 0, form: 'song', fill: 'none', riser: false, duck: 0.1, delayFeel: 'quarter',
+    routing: route([0.1, 0, 0], [0.02, 0, 0], [0.24, 0.02, 0], [0.32, 0.12, 0], [0.45, 0.2, 0]),
+    bass: { tones: ['upright'], lo: 'R.......r.......', hi: 'R.....f.r.....f.', legato: 0.7 },
+    chords: [
+      { mode: 'comp', min: 0, tones: ['nylon'], pattern: ['x..x..x...x.x...', 'x.x...x..x..x...'], dur: 2.5 },
+      { mode: 'pad', min: 0.85, pad: 'strings', attack: 1, bright: 0.3, gain: 0.25 },
+    ],
+    lead: {
+      tones: ['flute', 'piano', 'vibes', 'whistle'],
+      profile: { lo: 69, hi: 86, slots: [0, 2, 3, 6, 8, 10, 11, 14, 5, 13], count: [3, 6], durs: [2, 3, 4, 5], leap: 0.2 },
+    },
+    vocal: {
+      profile: { lo: 60, hi: 74, slots: [0, 3, 6, 10, 12], count: [2, 3], durs: [2, 3], chordOnly: true },
+      stutter: 0, oohs: 0.75, vowels: [['ah', 'ah'], ['oo', 'ah'], ['ah', 'oo']], chopGain: 0.8,
+    },
+  },
+
+  dub: {
+    grid: 'dub',
+    kit: { kick: 'deep', snare: 'tight', hat: 'tick', open: 'open', p: 'rim', q: 'wood', clapTail: 0.9 },
+    swing: 0.05, humanize: 0.002, lateSnare: 0, form: 'house', fill: 'none', riser: true, duck: 0.6, delayFeel: 'dotted',
+    routing: route([0.1, 0.04, 0], [0, 0, 0.7], [0.5, 0.6, 0.5], [0.5, 0.55, 0.2], [0.6, 0.6, 0.3]),
+    bass: { tones: ['sub'], lo: '..r...r...r...r.', hi: ['R.r...r.R.r...r.', 'R.r...r.R.r..r..'], legato: 0.8 },
+    chords: [
+      { mode: 'dubstab', min: 0, pattern: ['..x.....x..x....', '...x....x.....x.'] },
+      { mode: 'pad', min: 0.55, pad: 'dark', attack: 2, gain: 0.4 },
+    ],
+    lead: {
+      tones: ['sine', 'glass'],
+      profile: { lo: 72, hi: 84, slots: [3, 6, 11, 14], count: [1, 2], durs: [2], space: 0.8, chordOnly: true },
+    },
+    vocal: {
+      profile: { lo: 58, hi: 72, slots: [4, 12, 7], count: [1, 1], durs: [3], chordOnly: true },
+      stutter: 0.2, oohs: 2, vowels: [['oh', 'oo'], ['ah', 'oh']],
+    },
+  },
+
+  liquid: {
+    grid: 'breakbeat',
+    kit: { kick: 'punch', snare: 'tight', hat: 'closed', open: 'ride', p: 'shaker', q: 'rim', clapTail: 0.3 },
+    swing: 0, humanize: 0.003, lateSnare: 0, form: 'song', fill: 'snare', riser: true, duck: 0.45, delayFeel: 'dotted',
+    routing: route([0.08, 0, 0], [0, 0, 0.4], [0.34, 0.1, 0.5], [0.36, 0.3, 0.2], [0.55, 0.4, 0.25]),
+    bass: { tones: ['reese'], lo: 'R...............', hi: ['R.....r...R.....', 'R.....r...R..f..'], legato: 0.95, sustain: true },
+    chords: [
+      { mode: 'roll', min: 0, tones: ['rhodes', 'piano'], pattern: ['X.........o.....', '......o.........'] },
+      { mode: 'pad', min: 0.4, pad: 'juno', attack: 0.6, gain: 0.5 },
+    ],
+    lead: {
+      tones: ['piano', 'sine', 'vibes'],
+      profile: { lo: 69, hi: 86, slots: [0, 3, 6, 8, 11, 14, 4, 12], count: [2, 4], durs: [3, 4, 6], space: 0.5 },
+    },
+    vocal: {
+      profile: { lo: 62, hi: 77, slots: [0, 3, 6, 8, 11, 12], count: [2, 3], durs: [2, 4, 6], chordOnly: true },
+      stutter: 0.3, oohs: 0.5, vowels: [['ah', 'oo'], ['oo', 'ah'], ['eh', 'oh']],
+    },
+  },
+
+  garage: {
+    grid: 'twoStep',
+    kit: { kick: 'deep', snare: 'tight', hat: 'closed', open: 'open', p: 'rim', q: 'wood', clapTail: 0.5 },
+    swing: 0.15, humanize: 0.005, lateSnare: 0, form: 'song', fill: 'none', riser: false, duck: 0.5, delayFeel: 'dotted',
+    routing: route([0.12, 0.03, 0], [0, 0, 0.5], [0.45, 0.12, 0.5], [0.5, 0.4, 0.2], [0.7, 0.5, 0.25]),
+    bass: { tones: ['sub'], lo: 'R...............', hi: ['R.........r.....', 'R......r......a.'], legato: 0.9, glide: true, sustain: true },
+    chords: [
+      { mode: 'pad', min: 0, pad: 'dark', attack: 0.4, bright: 0.45 },
+      { mode: 'stabs', min: 0.55, tones: ['rhodes', 'glass'], pattern: ['...x.....x......', '......x......x..'], dur: 2, gain: 0.6 },
+    ],
+    lead: {
+      tones: ['glass', 'sine', 'kalimba'],
+      profile: { lo: 72, hi: 86, slots: [3, 6, 7, 10, 11, 14], count: [1, 3], durs: [2, 3], space: 0.65 },
+    },
+    vocal: {
+      profile: { lo: 60, hi: 79, slots: [0, 3, 6, 7, 10, 11, 14], count: [2, 4], durs: [2, 3, 5], leap: 0.35 },
+      stutter: 0.35, oohs: 0.7, vowels: [['oo', 'ee'], ['ah', 'oo'], ['eh', 'oo'], ['oh', 'ah']],
+    },
+  },
+
+  zen: {
+    grid: 'zen',
+    kit: { kick: 'soft', snare: 'brush', hat: 'shaker', open: 'ride', p: 'taiko', q: 'wood', clapTail: 0.3 },
+    swing: 0, humanize: 0.025, lateSnare: 0, form: 'drift', fill: 'none', riser: false, duck: 0, delayFeel: 'quarter',
+    routing: route([0.35, 0, 0], [0.05, 0, 0], [0.45, 0.1, 0], [0.5, 0.2, 0], [0.7, 0.3, 0]),
+    bass: { tones: ['sub'], lo: '................', hi: 'R...............', legato: 1, sustain: true },
+    chords: [
+      { mode: 'roll', min: 0, tones: ['koto', 'harp'], pattern: ['X...............', 'X.......o.......'] },
+      { mode: 'pad', min: 0.45, pad: 'glass', attack: 3, bright: 0.35, gain: 0.4 },
+    ],
+    lead: {
+      tones: ['shaku', 'koto'],
+      profile: { lo: 67, hi: 86, slots: [0, 4, 6, 10, 12, 14], count: [1, 3], durs: [4, 6, 8], space: 0.6, leap: 0.25 },
+    },
+    vocal: {
+      profile: { lo: 60, hi: 74, slots: [0], count: [1, 1], durs: [10], chordOnly: true },
+      stutter: 0, oohs: 0.4, vowels: [['oo', 'oo'], ['oh', 'oo']], chopGain: 0.5,
+    },
+    extra: 'chimes', drone: true,
+  },
+};

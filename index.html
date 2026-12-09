@@ -6,7 +6,7 @@
     <title>DipLoFi — Zero-Bandwidth Focus Radio for Post &amp; Study</title>
     <meta
       name="description"
-      content="DipLoFi is a 100% client-side procedural focus music generator with customizable genres, sound layers, and interactive atmospheric worlds. Zero streaming, zero ads, embassy-bandwidth friendly."
+      content="DipLoFi composes focus music and infinite landscapes live in your browser: twelve stations, a full mixer, a sprint timer. Nothing streamed, no accounts, no ads — and it works offline."
     />
     <meta name="theme-color" content="#0d1117" />
     <link
@@ -14,18 +14,14 @@
       type="image/svg+xml"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2310151c'/%3E%3Ccircle cx='32' cy='32' r='22' fill='none' stroke='%23d8b46a' stroke-width='2.5'/%3E%3Cellipse cx='32' cy='32' rx='10' ry='22' fill='none' stroke='%23d8b46a' stroke-width='1.8'/%3E%3Cline x1='10' y1='32' x2='54' y2='32' stroke='%23d8b46a' stroke-width='1.8'/%3E%3Ccircle cx='32' cy='32' r='4.5' fill='%23f2d68d'/%3E%3C/svg%3E"
     />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap"
-      rel="stylesheet"
-    />
+    <link rel="manifest" href="./manifest.webmanifest" />
   </head>
   <body>
     <canvas id="world-canvas" aria-hidden="true"></canvas>
     <canvas id="overlay-canvas" aria-hidden="true"></canvas>
     <div id="crt-overlay" aria-hidden="true"></div>
     <div id="app"></div>
+    <noscript><p style="position:fixed;inset:0;display:grid;place-items:center;padding:24px;text-align:center;font-family:sans-serif">DipLoFi composes its music with JavaScript in your browser. Please enable JavaScript to tune in.</p></noscript>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

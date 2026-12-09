@@ -1,38 +1,64 @@
 # DipLoFi
 
-> **Zero-bandwidth procedural focus radio for diplomats, students, and deep work.**  
-> No streaming. No ads. No subscriptions. Everything you see and hear is synthesized live in your browser.
+> **Zero-bandwidth procedural focus radio for diplomats, students, and deep work.**
+> No streaming. No ads. No subscriptions. No third-party requests. Everything you see and hear is synthesized live in your browser.
 
 ## Highlights
 
-- **0 KB/s Audio Streaming**: 100% procedural Web Audio API synthesis with an inline Web Worker scheduler so music keeps playing smoothly in background tabs — even behind strict embassy firewalls or offline.
-- **6 Curated Focus Stations**:
-  1. **Lo-Fi Study** (*The Chancellery Desk*) — warm Rhodes 9th chords, swung boom-bap, dusty tape & rain
-  2. **Tropical House** (*Island Post*) — sunlit FM marimba plucks, coastal bounce, breezy chords
-  3. **Chill Indie Electronic** (*Sunset Terrace*) — RÜFÜS DU SOL–inspired rolling Moog bass & breathing Juno pads
-  4. **Stutter Electronic** (*Summit Cascade*) — ODESZA-style gated formant vocal chops & organic syncopated grooves
-  5. **Synthwave** (*Night Cable ’84*) — retro 16th-note octave bass, gated snare, nostalgic arps
-  6. **Space Ambient** (*Orbital Attaché*) — weightless Lydian pads, crystalline harmonic bells
-- **Choose-Your-Own-Adventure Sound Mixer**: Live real-time sliders for **Hypnotic Vocals** (parallel formant-filter synthesizer), **Melody**, **Video Game / Chiptune** blend, **Drum Groove & Beat Pattern**, **Rain**, **Vinyl Grain & Tape Grit**, **Tone Brightness**, and **Tempo (BPM)**.
-- **5 Customizable Procedural Worlds** (WebGL2 GLSL shaders + Canvas2D weather overlay):
-  - *Embassy Window*, *Tropical Coast*, *Cascade Valley*, *Neon Grid City*, and *Orbital Horizon*
-  - Customize **Time of Day** (*Dawn*, *Golden*, *Twilight*, *Midnight*), **Weather** (*Clear*, *Rain*, *Mist*, *Starlight*), **Retro CRT Scanlines**, and **Embassy Laptop Saver** (20 FPS low-power mode).
-- **Shareable Cable Codes**: Every vibe has a deterministic seed (e.g. `GENEVA-4821`) and encodes all custom sound/backdrop settings into the URL hash so colleagues can open your exact vibe in one click.
-- **Drafting Sprint Timer**: Built-in Pomodoro timer (`25/5`, `50/10`, `15/3`, `90/15`) with soft procedural bell chimes.
-- **Keyboard Shortcuts**: `Space` Play/Pause · `M` Mute (Boss Key) · `R` Random Dispatch · `H` Zen Mode · `C` Customize · `1–6` Switch Station · `?` Help.
+- **0 KB/s audio.** Every note is composed and synthesized on the spot with the Web Audio API. After the first visit the app works fully offline (service worker).
+- **12 stations that sound different from each other.** Each has its own drum grid, kit, bass style, chord instruments, lead palette, vocal behavior and effect routing:
+
+  | | | |
+  |---|---|---|
+  | **Lo-Fi Study** — *The Chancellery Desk* | **Felt Piano** — *The Residence Salon* | **Bossa Nova** — *Consulate Veranda* |
+  | **Tropical House** — *Island Post* | **Melodic House** — *Sunset Terrace* | **Stutter Electronic** — *Summit Cascade* |
+  | **Synthwave** — *Night Cable ’84* | **Liquid Drum & Bass** — *Diplomatic Courier* | **Future Garage** — *Night Duty Officer* |
+  | **Dub Techno** — *The Back Channel* | **Space Ambient** — *Orbital Attaché* | **Zen Garden** — *The Tea Protocol* |
+
+- **Music with a shape.** Tracks move through intro → groove → build → peak → breakdown → second peak → outro, then start a new chapter with a new progression and motif. **Journey** sets how much it rises and falls (0 = steady loop); **Energy** sets how hard it drives.
+- **A mixer that does what it says.** Voices, Lead melody, Chords & keys, Bass, Drums, Chiptune blend, Rain, Vinyl, Tone and Tempo. Every layer is level-calibrated per station with an offline audit (`scripts/audio-audit.cjs`), so a slider at 100 % is clearly audible on every station and nothing clips when they are all at 100 %.
+- **Pick by task, not by genre.** *Urgent Cable*, *Deep Analysis*, *Language Study*, *Jet-Lagged Night Shift*, *Talking Points Sprint*, *Sunny Weekend Reading*, *Long-Haul Flight*, *Post-Briefing Decompression*.
+- **Infinite worlds.** Four endless WebGL2 scenes — *Endless Range* (terrain flyover with five biomes), *Above the Weather* (cloud sea), *Night Train* (parallax countryside) and *Deep Field* (nebula drift) — plus the five original *Postcards*. Time of day, weather, a slowly turning **Living sky**, CRT scanlines, and a sky that deepens as your sprint runs down. A resolution governor, a Low-Power mode, hidden-tab pausing and `prefers-reduced-motion` keep laptops cool.
+- **Drafting Sprint timer.** Wall-clock Pomodoro (`25/5`, `50/10`, `15/3`, `90/15`) that stays accurate in a background tab, shows the countdown in the tab title, and chimes even when the music is paused.
+- **Cable codes and the Diplomatic pouch.** Every mix has a seed and a share link that reproduces it exactly; save up to 12 favorites locally. Volume, last mix and preferences are remembered between visits.
+- **A deck of ~165 diplomatic dispatches** that react to the station, the time of day, the sprint and where the music is in its arc — and never repeat until the deck runs out.
+- **Keyboard:** `Space` play/pause · `M` mute · `[` `]` previous/next station · `1`–`0` stations · `N` new variation · `R` random dispatch · `↑` `↓` volume · `T` sprint · `C` customize · `H` zen mode · `?` help. Hardware media keys are wired through the Media Session API.
 
 ## Local Development
 
 ```bash
 npm install
+```
+
+```bash
 npm run dev
 ```
 
-Build static production bundle:
+Build the static production bundle (adds the Content-Security-Policy and the offline service worker):
 
 ```bash
 npm run build
 ```
+
+```bash
+npm run preview
+```
+
+## Measuring the audio
+
+With the dev server running:
+
+```bash
+npm run audit:audio -- 200
+```
+
+renders every station offline in headless Chromium and reports per-layer loudness, headroom with every slider at 100 %, how much each arrangement rises and falls, and a spectral/rhythmic fingerprint per station.
+
+```bash
+npm run audit:audio -- --calibrate 100
+```
+
+prints the per-station level table to paste into `STATION_MIX_DB` in `src/audio/engine.ts`. Re-run it after changing an instrument or a station palette. See [`docs/SKEPTIC_RUNBOOK.md`](docs/SKEPTIC_RUNBOOK.md) for the full review protocol and [`docs/SKEPTIC_REVIEW_V1.md`](docs/SKEPTIC_REVIEW_V1.md) for the first review.
 
 ## Free Hosting on GitHub Pages
 

@@ -1,0 +1,19 @@
+import { COMMON, MAIN } from './common';
+import { CLOUD_SEA } from './cloudSea';
+import { DEEP_FIELD } from './deepField';
+import { NIGHT_TRAIN } from './nightTrain';
+import { POSTCARD_FN, POSTCARDS } from './postcards';
+import { RANGE } from './range';
+
+export { BLIT_FRAGMENT, VERTEX_SHADER } from './common';
+
+export const WORLD_COUNT = 9;
+
+/** Assembles the fragment shader for a single world (index as in WORLD_INDEX). */
+export function buildFragmentShader(world: number): string {
+  if (world >= 0 && world < 5) return COMMON + POSTCARDS[world] + MAIN(POSTCARD_FN[world]);
+  if (world === 5) return COMMON + RANGE + MAIN('renderRange');
+  if (world === 6) return COMMON + CLOUD_SEA + MAIN('renderCloudSea');
+  if (world === 7) return COMMON + NIGHT_TRAIN + MAIN('renderNightTrain');
+  return COMMON + DEEP_FIELD + MAIN('renderDeepField');
+}

@@ -1,0 +1,244 @@
+import { TRAIN_LAYERS } from './glsl/nightTrain';
+
+/**
+ * Journey state for the four infinite worlds.
+ *
+ * All travel is integrated here in JS doubles and handed to the shaders as an
+ * integer cell plus a 0..1 fraction. GPU floats therefore only ever see small
+ * numbers, so the picture is exactly as sharp after eight hours (or eight days
+ * in a pinned tab) as in the first second — v1 fed raw seconds-since-load into
+ * the shader, which slowly quantises.
+ *
+ * The cable code ("GENEVA-4821") is hashed into four floats and a handful of
+ * integer lattice offsets: every code is a different place, and the same code
+ * is the same place on every machine.
+ */
+
+const CELL_MASK = 0xfffff; // 2^20 cells; a multiple of every lattice period the shaders use
+
+export function hashSeed(input: string): number {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+function mulberry(seed: number): () => number {
+  let s = seed >>> 0 || 0x9e3779b9;
+  return () => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export function split(v: number): [number, number] {
+  const fl = Math.floor(v);
+  const cell = ((fl % (CELL_MASK + 1)) + CELL_MASK + 1) % (CELL_MASK + 1);
+  return [cell, v - fl];
+}
+
+export interface Biome {
+  name: string;
+  /** amplitude, ridge fold, terrace, water level (-1 = dry) */
+  a: [number, number, number, number];
+  /** snowline, valley half-width, erosion, octave gain */
+  b: [number, number, number, number];
+  /** aurora, strata, tree line, haze */
+  c: [number, number, number, number];
+  /** how much relief survives on the valley floor (0 = flat corridor) */
+  floor: number;
+  low: [number, number, number];
+  high: [number, number, number];
+  cap: [number, number, number];
+}
+
+export const BIOMES: Biome[] = [
+  {
+    name: 'alpine',
+    a: [2.1, 0.62, 0.0, 0.05],
+    b: [0.27, 0.62, 0.8, 0.52],
+    c: [0, 0, 0.2, 1.0],
+    floor: 0.07,
+    low: [0.17, 0.25, 0.14],
+    high: [0.4, 0.38, 0.4],
+    cap: [0.95, 0.97, 1.0],
+  },
+  {
+    name: 'dunes',
+    a: [0.95, 0.88, 0.0, -1],
+    b: [9, 0.6, 0.12, 0.3],
+    c: [0, 0, -1, 1.3],
+    floor: 0.42,
+    low: [0.66, 0.42, 0.25],
+    high: [0.9, 0.62, 0.36],
+    cap: [0.98, 0.76, 0.5],
+  },
+  {
+    name: 'mesa',
+    a: [1.7, 0.12, 0.92, 0.03],
+    b: [9, 0.7, 0.4, 0.46],
+    c: [0, 1, 0.08, 0.95],
+    floor: 0.06,
+    low: [0.46, 0.25, 0.17],
+    high: [0.78, 0.43, 0.27],
+    cap: [0.9, 0.7, 0.5],
+  },
+  {
+    name: 'archipelago',
+    a: [1.7, 0.35, 0.0, 0.5],
+    b: [9, 1.3, 0.8, 0.5],
+    c: [0, 0, 0.62, 0.9],
+    floor: 0.06,
+    low: [0.14, 0.3, 0.15],
+    high: [0.4, 0.37, 0.31],
+    cap: [0.8, 0.78, 0.7],
+  },
+  {
+    name: 'fjord',
+    a: [1.9, 0.5, 0.0, 0.17],
+    b: [0.24, 0.85, 0.8, 0.5],
+    c: [1, 0, 0.16, 1.05],
+    floor: 0.05,
+    low: [0.19, 0.22, 0.24],
+    high: [0.38, 0.4, 0.45],
+    cap: [0.93, 0.96, 1.0],
+  },
+];
+
+export class Journey {
+  /** Four 0..1 floats derived from the cable code. */
+  seedF: [number, number, number, number] = [0, 0, 0, 0];
+  /** Integer lattice offsets derived from the cable code. */
+  private off: number[] = [];
+  biome: Biome = BIOMES[0];
+
+  private rangeZ = 0;
+  private cloudZ = 0;
+  private train = 0;
+  private zoom = 0;
+  private grid = 0;
+  private morph = 0;
+
+  setSeed(seed: string): void {
+    const rnd = mulberry(hashSeed(`${seed}:world`));
+    this.seedF = [rnd(), rnd(), rnd(), rnd()];
+    this.off = [];
+    for (let i = 0; i < 12; i++) this.off.push(Math.floor(rnd() * (CELL_MASK + 1)));
+    this.biome = BIOMES[Math.min(BIOMES.length - 1, Math.floor(this.seedF[0] * BIOMES.length))];
+  }
+
+  /** Advance travel. `motion` is 0 under prefers-reduced-motion. */
+  advance(dt: number, world: number, intensity: number, motion: number): void {
+    const push = dt * motion * (0.82 + 0.4 * intensity);
+    if (world === 5) this.rangeZ += push * 0.21;
+    else if (world === 6) this.cloudZ += push * 0.2;
+    else if (world === 7) {
+      this.train += push * 0.42;
+      this.morph += push * 0.0016;
+    } else if (world === 8) this.zoom += push * 0.022;
+    else if (world === 3) this.grid = (this.grid + dt * motion * 1.85) % 1;
+  }
+
+  /** Test hook: jump every journey forward as if `seconds` of flight had passed. */
+  skip(seconds: number): void {
+    this.rangeZ += seconds * 0.21;
+    this.cloudZ += seconds * 0.2;
+    this.train += seconds * 0.42;
+    this.morph += seconds * 0.0016;
+    this.zoom += seconds * 0.022;
+    this.grid = (this.grid + seconds * 1.85) % 1;
+  }
+
+  get gridPhase(): number {
+    return this.grid;
+  }
+
+  // -- Endless Range -------------------------------------------------------
+  private static pathX(zw: number): number {
+    return 3.0 * Math.sin(zw * 0.0736311) + 0.9 * Math.sin(zw * 0.1718058 + 1.7);
+  }
+
+  range(pointerX: number, pointerY: number, sunAlt: number) {
+    const [zc, zf] = split(this.rangeZ + this.off[0]);
+    // The lane drifts at ~3% of forward speed: the flight never retraces its own valley.
+    const [lc, lf] = split(this.rangeZ * 0.031 + this.off[1]);
+    const zw = (zc & 255) + zf;
+    const x0 = Journey.pathX(zw);
+    const lead = 2.2;
+    const dx = Journey.pathX(zw + lead) - x0;
+    const b = this.biome;
+    const camY = Math.max(b.a[3], b.a[0] * b.floor * 0.8) + 0.3;
+    const az = (this.seedF[1] - 0.5) * 0.9 + 0.12 * Math.sign(this.seedF[1] - 0.5);
+    const alt = sunAlt;
+    return {
+      cell: [lc, zc, 0, 0],
+      frac: [lf, zf, 0, 0],
+      ro: [x0, camY, 0],
+      fw: [dx * 0.75 + pointerX * 0.14, -0.1 + pointerY * 0.05, lead],
+      sun: [Math.sin(az) * Math.cos(alt), Math.sin(alt), Math.cos(az) * Math.cos(alt)],
+      pA: [b.a[0] * (0.85 + this.seedF[2] * 0.3), b.a[1], b.a[2], b.a[3]],
+      pB: [b.b[0], b.b[1] * (0.85 + this.seedF[3] * 0.35), b.b[2], b.b[3]],
+      pC: b.c,
+      pD: [b.floor, 0, 0, 0],
+      c0: b.low,
+      c1: b.high,
+      c2: b.cap,
+    };
+  }
+
+  // -- Above the Weather ---------------------------------------------------
+  cloudSea(pointerX: number, pointerY: number, sunAlt: number) {
+    const [zc, zf] = split(this.cloudZ + this.off[2]);
+    const [lc, lf] = split(this.cloudZ * 0.045 + this.off[3]);
+    const az = (this.seedF[1] - 0.5) * 1.0 + 0.16 * Math.sign(this.seedF[1] - 0.5);
+    const alt = Math.min(sunAlt, 0.2);
+    return {
+      cell: [lc, zc, 0, 0],
+      frac: [lf, zf, 0, 0],
+      ro: [0, 2.0, 0],
+      fw: [pointerX * 0.12, -0.09 + pointerY * 0.05, 1.0],
+      sun: [Math.sin(az) * Math.cos(alt), Math.sin(alt), Math.cos(az) * Math.cos(alt)],
+      // tower strength, peaks on/off, cirrus amount, billow scale
+      pA: [0.55 + this.seedF[0] * 0.75, this.seedF[2] > 0.42 ? 1 : 0, 0.25 + this.seedF[3] * 0.75, 0.85 + this.seedF[2] * 0.4],
+      pB: [0, 0, 0, 0],
+      pC: [0, 0, 0, 0],
+    };
+  }
+
+  // -- Night Train ---------------------------------------------------------
+  nightTrain() {
+    const layerCell: number[] = [];
+    const layerFrac: number[] = [];
+    for (let i = 0; i < 8; i++) {
+      const L = TRAIN_LAYERS[i];
+      const [c, f] = split(this.train * L.parallax * L.freq + this.off[4 + (i % 4)] + i * 4099);
+      layerCell.push(c);
+      layerFrac.push(f);
+    }
+    const [mc, mf] = split(this.morph + this.off[8]);
+    return {
+      layerCell,
+      layerFrac,
+      cell: [0, 0, mc, 0],
+      frac: [0, 0, mf, 0],
+      // relief, celestial x, village density, forest mix
+      pA: [0.8 + this.seedF[0] * 0.65, 0.2 + this.seedF[1] * 0.6, 0.25 + this.seedF[2] * 0.6, this.seedF[3]],
+    };
+  }
+
+  // -- Deep Field ----------------------------------------------------------
+  deepField() {
+    const [zc, zf] = split(this.zoom + this.off[9]);
+    const rot = ((this.zoom * 0.11 * (this.seedF[2] > 0.5 ? 1 : -1)) % (Math.PI * 2)) + this.seedF[2] * 6.28;
+    return {
+      cell: [zc, this.off[10] & 0xffff, this.off[11] & 0xffff, 0],
+      frac: [zf, rot, 0, 0],
+      // hue bias, nebula density, dust amount, galaxy presence
+      pA: [this.seedF[0], 0.55 + this.seedF[1] * 0.6, 0.3 + this.seedF[3] * 0.6, this.seedF[2]],
+    };
+  }
+}
