@@ -128,9 +128,9 @@ const GENERAL: readonly string[] = [
 
 const BY_GENRE: Record<GenreId, readonly string[]> = {
   lofi: [
-    'Rain on the Chancellery window. Cable half-drafted. Perfect.',
+    'Rain on the Chancery window. Cable half-drafted. Perfect.',
     'Tape hiss: the original white-noise machine.',
-    'The Chancellery after hours, where the real drafting happens.',
+    'The Chancery after hours, where the real drafting happens.',
     'The upright bass has asked for the floor. Briefly.',
   ],
   piano: [

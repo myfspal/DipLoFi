@@ -107,7 +107,7 @@ export interface GenreMeta {
 
 export const GENRES: Record<GenreId, GenreMeta> = {
   lofi: {
-    id: 'lofi', name: 'Lo-Fi Study', shortName: 'Lo-Fi', postTitle: 'The Chancellery Desk',
+    id: 'lofi', name: 'Lo-Fi Study', shortName: 'Lo-Fi', postTitle: 'The Chancery Desk',
     tagline: 'Swung boom-bap, dusty keys, upright bass and tape hiss for cable drafting.',
     defaultBpm: 78, bpmMin: 66, bpmMax: 92,
     defaultWorld: 'studyWindow', defaultTimeOfDay: 'midnight', defaultWeather: 'rain',
@@ -135,14 +135,14 @@ export const GENRES: Record<GenreId, GenreMeta> = {
     defaultMix: { vocals: 0.5, melody: 0.72, chords: 0.66, bass: 0.7, drumsLevel: 0.74, chiptune: 0, rain: 0.0, ambienceMode: 'rain', vinyl: 0.05, warmth: 0.74, energy: 0.65, journey: 0.65, drumPattern: 'auto' },
   },
   indie: {
-    id: 'indie', name: 'Melodic House', shortName: 'Indie', postTitle: 'Sunset Terrace',
+    id: 'indie', name: 'Melodic House', shortName: 'Indie', postTitle: 'BCL Drafting',
     tagline: 'Rolling analog bass, long breathing pads, slow builds toward the horizon.',
     defaultBpm: 120, bpmMin: 108, bpmMax: 128,
     defaultWorld: 'endlessRange', defaultTimeOfDay: 'twilight', defaultWeather: 'clear',
     defaultMix: { vocals: 0.55, melody: 0.62, chords: 0.72, bass: 0.74, drumsLevel: 0.76, chiptune: 0, rain: 0.0, ambienceMode: 'rain', vinyl: 0.08, warmth: 0.62, energy: 0.7, journey: 0.65, drumPattern: 'auto' },
   },
   stutter: {
-    id: 'stutter', name: 'Stutter Electronic', shortName: 'Stutter', postTitle: 'Summit Cascade',
+    id: 'stutter', name: 'Stutter Electronic', shortName: 'Stutter', postTitle: 'Control Officer Cascade',
     tagline: 'Chopped vocal hooks, gated chords, tumbling toms and big-sky drops.',
     defaultBpm: 100, bpmMin: 86, bpmMax: 114,
     defaultWorld: 'cascadeValley', defaultTimeOfDay: 'golden', defaultWeather: 'starlight',
@@ -156,7 +156,7 @@ export const GENRES: Record<GenreId, GenreMeta> = {
     defaultMix: { vocals: 0.3, melody: 0.76, chords: 0.7, bass: 0.74, drumsLevel: 0.78, chiptune: 0.15, rain: 0.28, ambienceMode: 'rain', vinyl: 0.15, warmth: 0.72, energy: 0.72, journey: 0.6, drumPattern: 'auto' },
   },
   liquid: {
-    id: 'liquid', name: 'Liquid Drum & Bass', shortName: 'Liquid', postTitle: 'Diplomatic Courier',
+    id: 'liquid', name: 'Liquid Drum & Bass', shortName: 'Liquid', postTitle: 'Country Team Prep',
     tagline: '170 BPM breakbeats under soft keys — fast hands, calm head.',
     defaultBpm: 170, bpmMin: 158, bpmMax: 178,
     defaultWorld: 'nightTrain', defaultTimeOfDay: 'twilight', defaultWeather: 'clear',

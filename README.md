@@ -10,9 +10,9 @@
 
   | | | |
   |---|---|---|
-  | **Lo-Fi Study** — *The Chancellery Desk* | **Felt Piano** — *The Residence Salon* | **Bossa Nova** — *Consulate Veranda* |
-  | **Tropical House** — *Island Post* | **Melodic House** — *Sunset Terrace* | **Stutter Electronic** — *Summit Cascade* |
-  | **Synthwave** — *Night Cable ’84* | **Liquid Drum & Bass** — *Diplomatic Courier* | **Future Garage** — *Night Duty Officer* |
+  | **Lo-Fi Study** — *The Chancery Desk* | **Felt Piano** — *The Residence Salon* | **Bossa Nova** — *Consulate Veranda* |
+  | **Tropical House** — *Island Post* | **Melodic House** — *BCL Drafting* | **Stutter Electronic** — *Control Officer Cascade* |
+  | **Synthwave** — *Night Cable ’84* | **Liquid Drum & Bass** — *Country Team Prep* | **Future Garage** — *Night Duty Officer* |
   | **Dub Techno** — *The Back Channel* | **Space Ambient** — *Orbital Attaché* | **Zen Garden** — *The Tea Protocol* |
 
 - **Music with a shape.** Tracks move through intro → groove → build → peak → breakdown → second peak → outro, then start a new chapter with a new progression and motif. **Journey** sets how much it rises and falls (0 = steady loop); **Energy** sets how hard it drives. **Space Ambient** (*Orbital Attaché*) features haunting cosmic Dorian harmonies, slow-blooming analog brass, and a pulsing *Vigil*-inspired arpeggio built for multi-hour listening.
