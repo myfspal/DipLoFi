@@ -423,7 +423,11 @@ export class Store {
     if (syncUrl) {
       const hash = encodeConfigToHash(this.state.config);
       if (hash && window.location.hash !== hash) {
-        history.replaceState(null, '', hash);
+        try {
+          history.replaceState(null, '', hash);
+        } catch {
+          // Sandboxed iframes or file:// origins may restrict replaceState
+        }
       }
     }
     this.emit(['config', ...Object.keys(patch).map((k) => `config.${k}`)]);
