@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { defineConfig, type Plugin } from 'vite';
 
 /**
@@ -21,12 +22,25 @@ const CSP = [
   "object-src 'none'",
 ].join('; ');
 
+/**
+ * Hosting options, all optional (the defaults suit GitHub Pages and any folder served with a trailing slash):
+ *   DIPLOFI_BASE=/radio/     absolute folder the built files are served from
+ *   DIPLOFI_PAGE=/radio      address of the page itself, when the host serves index.html WITHOUT a trailing slash
+ *                            (the files still live under DIPLOFI_BASE). The service worker then needs the response
+ *                            header "Service-Worker-Allowed: <DIPLOFI_PAGE>" on sw.js.
+ *   DIPLOFI_NOINDEX=1        ask search engines not to list the page
+ */
+const BASE = process.env.DIPLOFI_BASE || './';
+const PAGE = process.env.DIPLOFI_PAGE || '';
+const NOINDEX = process.env.DIPLOFI_NOINDEX === '1';
+
 function contentSecurityPolicy(): Plugin {
   return {
     name: 'diplofi-csp',
     apply: 'build',
     transformIndexHtml(html) {
-      return html.replace('<meta charset="UTF-8" />', `<meta charset="UTF-8" />\n    <meta http-equiv="Content-Security-Policy" content="${CSP}" />`);
+      const robots = NOINDEX ? '\n    <meta name="robots" content="noindex, nofollow, noarchive" />' : '';
+      return html.replace('<meta charset="UTF-8" />', `<meta charset="UTF-8" />\n    <meta http-equiv="Content-Security-Policy" content="${CSP}" />${robots}`);
     },
   };
 }
@@ -46,14 +60,18 @@ function offlineServiceWorker(): Plugin {
         if (/\.woff2?$/.test(name)) return /-latin-(wght|opsz|full|standard)-normal/.test(name);
         return true;
       });
-      const precache = ['./', './index.html', './manifest.webmanifest', './icon.svg', ...files.map((f) => `./${f}`)];
+      const precache = ['./manifest.webmanifest', './icon.svg', ...files.filter((f) => f !== 'index.html').map((f) => `./${f}`)];
       const version = createHash('sha256').update(precache.join('|')).digest('hex').slice(0, 12);
       const source = `/* Generated at build time. Everything the app needs is precached and served cache-first. */
 const CACHE = 'diplofi-${version}';
 const PRECACHE = ${JSON.stringify(precache)};
 
+// The page itself is cached under the worker's scope, which is the page's own address wherever the app is hosted
+// (a folder with a trailing slash, or a single address without one).
+const PAGE = self.registration.scope;
+
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(PRECACHE)).then(() => self.skipWaiting()));
+  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll([PAGE, ...PRECACHE])).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (event) => {
@@ -72,7 +90,7 @@ self.addEventListener('fetch', (event) => {
     // page would hang until the request timed out. A new release arrives as a new sw.js, which
     // precaches a complete, matching set of files and takes over on the next visit.
     event.respondWith(
-      caches.match('./index.html', { ignoreVary: true }).then((hit) => hit || fetch(request))
+      caches.match(PAGE, { ignoreVary: true, ignoreSearch: true }).then((hit) => hit || fetch(request))
     );
     return;
   }
@@ -94,11 +112,32 @@ self.addEventListener('fetch', (event) => {
   };
 }
 
+/** When the page has its own address (DIPLOFI_PAGE), the installed app must start there, not at the files folder. */
+function manifestStartUrl(): Plugin {
+  let outDir = 'dist';
+  return {
+    name: 'diplofi-manifest',
+    apply: 'build',
+    configResolved(config) {
+      outDir = config.build.outDir;
+    },
+    closeBundle() {
+      if (!PAGE) return;
+      const file = `${outDir}/manifest.webmanifest`;
+      const manifest = JSON.parse(readFileSync(file, 'utf8'));
+      manifest.start_url = PAGE;
+      manifest.scope = PAGE;
+      writeFileSync(file, JSON.stringify(manifest, null, 2) + '\n');
+    },
+  };
+}
+
 export default defineConfig({
   // Relative base ensures the build works on GitHub Pages subpaths
   // (e.g. myfspal.github.io/DipLoFi/), custom domains, and local static servers.
-  base: './',
-  plugins: [contentSecurityPolicy(), offlineServiceWorker()],
+  base: BASE,
+  define: { __DIPLOFI_PAGE__: JSON.stringify(PAGE) },
+  plugins: [contentSecurityPolicy(), offlineServiceWorker(), manifestStartUrl()],
   build: {
     target: 'es2022',
     outDir: 'dist',

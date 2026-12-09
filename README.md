@@ -44,6 +44,16 @@ npm run build
 npm run preview
 ```
 
+### Hosting under a path
+
+The default build uses relative paths, so it runs from any folder served with a trailing slash. Three optional environment variables cover other hosts:
+
+| Variable | Example | Meaning |
+|---|---|---|
+| `DIPLOFI_BASE` | `/radio/` | Absolute folder the built files are served from |
+| `DIPLOFI_PAGE` | `/radio` | Address of the page itself when the host serves it without a trailing slash. The host must then send `Service-Worker-Allowed: /radio` on `sw.js` for offline use |
+| `DIPLOFI_NOINDEX` | `1` | Adds a `noindex, nofollow, noarchive` robots tag |
+
 ## Measuring the audio
 
 With the dev server running:

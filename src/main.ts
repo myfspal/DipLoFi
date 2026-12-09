@@ -192,7 +192,9 @@ function bootstrap(): void {
   // Offline: after the first visit the whole app is served from the browser's own cache.
   if (import.meta.env.PROD && 'serviceWorker' in navigator) {
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('./sw.js').catch(() => undefined);
+      // BASE_URL is where the built files live; __DIPLOFI_PAGE__ is set only when the page's own address is not that folder.
+      const scope = __DIPLOFI_PAGE__ ? { scope: __DIPLOFI_PAGE__ } : undefined;
+      navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`, scope).catch(() => undefined);
     });
   }
 }
