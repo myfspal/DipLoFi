@@ -307,8 +307,8 @@ export function createDefaultConfig(genre: GenreId = 'lofi', seed = generateDipl
 }
 
 /**
- * Today's Morning Cable: one deterministic global composition per UTC calendar
- * day, identical for every diplomat across all posts — zero backend required.
+ * Selected by today's Duty Officer: one deterministic global composition per UTC
+ * calendar day, identical for every diplomat across all posts — zero backend required.
  */
 export function buildDailyCableConfig(date = new Date()): { config: DipLoFiConfig; label: string } {
   const y = date.getUTCFullYear();
@@ -318,7 +318,7 @@ export function buildDailyCableConfig(date = new Date()): { config: DipLoFiConfi
   const rng = new SeededRng(`DIPLOFI-DAILY:${dayStr}`);
   const dailyGenres: GenreId[] = ['lofi', 'indie', 'stutter', 'ambient', 'synthwave', 'tropical', 'garage', 'bossa', 'liquid'];
   const genre = rng.pick(dailyGenres);
-  const seed = `CABLE-${m}${d}-${rng.int(100, 999)}`;
+  const seed = `DUTY-${m}${d}-${rng.int(100, 999)}`;
   const cfg = createDefaultConfig(genre, seed);
   const meta = GENRES[genre];
   cfg.bpm = Math.round(meta.defaultBpm + rng.int(-3, 3));
@@ -734,7 +734,7 @@ export class Store {
     const cur = this.state.config;
     const { config, label } = buildDailyCableConfig();
     config.lowPower = cur.lowPower;
-    this.state = { ...this.state, dispatchLine: `Morning Cable (${label}) — same broadcast across all posts today.` };
+    this.state = { ...this.state, dispatchLine: `Selected by today’s Duty Officer (${label}) — same broadcast across all posts today.` };
     this.updateConfig(config, true);
     this.emit(['dispatchLine']);
     return label;

@@ -228,7 +228,7 @@ export class DipLoFiUI {
               ${ICONS.play}<span id="tune-in-label">${this.options.resumed ? 'Resume Last Session' : 'Tune In'}</span>
             </button>
             <button type="button" class="btn-secondary" id="btn-landing-daily" title="Same daily mix for every post today">
-              ${ICONS.globe}<span>Today’s Cable</span>
+              ${ICONS.globe}<span>Selected by today’s Duty Officer</span>
             </button>
             <button type="button" class="btn-secondary" id="btn-landing-random">
               ${ICONS.shuffle}<span>Random Dispatch</span>
@@ -350,16 +350,14 @@ export class DipLoFiUI {
 
               <div class="control-section">
                 <h2 class="section-heading">Cable code</h2>
-                <p class="section-note">The same code always composes the same piece. Share it, or tune to Today’s Morning Cable.</p>
+                <p class="section-note">The same code always composes the same piece. Share it, or tune to the mix selected by today’s Duty Officer.</p>
                 <div class="seed-row">
                   <input type="text" class="seed-input" id="input-seed" maxlength="24" aria-label="Cable code" autocomplete="off" spellcheck="false" />
                   <button type="button" class="small-action-btn" id="btn-apply-seed">Go</button>
                   <button type="button" class="small-action-btn" id="btn-new-seed">New</button>
                 </div>
-                <div class="seed-row">
-                  <button type="button" class="small-action-btn" id="btn-copy-link" style="flex:1">Copy mix link</button>
-                  <button type="button" class="small-action-btn" id="btn-drawer-daily">Today’s Cable</button>
-                </div>
+                <button type="button" class="small-action-btn" id="btn-copy-link">Copy mix link</button>
+                <button type="button" class="small-action-btn" id="btn-drawer-daily">Selected by today’s Duty Officer</button>
               </div>
 
               <div class="control-section">
@@ -555,7 +553,7 @@ export class DipLoFiUI {
     $('btn-landing-daily').addEventListener('click', () => {
       const label = this.store.applyDailyCable();
       void this.enterAndPlay();
-      this.showToast(`Today’s Morning Cable: ${label}`, 3600);
+      this.showToast(`Selected by today’s Duty Officer: ${label}`, 3600);
     });
     $('btn-landing-random').addEventListener('click', () => {
       this.store.randomizeAll();
@@ -621,7 +619,7 @@ export class DipLoFiUI {
     $('btn-copy-link').addEventListener('click', () => void this.copyShareUrl());
     $('btn-drawer-daily').addEventListener('click', () => {
       const label = this.store.applyDailyCable();
-      this.showToast(`Today’s Morning Cable: ${label}`, 3600);
+      this.showToast(`Selected by today’s Duty Officer: ${label}`, 3600);
     });
 
     $('btn-timer-pill').addEventListener('click', () => {
