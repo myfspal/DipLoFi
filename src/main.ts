@@ -107,6 +107,7 @@ function bootstrap(): void {
 
   // ---- Store → engines -----------------------------------------------------
   let rcSprints = store.get().timer.completedSprints; // rainCorridor
+  let pfSprints = store.get().timer.completedSprints; // pixelForest
   store.subscribe((state, changed) => {
     if (changed.has('config')) {
       audio.updateConfig(state.config);
@@ -128,6 +129,7 @@ function bootstrap(): void {
       renderer.setSprintProgress(focusRunning ? 1 - t.remainingSeconds / total : null);
       if (t.completedSprints > rcSprints) renderer.rainCorridorSprintDone(); // rainCorridor
       rcSprints = t.completedSprints; // rainCorridor
+      if (t.completedSprints > pfSprints) renderer.pfSprintDone(); pfSprints = t.completedSprints; // pixelForest
       audio.setSprintEndTime(focusRunning && t.handoverNote ? t.endsAt : null);
     }
   });

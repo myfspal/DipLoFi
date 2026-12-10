@@ -57,6 +57,7 @@ const UNIFORM_NAMES = [
   'u_onCall',
   'u_rc', // rainCorridor
   'u_rcB', // rainCorridor
+  'u_pfState', // pixelForest
 ] as const;
 
 type UniformMap = Record<string, WebGLUniformLocation | null>;
@@ -148,6 +149,7 @@ export class WorldRenderer {
   private rcQuiet = 0; // rainCorridor
   private rcQuietTarget = 0; // rainCorridor
   private rcMonth = new Date().getMonth() + 1; // rainCorridor: December brings string lights
+  private pfSprintDoneAt = -1e12; // pixelForest: when the last focus sprint ran to completion (ms)
 
   // Transitions
   private activeWorld: number;
@@ -238,6 +240,7 @@ export class WorldRenderer {
     if (next.weather !== this.activeWeather) this.seedParticles(next.weather);
   }
 
+  pfSprintDone(): void { this.pfSprintDoneAt = performance.now(); } // pixelForest: a focus sprint ran to completion
   /**
    * Optional: tie the sky to a focus sprint. Pass 0..1 as the sprint elapses and
    * the selected time of day deepens toward the next one (golden hour slides
@@ -723,6 +726,9 @@ export class WorldRenderer {
       gl.uniform1iv(u.u_layerCell, j.layerCell);
       gl.uniform1fv(u.u_layerFrac, j.layerFrac);
       gl.uniform4fv(u.u_pA, j.pA);
+      const pfAge = (performance.now() - this.pfSprintDoneAt) / 1000; // pixelForest
+      const pfLantern = pfAge > 150 ? -1 : this.reducedMotion ? 40 : pfAge; // pixelForest: held still under reduced motion
+      gl.uniform4f(u.u_pfState, (this.config.lowPower ? 1 : 0) + (this.reducedMotion ? 2 : 0), performance.now() / 60000, this.sprintProgress ?? -1, pfLantern); // pixelForest
     }
 
     gl.drawArrays(gl.TRIANGLES, 0, 6);
