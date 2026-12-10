@@ -113,9 +113,9 @@ export const DRUM_GRIDS: Record<GridId, DrumGrid> = {
   // syncopated around it, eighth hats with 32nd rolls; odd bars leave the last beat to a triplet hat roll.
   futureHalf: [
     { h: 'x...x...x...x...', p: '........o.......' },
-    { k: 'X.........x.....', c: '........X.......', h: 'x.x.x.x.x.x.x.x.' },
-    { k: ['X.........x.....', 'X......x..x.....'], c: '........X.......', h: ['x.x.x.x.x.x.xrx.', 'x.x.x.x.x.x.x.x.'], p: '...............o', o: '......o.........' },
-    { k: ['X.........x..x..', 'X......x..x.....'], c: '........X.......', s: '.......-......-.', h: ['x.x.x.xrx.x.x.xr', 'x.x.x.x.x.xrx...'], p: ['...o...........o', '...o............'], o: '......o.........' },
+    { k: 'X.........o.....', c: '........X.......', h: 'x.x.x.x.x.x.x.x.' },
+    { k: ['X.........o.....', 'X......x..o.....'], c: '........X.......', h: ['x.x.x.x.x.x.xrx.', 'x.x.x.x.x.x.x.x.'], p: '...............o', o: '......o.........' },
+    { k: ['X.........o..x..', 'X......x..o.....'], c: '........X.......', s: '.......-......-.', h: ['x.x.x.xrx.x.x.xr', 'x.x.x.x.x.xrx...'], p: ['...o...........o', '...o............'], o: '......o.........' },
   ], // stutter
 };
 
@@ -270,13 +270,13 @@ export const STYLES: Record<GenreId, StyleSpec> = {
     routing: route([0.12, 0, 0], [0, 0, 0.75], [0.3, 0.08, 0.85], [0.32, 0.3, 0.3], [0.42, 0.38, 0.35]),
     bass: { tones: ['sub'], lo: 'R...............', hi: ['R.........r.....', 'R......r..r.....'], legato: 1, glide: true, sustain: true },
     chords: [
-      { mode: 'pad', min: 0, max: 0.62, pad: 'super', attack: 0.9, bright: 0.32, gain: 0.62 },
+      // Below 0.62 the 'future' layer plays a slow, filtered, still wide supersaw pad.
+      { mode: 'future', min: 0, max: 0.62, gain: 0.62 },
       { mode: 'future', min: 0.62, gain: 1 },
-      { mode: 'pad', min: 0.9, pad: 'glass', attack: 0.5, octave: 12, bright: 0.6, gain: 0.3 },
     ],
     lead: {
-      tones: ['pluck', 'bell', 'kalimba'], peakOctave: true,
-      trim: { kalimba: -1.2, bell: -2.6, pluck: 6 },
+      tones: ['pluck', 'bell', 'saw'], peakOctave: true,
+      trim: { saw: -0.8, bell: -4.6, pluck: 6.8 },
       profile: { lo: 72, hi: 88, slots: [0, 3, 6, 8, 10, 11, 12, 14], weights: [3, 2, 3, 2, 2, 1, 2, 1], count: [3, 5], durs: [2, 2, 3, 4], space: 0.35, leap: 0.25 },
     },
     vocal: {

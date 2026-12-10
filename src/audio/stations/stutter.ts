@@ -66,37 +66,54 @@ interface SawOpts {
   /** Seconds per wobble cycle (0 = none) and depth 0..1. */
   wobble: number;
   wobbleDepth: number;
-  /** Seconds per pump cycle (a beat); 0 = none. */
+  /** Seconds per pump cycle (a beat); 0 = none. First dip lands `pumpAt` s after the hit. */
   pump: number;
+  pumpAt?: number;
+  /** Chop gate: fraction of `dur` held before a hard release (0 = soft release at `dur`). */
+  gate?: number;
   /** Filter pluck: 0 = held open, 1 = closes quickly like a stab. */
   pluck: number;
   octave: boolean;
+  /** Pad use: slow attack and release (s). */
+  attack?: number;
+  release?: number;
 }
 
 export function playSupersaw(
   ctx: Ctx, out: AudioNode, bank: SampleBank, notes: number[], time: number, dur: number, vel: number, o: SawOpts
 ): void {
   const n = new Note(ctx);
-  const stop = time + dur + 0.25;
+  const stop = time + dur + 0.25 + 5 * (o.release ?? 0);
   const top = 900 + o.bright * 6200;
   const amp = n.sink(ctx.createGain());
   const peak = (0.42 / Math.sqrt(Math.max(1, notes.length))) * vel;
   amp.gain.setValueAtTime(0.0001, time);
-  amp.gain.linearRampToValueAtTime(peak, time + 0.006);
+  amp.gain.linearRampToValueAtTime(peak, time + (o.attack ?? 0.006));
   if (o.pluck > 0) amp.gain.setTargetAtTime(peak * (1 - 0.45 * o.pluck), time + 0.03, 0.12);
-  amp.gain.setTargetAtTime(0.0001, time + dur, 0.05);
+  // A drop chop holds, then slams shut well before the next hit, so the 3-3-2 rhythm reads as
+  // hits and holes (sidechain-style, ~25 dB down between hits) instead of a held wash.
+  if (o.gate) amp.gain.setTargetAtTime(0.0001, time + dur * o.gate, 0.012);
+  else amp.gain.setTargetAtTime(0.0001, time + dur, o.release ?? 0.05);
 
-  // Volume shaping: a quarter-note pump and, on the drop, a faster triplet wobble.
+  // Volume shaping: a deep quarter-note pump (kick-sidechain curve) or a triplet wobble that runs
+  // for the whole of a held drop chord.
   let dest: AudioNode = amp;
   if (o.pump > 0 || o.wobble > 0) {
     const shape = n.sink(ctx.createGain());
     shape.gain.setValueAtTime(1, time);
     const cycle = o.wobble > 0 ? o.wobble : o.pump;
-    const depth = o.wobble > 0 ? o.wobbleDepth : 0.62;
-    const start = o.wobble > 0 ? time + Math.min(0.18, dur * 0.25) : time + cycle;
-    for (let t = start; t < time + dur - 0.02; t += cycle) {
-      shape.gain.setValueAtTime(1 - depth, t);
-      shape.gain.linearRampToValueAtTime(1, t + cycle * 0.85);
+    const depth = o.wobble > 0 ? o.wobbleDepth : 0.88;
+    const end = time + dur * (o.gate ?? 1) - 0.02;
+    for (let t = o.wobble > 0 ? time + cycle * 0.5 : time + (o.pumpAt ?? cycle); t < end; t += cycle) {
+      if (o.wobble > 0) {
+        // Smooth-ish wobble: fall to the trough, rise back by the next cycle.
+        shape.gain.linearRampToValueAtTime(1 - depth, t);
+        shape.gain.linearRampToValueAtTime(1, t + cycle * 0.5);
+      } else {
+        shape.gain.setValueAtTime(1, t - 0.004);
+        shape.gain.linearRampToValueAtTime(1 - depth, t);
+        shape.gain.setTargetAtTime(1, t + 0.02, cycle * 0.26);
+      }
     }
     shape.connect(amp);
     dest = shape;
@@ -134,7 +151,7 @@ export function playSupersaw(
       let node: AudioNode = src;
       if (sparkle) {
         const g = n.sink(ctx.createGain());
-        g.gain.value = 0.45;
+        g.gain.value = 0.55;
         src.connect(g);
         node = g;
       }
@@ -164,6 +181,7 @@ export interface FutureChordArgs {
   bright: number;
   gain: number;
   isChordStart: boolean;
+  chordSec: number;
 }
 
 /** One 16th of the station's signature chord layer. */
@@ -174,6 +192,15 @@ export function futureChordStep(a: FutureChordArgs): void {
   const drop = section === 'peak' || section === 'peak2';
   const build = section === 'build' || section === 'build2';
   const bright = Math.min(1, a.bright * (drop ? 1.05 : 0.8));
+  if (a.intensity < 0.62) {
+    // Intro / breakdown / outro: the same wide L/R stack as a slow, dark pad, one swell per chord.
+    if (step === 0 && a.isChordStart) {
+      playSupersaw(a.ctx, a.out, a.bank, voicing, a.time, a.chordSec * 0.96, a.gain * 0.9, {
+        bright: bright * 0.32, bend: 0, wobble: 0, wobbleDepth: 0, pump: 0, pluck: 0, octave: false, attack: 0.9, release: 0.5,
+      });
+    }
+    return;
+  }
   if (build) {
     // Gate rate rises through the build: quarters, eighths, then sixteenths.
     const every = a.progress < 0.5 ? 4 : a.progress < 0.8 ? 2 : 1;
@@ -189,14 +216,18 @@ export function futureChordStep(a: FutureChordArgs): void {
   if (!ch || ch === '.') return;
   let gap = 1;
   while (step + gap < 16 && lane[step + gap] === '.') gap++;
-  const long = gap >= 3;
+  const long = gap >= 4;
   const vel = (ch === 'X' ? 1 : 0.78) * a.gain;
   playSupersaw(a.ctx, a.out, a.bank, voicing, a.time, gap * six * (drop ? 0.96 : 0.9), vel, {
     bright,
     bend: drop || (a.isChordStart && step === 0) ? 1.2 : 0,
+    // Drop: short hits are hard chops; held ones wobble in 8th triplets for their whole length.
     wobble: drop && long ? beat / 3 : 0,
-    wobbleDepth: 0.55,
-    pump: !drop && gap > 4 ? beat : 0,
+    wobbleDepth: 0.85,
+    gate: drop ? (long ? 0.85 : 0.55) : undefined,
+    // Grooves: a deep pump on every beat the chord is held through.
+    pump: !drop && gap >= 4 ? beat : 0,
+    pumpAt: (4 - (step % 4)) * six,
     pluck: drop ? 0.25 : 0.55,
     octave: drop,
   });
@@ -348,7 +379,9 @@ export function stutterStep(s: StationStep): boolean {
   const { ctx, mix, buffers, step, time, six } = s;
   const build = s.section === 'build' || s.section === 'build2';
   const lastBar = s.barInSection === s.sectionBars - 1;
-  if (build && s.tier >= 2) {
+  if (build) {
+    // Low tiers still get the tension arc: a quieter roll that stops at eighths, and the same gap.
+    const busy = s.tier >= 2;
     const progress = (s.barInSection + step / 16) / s.sectionBars;
     if (lastBar && step >= 12) {
       // The gap: drums drop out for a beat; a single shouted chop hangs over it.
@@ -358,11 +391,11 @@ export function stutterStep(s: StationStep): boolean {
       }
       return true;
     }
-    const every = progress < 0.4 ? 4 : progress < 0.7 ? 2 : 1;
-    if (step % every === 0) {
-      const lvl = (0.25 + 0.6 * progress) * (0.85 + s.drums * 0.15);
+    const every = progress < 0.4 ? 4 : progress < 0.7 || !busy ? 2 : 1;
+    if (step % every === 0 && s.drums > 0.02) {
+      const lvl = (0.25 + 0.6 * progress) * (0.85 + s.drums * 0.15) * (busy ? 1 : 0.6);
       rollSnare(ctx, mix.drums, mix.wet.drums, buffers, time, lvl, progress);
-      if (progress > 0.88) rollSnare(ctx, mix.drums, mix.wet.drums, buffers, time + six / 2, lvl * 0.9, progress);
+      if (busy && progress > 0.88) rollSnare(ctx, mix.drums, mix.wet.drums, buffers, time + six / 2, lvl * 0.9, progress);
     }
     return false;
   }

@@ -589,7 +589,7 @@ export class Sequencer {
           futureChordStep({
             ctx, out, bank: this.bank, chord: b.chord, step, time, six, section: b.section.type,
             progress: (b.barInSection + step / 16) / b.section.bars, laneBar: this.absBar + this.palette.variant,
-            intensity: I, bright, gain, isChordStart: b.isChordStart,
+            intensity: I, bright, gain, isChordStart: b.isChordStart, chordSec,
           });
           break;
       }
