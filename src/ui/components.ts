@@ -1,5 +1,6 @@
 import type { DipLoFiAudioEngine } from '../audio/engine';
 import { MILESTONE_LINES, pickSprintLine, pickWireLines } from '../dispatches';
+import { onFieldLogFiled } from '../fieldLog'; // deepField
 import {
   AMBIENCE_META,
   AMBIENCE_MODES,
@@ -25,6 +26,7 @@ import {
   WorldId,
 } from '../state';
 import { ICONS } from './icons';
+import { fieldLogSection, renderFieldLog } from './fieldLogView'; // deepField
 
 function formatClock(totalSeconds: number): string {
   const s = Math.max(0, Math.ceil(totalSeconds));
@@ -138,6 +140,7 @@ export class DipLoFiUI {
 
     this.fillWire();
     this.store.subscribe((state) => this.sync(state));
+    onFieldLogFiled(() => renderFieldLog(this.store.get().config.world, this.store.get().config.seed)); // deepField
     this.timerInterval = window.setInterval(() => this.tickTimers(), 500);
     document.addEventListener('visibilitychange', () => this.tickTimers());
   }
@@ -420,6 +423,7 @@ export class DipLoFiUI {
                 <p class="section-note">Generated from the cable code and never repeating. A new code is a new landscape.</p>
                 <div class="option-grid-2">${infiniteWorlds}</div>
               </div>
+              ${fieldLogSection()}<!-- deepField -->
 
               <div class="control-section">
                 <h2 class="section-heading">Postcards</h2>
@@ -1230,6 +1234,7 @@ export class DipLoFiUI {
     };
     mark('[data-ambience]', 'ambience', config.ambienceMode);
     mark('[data-world]', 'world', config.world);
+    renderFieldLog(config.world, config.seed); // deepField
     mark('[data-tod]', 'tod', config.timeOfDay);
     mark('[data-weather]', 'weather', config.weather);
 

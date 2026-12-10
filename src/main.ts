@@ -7,6 +7,7 @@ import { pickDispatch } from './dispatches';
 import { createDefaultConfig, decodeConfigFromHash, GENRE_ORDER, GENRES, loadPrefs, Store } from './state';
 import { DipLoFiUI, sectionLabel } from './ui/components';
 import { WorldRenderer } from './visuals/renderer';
+import { fieldLogWhisper, onFieldLogFiled, setFieldLogWatch } from './fieldLog'; // deepField
 
 /**
  * A silent, looping <audio> element played alongside the Web Audio graph.
@@ -110,6 +111,10 @@ function bootstrap(): void {
   let rcSprints = store.get().timer.completedSprints; // rainCorridor
   let pfSprints = store.get().timer.completedSprints; // pixelForest
   let cloudSeaSprints = store.get().timer.completedSprints; // cloudSea
+  let dfSprints = store.get().timer.completedSprints; // deepField
+  // deepField: the first landmark of each kind filed under a code gets one quiet whisper line, nothing more
+  onFieldLogFiled((e) => { if (e.announce && store.get().config.seed === e.code) store.updateUI({ dispatchLine: fieldLogWhisper(e) }); }); // deepField
+  store.subscribe((state) => setFieldLogWatch(state.hasEntered)); // deepField: nothing is filed behind the welcome screen
   store.subscribe((state, changed) => {
     if (changed.has('config')) {
       audio.updateConfig(state.config);
@@ -138,6 +143,7 @@ function bootstrap(): void {
       audio.setSprintEndTime(focusRunning && t.handoverNote ? t.endsAt : null);
       if (t.completedSprints > rangeSprints) renderer.rangeSprintDone(); // endlessRange
       rangeSprints = t.completedSprints; // endlessRange
+      if (t.completedSprints > dfSprints) renderer.dfSprintDone(); dfSprints = t.completedSprints; // deepField
     }
   });
 
