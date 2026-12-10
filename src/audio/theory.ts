@@ -106,11 +106,13 @@ const HARMONY: Record<GenreId, HarmonySpec> = {
       [[5, 'maj9'], [4, 'min7'], [2, 'min9'], [7, 'dom9']],
       [[0, 'maj9'], [9, 'min9'], [2, 'min11'], [7, 'dom7b9']],
       [[5, 'maj7'], [7, 'dom9'], [4, 'min7'], [9, 'min9']],
+      [[9, 'min9'], [2, 'dom9'], [9, 'min9'], [2, 'dom9']],
     ],
     B: [
       [[9, 'min9'], [2, 'min9'], [7, 'dom13'], [0, 'six9']],
       [[5, 'maj9'], [5, 'min6'], [0, 'maj9'], [9, 'dom7b9']],
       [[2, 'min9'], [1, 'dom9'], [0, 'maj9'], [0, 'six9']],
+      [[2, 'min11'], [7, 'sus7'], [0, 'maj9'], [5, 'lyd']],
     ],
   },
   tropical: {

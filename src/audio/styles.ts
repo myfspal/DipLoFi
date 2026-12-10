@@ -25,7 +25,8 @@ export type DrumGrid = [Tier, Tier, Tier, Tier];
 
 export type GridId =
   | 'boombap' | 'fourOnFloor' | 'tropical' | 'stutterBreak' | 'halftime' | 'synth'
-  | 'twoStep' | 'breakbeat' | 'bossa' | 'dub' | 'zen' | 'pulse' | 'rpg' | 'none';
+  | 'twoStep' | 'breakbeat' | 'bossa' | 'dub' | 'zen' | 'pulse' | 'rpg' | 'none'
+  | 'lofiBap'; // lofi
 
 export const DRUM_GRIDS: Record<GridId, DrumGrid> = {
   boombap: [
@@ -107,6 +108,13 @@ export const DRUM_GRIDS: Record<GridId, DrumGrid> = {
     { k: ['X.....x.x...x...', 'X..x....x..x....'], s: ['....X.......X..-', '....X..-....X...'], h: 'x-o.x-o.x-o.x-o.', p: '..o.......o...o.', q: ['................', '............x.x.'] },
   ],
   none: [{}, {}, {}, {}],
+  // lofi: lazy boom-bap with ghost 16ths on the off-steps, so the swing is actually heard on the hats.
+  lofiBap: [
+    { h: 'o..-o...o..-o...', p: '....o.......o...' },
+    { k: ['X.........x.....', 'X......x..x.....'], s: '....X.......X...', h: 'x.o.x.o-x.o.x.o-', p: '...............-' },
+    { k: ['X......x..x.....', 'X.....x...x..x..'], s: ['....X.......X...', '....X..-....X...'], h: 'x-o.x-o-x-o.x-o-', p: '.......-.......-' },
+    { k: ['X......x..x.....', 'X..x...x..x..x..'], s: ['....X..-....X..-', '....X.......X.-.'], h: 'x-o-x-o-x-o-x-o-', o: '..............o.', p: '...-.......-....' },
+  ], // lofi
 };
 
 export interface DrumKitSpec {
@@ -120,7 +128,8 @@ export interface DrumKitSpec {
 }
 
 export interface ChordLayer {
-  mode: 'roll' | 'pad' | 'gated' | 'stabs' | 'arp' | 'comp' | 'broken' | 'dubstab' | 'pulseArp' | 'rpgArp';
+  mode: 'roll' | 'pad' | 'gated' | 'stabs' | 'arp' | 'comp' | 'broken' | 'dubstab' | 'pulseArp' | 'rpgArp'
+    | 'lofiKeys'; // lofi
   /** Chord-intensity window in which this layer plays. */
   min: number;
   max?: number;
@@ -142,7 +151,8 @@ export interface StyleSpec {
   humanize: number;
   lateSnare: number;
   form: FormId;
-  fill: 'snare' | 'toms' | 'none';
+  fill: 'snare' | 'toms' | 'none'
+    | 'drop'; // lofi: the kick drops out for the last two beats before a lift, the snare for the last one
   riser: boolean;
   duck: number;
   delayFeel: 'dotted' | 'quarter' | 'triplet';
@@ -185,18 +195,22 @@ const route = (
 
 export const STYLES: Record<GenreId, StyleSpec> = {
   lofi: {
-    grid: 'boombap',
-    kit: { kick: 'dusty', snare: 'dusty', hat: 'dusty', open: 'open', p: 'rim', q: 'wood', clapTail: 0.1 },
-    swing: 0.11, humanize: 0.012, lateSnare: 0.016, form: 'song', fill: 'none', riser: false, duck: 0.35, delayFeel: 'dotted',
+    // Lo-fi hip-hop study beats: lazy MPC-style 16th swing (~60 %), snares that land behind the beat,
+    // rootless 7th/9th/11th voicings on worn keys that bend with tape wow, a round upright/sub bass that
+    // follows the kick, and sparse mellow leads. The beat drops out for a beat before each lift.
+    grid: 'lofiBap',
+    kit: { kick: 'lofiDusty', snare: 'lofiDusty', hat: 'dusty', open: 'open', p: 'rim', q: 'wood', clapTail: 0.1 },
+    swing: 0.2, humanize: 0.012, lateSnare: 0.024, form: 'song', fill: 'drop', riser: false, duck: 0.35, delayFeel: 'dotted',
     routing: route([0.05, 0, 0], [0, 0, 0.5], [0.22, 0.04, 0.5], [0.3, 0.22, 0.15], [0.5, 0.3, 0.2]),
     bass: { tones: ['upright', 'sub'], lo: 'R.........r.....', hi: ['R......r..f.....', 'R.........r...a.'], legato: 0.9 },
     chords: [
-      { mode: 'roll', min: 0, tones: ['rhodes', 'piano', 'nylon'], pattern: ['X.........o.....', 'X......o........'] },
-      { mode: 'pad', min: 0.72, pad: 'glass', attack: 0.8, gain: 0.3 },
+      { mode: 'lofiKeys', min: 0, tones: ['rhodes', 'rhodes', 'piano', 'nylon'], pattern: ['X.........o.....', 'x......o......p.'] },
+      { mode: 'pad', min: 0.72, pad: 'strings', attack: 1.2, bright: 0.3, gain: 0.26 },
     ],
     lead: {
-      tones: ['vibes', 'whistle', 'piano', 'soft'],
-      profile: { lo: 67, hi: 84, slots: [0, 2, 3, 6, 7, 8, 10, 11, 14], weights: [3, 1, 2, 3, 1, 2, 3, 1, 2], count: [3, 5], durs: [2, 3, 4], leap: 0.15 },
+      tones: ['vibes', 'piano', 'flute', 'nylon'],
+      trim: { piano: 0.6, nylon: 4.3, flute: -2 },
+      profile: { lo: 67, hi: 84, slots: [0, 2, 3, 6, 7, 8, 10, 11, 14], weights: [3, 1, 2, 3, 1, 2, 3, 1, 2], count: [2, 4], durs: [2, 3, 4, 6], leap: 0.15, space: 0.35 },
     },
     vocal: {
       profile: { lo: 58, hi: 72, slots: [0, 6, 8, 12], count: [1, 2], durs: [4, 6], chordOnly: true },

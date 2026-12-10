@@ -51,6 +51,7 @@ import {
 import { SeededRng } from './prng';
 import { ChordLayer, DRUM_GRIDS, GridId, Lane, LaneKey, STYLES, StyleSpec, Tone } from './styles';
 import { ChordStep, foldInto, Progression } from './theory';
+import { lofiKeysStep } from './stations/lofi'; // lofi
 
 const HAT_TYPES: readonly string[] = ['closed', 'open', 'shaker', 'ride', 'tick', 'dusty', 'chip'];
 
@@ -385,6 +386,7 @@ export class Sequencer {
     const dyn = (0.82 + b.I.drums * 0.18) * (0.92 + Math.random() * 0.16);
     const jitter = Math.random() * style.humanize * 0.4;
     const cleared = b.fillBar && step >= 12;
+    const dropKick = b.fillBar && style.fill === 'drop' && step >= 8; // lofi: the kick leaves two beats before a lift
 
     const lane = (key: LaneKey): number => {
       const ch = laneAt(grid[key], this.absBar + this.palette.variant, step);
@@ -393,7 +395,7 @@ export class Sequencer {
     const isRoll = (key: LaneKey): boolean => laneAt(grid[key], this.absBar + this.palette.variant, step) === 'r';
 
     const k = lane('k');
-    if (k > 0 && !cleared) {
+    if (k > 0 && !cleared && !dropKick) {
       playKick(ctx, out, time, k * dyn, kit.kick);
       this.bus.triggerSidechain(time, style.duck * k, six * 3);
     }
@@ -583,6 +585,13 @@ export class Sequencer {
           this.tone(tone, out, foldInto(n, 40, 64), human(), six * (step === 0 ? 8 : 4), vel, -0.2);
           break;
         }
+        case 'lofiKeys': // lofi
+          lofiKeysStep(ctx, out, this.bank, tone, layer.pattern, {
+            step, six, bar: this.absBar + this.palette.variant, absBar: this.absBar, chord: b.chord, nextChord: b.nextChord,
+            isChordStart: b.isChordStart, chordBarsLeft: b.chordBarsLeft, nextKnown: !!b.nextSection,
+            bassOn: b.I.bass >= 0.2, gain, octave: oct, vinyl: cfg.vinyl, warmth: cfg.warmth, human,
+          });
+          break;
       }
     });
   }
