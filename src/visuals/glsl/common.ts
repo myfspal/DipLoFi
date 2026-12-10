@@ -31,6 +31,7 @@ uniform float u_energy;
 uniform float u_highs;
 uniform float u_intensity;  // slow arrangement energy 0..1
 uniform vec2 u_pointer;     // normalized -1..1 gentle parallax
+uniform float u_onCall;     // 0..1: Staffer on Duty laptop and phone on the beach
 uniform float u_rain;       // 0..1 dampness / reflection sheen
 
 // Sky state, blended on the CPU (see sky.ts)

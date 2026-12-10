@@ -112,6 +112,7 @@ function bootstrap(): void {
       renderer.updateConfig(state.config);
       if (changed.has('config.genre') || changed.has('config.seed')) describeStation();
     }
+    if (changed.has('onCall')) renderer.setOnCall(state.onCall);
     if (changed.has('volume') || changed.has('muted')) audio.setVolume(state.volume, state.muted);
     if (changed.has('isPlaying')) {
       if (state.isPlaying) anchor?.play().catch(() => undefined);

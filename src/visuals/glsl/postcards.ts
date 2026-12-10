@@ -100,6 +100,93 @@ float palmFrond(vec2 p, float ang, float len, float droop) {
   return smoothstep(rib + leaf * side + 0.0025, rib + leaf * side * 0.55, d) * step(s, 0.995);
 }
 
+// ---- Staffer on Duty: a strip of beach with a towel, the work laptop and the phone -------------
+float ocBox(vec2 p, vec2 b, float r) {
+  vec2 q = abs(p) - b + r;
+  return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+}
+
+// Everything is in isotropic units (1 = screen height), anchored to the right edge, and fades
+// in with u_onCall. Light follows the sky, so it reads at noon, at golden hour and at night.
+vec3 onCallBeach(vec3 col, vec2 P, float asp, float t, vec3 sunCol, vec3 horizon, vec3 accent) {
+  float a = u_onCall;
+  float day = clamp(dot(horizon + sunCol * 0.5, vec3(0.3, 0.5, 0.2)) * 1.35, 0.12, 1.0);
+  float aaw = 1.5 / u_resolution.y;
+  float k = clamp(asp / 1.6, 0.6, 1.0);   // prop scale: 1 on wide screens, smaller on phones
+  float lift = mix(0.27, 0.10, smoothstep(0.7, 1.2, asp)) * k;   // clear of the dock (taller on phones)
+
+  // Sand: a low dune across the bottom, a little higher on the right where the towel lies.
+  float sandTop = 0.075 + (lift + 0.05 * k) * smoothstep(asp - 0.85 * k, asp - 0.25 * k, P.x) + 0.006 * sin(P.x * 7.0 + 1.3);
+  float sand = smoothstep(sandTop + aaw, sandTop - aaw, P.y);
+  vec3 sandCol = mix(vec3(0.80, 0.66, 0.47), sunCol, 0.22) * day;
+  sandCol *= 0.88 + 0.12 * noise(P * vec2(180.0, 260.0));
+  sandCol *= 0.8 + 0.2 * smoothstep(0.0, sandTop, P.y);
+  // Wet edge with a slow wash of foam
+  float wash = 0.004 + 0.004 * (0.5 + 0.5 * sin(t * 0.7 + P.x * 3.0));
+  float wet = smoothstep(sandTop - wash - 0.012, sandTop - wash, P.y) * sand;
+  sandCol = mix(sandCol, sandCol * 0.72, wet * 0.6);
+  float foam = smoothstep(0.004, 0.0, abs(P.y - (sandTop + wash * 0.6))) * (0.6 + 0.4 * noise(vec2(P.x * 40.0 - t * 0.6, 2.0)));
+  vec3 outCol = mix(col, sandCol, sand);
+  outCol += vec3(0.9) * day * foam * 0.35 * (1.0 - sand);
+
+  // The props are drawn in Q: measured from the right edge, lifted above the control dock and
+  // scaled down on narrow screens, so on a phone they sit in the corner, clear of the palm.
+  vec2 Q = vec2(P.x - asp, P.y - lift) / k;
+  aaw /= k;
+
+  // Towel, in gentle perspective (wider at the front), with stripes in the scene's accent colour.
+  vec2 tc = vec2(-0.40, 0.055);
+  vec2 tp = Q - tc;
+  tp.x /= 1.0 + tp.y * -2.2;
+  float towelD = ocBox(tp, vec2(0.25, 0.04), 0.006);
+  float towel = smoothstep(aaw, -aaw, towelD);
+  float stripe = step(0.5, fract(tp.x * 14.0));
+  vec3 towelCol = mix(vec3(0.93, 0.90, 0.84), mix(accent, vec3(0.85, 0.35, 0.30), 0.35), stripe) * day;
+  // Shadow under the towel edge
+  outCol = mix(outCol, outCol * 0.7, smoothstep(0.02, 0.0, ocBox(tp + vec2(0.0, 0.006), vec2(0.25, 0.04), 0.006)) * (1.0 - towel) * 0.5);
+  outCol = mix(outCol, towelCol, towel);
+
+  // Laptop: a dark base on the towel and the lid tilted back, screen facing us.
+  vec2 lc = vec2(-0.47, 0.068);
+  float baseD = ocBox(Q - lc, vec2(0.075, 0.0055), 0.002);
+  vec2 lidP = Q - (lc + vec2(0.0, 0.058));
+  lidP.x -= (lidP.y) * 0.18;               // a little lean
+  float lidD = ocBox(lidP, vec2(0.072, 0.052), 0.004);
+  float screenD = ocBox(lidP, vec2(0.064, 0.044), 0.002);
+  vec3 shell = vec3(0.16, 0.17, 0.19) * (0.5 + 0.5 * day);
+  outCol = mix(outCol, outCol * 0.65, smoothstep(0.03, 0.0, ocBox(Q - lc - vec2(0.02, -0.01), vec2(0.085, 0.006), 0.004)) * 0.5);
+  outCol = mix(outCol, shell * 1.15, smoothstep(aaw, -aaw, baseD));
+  outCol = mix(outCol, shell, smoothstep(aaw, -aaw, lidD));
+  // Screen: a calm document (header bar and a few lines), glow stronger as the light falls.
+  vec2 sp = (lidP + vec2(0.064, 0.044)) / vec2(0.128, 0.088);   // 0..1 across the screen
+  vec3 screenCol = vec3(0.80, 0.88, 0.97);
+  float header = step(0.80, sp.y);
+  float lines = step(0.5, fract(sp.y * 9.0)) * step(sp.y, 0.72) * step(0.12, sp.y)
+              * step(0.08, sp.x) * step(sp.x, 0.30 + 0.62 * hash11(floor(sp.y * 9.0) + 3.0));
+  screenCol = mix(screenCol, mix(accent, vec3(0.75, 0.62, 0.35), 0.4), header * 0.85);
+  screenCol = mix(screenCol, vec3(0.45, 0.52, 0.62), lines * 0.55);
+  float glow = 0.75 + 0.5 * (1.0 - day);
+  outCol = mix(outCol, screenCol * glow, smoothstep(aaw, -aaw, screenD));
+  outCol += screenCol * 0.10 * (1.0 - day) * exp(-max(lidD, 0.0) * 45.0 / k);
+
+  // Phone, face up beside the laptop. Do Not Disturb is off: every few seconds it lights up.
+  vec2 pc = vec2(-0.30, 0.050);
+  vec2 pp = Q - pc;
+  pp = vec2(pp.x * 0.94 + pp.y * 0.34, pp.y * 0.94 - pp.x * 0.34);   // turned a little
+  float phoneD = ocBox(pp, vec2(0.016, 0.026), 0.005);
+  float phoneScreenD = ocBox(pp, vec2(0.0125, 0.022), 0.003);
+  float cycle = fract(t / 9.0);
+  float ping = smoothstep(0.0, 0.03, cycle) * smoothstep(0.30, 0.18, cycle);
+  vec3 phoneScreen = mix(vec3(0.03, 0.04, 0.06), vec3(0.55, 0.75, 0.95), ping * 0.85);
+  // The notification banner across the top of the lit screen
+  phoneScreen = mix(phoneScreen, vec3(0.95), ping * step(0.012, pp.y) * step(pp.y, 0.019) * step(abs(pp.x), 0.010));
+  outCol = mix(outCol, vec3(0.06, 0.065, 0.075), smoothstep(aaw, -aaw, phoneD));
+  outCol = mix(outCol, phoneScreen, smoothstep(aaw, -aaw, phoneScreenD));
+  outCol += vec3(0.5, 0.7, 0.95) * ping * 0.12 * exp(-max(phoneD, 0.0) * 60.0);
+
+  return mix(col, outCol, a);
+}
+
 vec3 renderTropicalCoast(vec2 uv) {
   float t = u_time;
   vec3 skyTop = u_skyTop, skyMid = u_skyMid, horizon = u_horizon, accent = u_accent, sunCol = u_sunCol;
@@ -179,6 +266,8 @@ vec3 renderTropicalCoast(vec2 uv) {
   }
   float sil = clamp(max(trunk, fr), 0.0, 1.0);
   col = mix(col, vec3(0.02, 0.04, 0.07), sil * 0.94);
+
+  if (u_onCall > 0.001) col = onCallBeach(col, P, asp, t, sunCol, horizon, accent);
 
   return col;
 }

@@ -365,6 +365,9 @@ export interface Tasking {
   patch: Partial<DipLoFiConfig>;
 }
 
+/** The tasking whose beach scene shows the work laptop and phone. */
+export const ON_CALL_TASKING = 'weekend';
+
 export const TASKINGS: Tasking[] = [
   { id: 'urgent', label: 'Urgent Cable', blurb: 'Due in an hour. Fast, steady, no surprises.', genre: 'liquid', patch: { energy: 0.85, journey: 0.35, vocals: 0.2 } },
   { id: 'analysis', label: 'Deep Analysis', blurb: 'One long thought, held.', genre: 'dub', patch: { energy: 0.5, journey: 0.3, ambienceMode: 'brown', rain: 0.18 } },
@@ -633,6 +636,8 @@ export interface AppState {
   sectionLabel: string;
   dispatchLine: string;
   pouches: Pouch[];
+  /** The "Staffer on Duty" tasking is active: the beach scene shows the work laptop and phone. */
+  onCall: boolean;
 }
 
 type Listener = (state: AppState, changedKeys: Set<string>) => void;
@@ -679,6 +684,7 @@ export class Store {
       sectionLabel: '',
       dispatchLine: pickDispatch({ genre: initialConfig.genre }),
       pouches: prefs.pouches,
+      onCall: false,
     };
   }
 
@@ -801,27 +807,27 @@ export class Store {
       next.weather = cur.weather;
       next.crt = cur.crt;
     }
-    this.state = { ...this.state, dispatchLine: pickDispatch({ genre }) };
+    this.state = { ...this.state, onCall: false, dispatchLine: pickDispatch({ genre }) };
     this.updateConfig(next, true);
-    this.emit(['dispatchLine']);
+    this.emit(['dispatchLine', 'onCall']);
   }
 
   applyTasking(tasking: Tasking): void {
     const cur = this.state.config;
     const next = { ...createDefaultConfig(tasking.genre), ...tasking.patch };
     next.lowPower = cur.lowPower;
-    this.state = { ...this.state, dispatchLine: pickDispatch({ genre: tasking.genre }) };
+    this.state = { ...this.state, onCall: tasking.id === ON_CALL_TASKING, dispatchLine: pickDispatch({ genre: tasking.genre }) };
     this.updateConfig(next, true);
-    this.emit(['dispatchLine']);
+    this.emit(['dispatchLine', 'onCall']);
   }
 
   applyDailyCable(): string {
     const cur = this.state.config;
     const { config, label } = buildDailyCableConfig();
     config.lowPower = cur.lowPower;
-    this.state = { ...this.state, dispatchLine: `Selected by today’s Duty Officer (${label}) — same broadcast across all posts today.` };
+    this.state = { ...this.state, onCall: false, dispatchLine: `Selected by today’s Duty Officer (${label}) — same broadcast across all posts today.` };
     this.updateConfig(config, true);
-    this.emit(['dispatchLine']);
+    this.emit(['dispatchLine', 'onCall']);
     return label;
   }
 
@@ -836,7 +842,7 @@ export class Store {
     const follow = this.state.followStation;
 
     const weather = follow ? (Math.random() < 0.6 ? meta.defaultWeather : pick(WEATHERS)) : cur.weather;
-    this.state = { ...this.state, dispatchLine: pickDispatch({ genre }) };
+    this.state = { ...this.state, onCall: false, dispatchLine: pickDispatch({ genre }) };
     this.updateConfig(
       {
         seed: generateDiplomaticSeed(),
@@ -864,7 +870,7 @@ export class Store {
       },
       true
     );
-    this.emit(['dispatchLine']);
+    this.emit(['dispatchLine', 'onCall']);
   }
 
   updateUI(patch: Partial<Omit<AppState, 'config' | 'timer' | 'quietHours'>>): void {

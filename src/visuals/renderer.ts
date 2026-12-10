@@ -54,6 +54,7 @@ const UNIFORM_NAMES = [
   'u_layerFrac',
   'u_layerCell',
   'u_noise',
+  'u_onCall',
 ] as const;
 
 type UniformMap = Record<string, WebGLUniformLocation | null>;
@@ -138,6 +139,8 @@ export class WorldRenderer {
   private sky: SkyState;
   private driftSec = 0;
   private sprintProgress: number | null = null;
+  private onCallTarget = 0;
+  private onCall = 0;
 
   // Transitions
   private activeWorld: number;
@@ -236,6 +239,11 @@ export class WorldRenderer {
    */
   setSprintProgress(progress: number | null): void {
     this.sprintProgress = progress === null ? null : Math.max(0, Math.min(1, progress));
+  }
+
+  /** Staffer on Duty: the beach scene shows the work laptop and phone (fades in and out). */
+  setOnCall(on: boolean): void {
+    this.onCallTarget = on ? 1 : 0;
   }
 
   /** Diagnostics for tests and for a future "render stats" readout. */
@@ -601,6 +609,7 @@ export class WorldRenderer {
     // Selected time of day / drift / sprint ease in over ~2 s instead of cutting.
     const k = dt <= 0 ? 0 : 1 - Math.exp(-dt / 0.55);
     this.sky = mixSky(this.sky, this.targetSky(), k);
+    this.onCall += (this.onCallTarget - this.onCall) * k;
 
     this.pointerX += (this.targetPointerX - this.pointerX) * 0.04;
     this.pointerY += (this.targetPointerY - this.pointerY) * 0.04;
@@ -638,6 +647,7 @@ export class WorldRenderer {
     gl.uniform1f(u.u_energy, metrics.energy * calm);
     gl.uniform1f(u.u_highs, metrics.highs * calm);
     gl.uniform1f(u.u_intensity, intensity);
+    gl.uniform1f(u.u_onCall, this.onCall);
     gl.uniform2f(u.u_pointer, this.pointerX, this.pointerY);
     gl.uniform1f(u.u_rain, this.config.weather === 'rain' ? Math.max(0.5, this.config.rain) : this.config.rain);
     gl.uniform3fv(u.u_skyTop, s.skyTop);
