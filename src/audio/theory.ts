@@ -131,10 +131,12 @@ const HARMONY: Record<GenreId, HarmonySpec> = {
       [[0, 'min9'], [8, 'maj7'], [3, 'add9'], [10, 'sus2']],
       [[0, 'madd9'], [5, 'min7'], [8, 'maj9'], [10, 'add9']],
       [[8, 'maj9'], [10, 'sus2'], [0, 'min9'], [0, 'min7']],
+      [[0, 'min9'], [7, 'min7'], [8, 'maj9'], [5, 'min9']],
     ],
     B: [
       [[5, 'min9'], [0, 'min7'], [8, 'maj7'], [7, 'min7']],
       [[3, 'maj9'], [10, 'add9'], [5, 'min9'], [8, 'maj7']],
+      [[0, 'min11'], [3, 'maj9'], [10, 'sus2'], [8, 'maj7']],
     ],
   },
   stutter: {
