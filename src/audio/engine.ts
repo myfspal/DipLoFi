@@ -54,7 +54,7 @@ type MixLayer = 'drums' | 'bass' | 'chords' | 'melody' | 'vocals';
  */
 export const STATION_MIX_DB: Record<GenreId, Record<MixLayer, number>> = {
   lofi: { drums: -1.1, bass: -11.9, chords: -0.1, melody: 3.7, vocals: -15 },
-  piano: { drums: 2.3, bass: -10.7, chords: 1.1, melody: 8.2, vocals: -8.5 },
+  piano: { drums: 6.1, bass: 2.6, chords: 0.7, melody: 5.1, vocals: -8.2 },
   bossa: { drums: 10.1, bass: -5, chords: 0.6, melody: 7.1, vocals: -8.8 },
   tropical: { drums: -2.2, bass: -6.5, chords: -3.3, melody: 13.2, vocals: -7.3 },
   indie: { drums: -2.7, bass: -7.5, chords: -8.2, melody: 7.5, vocals: -10 },

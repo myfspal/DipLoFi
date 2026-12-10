@@ -1366,7 +1366,8 @@ export function playFlute(
  * BASS
  * ========================================================================= */
 
-export type BassStyle = 'sub' | 'moog' | 'octave' | 'reese' | 'upright' | 'chip' | 'pluck';
+export type BassStyle = 'sub' | 'moog' | 'octave' | 'reese' | 'upright' | 'chip' | 'pluck'
+  | 'feltBass'; // piano
 
 /**
  * Every bass style carries energy at 2×–4× the fundamental on purpose: a pure
@@ -1948,3 +1949,6 @@ export function playDrone(ctx: Ctx, out: AudioNode, midi: number, time: number, 
     o.stop(stop);
   }
 }
+
+/** The voice-gain trim currently in force, for station voices built outside this file. */ // piano
+export const voiceGainNow = (): number => voiceGain; // piano

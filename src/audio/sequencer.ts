@@ -52,6 +52,7 @@ import { SeededRng } from './prng';
 import { ChordLayer, DRUM_GRIDS, GridId, Lane, LaneKey, STYLES, StyleSpec, Tone } from './styles';
 import { ChordStep, foldInto, Progression } from './theory';
 import { lofiKeysStep } from './stations/lofi'; // lofi
+import { feltLeftHand, feltRubato, playFeltBass, playFeltTone } from './stations/piano'; // piano
 
 const HAT_TYPES: readonly string[] = ['closed', 'open', 'shaker', 'ride', 'tick', 'dusty', 'chip'];
 
@@ -72,6 +73,7 @@ export const TONE_TRIM: Record<Tone, number> = {
   rhodes: 1.07, piano: 0.74, nylon: 1.68, koto: 1.43, harp: 1.45,
   marimba: 1.95, vibes: 1.3, kalimba: 1.88, bell: 1.55, steelpan: 2.07, glass: 1.74,
   pluck: 2.11, soft: 0.91, saw: 1.5, sine: 0.76, whistle: 0.68, flute: 0.6, shaku: 0.6, spaceBrass: 0.95, rpgPulse: 1.05,
+  felt: 1, // piano
 };
 
 /** Handover Note: how long before a sprint's end the layers thin out, and how long they take to return. */
@@ -221,6 +223,7 @@ export class Sequencer {
     if (this.step === 0) this.beginBar(this.nextTime, six);
     this.scheduleStep(this.nextTime, six);
     this.nextTime += six;
+    if (this.style.rubato) this.nextTime += six * (feltRubato(this.feltBar(), this.step, this.style.rubato) - 1); // piano
     this.step++;
     if (this.step >= 16) {
       this.step = 0;
@@ -464,6 +467,11 @@ export class Sequencer {
     const tone: BassStyle = cfg.chiptune > 0.6 ? 'chip' : this.palette.bass;
     const vel = (ch === 'R' ? 1 : 0.8) * (0.72 + b.I.bass * 0.28);
     const glide = style.bass.glide && this.lastBass !== null && this.lastBass !== midi && this.rng.chance(0.5) ? this.lastBass : undefined;
+    if (tone === 'feltBass') { // piano
+      playFeltBass(ctx, mix.bass, midi, time, dur, vel); // piano
+      this.lastBass = midi; // piano
+      return; // piano
+    } // piano
     playBass(ctx, mix.bass, midi, time, dur, vel, tone, glide);
     this.lastBass = midi;
   }
@@ -592,6 +600,11 @@ export class Sequencer {
             bassOn: b.I.bass >= 0.2, gain, octave: oct, vinyl: cfg.vinyl, warmth: cfg.warmth, human,
           });
           break;
+        case 'felt': { // piano
+          const bassOn = b.I.bass >= 0.2 && cfg.bass >= 0.02; // piano
+          feltLeftHand(ctx, out, mix.wet.chords, step, time, six, this.feltBar(), I, gain, bassOn, this.chapterIndex * 2 + this.palette.variant); // piano
+          break; // piano
+        } // piano
       }
     });
   }
@@ -719,6 +732,11 @@ export class Sequencer {
     }
   }
 
+  private feltBar() { // piano
+    const b = this.barState; // piano
+    return { chord: b.chord, isChordStart: b.isChordStart, chordBarsLeft: b.chordBarsLeft, barInPhrase: b.barInPhrase, phraseBars: this.chapter.phraseBars, barInSection: b.barInSection, sectionBars: b.section.bars, sectionType: b.section.type, phraseKey: this.chapterIndex * 4096 + b.section.startBar * 8 + b.phraseIndex }; // piano
+  } // piano
+
   private tone(tone: Tone, out: AudioNode, midi: number, time: number, dur: number, velocity: number, pan = 0, damp = false): void {
     playTone(this.ctx, out, this.bank, this.buffers, tone, midi, time, dur, velocity, pan, damp, this.cfg.vinyl, this.cfg.chiptune);
   }
@@ -765,6 +783,9 @@ export function playTone(
       case 'rpgPulse':
         playRpgLead(ctx, out, midi, time, dur, vel, chiptune, pan);
         break;
+      case 'felt': // piano
+        playFeltTone(ctx, out, midi, time, dur, vel, pan); // piano
+        break; // piano
       default:
         playLead(ctx, out, midi, time, dur, vel, tone, chiptune, pan);
     }
