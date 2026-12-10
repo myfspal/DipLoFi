@@ -1,5 +1,5 @@
 import type { DipLoFiAudioEngine } from '../audio/engine';
-import { pickSprintLine } from '../dispatches';
+import { MILESTONE_LINES, pickSprintLine, pickWireLines } from '../dispatches';
 import {
   AMBIENCE_META,
   AMBIENCE_MODES,
@@ -115,6 +115,7 @@ function releaseFocus(to: HTMLElement | null): void {
 
 export class DipLoFiUI {
   private toastTimeout: number | null = null;
+  private lastHeardGenre: GenreId | null = null;
   private timerInterval: number | null = null;
   private lastWhisper = '';
   private lastPouchKey = '';
@@ -135,6 +136,7 @@ export class DipLoFiUI {
     this.bindEvents();
     this.sync(this.store.get());
 
+    this.fillWire();
     this.store.subscribe((state) => this.sync(state));
     this.timerInterval = window.setInterval(() => this.tickTimers(), 500);
     document.addEventListener('visibilitychange', () => this.tickTimers());
@@ -143,6 +145,40 @@ export class DipLoFiUI {
   /* ----------------------------------------------------------------------- *
    * Markup
    * ----------------------------------------------------------------------- */
+
+  /**
+   * The welcome-screen wire: a slow ticker of dispatch lines. The lines are written
+   * twice so the loop is seamless; its speed is set from its length so every visit
+   * scrolls at the same reading pace. It is decoration (aria-hidden) and stops when
+   * the welcome screen closes or the system asks for less motion.
+   */
+  private fillWire(): void {
+    const track = document.getElementById('landing-wire-track');
+    if (!track) return;
+    const lines = pickWireLines(10);
+    const run = () => {
+      const frag = document.createDocumentFragment();
+      for (const line of lines) {
+        const item = document.createElement('span');
+        item.className = 'landing-wire-item';
+        item.textContent = line;
+        frag.appendChild(item);
+      }
+      return frag;
+    };
+    track.replaceChildren(run(), run());
+    const chars = lines.reduce((n, l) => n + l.length, 0);
+    track.style.setProperty('--wire-seconds', `${Math.round(chars / 7)}s`);
+  }
+
+  /** A one-time note for a first. Shown once per browser, then never again. */
+  private milestone(id: keyof typeof MILESTONE_LINES, prefix = '', delayMs = 0): boolean {
+    if (!this.store.claimMilestone(id)) return false;
+    const show = () => this.showToast(`${prefix}${MILESTONE_LINES[id]}`, 6000);
+    if (delayMs > 0) window.setTimeout(show, delayMs);
+    else show();
+    return true;
+  }
 
   private mountSkeleton(): void {
     const taskingChips = TASKINGS.map(
@@ -218,6 +254,10 @@ export class DipLoFiUI {
             Focus music that composes itself in your browser — thirteen stations, endless worlds,
             nothing streamed. Pick a tasking or a station and press play.
           </p>
+          <div class="landing-wire" id="landing-wire" aria-hidden="true">
+            <span class="landing-wire-tag">Wire</span>
+            <div class="landing-wire-window"><div class="landing-wire-track" id="landing-wire-track"></div></div>
+          </div>
 
           <h2 class="landing-heading">What is the tasking?</h2>
           <div class="tasking-row" role="group" aria-label="Choose by tasking">${taskingChips}</div>
@@ -708,7 +748,7 @@ export class DipLoFiUI {
       const cfg = this.store.get().config;
       const meta = GENRES[cfg.genre];
       this.store.updateConfig({ ...meta.defaultMix, bpm: meta.defaultBpm });
-      this.showToast(`${meta.name} restored to station defaults`);
+      this.showToast(`${meta.name} restored to station defaults. Status quo ante.`);
     });
 
     // Diplomatic pouch
@@ -718,7 +758,9 @@ export class DipLoFiUI {
       const name = input.value.trim() || `${GENRES[cfg.genre].shortName} · ${cfg.seed}`;
       if (this.store.savePouch(name)) {
         input.value = '';
-        this.showToast(`Sealed in the pouch: ${name.slice(0, 32)}`);
+        if (!this.milestone('firstPouch', `Sealed: ${name.slice(0, 32)}. `)) {
+          this.showToast(`Sealed in the pouch: ${name.slice(0, 32)}. Courier departs on your next visit.`, 3600);
+        }
       }
     };
     $('btn-save-pouch').addEventListener('click', savePouch);
@@ -737,7 +779,7 @@ export class DipLoFiUI {
       const cfg = decodeConfigFromHash(pouch.hash);
       if (!cfg) return;
       this.store.updateConfig({ ...cfg, lowPower: this.store.get().config.lowPower });
-      this.showToast(`Opened the pouch: ${pouch.name}`);
+      this.showToast(`Pouch opened: ${pouch.name}. Contents as declared.`, 3200);
     });
 
     // Backdrop
@@ -855,12 +897,12 @@ export class DipLoFiUI {
     const locks = this.store.get().config.locks;
     const lockedCount = (locks.chords ? 1 : 0) + (locks.drums ? 1 : 0) + (locks.melody ? 1 : 0);
     if (lockedCount === 3) {
-      this.showToast('All 3 parts are locked — unlock one to mutate');
+      this.showToast('All 3 parts are locked. The delegation refuses to budge — unlock one to mutate.', 3600);
       return;
     }
     const seed = this.store.mutateVariation();
     if (lockedCount > 0) {
-      this.showToast(`Mutated unlocked parts (${seed})`);
+      this.showToast(`Mutated unlocked parts (${seed}). Reshuffle approved.`);
     } else {
       this.showToast(`New variation: ${seed}`);
     }
@@ -892,7 +934,7 @@ export class DipLoFiUI {
       const q = s.quietHours;
       this.store.updateQuietHours({ active: false, startedAt: null, endsAt: null });
       this.store.updateConfig({ energy: q.startEnergy, drumsLevel: q.startDrums, vocals: q.startVocals });
-      this.showToast('Quiet hours cancelled — mix restored');
+      this.showToast('Quiet hours cancelled. Mix restored, lights back on.');
       return;
     }
     const now = Date.now();
@@ -907,7 +949,7 @@ export class DipLoFiUI {
     });
     this.quietGenre = s.config.genre;
     this.quietDimmed = false;
-    this.showToast(`Quiet hours started — fading gently over ${s.quietHours.durationMinutes} min`, 4200);
+    this.showToast(`Quiet hours started. Lights dimming over ${s.quietHours.durationMinutes} min.`, 4200);
   }
 
   private tickTimers(): void {
@@ -933,7 +975,10 @@ export class DipLoFiUI {
         mode: 'break', remainingSeconds: secs, running: true, endsAt: Date.now() + secs * 1000,
         completedSprints: timer.completedSprints + 1,
       });
-      this.showToast(pickSprintLine('done'), 6000);
+      const lifetime = this.store.countLifetimeSprint();
+      const firstNote = lifetime === 1 && this.milestone('firstSprint');
+      const tenthNote = !firstNote && lifetime >= 10 && this.milestone('tenthSprint');
+      if (!firstNote && !tenthNote) this.showToast(pickSprintLine('done'), 6000);
     } else {
       this.store.updateTimer({ mode: 'focus', remainingSeconds: timer.focusMinutes * 60, running: false, endsAt: null });
       this.showToast(pickSprintLine('breakOver'), 6000);
@@ -975,7 +1020,7 @@ export class DipLoFiUI {
     }
     if (p >= 1) {
       this.store.updateQuietHours({ active: false, startedAt: null, endsAt: null });
-      this.showToast('Quiet hours complete — resting in midnight hush', 5000);
+      this.showToast('Quiet hours complete. The building is asleep.', 5000);
     }
   }
 
@@ -984,7 +1029,9 @@ export class DipLoFiUI {
     const url = `${window.location.origin}${window.location.pathname}${encodeConfigToHash(cfg)}`;
     try {
       await navigator.clipboard.writeText(url);
-      this.showToast(`Link copied — ${cfg.seed}`);
+      if (!this.milestone('firstLink', `Link copied — ${cfg.seed}. `)) {
+        this.showToast(`Link copied — ${cfg.seed}. Share it through official channels.`, 3200);
+      }
     } catch {
       this.showToast('Copy the address bar — the link there is this exact mix', 4200);
     }
@@ -1013,6 +1060,11 @@ export class DipLoFiUI {
     document.body.classList.toggle('drawer-is-open', state.drawerOpen);
 
     $('landing-overlay').classList.toggle('is-hidden', state.hasEntered);
+    // Every station heard at least once earns the every-post note (after the station's own note).
+    if (state.isPlaying && config.genre !== this.lastHeardGenre) {
+      this.lastHeardGenre = config.genre;
+      if (this.store.noteStationHeard(config.genre)) this.milestone('allStations', '', 2900);
+    }
     $('landing-overlay').toggleAttribute('inert', state.hasEntered);
     $('workspace-hud').classList.toggle('is-visible', state.hasEntered);
     $('workspace-hud').toggleAttribute('inert', !state.hasEntered);

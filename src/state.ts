@@ -373,6 +373,8 @@ export const TASKINGS: Tasking[] = [
   { id: 'talkers', label: 'Talking Points Sprint', blurb: 'Momentum, with a drop for every bullet.', genre: 'indie', patch: { energy: 0.8, journey: 0.8 } },
   { id: 'weekend', label: 'Sunny Weekend Reading', blurb: 'Feet up. Phone face-down.', genre: 'bossa', patch: { world: 'tropicalCoast', timeOfDay: 'golden', weather: 'clear' } },
   { id: 'longhaul', label: 'Long-Haul Flight', blurb: 'Fourteen hours, window seat, orbital calm.', genre: 'ambient', patch: { world: 'cloudSea', timeOfDay: 'twilight', weather: 'clear', skyDrift: true, journey: 0.72, ambienceMode: 'cabin', rain: 0.28 } },
+  { id: 'inbox', label: 'Inbox Zero Push', blurb: 'Triage at speed. Delete without remorse.', genre: 'stutter', patch: { energy: 0.75, journey: 0.5 } },
+  { id: 'visaline', label: 'Visa Line Patience', blurb: 'The queue is long. You are calm.', genre: 'lofi', patch: { energy: 0.42, journey: 0.3, ambienceMode: 'rain', rain: 0.3 } },
   { id: 'decompress', label: 'Post-Briefing Decompression', blurb: 'The meeting is over. Breathe out.', genre: 'zen', patch: { energy: 0.3, world: 'cascadeValley', timeOfDay: 'dawn', weather: 'mist', ambienceMode: 'hearth', rain: 0.25 } },
 ];
 
@@ -516,6 +518,12 @@ export interface Prefs {
   sprintDate: string;
   sprintCount: number;
   pouches: Pouch[];
+  /** Every focus sprint ever finished in this browser (sprintCount resets daily). */
+  lifetimeSprints: number;
+  /** One-time notes already shown (see MILESTONE_LINES). */
+  milestones: string[];
+  /** Stations listened to at least once, for the every-post note. */
+  stationsHeard: GenreId[];
 }
 
 const PREFS_KEY = 'diplofi:v2';
@@ -532,6 +540,7 @@ export function loadPrefs(): Prefs {
   const defaults: Prefs = {
     volume: 0.8, lowPower: false, keepBackdrop: false, lastHash: '',
     focusMinutes: 25, breakMinutes: 5, sprintDate: todayKey(), sprintCount: 0, pouches: [],
+    lifetimeSprints: 0, milestones: [], stationsHeard: [],
   };
   try {
     const raw = window.localStorage.getItem(PREFS_KEY);
@@ -556,6 +565,13 @@ export function loadPrefs(): Prefs {
             .filter((x): x is Pouch => !!x && typeof x.name === 'string' && typeof x.hash === 'string')
             .slice(0, 12)
             .map((x) => ({ name: x.name.slice(0, 32), hash: x.hash.slice(0, 2048) }))
+        : [],
+      lifetimeSprints: num(p.lifetimeSprints, 0, 1e6, 0),
+      milestones: Array.isArray(p.milestones)
+        ? p.milestones.filter((x): x is string => typeof x === 'string').slice(0, 32)
+        : [],
+      stationsHeard: Array.isArray(p.stationsHeard)
+        ? p.stationsHeard.filter((x): x is GenreId => typeof x === 'string' && x in GENRES)
         : [],
     };
   } catch {
@@ -688,9 +704,36 @@ export class Store {
         sprintDate: todayKey(),
         sprintCount: s.timer.completedSprints,
         pouches: s.pouches,
+        lifetimeSprints: this.prefs.lifetimeSprints,
+        milestones: this.prefs.milestones,
+        stationsHeard: this.prefs.stationsHeard,
       };
       savePrefs(this.prefs);
     }, 400);
+  }
+
+  /** Marks a one-time note as shown. True only the first time, so the caller shows it once. */
+  claimMilestone(id: string): boolean {
+    if (this.prefs.milestones.includes(id)) return false;
+    this.prefs = { ...this.prefs, milestones: [...this.prefs.milestones, id] };
+    this.persist();
+    return true;
+  }
+
+  /** Counts a finished focus sprint toward the all-time total and returns that total. */
+  countLifetimeSprint(): number {
+    this.prefs = { ...this.prefs, lifetimeSprints: this.prefs.lifetimeSprints + 1 };
+    this.persist();
+    return this.prefs.lifetimeSprints;
+  }
+
+  /** Records that a station was heard. True when this completes the full set. */
+  noteStationHeard(genre: GenreId): boolean {
+    if (this.prefs.stationsHeard.includes(genre)) return false;
+    const heard = [...this.prefs.stationsHeard, genre];
+    this.prefs = { ...this.prefs, stationsHeard: heard };
+    this.persist();
+    return GENRE_ORDER.every((g) => heard.includes(g));
   }
 
   updateConfig(patch: Partial<DipLoFiConfig>, syncUrl = true): void {

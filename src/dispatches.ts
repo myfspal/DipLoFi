@@ -35,6 +35,13 @@ const GENERAL: readonly string[] = [
   'On background: this is a very good loop.',
   'Off the record, we are all just oscillators.',
   'Ratified without reservations.',
+  'The parties exchanged views. The views were mostly chords.',
+  'Both sides reaffirmed their commitment to the next bar.',
+  'No agreement was reached on the snare. Talks continue.',
+  'The delegation from Treble walked out. It came back for the chorus.',
+  'Minutes of the meeting: four beats each.',
+  'Read-ahead attached. It is mostly bass.',
+  'Points of agreement: the groove. Points of disagreement: none recorded.',
 
   // The diplomatic lexicon
   'The Embassy of Focus presents its compliments to your inbox, and declines.',
@@ -60,6 +67,14 @@ const GENERAL: readonly string[] = [
   'Open skies. Closed tabs.',
   'Sanctions imposed on the “reply all” button.',
   'Multilateral by design: thirteen stations, one consensus.',
+  'Exequatur granted to this melody.',
+  'Note verbale, delivered at a reasonable volume.',
+  'Plenipotentiary powers delegated to the hi-hat.',
+  'Reciprocity: you give it focus, it gives you flow.',
+  'The Embassy would welcome an opportunity to hear the bridge.',
+  'Bilateral agreement between your headphones and your deadline.',
+  'Extraordinary and Plenipotentiary Ambassador to the Second Draft.',
+  'Courtesy call paid. Back to work.',
 
   // Vienna Convention
   'Article 22: the premises of your concentration shall be inviolable.',
@@ -93,6 +108,14 @@ const GENERAL: readonly string[] = [
   'This tempo has been deconflicted with your deadline.',
   'The front office is aware. The front office approves.',
   'The seventh floor wants it by close of business. You have got this.',
+  'SUBJECT: Focus. REF: Everything else.',
+  'SUMMARY: Going well. END SUMMARY.',
+  'Comment: this is the part where you finish the paragraph. End comment.',
+  'Paragraph 3 has been moved up. So has the tempo.',
+  'Please advise. Actually, no rush.',
+  'Spellcheck cleared. The bassline did not need it.',
+  'Draft 7 of 7. The final final one.',
+  'Formatting fixed. Font: unclassified.',
 
   // Life at post
   'Country clearance approved. Destination: flow state.',
@@ -118,6 +141,32 @@ const GENERAL: readonly string[] = [
   'Unaccompanied tour? Not with this rhythm section.',
   'Welcome cable for your new assignment: this paragraph.',
   'The residence has excellent acoustics tonight.',
+  'Visa interview: “Purpose of visit?” “Deep work.” Approved.',
+  'Wait time for focus appointments: zero days.',
+  'The Marine at Post One gave this tempo a nod.',
+  'The generator test is at 10:00. The beat continues.',
+  'Local holiday observed: your inbox.',
+  'The commissary is out of everything except ninth chords.',
+  'Mission-wide notice: the elevator is working. So are you.',
+  'Shipment cleared customs. Contents: one bassline, slightly used.',
+  'Swearing-in ceremony for your next paragraph.',
+  'Hallway file: you, looking productive.',
+  'Ambassador’s town hall cancelled. Use the hour wisely.',
+  'Embassy softball game rained out. Rain sound left on.',
+  'Annual leave approved for your second monitor.',
+
+  // Meetings
+  'This meeting could have been a playlist.',
+  'Your camera can stay off. The synths are presentable.',
+  'Agenda item 1: nothing. Agenda item 2: also nothing. Adjourned.',
+  'You are on mute. Keep it that way.',
+  'Last-minute interagency call declined with regret.',
+
+  // Gentle self-care
+  'Hydration is a core diplomatic function.',
+  'Shoulders down. That is an instruction from the front office.',
+  'Posture check approved at the highest level.',
+  'Blink. The memo will still be there.',
 
   // Titles
   'Deputy Assistant Secretary for Groove Affairs.',
@@ -132,99 +181,151 @@ const BY_GENRE: Record<GenreId, readonly string[]> = {
     'Tape hiss: the original white-noise machine.',
     'The Chancery after hours, where the real drafting happens.',
     'The upright bass has asked for the floor. Briefly.',
+    'The rain is unclassified. The coffee is cold. The cable is nearly done.',
+    'The tape is a little warped. So is the Wednesday.',
+    'Swing: late, on purpose, with full deniability.',
   ],
   piano: [
     'The residence piano, finally in tune.',
     'No percussion was cleared for this meeting.',
     'A solo instrument. The shortest clearance chain there is.',
     'Felt on the hammers, so as not to wake the Ambassador.',
+    'The Ambassador asked for “something quiet.” This is the something.',
+    'The piano was tuned by the facilities section. Do not tell them it went well.',
+    'One player, no clearance needed.',
   ],
   bossa: [
     'Representational event: you, a veranda, zero guests.',
     'The consulate veranda at four p.m. Nobody is in a hurry.',
     'Official position on the shaker: strongly in favor.',
     'Unhurried, by long-standing bilateral agreement.',
+    'Consulate hours: whenever the guitar decides.',
+    'The flute is speaking softly and carrying no stick.',
+    'The veranda fan is set to “diplomatic.”',
   ],
   tropical: [
     'Island post. The differential is the sunset.',
     'Danger pay does not apply. It is a marimba.',
     'R&R, but make it a work day.',
     'Visiting delegation: one pan flute, traveling light.',
+    'Hardship post, it says here. Allegedly.',
+    'The motor pool is now a boat.',
+    'Sunscreen is listed in the post report as essential equipment.',
   ],
   indie: [
     'The reception starts after one more build.',
     'A long build is just strategic patience you can dance to.',
     'The horizon has been tasked with getting closer.',
+    'The build is still building. The paragraph is still paragraphing.',
+    'One more filter sweep before the reception.',
+    'Talking points, now with a drop.',
   ],
   stutter: [
     'The delegation speaks only in vowels. Progress is being made.',
     'Control officer cascade: the higher the peak, the better the drop.',
     'Interpretation is provided. The vowels need none.',
+    'The interpreter is stuttering on purpose. It is a style.',
+    'Re-re-re-reading the cable. It is fine.',
+    'The delegation said yes, yes, yes, yes, no, yes.',
   ],
   synthwave: [
     'Night cable. Rain on neon glass, sky traffic overhead.',
     'Secure fax line to the future.',
     'The decade is over. The gated snare remains accredited.',
     'Corridor clearance granted across Sector Four.',
+    'Night cable, 1984. The fax machine is warming up.',
+    'The secure line glows a faint magenta.',
+    'The drive back to the residence takes exactly one chorus.',
   ],
   liquid: [
     'Country team prep: 170 BPM, agenda hand-carried.',
     'The pouch must arrive today. So must this draft.',
     'Fast hands, calm head. Standard pre-brief procedure.',
+    'Fast tempo, slow pulse. Like any good principal.',
+    'The country team meets in ten minutes. The breakbeat has already arrived.',
+    'The briefing book binds itself at 174 BPM.',
   ],
   garage: [
     'Night duty officer’s log, 02:14. Rain. Nothing to report.',
     'After-hours line. Leave a message at the sub-bass.',
     'The streets are wet and the voices are unattributed.',
+    'The phone rang once at 03:00. It was the bassline.',
+    'Overnight summary: rain, one taxi, no tasking.',
+    'The streetlight below the window is on the duty roster.',
   ],
   dub: [
     'Back channel open. One chord is all we need to agree on.',
     'An echo is how the back channel says “message received.”',
     'No press. No minutes. Just the pulse.',
+    'The chord is not repeating itself. It is reaffirming its position.',
+    'Message received. Message received. Message received.',
+    'The back channel has excellent reverb.',
   ],
   ambient: [
     'Orbital attaché reporting: charting uncharted worlds at 0 KB/s.',
     'Accredited to all star systems simultaneously.',
     'Weightless. Also meeting-less.',
     'Overflight clearance: granted, permanently.',
+    'Diplomatic relations established with the outer planets. Cautiously.',
+    'Satellite overhead. It also has nothing to report.',
+    'The orbital attaché has gone very quiet. Professionally.',
   ],
   zen: [
     'The tea protocol takes precedence over all other protocols.',
     'Seating chart: you, a stone, one very patient koto.',
     'Strategic patience, in pentatonic.',
     'Nothing to report. This is the report.',
+    'The rake lines are straight. The inbox can wait.',
+    'The kettle is the senior officer present.',
+    'One bell. One breath. One paragraph.',
   ],
   chiptune: [
     'Side quest accepted: clear the inbox before dusk.',
     'Save point reached. Tea restored to full HP.',
     'You found a Legendary Drafting Cable (+5 Clarity).',
     'A wild clearance comment appeared. You used Strategic Patience.',
+    'Quest log updated: “Finish the thing.”',
+    'The innkeeper says you may rest when the timer runs out.',
+    'Level up: Drafting skill +1.',
   ],
 };
 
 const BY_SECTION: Record<string, readonly string[]> = {
-  intro: ['Credentials presented. Proceedings may begin.', 'Opening statements. Please be seated.'],
+  intro: [
+    'Credentials presented. Proceedings may begin.',
+    'Opening statements. Please be seated.',
+    'Credentials accepted. Please proceed to the music.',
+    'The meeting has been called to order. By a kick drum.',
+  ],
   build: [
     'Tensions are rising. Constructively.',
     'Negotiations are entering a decisive phase.',
     'Sources say a breakthrough is imminent.',
     'Delegations are returning to the table.',
+    'Sources close to the hi-hat say something is coming.',
+    'The delegations are leaning forward.',
   ],
   peak: [
     'Breakthrough. A joint communiqué has been issued.',
     'Agreement reached. Signing ceremony in progress.',
     'Deliverables: delivered.',
     'The summit has reached its summit.',
+    'A breakthrough. Champagne on hold until close of business.',
+    'Flags exchanged. Pens produced. Chord signed.',
   ],
   breakdown: [
     'Talks have paused for consultations with capitals.',
     'A brief recess. The interpreters need water.',
     'Both sides are reflecting.',
+    'The delegations have stepped out to call capitals.',
+    'Recess. Someone has found the good biscuits.',
   ],
   chapter: [
     'Next round of talks: new venue, new key.',
     'Change of venue. Same delegation.',
     'A new chapter of the bilateral relationship begins.',
+    'New round of talks, same table, better coffee.',
+    'Fresh credentials presented. Same ambassador.',
   ],
 };
 
@@ -232,14 +333,32 @@ const LATE: readonly string[] = [
   'It is late at post. The night action cable can wait one more chorus.',
   'Watch-officer hours. You and the hum of the building.',
   'Somewhere it is already opening of business. Not here.',
+  'The night guard has heard this song before. Approved.',
+  'Even the cables are asleep.',
 ];
 const EARLY: readonly string[] = [
   'Opening of business. Coffee has been tasked.',
   'First one in. The motor pool salutes you.',
+  'Early. Quiet. The printer is not awake yet.',
+  'You and the cleaning crew, holding the fort.',
 ];
 const FRIDAY: readonly string[] = [
   'Close of business Friday is a state of mind.',
   'Weekend clearance: pending one last paragraph.',
+  'The weekend is in transit. ETA: one more paragraph.',
+  'The Friday cable is the shortest cable.',
+];
+const MONDAY: readonly string[] = [
+  'Monday has been received and logged.',
+  'Weekly staff meeting: postponed indefinitely, in spirit.',
+];
+const LUNCH: readonly string[] = [
+  'Working lunch. The music is the lunch.',
+  'Cafeteria report: soup of the day, beat of the hour.',
+];
+const WEEKEND: readonly string[] = [
+  'It is the weekend. This is entirely voluntary.',
+  'Saturday duty roster: you, the beat, a sandwich.',
 ];
 
 export const SPRINT_LINES = {
@@ -247,15 +366,22 @@ export const SPRINT_LINES = {
     'Sprint under way. Wheels up.',
     'Do not disturb: negotiations with the blank page in progress.',
     'Sprint under way. The delegation is in the room.',
+    'Sprint under way. The door is closed. Diplomatically.',
+    'The clock is running. The kettle is not.',
   ],
   done: [
     'Sprint complete. A tea break is a core diplomatic function.',
     'Sprint complete. Deliverable delivered — stand down for tea.',
     'Sprint complete. The delegation may now leave the room.',
+    'Sprint complete. Credit to the whole delegation (you).',
+    'Time. Please stand, stretch and return to your seat.',
+    'Sprint complete. The paragraph has been notified.',
   ],
   breakOver: [
     'Recess over. Delegations, please return to the table.',
     'Break over. Talks resume.',
+    'Recess over. The music held your seat.',
+    'Break concluded. Delegates are kindly asked to stop scrolling.',
   ],
 } as const;
 
@@ -272,6 +398,39 @@ function draw(pool: readonly string[]): string {
 export function pickSprintLine(kind: keyof typeof SPRINT_LINES): string {
   return draw(SPRINT_LINES[kind]);
 }
+
+/** Lines that only make sense before the music starts: they run on the welcome-screen wire. */
+const WELCOME_WIRE: readonly string[] = [
+  'Accredited to your focus since you opened this tab.',
+  'Now receiving: no calls.',
+  'The Embassy is open. The inbox is not.',
+  'Please present your headphones at the door.',
+];
+
+/**
+ * The scrolling wire on the welcome screen: the welcome lines mixed with a handful
+ * drawn from the general deck (drawn from the same bag as the whisper, so the
+ * first lines heard after pressing play are not ones that just scrolled past).
+ */
+export function pickWireLines(count = 10): string[] {
+  const lines = [...WELCOME_WIRE];
+  for (let i = 0; i < count; i++) lines.push(draw(GENERAL));
+  for (let i = lines.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [lines[i], lines[j]] = [lines[j], lines[i]];
+  }
+  return lines;
+}
+
+/** One-time notes for firsts. Each is shown once per browser and then retired. */
+export const MILESTONE_LINES = {
+  firstSprint: 'First sprint complete. Your tour has officially begun.',
+  tenthSprint: 'Ten sprints. That is a whole tour of duty.',
+  firstPouch: 'Your first diplomatic pouch. Handle with care.',
+  firstLink: 'Your first cable to the outside world.',
+  allStations: 'You have served at every post. Ambassador-at-Large.',
+} as const;
+export type MilestoneId = keyof typeof MILESTONE_LINES;
 
 export interface DispatchContext {
   genre: GenreId;
@@ -292,7 +451,11 @@ export function pickDispatch(ctx: DispatchContext): string {
   if (roll < 0.1) {
     if (hour >= 23 || hour < 5) return draw(LATE);
     if (hour >= 5 && hour < 8) return draw(EARLY);
-    if (now.getDay() === 5 && hour >= 15) return draw(FRIDAY);
+    const day = now.getDay();
+    if (day === 5 && hour >= 15) return draw(FRIDAY);
+    if (day === 0 || day === 6) return draw(WEEKEND);
+    if (day === 1 && hour >= 8 && hour < 12) return draw(MONDAY);
+    if (hour === 12) return draw(LUNCH);
   }
   if (roll < 0.34) return draw(BY_GENRE[ctx.genre]);
   return draw(GENERAL);
@@ -302,5 +465,6 @@ export const DISPATCH_COUNT =
   GENERAL.length +
   Object.values(BY_GENRE).reduce((n, a) => n + a.length, 0) +
   Object.values(BY_SECTION).reduce((n, a) => n + a.length, 0) +
-  LATE.length + EARLY.length + FRIDAY.length +
-  SPRINT_LINES.start.length + SPRINT_LINES.done.length + SPRINT_LINES.breakOver.length;
+  LATE.length + EARLY.length + FRIDAY.length + MONDAY.length + LUNCH.length + WEEKEND.length +
+  SPRINT_LINES.start.length + SPRINT_LINES.done.length + SPRINT_LINES.breakOver.length +
+  WELCOME_WIRE.length + Object.keys(MILESTONE_LINES).length;

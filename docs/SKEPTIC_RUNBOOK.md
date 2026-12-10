@@ -101,7 +101,7 @@ Work through all seven axes. Do not skip any.
 ### Axis 6 — "Choose-Your-Own-Adventure" & Diplomatic Identity
 *Core question: does this feel crafted for diplomats, or like a generic synth player with renamed labels?*
 
-1. **Taskings.** Eight task presets (`TASKINGS` in `src/state.ts`). Does each one produce a mix that fits its promise? Which obvious tasks are missing?
+1. **Taskings.** Ten task presets (`TASKINGS` in `src/state.ts`). Does each one produce a mix that fits its promise? Which obvious tasks are missing?
 2. **The pun deck.** `src/dispatches.ts` holds roughly 165 lines: general, per-station, per-arrangement-section, time-of-day, and sprint lines, drawn from shuffle bags so nothing repeats until a pool is exhausted. Read all of them. Cut anything that is flat, repeats a construction too often, punches at a country or person, or would embarrass someone on a shared screen. Check the cadence: is a new line every ~95 s plus section changes charming or distracting at hour three?
 3. **Coherence.** Do station names, post titles, taskings and worlds form one voice?
 

@@ -189,8 +189,85 @@ select:focus-visible {
   display: none !important;
 }
 
+/* The welcome-screen wire: dispatch lines drifting past like a news ticker. */
+.landing-wire {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 620px;
+  margin: 0 auto 24px;
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  color: var(--ink-muted);
+}
+
+.landing-wire-tag {
+  flex: none;
+  padding: 2px 7px;
+  border: 1px solid rgba(216, 180, 106, 0.45);
+  border-radius: 4px;
+  color: var(--brass);
+  font-size: 0.64rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.landing-wire-window {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent);
+}
+
+.landing-wire-track {
+  display: flex;
+  width: max-content;
+  white-space: nowrap;
+  animation: wire-scroll var(--wire-seconds, 90s) linear infinite;
+}
+
+.landing-wire-window:hover .landing-wire-track,
+.landing-overlay.is-hidden .landing-wire-track {
+  animation-play-state: paused;
+}
+
+.landing-wire-item {
+  padding-right: 2.4em;
+}
+
+.landing-wire-item::after {
+  content: '·';
+  margin-left: 2.4em;
+  color: var(--brass);
+}
+
+@keyframes wire-scroll {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+
+/* Less motion: the wire stands still and shows its first lines, wrapped. */
+@media (prefers-reduced-motion: reduce) {
+  .landing-wire-track {
+    animation: none !important;
+    width: auto;
+    white-space: normal;
+    flex-wrap: wrap;
+    justify-content: center;
+    max-height: 2.9em;
+    overflow: hidden;
+  }
+  .landing-wire-item {
+    padding: 0 0.8em;
+  }
+  .landing-wire-item::after {
+    content: none;
+  }
+}
+
 .landing-subtitle {
-  margin: 12px auto 26px;
+  margin: 12px auto 16px;
   max-width: 540px;
   font-size: 0.98rem;
   line-height: 1.55;
@@ -1023,6 +1100,8 @@ kbd {
 }
 
 .toast {
+  max-width: min(560px, calc(100vw - 32px));
+  text-align: center;
   position: fixed;
   top: 72px;
   left: 50%;
