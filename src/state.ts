@@ -371,7 +371,7 @@ export const TASKINGS: Tasking[] = [
   { id: 'language', label: 'Language Study', blurb: 'No voices to compete with the vocabulary.', genre: 'piano', patch: { vocals: 0, energy: 0.35 } },
   { id: 'nightshift', label: 'Ops Center Night Shift', blurb: 'Awake at 3 a.m. in a rain-lit megacity.', genre: 'garage', patch: { rain: 0.48, ambienceMode: 'rain', energy: 0.52, world: 'rainCorridor', timeOfDay: 'midnight', weather: 'rain' } },
   { id: 'talkers', label: 'Talking Points Sprint', blurb: 'Momentum, with a drop for every bullet.', genre: 'indie', patch: { energy: 0.8, journey: 0.8 } },
-  { id: 'weekend', label: 'Sunny Weekend Reading', blurb: 'Feet up. Phone face-down.', genre: 'bossa', patch: { world: 'tropicalCoast', timeOfDay: 'golden', weather: 'clear' } },
+  { id: 'weekend', label: 'Staffer on Duty', blurb: 'Feet up. Phone face-down.', genre: 'bossa', patch: { world: 'tropicalCoast', timeOfDay: 'golden', weather: 'clear' } },
   { id: 'longhaul', label: 'Long-Haul Flight', blurb: 'Fourteen hours, window seat, orbital calm.', genre: 'ambient', patch: { world: 'cloudSea', timeOfDay: 'twilight', weather: 'clear', skyDrift: true, journey: 0.72, ambienceMode: 'cabin', rain: 0.28 } },
   { id: 'inbox', label: 'Inbox Zero Push', blurb: 'Triage at speed. Delete without remorse.', genre: 'stutter', patch: { energy: 0.75, journey: 0.5 } },
   { id: 'visaline', label: 'Visa Line Patience', blurb: 'The queue is long. You are calm.', genre: 'lofi', patch: { energy: 0.42, journey: 0.3, ambienceMode: 'rain', rain: 0.3 } },
