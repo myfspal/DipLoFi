@@ -160,6 +160,7 @@ export class Journey {
     this.grid = (this.grid + seconds * 1.85) % 1;
   }
 
+  get cloudSeaZ(): number { return this.cloudZ; } // cloudSea: distance flown, anchors the flight's chapters
   get gridPhase(): number {
     return this.grid;
   }

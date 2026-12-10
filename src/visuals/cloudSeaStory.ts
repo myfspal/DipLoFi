@@ -1,0 +1,254 @@
+import { hashSeed } from './journey';
+
+/**
+ * ABOVE THE WEATHER — the long-haul flight as a story.
+ *
+ * The longer a listener stays on this flight, the more of the trip unfolds:
+ * a rare chapter every hour or so, each lasting several minutes and blending
+ * in and out over a minute or more. Chapters are parameter changes to the
+ * existing cloud deck (three uniforms), never new geometry or march loops.
+ *
+ *   ~45-57 min   the deck thins and breaks over the sea: a coastline, surf,
+ *                glints by day, a few harbour lights at night
+ *   ~1.5-1.9 h   a weather front: a long wall of towering cloud crossing the
+ *                track at a shallow angle, a saddle to fly through, then
+ *                alongside for minutes, with a soft change of light
+ *   ~2.5-2.9 h   a mountain range (some codes: an ice field) breaks through
+ *   3 h +        a long, faint dawn glow low on the horizon ahead, whatever
+ *                the chosen time of day, as if flying into the morning
+ * then the cycle continues every 30-55 min in a cable-code-seeded order with
+ * fresh variants (side, openness, angle, height), never the same kind twice
+ * in a row.
+ *
+ * Deck chapters are anchored to the world: when one begins it is placed just
+ * beyond the draw distance ahead and approaches with the flight, so nothing
+ * already on screen changes. With reduced motion the flight stands still, so
+ * the chapter instead fades in place over ~1.5 minutes.
+ *
+ * Session time counts only while this world is on screen and the tab visible.
+ *
+ * The chapter code lives in a second build of the world's program (CS_STORY),
+ * compiled a couple of minutes before it is needed (in the background where
+ * the browser allows) and used only while a chapter is on: between chapters
+ * the flight runs the plain program, at exactly its usual cost.
+ */
+
+const MIN = 60;
+const LEAD = 48; // cells ahead of the camera where a chapter is anchored (draw distance is 46)
+const RAMP = 16; // cells over which a deck chapter blends in and out (~80 s at cruise); matches the shader
+const CELLS_PER_SEC = 0.2; // cruise speed (journey.advance), converts a chapter's minutes to distance
+const FRONT_CROSS = 30; // cells into a front chapter where the wall crosses the track (matches the shader)
+const PREP = 150; // seconds before a chapter when its program build starts
+
+export interface CloudSeaStoryProgram {
+  program: WebGLProgram;
+  uniforms: Record<string, WebGLUniformLocation | null>;
+}
+
+/** 1 sea, 2 front, 3 range, 4 dawn */
+interface Chapter {
+  kind: number;
+  start: number;
+  dur: number;
+  v: [number, number, number];
+}
+
+function rng(seed: number): () => number {
+  let s = seed >>> 0 || 0x2545f491;
+  return () => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const smooth = (a: number, b: number, x: number): number => {
+  const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+
+export class CloudSeaStory {
+  /** Seconds this flight has been on screen. */
+  sessionSec = 0;
+  readonly a = new Float32Array(4); // window start z, end z (cells ahead), lateral shift, global weight
+  readonly b = new Float32Array(4); // kind, variant x, variant y, light change at the camera
+  readonly c = new Float32Array(4); // dawn weight, dawn hue, front-crossing haze, variant z
+  private seed = '';
+  private list: Chapter[] = [];
+  private idx = 0;
+  private act = -1; // session second the current chapter began (-1: between chapters)
+  private zS = 0;
+  private zE = 0;
+  private z0 = 0;
+  private glob = 0;
+  private lastMs = -1;
+  /** The chapter build of the program is wanted now (a chapter is on or close). */
+  need = false;
+  private prog: CloudSeaStoryProgram | null = null;
+  private building: WebGLProgram | null = null;
+  private failed = false;
+
+  /**
+   * The chapter build of the world's program while it is wanted, else null (the
+   * plain one is used). Starts the compile on the first call and returns null
+   * until it has finished, without waiting on it where the browser can say.
+   */
+  program(gl: WebGL2RenderingContext, vsSrc: string, fsSrc: () => string, names: readonly string[]): CloudSeaStoryProgram | null {
+    if (!this.need || this.failed) return null;
+    if (this.prog) return this.prog;
+    if (!this.building) {
+      const prog = gl.createProgram();
+      const vs = gl.createShader(gl.VERTEX_SHADER);
+      const fs = gl.createShader(gl.FRAGMENT_SHADER);
+      if (!prog || !vs || !fs) {
+        this.failed = true;
+        return null;
+      }
+      gl.shaderSource(vs, vsSrc);
+      // the same program with the chapter code switched on
+      gl.shaderSource(fs, fsSrc().replace(/^(#version[^\n]*\n)/, '$1#define CS_STORY\n'));
+      gl.compileShader(vs);
+      gl.compileShader(fs);
+      gl.attachShader(prog, vs);
+      gl.attachShader(prog, fs);
+      gl.bindAttribLocation(prog, 0, 'a_position');
+      gl.linkProgram(prog);
+      gl.deleteShader(vs);
+      gl.deleteShader(fs);
+      this.building = prog;
+      return null;
+    }
+    const ext = gl.getExtension('KHR_parallel_shader_compile') as { COMPLETION_STATUS_KHR: number } | null;
+    if (ext && !gl.getProgramParameter(this.building, ext.COMPLETION_STATUS_KHR)) return null;
+    const prog = this.building;
+    this.building = null;
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+      if (!gl.isContextLost()) {
+        console.warn('DipLoFi shader link error (cloudSea chapters):', gl.getProgramInfoLog(prog));
+        this.failed = true; // the flight goes on without chapters
+      }
+      gl.deleteProgram(prog);
+      return null;
+    }
+    const uniforms: Record<string, WebGLUniformLocation | null> = {};
+    for (const n of names) uniforms[n] = gl.getUniformLocation(prog, n);
+    this.prog = { program: prog, uniforms };
+    return null; // in use from the next frame
+  }
+
+  /** The GL context was lost: the chapter build is rebuilt when next wanted. */
+  drop(): void {
+    this.prog = null;
+    this.building = null;
+    this.failed = false;
+  }
+
+  private chapter(i: number): Chapter {
+    while (this.list.length <= i) {
+      const n = this.list.length;
+      const r = rng(hashSeed(`${this.seed}:flight:${n}`));
+      let kind: number;
+      let start: number;
+      let dur: number;
+      if (n < 4) {
+        kind = n + 1;
+        start = [44, 92, 150, 181][n] * MIN + r() * [13, 20, 22, 14][n] * MIN;
+        dur = (kind === 4 ? 24 + r() * 12 : 6 + r() * 2.5) * MIN;
+      } else {
+        // later cycles: a seeded order of the four kinds, never twice in a row
+        const prev = this.list[n - 1];
+        const cyc = rng(hashSeed(`${this.seed}:cycle:${n >> 2}`));
+        const order = [1, 2, 3, 4];
+        for (let k = 3; k > 0; k--) {
+          const j = Math.floor(cyc() * (k + 1));
+          [order[k], order[j]] = [order[j], order[k]];
+        }
+        kind = order[n & 3];
+        if (kind === prev.kind) kind = order[(n + 1) & 3];
+        start = prev.start + prev.dur + (30 + r() * 25) * MIN;
+        dur = (kind === 4 ? 18 + r() * 14 : 5.5 + r() * 3) * MIN;
+      }
+      const s = r() < 0.5 ? -1 : 1;
+      let v: [number, number, number];
+      if (kind === 1) v = [s * (5 + r() * 4), 0.6 + r() * 0.08, (r() - 0.5) * 0.14]; // coast offset, openness, coast angle
+      else if (kind === 2) v = [(r() < 0.65 ? 1 : -1) * (4 + r() * 2), 1.45 + r() * 0.3, 0]; // side (+: sun side) * distance, wall height
+      else if (kind === 3) v = [(r() - 0.5) * 2, 0.95 + r() * 0.3, r() < 0.55 ? 0.6 + r() * 0.4 : 0]; // side bias, height, ice field
+      else v = [r(), 0, 0]; // dawn hue
+      this.list.push({ kind, start, dur, v });
+    }
+    return this.list[i];
+  }
+
+  /** Once per frame while the flight is on screen. */
+  update(nowMs: number, cloudZ: number, reduced: boolean, seed: string, seedF1: number): void {
+    const dt = this.lastMs < 0 ? 0 : Math.min(0.5, Math.max(0, (nowMs - this.lastMs) / 1000));
+    this.lastMs = nowMs;
+    this.sessionSec += dt;
+    if (seed !== this.seed) {
+      // a new cable code is a new flight plan (the change happens behind the world cross-fade)
+      this.seed = seed;
+      this.list = [];
+      this.idx = 0;
+      this.act = -1;
+      this.glob = 0;
+      while (this.sessionSec > this.chapter(this.idx).start + this.chapter(this.idx).dur) this.idx++;
+    }
+    if (this.act < 0) {
+      let ch = this.chapter(this.idx);
+      while (this.sessionSec > ch.start + ch.dur) ch = this.chapter(++this.idx); // only after a jump in time
+      this.need = !this.failed && this.sessionSec > ch.start - PREP;
+      // a chapter begins once its program is ready (it was started PREP seconds ahead)
+      if (this.sessionSec >= ch.start && this.prog) {
+        this.act = this.sessionSec;
+        this.z0 = cloudZ;
+        this.zS = cloudZ + LEAD;
+        this.zE = this.zS + ch.dur * CELLS_PER_SEC;
+      }
+    }
+    this.a.set([1e4, 1e4, 0, 0]);
+    this.b.fill(0);
+    this.c.fill(0);
+    if (this.act < 0) return;
+    this.need = true;
+
+    const ch = this.chapter(this.idx);
+    const t = this.sessionSec - this.act;
+    if (ch.kind === 4) {
+      this.c[0] = smooth(0, 6 * MIN, t) * smooth(ch.dur, ch.dur - 7 * MIN, t);
+      this.c[1] = ch.v[0];
+      if (t > ch.dur) {
+        this.act = -1;
+        this.idx++;
+      }
+      return;
+    }
+    const inTime = t < ch.dur;
+    const k = dt <= 0 ? 0 : 1 - Math.exp(-dt / 35);
+    this.glob += ((reduced && inTime ? 1 : 0) - this.glob) * k;
+    const relS = this.zS - cloudZ;
+    const relE = this.zE - cloudZ;
+    const passed = relE + RAMP < -12; // well behind, even for a phone turned toward the sun
+    const unseen = relS > 46;
+    if (this.glob < 0.002 && (passed || (unseen && !inTime))) {
+      this.act = -1;
+      this.idx++;
+      this.glob = 0;
+      return;
+    }
+    const wCam = Math.max(smooth(relS, relS + RAMP, 4) * smooth(relE + RAMP, relE, 4), this.glob);
+    this.a.set([relS, relE, 0.045 * (cloudZ - this.z0), this.glob]);
+    let v0 = ch.v[0];
+    let light = 0;
+    if (ch.kind === 2) {
+      const sunSide = seedF1 < 0.5 ? -1 : 1; // the sun's side of the track (journey.cloudSea azimuth)
+      const towardSun = v0 > 0;
+      v0 = Math.abs(v0) * (towardSun ? sunSide : -sunSide);
+      light = wCam * (towardSun ? 1 : -0.35); // in the wall's shade, or lit by it
+      const dc = (-relS - FRONT_CROSS) / 7;
+      this.c[2] = Math.exp(-dc * dc) * (1 - this.glob);
+    }
+    this.b.set([ch.kind, v0, ch.v[1], light]);
+    this.c[3] = ch.v[2];
+  }
+}
