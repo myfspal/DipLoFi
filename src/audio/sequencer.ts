@@ -51,6 +51,7 @@ import {
 import { SeededRng } from './prng';
 import { ChordLayer, DRUM_GRIDS, GridId, Lane, LaneKey, STYLES, StyleSpec, Tone } from './styles';
 import { ChordStep, foldInto, Progression } from './theory';
+import { dubEchoStep } from './stations/dub'; // dub
 
 const HAT_TYPES: readonly string[] = ['closed', 'open', 'shaker', 'ride', 'tick', 'dusty', 'chip'];
 
@@ -583,6 +584,9 @@ export class Sequencer {
           this.tone(tone, out, foldInto(n, 40, 64), human(), six * (step === 0 ? 8 : 4), vel, -0.2);
           break;
         }
+        case 'dubEcho': // dub
+          dubEchoStep(ctx, out, mix.wet.chords, this.buffers, time, { rootPc: b.chord.rootPc, pcs: b.chord.pcs, step, absBar: this.absBar, seed: this.chapter.key * 13 + this.palette.variant, gain: (layer.gain ?? 1) * (0.3 + I * 0.7), energy: this.energyNow, six }); // dub
+          break; // dub
       }
     });
   }

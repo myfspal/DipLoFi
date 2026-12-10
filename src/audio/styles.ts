@@ -83,10 +83,10 @@ export const DRUM_GRIDS: Record<GridId, DrumGrid> = {
     { k: 'x.....o.x.....o.', h: 'o-x-o-x-o-x-o-x-', p: ['x..x..x...x..x..', '..x..x..x..x..x.'], s: '....o.......o...' },
   ],
   dub: [
-    { h: '..x...x...x...x.' },
-    { k: 'X...X...X...X...', h: '..x...x...x...x.' },
-    { k: 'X...X...X...X...', h: '-.x--.x.-.x--.x.', p: ['......x.........', '.............x..'], c: '....o.......o...' },
-    { k: 'X...X...X...X...', h: '-.x--.x--.x--.x-', p: ['......x......x..', '...x.........x..'], c: '....o.......o...', o: '..o...o...o...o.' },
+    { h: '..o...o...o...o.' },
+    { k: 'X...X...X...X...', h: '..x...x...x...x.', p: '--.---.---.---.-' },
+    { k: 'X...X...X...X...', h: '..x...x...x...x.', p: '--.---.---.---.-', c: '....o.......o...', q: ['.......-.....o..', '...........o....'] },
+    { k: 'X...X...X...X...', h: '..x...x...x...x.', o: '..o...o...o...o.', p: '-o.--o.--o.--o.-', c: '....o.......o...', q: ['.......-.....o..', '...o.......o....'] },
   ],
   zen: [
     {},
@@ -120,7 +120,8 @@ export interface DrumKitSpec {
 }
 
 export interface ChordLayer {
-  mode: 'roll' | 'pad' | 'gated' | 'stabs' | 'arp' | 'comp' | 'broken' | 'dubstab' | 'pulseArp' | 'rpgArp';
+  mode: 'roll' | 'pad' | 'gated' | 'stabs' | 'arp' | 'comp' | 'broken' | 'dubstab' | 'pulseArp' | 'rpgArp'
+    | 'dubEcho'; // dub
   /** Chord-intensity window in which this layer plays. */
   min: number;
   max?: number;
@@ -359,13 +360,14 @@ export const STYLES: Record<GenreId, StyleSpec> = {
 
   dub: {
     grid: 'dub',
-    kit: { kick: 'deep', snare: 'tight', hat: 'tick', open: 'open', p: 'rim', q: 'wood', clapTail: 0.9 },
-    swing: 0.05, humanize: 0.002, lateSnare: 0, form: 'house', fill: 'none', riser: true, duck: 0.6, delayFeel: 'dotted',
-    routing: route([0.1, 0.04, 0], [0, 0, 0.7], [0.5, 0.6, 0.5], [0.5, 0.55, 0.2], [0.6, 0.6, 0.3]),
+    kit: { kick: 'deep', snare: 'tight', hat: 'closed', open: 'open', p: 'shaker', q: 'rim', clapTail: 0.9 },
+    swing: 0.04, humanize: 0.002, lateSnare: 0, form: 'house', fill: 'none', riser: false, duck: 0.6, delayFeel: 'dotted',
+    routing: route([0.1, 0.04, 0], [0, 0, 0.7], [0.45, 0.08, 0.55], [0.5, 0.55, 0.2], [0.6, 0.6, 0.3]),
     bass: { tones: ['sub'], lo: '..r...r...r...r.', hi: ['R.r...r.R.r...r.', 'R.r...r.R.r..r..'], legato: 0.8 },
     chords: [
-      { mode: 'dubstab', min: 0, pattern: ['..x.....x..x....', '...x....x.....x.'] },
-      { mode: 'pad', min: 0.55, pad: 'dark', attack: 2, gain: 0.4 },
+      // The stab and its own feedback echo chamber, hiss bed included (src/audio/stations/dub.ts).
+      { mode: 'dubEcho', min: 0 },
+      { mode: 'pad', min: 0.7, pad: 'dark', attack: 3, gain: 0.25 },
     ],
     lead: {
       tones: ['sine', 'glass'],
