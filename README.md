@@ -3,6 +3,8 @@
 > **Zero-bandwidth procedural focus radio for diplomats, students, and deep work.**
 > No streaming. No ads. No subscriptions. No third-party requests. Everything you see and hear is synthesized live in your browser.
 
+Listen at **[www.myfspal.com/diplofi](https://www.myfspal.com/diplofi)** (a copy also runs on GitHub Pages; it points search engines to that address).
+
 ## Highlights
 
 - **0 KB/s audio.** Every note is composed and synthesized on the spot with the Web Audio API. After the first visit the app works fully offline (service worker).
