@@ -58,6 +58,7 @@ import { houseArpNote, houseLift, houseRoll, houseSweep, houseTop, playHouseArp,
 import { futureChordStep } from './stations/stutter'; // stutter
 import { playNeonLead, playNeonPad, playNeonToms, setNeonSixteenth } from './stations/synthwave'; // synthwave
 import { dubEchoStep } from './stations/dub'; // dub
+import { gardenStep, playMokugyo, playZenBass, playZenKoto, playZenShaku } from './stations/zen'; // zen
 
 const HAT_TYPES: readonly string[] = ['closed', 'open', 'shaker', 'ride', 'tick', 'dusty', 'chip'];
 
@@ -81,6 +82,7 @@ export const TONE_TRIM: Record<Tone, number> = {
   felt: 1, // piano
   panflute: 0.6, islandSax: 0.6, // tropical
   neonSaw: 1.5, neonBrass: 1.5, // synthwave
+  zenShaku: 0.78, zenKoto: 1.86, // zen
 };
 
 /** Handover Note: how long before a sprint's end the layers thin out, and how long they take to return. */
@@ -461,6 +463,7 @@ export class Sequencer {
       if (v <= 0) continue;
       const inst = kit[key];
       const pan = key === 'p' ? -0.25 : 0.3;
+      if (style.garden && key === 'q') { playMokugyo(ctx, out, wet, time + jitter, v * dyn, pan); continue; } // zen
       if (HAT_TYPES.includes(inst)) playHat(ctx, out, buffers, time + jitter, v * dyn, inst as HatType, pan);
       else playPerc(ctx, inst === 'taiko' ? wet : out, time + jitter, v * dyn * (inst === 'taiko' ? 0.5 : 1), inst as PercType, pan);
       if (inst === 'taiko') playPerc(ctx, out, time + jitter, v * dyn, 'taiko', 0);
@@ -523,6 +526,7 @@ export class Sequencer {
       this.lastBass = midi; // garage
       return; // garage
     } // garage
+    if (style.garden && cfg.chiptune <= 0.6) { playZenBass(ctx, mix.bass, this.bank, midi, time, dur, vel); this.lastBass = midi; return; } // zen
     playBass(ctx, mix.bass, midi, time, dur, vel, tone, glide);
     this.lastBass = midi;
   }
@@ -815,6 +819,13 @@ export class Sequencer {
   private extras(time: number, six: number): void {
     const { style, mix } = this;
     const b = this.barState;
+    if (style.garden) { // zen
+      gardenStep({ // zen
+        ctx: this.ctx, bank: this.bank, buffers: this.buffers, rng: this.rng, drums: mix.drums, drumsWet: mix.wet.drums, chords: mix.chords, // zen
+        step: this.step, time, six, absBar: this.absBar, barInSection: b.barInSection, barInPhrase: b.barInPhrase, section: b.section.type, // zen
+        rootKey: b.prog.rootKey, scale: b.prog.scale, chordRoot: b.chord.rootMidi, chordPcs: b.chord.pcs, drumsI: b.I.drums, chordsI: b.I.chords, // zen
+      }); // zen
+    } // zen
     if (!style.extra || b.I.melody <= 0.02) return;
     if (style.extra === 'shimmer') {
       if (this.rng.chance(0.035 + b.I.melody * 0.05)) {
@@ -911,6 +922,12 @@ export function playTone(
       case 'neonBrass': // synthwave
         playNeonLead(ctx, out, midi, time, dur, vel, tone === 'neonBrass' ? 1 : 0, pan);
         break;
+      case 'zenShaku': // zen
+        playZenShaku(ctx, out, buffers, midi, time, dur, vel, pan); // zen
+        break; // zen
+      case 'zenKoto': // zen
+        playZenKoto(ctx, out, bank, buffers, midi, time, dur, vel, pan); // zen
+        break; // zen
       default:
         playLead(ctx, out, midi, time, dur, vel, tone, chiptune, pan);
     }
