@@ -1630,7 +1630,7 @@ export function playKick(ctx: Ctx, out: AudioNode, time: number, level: number, 
     punch: { f0: 165, f1: 46, sweep: 0.075, decay: 0.3, click: 0.5, knock: 0.35 },
     deep: { f0: 110, f1: 42, sweep: 0.12, decay: 0.42, click: 0.12, knock: 0.25 },
     long: { f0: 140, f1: 40, sweep: 0.1, decay: 0.7, click: 0.3, knock: 0.3 },
-    dusty: { f0: 135, f1: 55, sweep: 0.09, decay: 0.22, click: 0.2, knock: 0.5 },
+    dusty: { f0: 118, f1: 50, sweep: 0.085, decay: 0.32, click: 0.08, knock: 0.4 }, // lofi only: rounder, longer, softer attack
     chip: { f0: 195, f1: 44, sweep: 0.065, decay: 0.17, click: 0.38, knock: 0.45 },
   }[kit];
 
@@ -1683,7 +1683,7 @@ export function playSnare(
   const v = new Voice(ctx);
   if (level <= 0.01) return;
   const p = {
-    dusty: { hp: 900, lp: 5200, decay: 0.15, body: 172, bodyAmt: 0.5, wet: 0.08 },
+    dusty: { hp: 750, lp: 4600, decay: 0.17, body: 185, bodyAmt: 0.55, wet: 0.12 }, // lofi only: thicker, darker
     crisp: { hp: 1500, lp: 11000, decay: 0.16, body: 205, bodyAmt: 0.45, wet: 0.18 },
     gated: { hp: 1000, lp: 9000, decay: 0.3, body: 190, bodyAmt: 0.55, wet: 0.9 },
     big: { hp: 800, lp: 10000, decay: 0.26, body: 180, bodyAmt: 0.6, wet: 0.6 },

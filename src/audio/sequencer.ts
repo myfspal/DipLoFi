@@ -51,6 +51,7 @@ import {
 import { SeededRng } from './prng';
 import { ChordLayer, DRUM_GRIDS, GridId, Lane, LaneKey, STYLES, StyleSpec, Tone } from './styles';
 import { ChordStep, foldInto, Progression } from './theory';
+import { lofiKeysStep } from './stations/lofi'; // lofi
 
 const HAT_TYPES: readonly string[] = ['closed', 'open', 'shaker', 'ride', 'tick', 'dusty', 'chip'];
 
@@ -583,6 +584,12 @@ export class Sequencer {
           this.tone(tone, out, foldInto(n, 40, 64), human(), six * (step === 0 ? 8 : 4), vel, -0.2);
           break;
         }
+        case 'lofiKeys': // lofi
+          lofiKeysStep(ctx, out, this.bank, tone, layer.pattern, {
+            step, six, bar: this.absBar + this.palette.variant, chord: b.chord, nextChord: b.nextChord,
+            isChordStart: b.isChordStart, chordBarsLeft: b.chordBarsLeft, gain, octave: oct, vinyl: cfg.vinyl, human,
+          });
+          break;
       }
     });
   }
