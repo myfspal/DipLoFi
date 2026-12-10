@@ -190,12 +190,28 @@ function bootstrap(): void {
     if (decoded) store.updateConfig({ ...decoded, lowPower: store.get().config.lowPower }, false);
   });
 
-  // Offline: after the first visit the whole app is served from the browser's own cache.
+  // Offline: after the first visit the app works offline while always checking sw.js fresh.
   if (import.meta.env.PROD && 'serviceWorker' in navigator) {
     window.addEventListener('load', () => {
+      const hadController = !!navigator.serviceWorker.controller;
+      let reloaded = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (!hadController || reloaded) return;
+        if (!store.get().isPlaying) {
+          reloaded = true;
+          window.location.reload();
+        } else {
+          view.showToast('DipLoFi updated — refresh when ready', 6000);
+        }
+      });
       // BASE_URL is where the built files live; __DIPLOFI_PAGE__ is set only when the page's own address is not that folder.
-      const scope = __DIPLOFI_PAGE__ ? { scope: __DIPLOFI_PAGE__ } : undefined;
-      navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`, scope).catch(() => undefined);
+      const opts: RegistrationOptions = __DIPLOFI_PAGE__
+        ? { scope: __DIPLOFI_PAGE__, updateViaCache: 'none' }
+        : { updateViaCache: 'none' };
+      navigator.serviceWorker
+        .register(`${import.meta.env.BASE_URL}sw.js`, opts)
+        .then((reg) => reg.update().catch(() => undefined))
+        .catch(() => undefined);
     });
   }
 }

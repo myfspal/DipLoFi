@@ -102,11 +102,28 @@ self.addEventListener('fetch', (event) => {
   const request = event.request;
   if (request.method !== 'GET' || new URL(request.url).origin !== self.location.origin) return;
   if (request.mode === 'navigate') {
-    // The page comes from the cache too: on a link that silently drops packets a network-first
-    // page would hang until the request timed out. A new release arrives as a new sw.js, which
-    // precaches a complete, matching set of files and takes over on the next visit.
+    // Network-first with a short timeout so online visitors always get new deploys immediately,
+    // while offline or packet-dropping embassy links fall back cleanly to the cached page.
     event.respondWith(
-      caches.match(PAGE, { ignoreVary: true, ignoreSearch: true }).then((hit) => hit || fetch(request))
+      new Promise((resolve) => {
+        let settled = false;
+        const finish = (res) => { if (!settled) { settled = true; resolve(res); } };
+        const fallback = () => caches.match(PAGE, { ignoreVary: true, ignoreSearch: true });
+        const timer = setTimeout(() => { fallback().then((hit) => { if (hit) finish(hit); }); }, 2500);
+        fetch(request, { cache: 'no-cache' })
+          .then((response) => {
+            clearTimeout(timer);
+            if (response.ok) {
+              const copy = response.clone();
+              caches.open(CACHE).then((cache) => cache.put(PAGE, copy));
+            }
+            finish(response);
+          })
+          .catch(() => {
+            clearTimeout(timer);
+            fallback().then((hit) => finish(hit || new Response('Offline', { status: 503 })));
+          });
+      })
     );
     return;
   }
