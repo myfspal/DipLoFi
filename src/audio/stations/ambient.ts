@@ -36,14 +36,14 @@ function lifetime(sinks: AudioNode[]): (src: AudioScheduledSourceNode) => void {
  * ------------------------------------------------------------------------- */
 
 const halls = new WeakMap<AudioNode, AudioNode>();
-const HALL_SEND = { chords: 0.5, melody: 0.6, vocals: 0.55 } as const;
+const HALL_SEND = { chords: 0.5, melody: 0.6 } as const;
 /** Feedback-delay-network line lengths (s): mutually prime-ish so the modes don't stack up. */
-const FDN_LINES = [0.0731, 0.0937, 0.1171, 0.1453, 0.1789, 0.2113];
+const FDN_LINES = [0.0797, 0.1123, 0.1451, 0.1877];
 const RT60 = 7;
 
 /**
  * Wraps a layer input: dry straight through, plus a send into the station's long hall.
- * The hall is a six-line feedback delay network with a Householder mix (orthogonal, so it
+ * The hall is a four-line, mono feedback delay network with a Householder mix (orthogonal, so it
  * is stable for any per-line gain < 1) and a low-pass in every loop, so highs die first and
  * the tail darkens as it fades — about 7 s to -60 dB. A convolver with an impulse that long
  * costs several times the whole station's render time; this costs a few dozen plain nodes.
@@ -56,6 +56,8 @@ function hall(ctx: Ctx, layer: keyof typeof HALL_SEND, out: AudioNode): AudioNod
   inGain.connect(out);
   const send = ctx.createGain();
   send.gain.value = HALL_SEND[layer] / FDN_LINES.length;
+  send.channelCount = 1; // the loop runs in mono: half the work; the two output sides still differ
+  send.channelCountMode = 'explicit';
   const hp = ctx.createBiquadFilter();
   hp.type = 'highpass';
   hp.frequency.value = 320;
@@ -336,7 +338,8 @@ function onBar(b: StationBarInfo): void {
 }
 
 export const AMBIENT_HOOKS: StationHooks = {
-  out: (ctx, layer, out) => hall(ctx, layer, out),
+  // Voices keep the stock hall only: their own long tails plus a second hall cost more than they add.
+  out: (ctx, layer, out) => (layer === 'vocals' ? out : hall(ctx, layer, out)),
   bar: onBar,
   ownSectionFx: true,
 };

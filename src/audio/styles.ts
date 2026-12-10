@@ -331,7 +331,7 @@ export const STYLES: Record<GenreId, StyleSpec> = {
     ],
     lead: {
       tones: ['spaceBrass', 'glass', 'sine', 'bell'], peakOctave: true,
-      trim: { spaceBrass: -7.3, sine: 1.9, glass: 4.1, bell: 3.9 },
+      trim: { spaceBrass: -7, sine: 1.6, glass: 4.1, bell: 3.9 },
       profile: { lo: 67, hi: 86, slots: [0, 4, 8, 12, 6, 10], weights: [4, 2, 3, 2, 1, 1], count: [1, 2], durs: [8, 10, 12], space: 0.7, leap: 0.3 },
     },
     vocal: {
