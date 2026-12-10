@@ -184,8 +184,7 @@ const GENERAL: readonly string[] = [
 
   // Security engineering
   'The Security Engineering Officer has certified this room acoustically delightful.',
-  'The SEO checked the wiring. Every cable in here is a bassline.',
-  'Technical sweep complete. The only signal in the room is the sub-bass.',
+  'SEO? SE-NoBadVibes.',
 
   // Public Affairs
   'Public Affairs would like to post this chord. Pending clearance.',
