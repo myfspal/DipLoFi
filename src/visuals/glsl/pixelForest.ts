@@ -30,6 +30,12 @@ export const PIXEL_FOREST = `
 // x: flags (1 = low power, 2 = reduced motion), y: session minutes,
 // z: focus sprint progress 0..1 (-1 none), w: seconds since a sprint finished (-1 none)
 uniform vec4 u_pfState;
+// The courier on foot (set on the CPU, see pfTraveller.ts): x,y sprite's left column and foot
+// row, z campfire centre column, w fire strength; B: x pouch glint, y flame frame, z campfire
+// logs, w lantern pixel (column + 1 + 16 * row)
+uniform vec4 u_pfTrav;
+uniform vec4 u_pfTravB;
+uniform ivec2 u_pfTravRows[14]; // this frame, bottom row first: 10 px of 3 bits, 11-px outline mask
 
 // 7x6 courier bird sprite rows, bottom up (bit x = column): two wing frames and its pouch
 const int PF_BIRD_UP[6] = int[6](0, 0, 0, 63, 12, 2);
@@ -561,6 +567,64 @@ vec3 renderPixelForest(vec2 uv) {
   if (celPix.x >= 0.0 && distance(col, floor(clamp(celPix * 1.12, 0.0, 1.0) * 22.0 + 0.5) / 22.0) < 0.01) {
     vec3 boost = night > 0.55 ? vec3(1.9, 2.0, 2.2) : mix(vec3(1.9, 1.9, 1.8), vec3(3.4, 2.3, 1.4), celWarm);
     col *= mix(vec3(1.0), boost, 1.0 - rain * 0.7);
+  }
+
+  // =========================================================================
+  // 9. THE COURIER ON FOOT: a 10x13 sprite on the path a third of the way in, a campfire
+  //    when they rest, a lantern at night; frames are chosen on the CPU (pfTraveller.ts).
+  //    Drawn after quantization (its colours are snapped here) so the flames can glow.
+  // =========================================================================
+  ivec2 d = pfPx - ivec2(u_pfTrav.xy);
+  if (d.y >= -5 && d.y < 19) {
+    ivec2 fd = ivec2(pfPx.x - int(u_pfTrav.z), d.y); // campfire: stays where it was lit
+    bool inFire = u_pfTravB.z > 0.004 && abs(fd.x) < 11 && fd.y >= -1 && fd.y < 11;
+    bool inMe = d.x >= -7 && d.x < 17;
+    if (inFire || inMe) {
+      vec3 dim = vec3(1.0 - night * 0.3) * 1.12;
+      vec3 glow = vec3(0.0);
+      vec4 hot = vec4(0.0); // a flame or lantern pixel that glows past the palette
+      if (inFire) {
+        float fire = u_pfTrav.w;
+        float rg = length(vec2(fd) - vec2(0.0, 2.0));
+        glow += vec3(1.0, 0.5, 0.18) * (max(0.0, floor((1.0 - rg / 10.0) * 3.0 + (dith - 0.5) * 0.5)) / 3.0) * 0.3 * fire * (0.35 + 0.65 * night);
+        int ax = abs(fd.x);
+        int side = int(u_pfTravB.y) * 2 - 1; // the flame leans one way, then the other
+        if (fd.y == 0 && ax <= 2) col = mix(col, ((ax & 1) == 1 ? vec3(0.46, 0.27, 0.15) : vec3(0.27, 0.16, 0.1)) * dim, u_pfTravB.z); // crossed logs
+        else if (fd.y == 0 && ax == 3) col *= 1.0 - 0.25 * u_pfTravB.z;
+        else if (fd.y == 1 && ax <= 1 && fire > 0.06) hot = vec4(ax == 0 ? vec3(2.6, 1.9, 0.7) : vec3(1.9, 0.75, 0.2), min(1.0, fire * 2.5));
+        else if (fd.y == 2 && (ax == 0 || fd.x == side) && fire > 0.3) hot = vec4(ax == 0 ? vec3(2.2, 1.25, 0.35) : vec3(1.5, 0.5, 0.14), fire);
+        else if (fd.y == 3 && fd.x == (side > 0 ? 0 : -1) && fire > 0.6) hot = vec4(1.5, 0.55, 0.15, fire);
+      }
+      if (inMe) {
+        // a lantern at night: carried, or set down beside them while they sit
+        float lan = smoothstep(0.45, 0.75, night);
+        int lp = int(u_pfTravB.w);
+        ivec2 ld = d - ivec2((lp & 15) - 1, lp >> 4);
+        if (lan > 0.0) glow += vec3(1.0, 0.72, 0.32) * (max(0.0, floor((1.0 - length(vec2(ld)) / 7.0) * 3.0 + (dith - 0.5) * 0.5)) / 3.0) * 0.3 * lan;
+        if (d.y == -1 && d.x >= 1 && d.x <= 8) col *= 0.72; // a soft shadow underfoot
+        if (d.x >= 0 && d.x <= 10 && d.y >= 0 && d.y <= 13) {
+          ivec2 rw = u_pfTravRows[d.y];
+          int c = d.x < 10 ? (rw.x >> (3 * d.x)) & 7 : 0;
+          if (c != 0) {
+            vec3 sc = c == 1 ? vec3(0.13, 0.11, 0.14)
+                    : c == 2 ? vec3(0.27, 0.33, 0.54)
+                    : c == 3 ? vec3(0.44, 0.52, 0.72)
+                    : c == 4 ? vec3(0.9, 0.7, 0.52)
+                    : c == 5 ? vec3(0.47, 0.29, 0.16)
+                    : c == 6 ? vec3(0.9, 0.66, 0.22) + u_pfTravB.x * 0.1
+                    : mix(vec3(0.78, 0.2, 0.18), vec3(1.0, 0.92, 0.6), u_pfTravB.x);
+            col = sc * dim;
+            hot.a = 0.0; // the courier stands in front of the fire
+          } else if (((rw.y >> d.x) & 1) != 0) {
+            col = mix(col, vec3(0.06, 0.05, 0.08), 0.55); // a soft dark outline keeps them readable on the grass
+          }
+        }
+        if (lan > 0.0 && ld.x == 0 && ld.y == 1) col = mix(col, vec3(0.2, 0.16, 0.14), lan);
+        if (lan > 0.0 && ld == ivec2(0)) hot = vec4(2.4, 1.6, 0.6, lan);
+      }
+      col = floor(clamp(col + glow * 1.12, 0.0, 1.0) * 22.0 + 0.5) / 22.0;
+      col = mix(col, hot.rgb, hot.a);
+    }
   }
 
   // Sky lantern released when a focus sprint ends: rises from the trees for 150 s

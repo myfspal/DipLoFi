@@ -132,6 +132,7 @@ function bootstrap(): void {
       if (t.completedSprints > rcSprints) renderer.rainCorridorSprintDone(); // rainCorridor
       rcSprints = t.completedSprints; // rainCorridor
       if (t.completedSprints > pfSprints) renderer.pfSprintDone(); pfSprints = t.completedSprints; // pixelForest
+      renderer.pfSetBreak(t.running && t.mode === 'break'); // pixelForest
       if (t.completedSprints > cloudSeaSprints) renderer.cloudSeaSprintDone(); // cloudSea
       cloudSeaSprints = t.completedSprints; // cloudSea
       audio.setSprintEndTime(focusRunning && t.handoverNote ? t.endsAt : null);
