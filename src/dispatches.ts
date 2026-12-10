@@ -146,7 +146,7 @@ const GENERAL: readonly string[] = [
   'The Marine at Post One gave this tempo a nod.',
   'The generator test is at 10:00. The beat continues.',
   'Local holiday observed: your inbox.',
-  'The commissary is out of everything except ninth chords.',
+  'The commissary is out of everything except decaf.',
   'Mission-wide notice: the elevator is working. So are you.',
   'Shipment cleared customs. Contents: one bassline, slightly used.',
   'Swearing-in ceremony for your next paragraph.',
@@ -163,7 +163,7 @@ const GENERAL: readonly string[] = [
   'Last-minute interagency call declined with regret.',
 
   // Gentle self-care
-  'Hydration is a core diplomatic function.',
+  'Hydration has been added to the agenda.',
   'Shoulders down. That is an instruction from the front office.',
   'Posture check approved at the highest level.',
   'Blink. The memo will still be there.',
@@ -191,7 +191,7 @@ const BY_GENRE: Record<GenreId, readonly string[]> = {
     'A solo instrument. The shortest clearance chain there is.',
     'Felt on the hammers, so as not to wake the Ambassador.',
     'The Ambassador asked for “something quiet.” This is the something.',
-    'The piano was tuned by the facilities section. Do not tell them it went well.',
+    'The facilities section tuned the piano. It sounds wonderful.',
     'One player, no clearance needed.',
   ],
   bossa: [
@@ -224,7 +224,7 @@ const BY_GENRE: Record<GenreId, readonly string[]> = {
     'The delegation speaks only in vowels. Progress is being made.',
     'Control officer cascade: the higher the peak, the better the drop.',
     'Interpretation is provided. The vowels need none.',
-    'The interpreter is stuttering on purpose. It is a style.',
+    'The interpreter is working from a chopped recording. It is a style.',
     'Re-re-re-reading the cable. It is fine.',
     'The delegation said yes, yes, yes, yes, no, yes.',
   ],
@@ -358,7 +358,7 @@ const LUNCH: readonly string[] = [
 ];
 const WEEKEND: readonly string[] = [
   'It is the weekend. This is entirely voluntary.',
-  'Saturday duty roster: you, the beat, a sandwich.',
+  'Weekend duty roster: you, the beat, a sandwich.',
 ];
 
 export const SPRINT_LINES = {
@@ -408,13 +408,44 @@ const WELCOME_WIRE: readonly string[] = [
 ];
 
 /**
- * The scrolling wire on the welcome screen: the welcome lines mixed with a handful
- * drawn from the general deck (drawn from the same bag as the whisper, so the
- * first lines heard after pressing play are not ones that just scrolled past).
+ * General lines that still make sense before anything is playing (nothing about
+ * "this chord", mute or the rain sound), for the welcome-screen wire.
  */
+const WIRE_DECK: readonly string[] = [
+  'Full diplomatic immunity from ads, buffering and autoplay.',
+  '0 KB/s streamed. Post management has no objection.',
+  'No subscriptions. No cookies. Tea, however, is encouraged.',
+  'The Embassy regrets it cannot stream. It can only synthesize.',
+  'The Embassy of Focus presents its compliments to your inbox, and declines.',
+  'Persona non grata: notifications.',
+  'Détente between you and the blank page.',
+  'Proximity talks between you and the deadline.',
+  'Open skies. Closed tabs.',
+  'Sanctions imposed on the “reply all” button.',
+  'Multilateral by design: thirteen stations, one consensus.',
+  'Article 22: the premises of your concentration shall be inviolable.',
+  'Dress code: headphones. Black tie optional.',
+  'RSVP: regrets only, and only to meetings.',
+  'NODIS — No Distractions.',
+  'Talking points: 1. Focus. 2. See point 1.',
+  'Country clearance approved. Destination: flow state.',
+  'Bid list, ranked: 1. Here. 2. Here. 3. Also here.',
+  'The consular window is closed. The listening window is open.',
+  'SUBJECT: Focus. REF: Everything else.',
+  'Please advise. Actually, no rush.',
+  'Visa interview: “Purpose of visit?” “Deep work.” Approved.',
+  'Wait time for focus appointments: zero days.',
+  'Local holiday observed: your inbox.',
+  'This meeting could have been a playlist.',
+  'Last-minute interagency call declined with regret.',
+  'Special Envoy to the Next Paragraph.',
+  'Ambassador-at-Large for Getting It Done.',
+];
+
+/** The scrolling wire on the welcome screen: the welcome lines plus a handful from WIRE_DECK. */
 export function pickWireLines(count = 10): string[] {
   const lines = [...WELCOME_WIRE];
-  for (let i = 0; i < count; i++) lines.push(draw(GENERAL));
+  for (let i = 0; i < count; i++) lines.push(draw(WIRE_DECK));
   for (let i = lines.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
     [lines[i], lines[j]] = [lines[j], lines[i]];

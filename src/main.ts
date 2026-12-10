@@ -69,7 +69,7 @@ function bootstrap(): void {
     },
     onInterrupted: () => {
       store.updateUI({ isPlaying: false });
-      ui?.showToast('Audio interrupted by a higher authority. Press play to resume.', 5000);
+      ui?.showToast('Your device paused the audio. A higher authority, apparently. Press play to resume.', 5000);
     },
   });
   audio.setVolume(store.get().volume, store.get().muted);
@@ -159,7 +159,7 @@ function bootstrap(): void {
       void view.togglePlayback();
     } else if (key === 'm') {
       store.updateUI({ muted: !state.muted });
-      view.showToast(!state.muted ? 'Muted. The Embassy is observing a moment of silence.' : 'Sound restored. Relations normalized.');
+      view.showToast(!state.muted ? 'Muted. The delegation has stepped out.' : 'Sound restored. Relations normalized.');
     } else if (key === 'r') {
       view.randomDispatch();
     } else if (key === 'n') {
@@ -220,7 +220,7 @@ function bootstrap(): void {
             }
             if (alreadyTried) return; // never reload twice for the same script: no loops
             if (!store.get().isPlaying) window.location.reload();
-            else view.showToast('New instructions received from headquarters. Refresh when ready.', 6000);
+            else view.showToast('DipLoFi has been updated. New instructions from headquarters: refresh when ready.', 6000);
           },
           () => undefined
         );

@@ -865,6 +865,7 @@ export class DipLoFiUI {
     this.store.updateUI({ hasEntered: true, isPlaying: true });
     await this.audio.start();
     if (!this.audio.playing) this.store.updateUI({ isPlaying: false });
+    else this.noteHeard();
   }
 
   async togglePlayback(): Promise<void> {
@@ -880,7 +881,16 @@ export class DipLoFiUI {
       this.store.updateUI({ isPlaying: true });
       await this.audio.start();
       if (!this.audio.playing) this.store.updateUI({ isPlaying: false });
+    else this.noteHeard();
     }
+  }
+
+  /** Every station actually heard at least once earns the every-post note (after the station's own note). */
+  private noteHeard(): void {
+    const s = this.store.get();
+    if (!s.isPlaying || !this.audio.playing || s.config.genre === this.lastHeardGenre) return;
+    this.lastHeardGenre = s.config.genre;
+    if (this.store.noteStationHeard(s.config.genre)) this.milestone('allStations', '', 2900);
   }
 
   selectStation(genre: GenreId): void {
@@ -949,7 +959,7 @@ export class DipLoFiUI {
     });
     this.quietGenre = s.config.genre;
     this.quietDimmed = false;
-    this.showToast(`Quiet hours started. Lights dimming over ${s.quietHours.durationMinutes} min.`, 4200);
+    this.showToast(`Quiet hours started. Music and lights easing down over ${s.quietHours.durationMinutes} min.`, 4200);
   }
 
   private tickTimers(): void {
@@ -1060,11 +1070,7 @@ export class DipLoFiUI {
     document.body.classList.toggle('drawer-is-open', state.drawerOpen);
 
     $('landing-overlay').classList.toggle('is-hidden', state.hasEntered);
-    // Every station heard at least once earns the every-post note (after the station's own note).
-    if (state.isPlaying && config.genre !== this.lastHeardGenre) {
-      this.lastHeardGenre = config.genre;
-      if (this.store.noteStationHeard(config.genre)) this.milestone('allStations', '', 2900);
-    }
+    this.noteHeard();
     $('landing-overlay').toggleAttribute('inert', state.hasEntered);
     $('workspace-hud').classList.toggle('is-visible', state.hasEntered);
     $('workspace-hud').toggleAttribute('inert', !state.hasEntered);

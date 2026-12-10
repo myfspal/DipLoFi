@@ -566,10 +566,17 @@ export function loadPrefs(): Prefs {
             .slice(0, 12)
             .map((x) => ({ name: x.name.slice(0, 32), hash: x.hash.slice(0, 2048) }))
         : [],
-      lifetimeSprints: num(p.lifetimeSprints, 0, 1e6, 0),
+      // Saved data from before these fields existed: start from what is known, so a
+      // returning listener is not congratulated on a "first" they did long ago.
+      lifetimeSprints: num(p.lifetimeSprints, 0, 1e6, sameDay ? num(p.sprintCount, 0, 999, 0) : 0),
       milestones: Array.isArray(p.milestones)
         ? p.milestones.filter((x): x is string => typeof x === 'string').slice(0, 32)
-        : [],
+        : [
+            ...(Array.isArray(p.pouches) && p.pouches.length > 0 ? ['firstPouch'] : []),
+            ...((sameDay && num(p.sprintCount, 0, 999, 0) > 0) ? ['firstSprint'] : []),
+            // An older version was in use, so links have likely been shared before.
+            ...(typeof p.lastHash === 'string' ? ['firstLink'] : []),
+          ],
       stationsHeard: Array.isArray(p.stationsHeard)
         ? p.stationsHeard.filter((x): x is GenreId => typeof x === 'string' && x in GENRES)
         : [],
