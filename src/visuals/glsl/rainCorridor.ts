@@ -15,7 +15,8 @@ import { SKY3D } from './sky3d';
  * shimmering.
  *
  * Rare, seeded things to find (all tied to the flight position, never a timer):
- *  - an embassy: a low pale-stone block with an invented flag on the roof, a brass
+ *  - an embassy (jittered, ~4-8 min apart, some windows skipped, never on an avenue):
+ *    a low pale-stone block with an invented flag on the roof, a brass
  *    band, and one "night desk" window whose green lamp is on while a sprint runs;
  *  - a slow advertising airship drifting down the canyon (~one per 15 min);
  *  - a diplomatic courier drone with its pouch, crossing on a side avenue.
@@ -70,6 +71,15 @@ float holoGlyphs(vec2 uv, float seed, float fp) {
   return mix(glyph, 0.3, smoothstep(0.25, 0.8, fp));
 }
 
+// The embassy of 211-block window w: its world z, or -1 if this window has none.
+// Jittered and sometimes skipped so it feels found, never on an avenue block.
+int embassyZ(int w) {
+  float h = hashI(w * 31 + int(u_seed.z * 997.0));
+  if (h < 0.3) return -1;
+  int z = w * 211 + 5 + int(u_seed.z * 70.0) + int(fract(h * 7.31) * 60.0);
+  return z % 6 == 0 ? z + 1 : z;
+}
+
 // Round, never-sub-pixel point light; rad = physical radius in world units.
 float pointGlow(vec3 ro, vec3 rd, vec3 P, float maxT, float pixA, float rad) {
   vec3 d = P - ro;
@@ -118,7 +128,7 @@ vec3 evalFlyers(vec3 ro, vec3 rd, float maxT, float pixA, float thin) {
       float cx = side * (0.48 + 0.92 * fract(fi * 0.618 + u_seed.y));
       vec2 o = ro.xy - vec2(cx, laneY);
       float tl = -dot(o, rd.xy) * invXY;
-      if (tl < 0.6 || tl > maxT + 4.0) continue;
+      if (tl < 0.6 || tl > min(maxT + 4.0, 40.0)) continue;
       // Too far from this lane for any glow to reach: skip (most pixels, most lanes)
       vec2 dl = o + rd.xy * tl;
       float reach = max(0.3, 4.0 * pixA * tl);
@@ -135,7 +145,7 @@ vec3 evalFlyers(vec3 ro, vec3 rd, float maxT, float pixA, float thin) {
       vec3 lc = side < 0.0
         ? mix(vec3(0.80, 0.95, 1.0), vec3(1.0, 0.86, 0.64), fract(rnd * 9.3))
         : mix(vec3(1.0, 0.16, 0.20), vec3(1.0, 0.42, 0.16), fract(rnd * 5.7));
-      acc += lc * twinGlow(ro, rd, vec3(cx, laneY, zc), vec3(0.05, 0.0, 0.0), maxT, pixA, 0.028) * 1.6;
+      acc += lc * twinGlow(ro, rd, vec3(cx, laneY, zc), vec3(0.05, 0.0, 0.0), maxT, pixA, 0.028) * 1.6 * (1.0 - smoothstep(20.0, 38.0, tl));
     }
   }
 
@@ -147,21 +157,23 @@ vec3 evalFlyers(vec3 ro, vec3 rd, float maxT, float pixA, float thin) {
     float zA = float(6 * k - m) + 0.5 - u_frac.y;
     if (zA < 1.5) continue;
     int ave = (u_cell.y - m) / 6 + k;
-    float alt = 3.0 + float(((ave * 7919) >> 3) & 255) * (7.0 / 255.0);
+    // ~3.5% of avenues (doubled after 90 min): a multiplicative hash, cheap enough to test before rejection
+    bool courier = ((uint(ave) * 0x9E3779B1u) >> 22) < (u_rc.w > 90.0 ? 72u : 36u);
+    float alt = courier ? 4.2 : 3.0 + float(((ave * 7919) >> 3) & 255) * (7.0 / 255.0);
     vec2 o = ro.yz - vec2(alt, zA);
     float tl = -dot(o, rd.yz) * invYZ;
     if (tl < 0.6 || tl > maxT + 4.0) continue;
     vec2 dl = o + rd.yz * tl;
-    float reach = max(0.3, 4.0 * pixA * tl);
+    float reach = max(courier ? 0.75 : 0.3, 4.0 * pixA * tl);
     if (dot(dl, dl) > reach * reach) continue;
     float xAt = ro.x + rd.x * tl;
     if (abs(xAt) > 7.5) continue;
-    if (hashI(ave * 7 + 3) < 0.035 * (1.0 + float(u_rc.w > 90.0))) {
-      // Diplomatic courier drone: a soft green lamp over its warm, lit pouch, crossing slowly
+    if (courier) {
+      // Diplomatic courier drone: a slow green lamp over its warm, lit pouch, crossing slowly
       float cxp = (fract(u_time * 0.022 + hashI(ave)) - 0.5) * 15.0;
-      float breathe = 0.75 + 0.25 * sin(u_time * 1.6);
-      acc += vec3(0.35, 1.0, 0.55) * pointGlow(ro, rd, vec3(cxp, alt + 0.07, zA), maxT, pixA, 0.03) * 1.8 * breathe;
-      acc += vec3(1.0, 0.70, 0.32) * pointGlow(ro, rd, vec3(cxp, alt - 0.10, zA), maxT, pixA, 0.05) * 1.3;
+      float blink = 0.35 + 0.65 * smoothstep(0.55, 1.0, sin(u_time * 2.1));
+      acc += vec3(0.30, 1.0, 0.45) * pointGlow(ro, rd, vec3(cxp, alt + 0.1, zA), maxT, pixA, 0.04) * 2.0 * blink;
+      acc += vec3(1.0, 0.70, 0.32) * twinGlow(ro, rd, vec3(cxp, alt - 0.12, zA), vec3(0.05, 0.0, 0.0), maxT, pixA, 0.055) * 1.8;
       continue;
     }
     float dir = hashI(ave * 29 + 3) > 0.5 ? 1.0 : -1.0;
@@ -188,12 +200,33 @@ vec4 evalAirship(vec3 ro, vec3 rd, float maxT, float pixA, out float tShip) {
     if (h < 0.3) continue;
     float zr = float(slot * 512 - u_cell.y) + 40.0 + fract(h * 7.3) * 380.0 + drift - u_frac.y;
     if (zr < -12.0 || zr > 60.0) continue;
-    vec3 C = vec3((fract(h * 3.1) - 0.5) * 1.6 + sin(u_time * 0.013 + h * 6.0) * 1.2, 11.0 + fract(h * 5.9) * 2.2, zr);
-    vec3 R = vec3(3.0, 0.7, 0.72);
+    // Small enough to fit whole in the open avenue, so its cigar shape and tail always read
+    vec3 C = vec3(sin(u_time * 0.013 + h * 6.0) * 0.12, 10.2 + fract(h * 5.9) * 1.6, zr);
+    vec3 R = vec3(1.55, 0.31, 0.31);   // ~5:1
     // bounding sphere first: nothing to do for almost every pixel
     vec3 dc = C - ro;
     float tb = dot(dc, rd);
-    if (length(dc - rd * tb) > 3.2 + 4.0 * pixA * max(tb, 0.0)) continue;
+    if (length(dc - rd * tb) > 2.0 + 4.0 * pixA * max(tb, 0.0)) continue;
+    // Never presented at the very start of a session: it emerges from the haze later
+    float appear = smoothstep(2.5, 4.5, u_rc.w);
+    if (appear <= 0.0) continue;
+    float tailS = fract(h * 11.7) > 0.5 ? 1.0 : -1.0;
+    // Cruciform tail fins at one end, cut by the plane through the hull axis
+    float finA = 0.0;
+    vec3 finC = vec3(0.0);
+    if (abs(rd.z) > 1e-3) {
+      float tf = (C.z - ro.z) / rd.z;
+      if (tf > 0.5 && tf < maxT) {
+        vec3 q = ro + rd * tf - C;
+        float fw = max(tf * pixA, 1e-3);
+        float f = (q.x * tailS - 1.12) / 0.5;   // 0 at the fin root, 1 at the trailing edge
+        float span = 0.6 * R.y + 0.3 * clamp(f, 0.0, 1.0);
+        finA = boxAA(q.x * tailS, 1.12, 1.62, fw) * boxAA(abs(q.y), 0.0, span, fw);
+        float rim = boxAA(abs(q.y), span - 0.05, span, fw) + boxAA(q.x * tailS, 1.56, 1.62, fw);
+        finC = vec3(0.06, 0.065, 0.075) + u_horizon * 0.14 + vec3(0.5, 0.62, 0.7) * rim * 0.2;
+        if (finA > 0.0 && tf < tShip) tShip = tf;
+      }
+    }
     vec3 oc = (ro - C) / R;
     vec3 dr = rd / R;
     float a = dot(dr, dr);
@@ -203,13 +236,13 @@ vec4 evalAirship(vec3 ro, vec3 rd, float maxT, float pixA, out float tShip) {
     // nav lights are drawn even outside the hull
     vec3 navc = vec3(0.0);
     for (int k = 0; k < 3; k++) {   // port red, starboard green, warm gondola lamp
-      vec3 off = k == 0 ? vec3(-2.95, 0.0, 0.0) : k == 1 ? vec3(2.95, 0.0, 0.0) : vec3(0.0, -0.74, 0.0);
+      vec3 off = k == 0 ? vec3(-1.56, 0.0, -0.05) : k == 1 ? vec3(1.56, 0.0, -0.05) : vec3(-0.25 * tailS, -0.35, 0.0);
       vec3 lc = k == 0 ? vec3(1.0, 0.2, 0.22) : k == 1 ? vec3(0.3, 1.0, 0.5) : vec3(1.0, 0.8, 0.55);
-      navc += lc * pointGlow(ro, rd, C + off, maxT, pixA, k == 2 ? 0.06 : 0.035);
+      navc += lc * pointGlow(ro, rd, C + off, maxT, pixA, k == 2 ? 0.045 : 0.03) * 2.2;
     }
-    if (disc <= 0.0) return vec4(navc, 0.0);
-    float tE = (-b - sqrt(disc)) / a;
-    if (tE < 0.5 || tE > maxT) return vec4(navc, 0.0);
+    navc *= appear;
+    float tE = disc > 0.0 ? (-b - sqrt(disc)) / a : -1.0;
+    if (tE < 0.5 || tE > maxT) return vec4(finC * finA * appear + navc, finA * appear);
     tShip = tE;
     vec3 P = ro + rd * tE;
     vec3 L = (P - C) / R;
@@ -217,20 +250,22 @@ vec4 evalAirship(vec3 ro, vec3 rd, float maxT, float pixA, out float tShip) {
     float night = u_sky.x;
     vec3 hull = vec3(0.035, 0.04, 0.05) + u_skyMid * 0.25 * max(N.y, 0.0);
     hull += mix(vec3(0.9, 0.45, 0.2), vec3(0.2, 0.6, 0.7), u_pA.x) * max(-N.y, 0.0) * 0.3 * (0.4 + night);
-    hull += u_horizon * pow(1.0 - abs(dot(N, rd)), 3.0) * 0.25;
+    hull += (u_horizon * 0.25 + vec3(0.10, 0.12, 0.14)) * pow(1.0 - abs(dot(N, rd)), 3.0);
     // Glowing side panel with slowly drifting invented glyphs
-    float fp = tE * pixA * 18.0;
+    float fp = tE * pixA * 36.0;
     // belly: a row of warm cabin windows seen from below
     float gond = smoothstep(-0.78, -0.9, L.y) * (1.0 - smoothstep(0.2, 0.26, abs(L.x)));
     hull += vec3(1.0, 0.78, 0.5) * gond * mix(0.25, 0.6, step(0.45, fract(L.x * 24.0))) * (1.0 - smoothstep(0.5, 1.5, fp));
     if (abs(L.y) < 0.4 && abs(L.x) < 0.5 && L.z < 0.0) {
       vec2 pu = vec2(L.x * 2.0 + u_time * 0.03, L.y * 1.25 + 0.5);
-      float gl = holoGlyphs(fract(pu), h, fp);
+      float gl = mix(step(0.45, hashI(int(floor(pu.x * 7.0)) + int(h * 97.0))) * step(abs(pu.y - 0.5), 0.22), 0.3, smoothstep(0.2, 0.6, fp * 3.5));   // drifting word-blocks
       float edge = smoothstep(0.4, 0.33, abs(L.y)) * smoothstep(0.5, 0.43, abs(L.x));
       hull += neonPalette(h * 2.3) * (0.18 + gl * 0.75) * edge * mix(0.5, 1.0, night) * (1.0 - 0.35 * u_rcB.y);
     }
     float cover = clamp(disc / (a * max(fp * 0.04, 0.002)), 0.0, 1.0);
-    return vec4(hull * cover + navc, cover);
+    hull = mix(finC, hull, cover);
+    cover = max(cover, finA);
+    return vec4(hull * cover * appear + navc, cover * appear);
   }
   return vec4(0.0);
 }
@@ -244,18 +279,18 @@ vec3 evalSearchlights(vec2 sp, float hitT) {
     float fi = float(i);
     float sgn = fi == 0.0 ? -1.0 : 1.0;
     float sweep = sgn * 0.12 + sin(u_time * (0.1 + fi * 0.035) + fi * 3.1 + u_seed.z * 6.0) * 0.3;
-    float angle = mix(sweep, -sgn * 0.62, sal);
-    vec2 origin = vec2(sgn * 0.6, -0.62);
+    float angle = mix(sweep, -sgn * 0.36, sal);   // salute: a V crossing high in the sky slot
+    vec2 origin = vec2(sgn * mix(0.6, 0.48, sal), -0.62);
     vec2 d = sp - origin;
     vec2 dir = vec2(sin(angle), cos(angle));
     float along = dot(d, dir);
     if (along > 0.0) {
       float perp = abs(d.x * dir.y - d.y * dir.x);
       float width = 0.012 + along * 0.07;
-      float cone = exp(-(perp / width) * (perp / width)) * exp(-along * 1.25);
+      float cone = exp(-(perp / width) * (perp / width)) * exp(-along * mix(1.25, 0.55, sal));
       vec3 beamCol = fi == 0.0 ? mix(vec3(0.24, 0.80, 0.95), u_accent, 0.3) : mix(vec3(1.0, 0.64, 0.28), u_horizon, 0.35);
       beamCol = mix(beamCol, vec3(1.0, 0.78, 0.42), sal);
-      beams += beamCol * cone * (0.16 + u_energy * 0.04 + sal * 0.24) * fogMask;
+      beams += beamCol * cone * (0.16 + u_energy * 0.04 + sal * 0.2) * mix(fogMask, max(fogMask, 0.6), sal);
     }
   }
   return beams;
@@ -311,9 +346,8 @@ vec3 renderRainCorridor(vec2 uv) {
   int sideAxis = 0;
   bool emb = false;
 
-  // Embassy row: one block in 211, side chosen per occurrence
-  int embK = 7 + int(u_seed.z * 190.0);
   int maxSteps = lowP ? 28 : 44;
+  int embLo = 5 + int(u_seed.z * 70.0);
 
   if (t0 < BR_TMAX) {
     for (int i = 0; i < 44; i++) {
@@ -338,8 +372,8 @@ vec3 renderRainCorridor(vec2 uv) {
       ivec2 id = ivec2(mapPos.x + u_cell.x, worldZ);
       float rnd = hashI2(id);
       bool isFrontRow = (mapPos.x == -3 || mapPos.x == 2);
-      int er = worldZ % 211;
-      bool isEmb = isFrontRow && er == embK && ((hashI(worldZ / 211) > 0.5) == (mapPos.x == 2));
+      int er = worldZ - (worldZ / 211) * 211 - embLo;   // cheap window test before any hashing
+      bool isEmb = isFrontRow && er >= 0 && er <= 61 && worldZ == embassyZ(worldZ / 211) && ((hashI(worldZ / 211) > 0.5) == (mapPos.x == 2));
       if (!isEmb && rnd < (isFrontRow ? 0.14 : 0.22)) continue;
 
       float tierBoost = isFrontRow ? 1.0 : 1.48;
@@ -388,9 +422,9 @@ vec3 renderRainCorridor(vec2 uv) {
 
     if (emb) {
       // Pale stone embassy, floodlit from below, tall regular windows
-      bCol = vec3(0.15, 0.14, 0.12) * (0.55 + 0.45 * faceLight) * (0.6 + 0.3 * dayLight);
+      bCol = mix(vec3(0.15, 0.14, 0.12), vec3(0.23, 0.22, 0.20), 1.0 - night) * (0.55 + 0.45 * faceLight) * (0.6 + 0.3 * dayLight);
       bCol += vec3(1.0, 0.78, 0.5) * (smoothstep(5.0, -1.0, faceV) * 0.14 + smoothstep(hitH - 1.6, hitH, faceV) * 0.06);
-      if (sideAxis == 0) {
+      {   // windows on every face: the street face may be hidden by a gap block
         vec2 wu = vec2(faceU * 4.0, faceV * 1.4);
         vec2 ef = fract(wu);
         float ew = boxAA(ef.x, 0.3, 0.7, max(fpU * 4.0, 1e-3)) * boxAA(ef.y, 0.2, 0.75, max(fpV * 1.4, 1e-3));
@@ -403,7 +437,7 @@ vec3 renderRainCorridor(vec2 uv) {
         bCol = mix(bCol, ecol * lit + vec3(0.02, 0.025, 0.03) * (1.0 - lit), ew * (faceV < hitH - 0.5 ? 1.0 : 0.0));
         // Brass band above the entrance level
         float bandY = boxAA(faceV, 3.0, 3.3, max(fpV, 1e-3)) * boxAA(faceU, 0.15, 0.85, max(fpU, 1e-3));
-        bCol = mix(bCol, vec3(0.95, 0.70, 0.32) * 0.7, bandY);
+        bCol = mix(bCol, vec3(0.95, 0.70, 0.32) * (0.7 + 0.6 * (1.0 - night)), bandY);
       }
       if (hitH - faceV < 0.12) bCol += vec3(1.0, 0.85, 0.6) * 0.12;
     } else {
@@ -468,10 +502,17 @@ vec3 renderRainCorridor(vec2 uv) {
         float beacon = lineAA(abs(faceU - 0.5), 0.05, fpU) * step(top, 0.12);
         float pulse = 0.4 + 0.6 * pow(0.5 + 0.5 * sin(u_time * 1.1 + hitRnd * 20.0), 3.0);
         bCol += vec3(1.0, 0.18, 0.22) * beacon * pulse * 2.2;
-        if (u_rcB.w > 11.5 && fract(hitRnd * 29.0) > 0.55 && top > 0.05) {
-          float dots = mix(lineAA(abs(fract(faceU * 10.0) - 0.5), 0.12, fpU * 10.0), 0.24, smoothstep(0.3, 0.8, fpU * 10.0));
-          vec3 warm = mix(vec3(1.0, 0.78, 0.45), vec3(0.95, 0.35, 0.3), step(0.5, fract(faceU * 5.0 + 0.1)));
-          bCol += warm * dots * 0.9 * night;
+        int rowX = hitCell.x - u_cell.x;
+        if (u_rcB.w > 11.5 && fract(hitRnd * 29.0) > 0.8 && (rowX == -3 || rowX == 2)) {
+          float sv = hitH - 0.13 - 0.045 * sin(3.14159 * fract(faceU * 2.0));   // the strand sags between hooks
+          float bu = (fract(faceU * 12.0) - 0.5) / 12.0;
+          float r = 0.017;
+          float fw = max(max(fpU, fpV), 1e-3);
+          float bulb = clamp((r + 0.5 * fw - length(vec2(bu, faceV - sv))) / fw, 0.0, 1.0) * min(1.0, 4.0 * r * r / (fw * fw));
+          float meanB = lineAA(abs(faceV - sv), r, fw) * 0.4;   // far away: a soft dotted line
+          float lights = mix(bulb, meanB, smoothstep(0.012, 0.03, fw));
+          vec3 warm = mix(vec3(1.0, 0.80, 0.48), vec3(1.0, 0.32, 0.28), step(0.66, hashI(int(floor(faceU * 12.0)) + hitCell.y * 5)));
+          bCol += warm * lights * 1.6 * night;
         }
       }
     }
@@ -483,11 +524,12 @@ vec3 renderRainCorridor(vec2 uv) {
 
   // Embassy flag on a short pole at the roof edge, flying out over the canyon
   {
-    int er = (embK - (u_cell.y % 211) + 211) % 211;
-    int mz = er > 170 ? er - 211 : er;
-    float fx = hashI((mz + u_cell.y) / 211) > 0.5 ? 1.0 : -1.0;
+    int ez = embassyZ(u_cell.y / 211);
+    if (ez < u_cell.y) ez = embassyZ(u_cell.y / 211 + 1);
+    int mz = ez - u_cell.y;
+    float fx = hashI(ez / 211) > 0.5 ? 1.0 : -1.0;
     float zc = float(mz) + 0.5 - u_frac.y;
-    if (rd.z > 1e-3 && zc > 0.6) {
+    if (ez >= 0 && rd.z > 1e-3 && zc > 0.6 && zc < BR_TMAX) {
       float tf = (zc - ro.z) / rd.z;
       if (tf < hitT + 0.01 && tf < BR_TMAX) {
         vec3 q = ro + rd * tf;

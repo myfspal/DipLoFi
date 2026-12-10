@@ -245,7 +245,6 @@ export class WorldRenderer {
    * Ignored while Living Sky (config.skyDrift) is on.
    */
   setSprintProgress(progress: number | null): void {
-    if (progress === null && this.sprintProgress !== null && this.sprintProgress > 0.97) this.rcDoneSec = this.rcSessionSec; // rainCorridor
     this.sprintProgress = progress === null ? null : Math.max(0, Math.min(1, progress));
   }
 
@@ -256,6 +255,8 @@ export class WorldRenderer {
 
   /** Rain Corridor: quiet hours dim the signs and thin the sky traffic. */ // rainCorridor
   setRainCorridorQuiet(on: boolean): void { this.rcQuietTarget = on ? 1 : 0; } // rainCorridor
+  /** Rain Corridor: a focus sprint really completed (not paused or stopped). */ // rainCorridor
+  rainCorridorSprintDone(): void { this.rcDoneSec = this.rcSessionSec; } // rainCorridor
 
   /** Diagnostics for tests and for a future "render stats" readout. */
   getDebugInfo(): RendererDebugInfo {
