@@ -181,8 +181,8 @@ function playGarageBass(
     return o;
   };
 
-  // Roots above F2 get a sine an octave down too, so the weight sits in the 40-60 Hz sub band.
-  const deep = midi >= 41;
+  // Roots from E2 up (82 Hz+) get a sine an octave down too, so the weight sits in the 40-55 Hz sub band.
+  const deep = midi >= 40;
   const subG = ctx.createGain();
   subG.gain.value = deep ? 0.6 : 0.82;
   osc('sine', 1).connect(subG);
