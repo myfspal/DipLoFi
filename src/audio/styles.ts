@@ -14,7 +14,7 @@ import type { BassStyle, HatType, KickKit, PadType, PercType, SnareKit, Vowel } 
 export type Tone =
   | 'rhodes' | 'piano' | 'nylon' | 'koto' | 'harp'
   | 'marimba' | 'vibes' | 'kalimba' | 'bell' | 'steelpan' | 'glass'
-  | 'pluck' | 'soft' | 'saw' | 'sine' | 'whistle' | 'flute' | 'shaku' | 'spaceBrass';
+  | 'pluck' | 'soft' | 'saw' | 'sine' | 'whistle' | 'flute' | 'shaku' | 'spaceBrass' | 'rpgPulse';
 
 /** A 16-step lane, or two alternating bars. X=accent x=normal o=soft -=ghost r=roll .=rest */
 export type Lane = string | [string, string];
@@ -25,7 +25,7 @@ export type DrumGrid = [Tier, Tier, Tier, Tier];
 
 export type GridId =
   | 'boombap' | 'fourOnFloor' | 'tropical' | 'stutterBreak' | 'halftime' | 'synth'
-  | 'twoStep' | 'breakbeat' | 'bossa' | 'dub' | 'zen' | 'pulse' | 'none';
+  | 'twoStep' | 'breakbeat' | 'bossa' | 'dub' | 'zen' | 'pulse' | 'rpg' | 'none';
 
 export const DRUM_GRIDS: Record<GridId, DrumGrid> = {
   boombap: [
@@ -100,6 +100,12 @@ export const DRUM_GRIDS: Record<GridId, DrumGrid> = {
     { k: ['o...............', '................'] },
     { k: 'o.........-.....', h: '....-.......-...' },
   ],
+  rpg: [
+    { h: 'o...o...o...o...' },
+    { k: 'X.......x.......', s: '....x.......x...', h: 'x.o.x.o.x.o.x.o.' },
+    { k: ['X.....x.x.......', 'X.......x..x....'], s: '....X.......X...', h: 'x.o.x.o.x.o.x.o.', p: '..............o.' },
+    { k: ['X.....x.x...x...', 'X..x....x..x....'], s: ['....X.......X..-', '....X..-....X...'], h: 'x-o.x-o.x-o.x-o.', p: '..o.......o...o.', q: ['................', '............x.x.'] },
+  ],
   none: [{}, {}, {}, {}],
 };
 
@@ -114,7 +120,7 @@ export interface DrumKitSpec {
 }
 
 export interface ChordLayer {
-  mode: 'roll' | 'pad' | 'gated' | 'stabs' | 'arp' | 'comp' | 'broken' | 'dubstab' | 'vigil';
+  mode: 'roll' | 'pad' | 'gated' | 'stabs' | 'arp' | 'comp' | 'broken' | 'dubstab' | 'vigil' | 'rpgArp';
   /** Chord-intensity window in which this layer plays. */
   min: number;
   max?: number;
@@ -433,5 +439,37 @@ export const STYLES: Record<GenreId, StyleSpec> = {
       stutter: 0, oohs: 0.4, vowels: [['oo', 'oo'], ['oh', 'oo']], chopGain: 0.5,
     },
     extra: 'chimes', drone: true,
+  },
+
+  chiptune: {
+    // Classic 8-bit/16-bit RPG enchanted forest soundtrack (Zelda / Chrono Trigger / FF)
+    grid: 'rpg',
+    kit: { kick: 'chip', snare: 'chip', hat: 'chip', open: 'open', p: 'wood', q: 'tomMid', clapTail: 0.2 },
+    swing: 0.04, humanize: 0.002, lateSnare: 0, form: 'song', fill: 'toms', riser: false, duck: 0.14, delayFeel: 'dotted',
+    routing: route([0.14, 0.04, 0], [0.04, 0, 0.08], [0.36, 0.28, 0.12], [0.34, 0.26, 0.06], [0.55, 0.25, 0.1]),
+    bass: {
+      tones: ['chip'],
+      lo: ['R...f...R...f...', 'R...f...R...a...'],
+      hi: ['R.o.f.r.R.o.f.a.', 'R.r.f.o.R.t.f.a.'],
+      legato: 0.86,
+    },
+    chords: [
+      // Signature shimmering 8-bit RPG broken-chord forest arp
+      { mode: 'rpgArp', min: 0, pattern: ['x.x.x.x.x.x.x.x.', 'x.x.x.xox.x.x.xo'], order: 'updown', dur: 1.5, gain: 0.84 },
+      // Warm SNES-era square/triangle strings pad blooming in groove & peaks
+      { mode: 'pad', min: 0.48, pad: 'chipPad', attack: 0.85, bright: 0.48, gain: 0.56 },
+      // Sparkling upper-octave harp/bell counterpoint on high energy / peaks
+      { mode: 'rpgArp', min: 0.78, pattern: 'o...x...o...x...', octave: 12, order: 'up', dur: 2.2, gain: 0.52 },
+    ],
+    lead: {
+      tones: ['rpgPulse', 'flute', 'harp', 'bell'],
+      profile: { lo: 67, hi: 84, slots: [0, 2, 4, 6, 8, 10, 12, 14], count: [3, 6], durs: [2, 4, 6], space: 0.25, leap: 0.22 },
+      peakOctave: true,
+    },
+    vocal: {
+      profile: { lo: 62, hi: 76, slots: [0, 8], count: [1, 2], durs: [6, 8], chordOnly: true },
+      stutter: 0, oohs: 0.65, vowels: [['oo', 'ah'], ['ah', 'oo']], chopGain: 0.4, choirGain: 0.55,
+    },
+    extra: 'shimmer',
   },
 };

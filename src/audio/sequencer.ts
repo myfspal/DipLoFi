@@ -37,6 +37,8 @@ import {
   playPluck,
   playRhodes,
   playRiser,
+  playRpgArp,
+  playRpgLead,
   playSnare,
   playSpaceBrassLead,
   playStab,
@@ -50,7 +52,7 @@ import { SeededRng } from './prng';
 import { ChordLayer, DRUM_GRIDS, GridId, Lane, LaneKey, STYLES, StyleSpec, Tone } from './styles';
 import { ChordStep, foldInto, Progression } from './theory';
 
-const HAT_TYPES: readonly string[] = ['closed', 'open', 'shaker', 'ride', 'tick', 'dusty'];
+const HAT_TYPES: readonly string[] = ['closed', 'open', 'shaker', 'ride', 'tick', 'dusty', 'chip'];
 
 const PATTERN_TO_GRID: Record<Exclude<DrumPatternId, 'auto'>, GridId> = {
   boombap: 'boombap',
@@ -68,7 +70,7 @@ const VELOCITY: Record<string, number> = { X: 1, x: 0.78, o: 0.55, '-': 0.3, r: 
 export const TONE_TRIM: Record<Tone, number> = {
   rhodes: 1.07, piano: 0.74, nylon: 1.68, koto: 1.43, harp: 1.45,
   marimba: 1.95, vibes: 1.3, kalimba: 1.88, bell: 1.55, steelpan: 2.07, glass: 1.74,
-  pluck: 2.11, soft: 0.91, saw: 1.5, sine: 0.76, whistle: 0.68, flute: 0.6, shaku: 0.6, spaceBrass: 0.95,
+  pluck: 2.11, soft: 0.91, saw: 1.5, sine: 0.76, whistle: 0.68, flute: 0.6, shaku: 0.6, spaceBrass: 0.95, rpgPulse: 1.05,
 };
 
 const CHORD_OPEN: Record<SectionType, number> = {
@@ -534,6 +536,16 @@ export class Sequencer {
           playSynthPluck(ctx, out, n, time, (layer.dur ?? 1) * six, (VELOCITY[ch] ?? 0.7) * gain * 1.15, 0.2 + bright * 0.7, cfg.chiptune, step % 4 < 2 ? -0.3 : 0.3);
           break;
         }
+        case 'rpgArp': {
+          if (ch === '.') break;
+          const seq = layer.order === 'updown' && voicing.length > 2 ? [...voicing, ...voicing.slice(1, -1).reverse()] : voicing;
+          const n = seq[this.arpPos % seq.length] + oct + (this.chapterIndex % 3 === 2 && this.arpPos % (seq.length * 2) >= seq.length ? 12 : 0);
+          this.arpPos++;
+          const vel = (VELOCITY[ch] ?? 0.7) * gain * (0.9 + Math.sin(this.absBar * 0.35 + step * 0.4) * 0.1);
+          const pan = Math.sin(this.arpPos * 0.85) * 0.42;
+          playRpgArp(ctx, out, n, time, (layer.dur ?? 1.5) * six, vel, 0.35 + bright * 0.5, pan);
+          break;
+        }
         case 'broken': {
           if (ch === '.') break;
           const str = typeof layer.pattern === 'string' ? layer.pattern : layer.pattern![this.palette.variant];
@@ -554,7 +566,7 @@ export class Sequencer {
     const step = this.step;
     const out = mix.melody;
 
-    if (cfg.chiptune > 0.18 && cfg.melody > 0.02 && b.I.chords > 0.1) {
+    if (cfg.genre !== 'chiptune' && cfg.chiptune > 0.18 && cfg.melody > 0.02 && b.I.chords > 0.1) {
       const every = cfg.chiptune > 0.6 ? 1 : 2;
       if (step % every === 0 && this.rng.chance(0.55 + cfg.chiptune * 0.4)) {
         const v = b.chord.voicing;
@@ -577,7 +589,7 @@ export class Sequencer {
       if (peak && (style.lead.peakOctave || b.section.type === 'peak2') && midi + 12 <= 93 && b.phraseIndex % 2 === 1) midi += 12;
       const vel = note.vel * (0.75 + I * 0.25) * (style.lead.gain ?? 1);
       this.lead(out, midi, human(), note.dur * six, vel);
-      if (b.section.type === 'peak2' && note.rank < 0.3 && cfg.melody > 0.4) {
+      if ((b.section.type === 'peak2' || (cfg.genre === 'chiptune' && peak)) && note.rank < 0.35 && cfg.melody > 0.4) {
         const below = b.chord.pcs.includes((midi - 3 + 120) % 12) ? midi - 3 : b.chord.pcs.includes((midi - 4 + 120) % 12) ? midi - 4 : midi - 5;
         this.lead(out, below, human(), note.dur * six, vel * 0.45);
       }
@@ -595,7 +607,7 @@ export class Sequencer {
   private lead(out: AudioNode, midi: number, time: number, dur: number, vel: number): void {
     const chip = this.cfg.chiptune;
     let tone = this.palette.lead;
-    const synth = tone === 'soft' || tone === 'saw' || tone === 'sine' || tone === 'whistle' || tone === 'pluck' || tone === 'spaceBrass';
+    const synth = tone === 'soft' || tone === 'saw' || tone === 'sine' || tone === 'whistle' || tone === 'pluck' || tone === 'spaceBrass' || tone === 'rpgPulse';
     if (chip > 0.5 && !synth) tone = 'soft';
     const trimDb = this.style.lead.trim?.[tone] ?? 0;
     withVoiceGain(Math.pow(10, trimDb / 20), () => {
@@ -711,6 +723,9 @@ export function playTone(
         break;
       case 'spaceBrass':
         playSpaceBrassLead(ctx, out, bank, midi, time, dur, vel, pan);
+        break;
+      case 'rpgPulse':
+        playRpgLead(ctx, out, midi, time, dur, vel, chiptune, pan);
         break;
       default:
         playLead(ctx, out, midi, time, dur, vel, tone, chiptune, pan);
