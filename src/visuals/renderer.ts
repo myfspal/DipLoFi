@@ -2,6 +2,7 @@ import { AudioMetrics } from '../audio/engine';
 import { DipLoFiConfig, WeatherId, WorldId } from '../state';
 import { BLIT_FRAGMENT, buildFragmentShader, VERTEX_SHADER } from './glsl/index';
 import { Journey } from './journey';
+import { PfTraveller } from './pfTraveller'; // pixelForest
 import { createNoiseData, NOISE_SIZE } from './noiseTexture';
 import { mixSky, skyAt, SkyState, TOD_INDEX } from './sky';
 
@@ -58,6 +59,9 @@ const UNIFORM_NAMES = [
   'u_rc', // rainCorridor
   'u_rcB', // rainCorridor
   'u_pfState', // pixelForest
+  'u_pfTrav', // pixelForest
+  'u_pfTravB', // pixelForest
+  'u_pfTravRows', // pixelForest
   'u_rangeX', // endlessRange
   'u_rangeY', // endlessRange
   'u_ntHalt', // nightTrain
@@ -158,6 +162,7 @@ export class WorldRenderer {
   private rcQuietTarget = 0; // rainCorridor
   private rcMonth = new Date().getMonth() + 1; // rainCorridor: December brings string lights
   private pfSprintDoneAt = -1e12; // pixelForest: when the last focus sprint ran to completion (ms)
+  private pfWalker = new PfTraveller(); // pixelForest: the courier on foot
   private rangeWx = [0, 0]; // endlessRange
   private rangeDoneAt = -1; // endlessRange
   private rangeT0 = performance.now(); // endlessRange
@@ -256,6 +261,7 @@ export class WorldRenderer {
   }
 
   pfSprintDone(): void { this.pfSprintDoneAt = performance.now(); } // pixelForest: a focus sprint ran to completion
+  pfSetBreak(on: boolean): void { this.pfWalker.breakOn = on; } // pixelForest: a timer break is running (the courier rests)
   /**
    * Optional: tie the sky to a focus sprint. Pass 0..1 as the sprint elapses and
    * the selected time of day deepens toward the next one (golden hour slides
@@ -666,6 +672,7 @@ export class WorldRenderer {
     this.wrapClock(true);
     if (this.config.skyDrift) this.driftSec += dt;
     this.journey.advance(dt, this.activeWorld, intensity, motion);
+    if (this.activeWorld === 10) this.journey.pfPace = this.pfWalker.step(dt, this.journey.pfRef(), this.worldCanvas.width, this.worldCanvas.height, this.pfSprintDoneAt, this.reducedMotion); // pixelForest
 
     // Selected time of day / drift / sprint ease in over ~2 s instead of cutting.
     const k = dt <= 0 ? 0 : 1 - Math.exp(-dt / 0.55);
@@ -791,6 +798,9 @@ export class WorldRenderer {
       const pfAge = (performance.now() - this.pfSprintDoneAt) / 1000; // pixelForest
       const pfLantern = pfAge > 150 ? -1 : this.reducedMotion ? 40 : pfAge; // pixelForest: held still under reduced motion
       gl.uniform4f(u.u_pfState, (this.config.lowPower ? 1 : 0) + (this.reducedMotion ? 2 : 0), performance.now() / 60000, this.sprintProgress ?? -1, pfLantern); // pixelForest
+      gl.uniform4fv(u.u_pfTrav, this.pfWalker.trav); // pixelForest
+      gl.uniform4fv(u.u_pfTravB, this.pfWalker.travB); // pixelForest
+      gl.uniform2iv(u.u_pfTravRows, this.pfWalker.rows); // pixelForest
     }
 
     gl.drawArrays(gl.TRIANGLES, 0, 6);

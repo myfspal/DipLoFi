@@ -123,6 +123,7 @@ export class Journey {
   private zoom = 0;
   private cityZ = 0;
   private forestX = 0;
+  pfPace = 1; // pixelForest: the courier's walking pace (0..1), eased to a stop at a waystone
   private grid = 0;
   private morph = 0;
 
@@ -146,6 +147,7 @@ export class Journey {
     else if (world === 9) this.cityZ += push * 0.58;
     else if (world === 10) this.forestX += push * 0.15; // pixelForest: an unhurried walking pace
     else if (world === 3) this.grid = (this.grid + dt * motion * 1.85) % 1;
+    if (world === 10) this.forestX -= push * 0.15 * (1 - this.pfPace); // pixelForest: the courier rests
   }
 
   /** Test hook: jump every journey forward as if `seconds` of flight had passed. */
@@ -270,6 +272,7 @@ export class Journey {
   }
 
   // -- 8-Bit Woods (Procedural Pixel-Art RPG Forest) -----------------------
+  pfRef(): [number, number] { return [this.forestX, this.off[4] + 4 * 3571]; } // pixelForest: travel + waystone-layer offset
   pixelForest() {
     const layerCell: number[] = [];
     const layerFrac: number[] = [];
