@@ -14,8 +14,8 @@
  *   u_pA = (relief, celestial x, village density, forest mix)
  *
  * Things met now and then, minutes apart and seeded so they feel found: a
- * country halt (and always one just after a focus sprint finishes, see
- * u_ntHalt), the Residence with its pennant and one late window, another
+ * country halt (and when a focus sprint completes the train brakes and stands
+ * at one, see nightTrainStop.ts and u_ntHalt / u_ntStop), the Residence with its pennant and one late window, another
  * train crossing the far valley. Snow from December to February, string
  * lights through Advent (u_ntDate). u_ntLow selects the Low-Power path.
  */
@@ -38,6 +38,8 @@ export const NIGHT_TRAIN = `
 uniform int u_ntHalt;   // block id of the halt called at when a focus sprint ends (-1: none)
 uniform float u_ntLow;  // 1 in Low-Power mode: fewer octaves, no second star / cloud layer
 uniform float u_ntDate; // month (0..11) + day / 32, for the seasons
+uniform vec4 u_ntStop;  // the halt called at: opacity, starting signal (0 red..1 green), station life, halt-only offset (cells)
+uniform vec2 u_ntStop2; // local clock hours (station clock), chimney smoke amount
 
 float tRidge(float X, int c, int k, int oct) {
   float a = 0.0;
@@ -386,11 +388,24 @@ vec3 renderNightTrain(vec2 uv) {
     // seeded, irregular intervals), and always the block just ahead when a
     // focus sprint finishes, so the sprint ends with the train calling at a
     // lit country station.
-    int pc = u_layerCell[5] + int(floor(X5));
+    // The halt called at may be drawn with its own offset (reduced motion
+    // frames it without moving the scene); every other block uses X5.
+    float X5h = X5 + u_ntStop.w;
+    int pc = u_layerCell[5] + int(floor(X5h));
     int blk = pc >> 2;
-    if (y < 0.3 && (hashI(blk * 13 + 5) < 0.02 || blk == u_ntHalt)) {
-      vec2 p = vec2((float(pc & 3) + fract(X5)) / ${F(5)}, y); // 0..1.67 along the block
+    bool stopHalt = blk == u_ntHalt;
+    if (!stopHalt && u_ntStop.w != 0.0) {
+      X5h = X5;
+      pc = u_layerCell[5] + int(floor(X5));
+      blk = pc >> 2;
+    }
+    float occ = 0.0; // station parts the pole line passes behind
+    if (y < (stopHalt ? 0.37 : 0.3) && (stopHalt || hashI(blk * 13 + 5) < 0.02)) {
+      vec3 col0 = col;
+      vec2 p = vec2((float(pc & 3) + fract(X5h)) / ${F(5)}, y); // 0..1.67 along the block
       vec3 hb = vec3(hashI(blk * 13 + 6), hashI(blk * 13 + 7), hashI(blk * 13 + 8));
+      // a station expecting a train has its lamps lit a little early
+      float lampsH = stopHalt ? max(lamps, u_ntStop.z * smoothstep(0.05, 0.3, night)) : lamps;
       float yP = 0.158;
       vec3 stone = mix(vec3(0.46, 0.43, 0.38), vec3(0.55, 0.5, 0.43), hb.x) * light;
       float pl = ntBox(p, vec2(0.1, 0.0), vec2(1.57, yP), aa);
@@ -406,17 +421,41 @@ vec3 renderNightTrain(vec2 uv) {
       vec2 wp = vec2(abs(p.x - b0 - bw * 0.5), y);
       float wn = ntBox(wp, vec2(0.075, yP + 0.03), vec2(0.105, yP + 0.055), aa);
       wn *= 1.0 - 0.7 * max(ntBox(wp, vec2(0.0888, 0.0), vec2(0.0912, 1.0), aa * 0.5), ntBox(wp, vec2(0.0, yP + 0.0415), vec2(1.0, yP + 0.0435), aa * 0.5));
-      hc = mix(hc, mix(u_skyMid * 0.6, warm * 1.25, lamps), wn);
+      hc = mix(hc, mix(u_skyMid * 0.6, warm * 1.25, lampsH), wn);
       col = mix(col, vec3(0.25, 0.2, 0.19) * light, ntBox(p, vec2(b0 + bw * 0.72, yP + bh), vec2(b0 + bw * 0.78, yP + bh + 0.034), aa));
       hc = mix(hc, vec3(0.2, 0.15, 0.12) * light, ntBox(p, vec2(b0 + bw * 0.5 - 0.016, yP), vec2(b0 + bw * 0.5 + 0.016, yP + 0.05), aa));
+      // station clock over the door, showing the listener's own time
+      vec2 kd = p - vec2(b0 + bw * 0.5, yP + 0.0605);
+      if (dot(kd, kd) < 0.0001) {
+        float kr = length(kd);
+        hc = mix(hc, vec3(0.1, 0.1, 0.11) * light, smoothstep(0.0074 + aa, 0.0074 - aa, kr));
+        vec3 face = vec3(0.9, 0.88, 0.8) * (light + 0.55 * lampsH * warm);
+        float hand = 0.0;
+        for (int k = 0; k < 2; k++) {
+          float ang = 6.2832 * (k == 0 ? u_ntStop2.x / 12.0 : fract(u_ntStop2.x));
+          vec2 dir = vec2(sin(ang), cos(ang));
+          float t = clamp(dot(kd, dir), 0.0, k == 0 ? 0.0034 : 0.0052);
+          hand = max(hand, smoothstep(0.0008 + px * 0.6, 0.0008 - px * 0.3, length(kd - dir * t)));
+        }
+        hc = mix(hc, mix(face, vec3(0.08, 0.08, 0.1), hand), smoothstep(0.0062 + aa, 0.0062 - aa, kr));
+      }
       col = mix(col, hc, house);
       col = mix(col, mix(vec3(0.22, 0.2, 0.24) * light, snowC, winter * 0.85), roof);
       float cpx = (b0 - p.x) / 0.1;
       float canopy = ntBox(p, vec2(b0 - 0.3, yP + 0.064), vec2(b0, yP + 0.071), aa);
       canopy = max(canopy, step(abs(fract(cpx) - 0.5), 0.018) * step(0.0, cpx) * step(cpx, 3.0) * step(y, yP + 0.068));
       col = mix(col, vec3(0.17, 0.22, 0.2) * light, canopy);
+      occ = max(max(pl, house), max(roof, canopy));
+      // a bench under the canopy
+      vec2 bq = vec2(abs(p.x - (b0 - 0.15)), y - yP);
+      if (bq.x < 0.03 && bq.y < 0.02) {
+        float bench = max(ntBox(bq, vec2(0.0, 0.0075), vec2(0.026, 0.0102), aa), ntBox(bq, vec2(0.0, 0.0128), vec2(0.026, 0.0152), aa));
+        bench = max(bench, ntBox(bq, vec2(0.0, 0.0168), vec2(0.026, 0.0188), aa));
+        bench = max(bench, ntBox(bq, vec2(0.0195, 0.0), vec2(0.0225, 0.0188), aa * 0.7));
+        col = mix(col, vec3(0.2, 0.14, 0.1) * light * (1.0 + lampsH * 0.5), bench);
+      }
       // name board: a line of small glyphs nobody can quite read at this speed
-      float nb = 1.22;
+      float nb = max(1.22, b0 + bw + 0.15);
       col = mix(col, vec3(0.1, 0.1, 0.12) * light, ntBox(vec2(abs(p.x - nb - 0.085), y), vec2(0.06, yP), vec2(0.064, yP + 0.045), aa));
       float board = ntBox(p, vec2(nb, yP + 0.042), vec2(nb + 0.17, yP + 0.064), aa);
       float lq = (p.x - nb - 0.014) / 0.0118;
@@ -424,14 +463,14 @@ vec3 renderNightTrain(vec2 uv) {
       int gi = int(floor(lq));
       float glyph = step(hashI(blk * 131 + gi * 9 + int(gq.x) * 3 + int(gq.y)), 0.6) * step(gq.x, 3.0) * step(0.0, gq.y) * step(gq.y, 3.0);
       glyph *= step(0.0, lq) * step(lq, 12.0) * step(0.14, hashI(blk * 7 + gi));
-      col = mix(col, mix(vec3(0.12, 0.17, 0.22), vec3(0.66, 0.64, 0.56), glyph) * (light + 0.12 * lamps), board);
+      col = mix(col, mix(vec3(0.12, 0.17, 0.22), vec3(0.66, 0.64, 0.56), glyph) * (light + 0.12 * lampsH), board);
       // the line's pennant on a short mast by the house, at some halts
       if (hb.z < 0.45) {
         float mx = b0 + bw + 0.035;
         col = mix(col, vec3(0.12, 0.12, 0.14) * light, ntBox(p, vec2(mx - 0.0017, yP), vec2(mx + 0.0017, yP + 0.13), aa * 0.8));
         vec2 fq = (p - vec2(mx, yP + 0.098)) / vec2(0.046, 0.03);
         fq.y += 0.06 * sin(fq.x * 5.0 - u_time * 1.2) * fq.x;
-        col = mix(col, ntFlag(fq) * (light * 0.9 + 0.2 * lamps), ntBox(fq, vec2(0.0), vec2(1.0), aa / 0.03));
+        col = mix(col, ntFlag(fq) * (light * 0.9 + 0.2 * lampsH), ntBox(fq, vec2(0.0), vec2(1.0), aa / 0.03));
       }
       // someone waiting under the first lamp, case at their feet
       if (hb.y < 0.6) {
@@ -445,9 +484,48 @@ vec3 renderNightTrain(vec2 uv) {
         float lpx = 0.2 + float(k) * 1.28;
         col = mix(col, vec3(0.1, 0.1, 0.12) * light, max(ntBox(p, vec2(lpx - 0.0018, yP), vec2(lpx + 0.0018, yP + 0.086), aa * 0.8), ntBox(p, vec2(lpx - 0.007, yP + 0.084), vec2(lpx + 0.007, yP + 0.09), aa)));
         vec2 ld = p - vec2(lpx, yP + 0.082);
-        col += warm * lamps * (exp(-dot(ld, ld) * 30000.0) * 1.3 + exp(-dot(ld, ld) * 500.0) * 0.1);
-        col += warm * lamps * 0.1 * exp(-ld.x * ld.x * 80.0) * pl;
+        col += warm * lampsH * (exp(-dot(ld, ld) * 30000.0) * 1.3 + exp(-dot(ld, ld) * 500.0) * 0.1);
+        col += warm * lampsH * 0.1 * exp(-ld.x * ld.x * 80.0) * pl;
       }
+      // warm spill from the lit station windows across the platform
+      float spill = (p.x - b0 - bw * 0.5) / 0.24;
+      col += warm * lampsH * 0.08 * exp(-spill * spill) * pl * smoothstep(yP - 0.045, yP, y);
+      // starting signal past the house: red while a train stands here, then a
+      // slow crossfade to green before it leaves (passing halts show green)
+      float sx = b0 + bw + 0.1;
+      vec2 sq = vec2(p.x - sx, y - yP - 0.118);
+      if (abs(sq.x) < 0.07 && abs(sq.y) < 0.12) {
+        vec3 iron = vec3(0.1, 0.1, 0.12) * light;
+        col = mix(col, iron, ntBox(sq, vec2(-0.0016, -0.118), vec2(0.0016, -0.01), aa * 0.8));
+        col = mix(col, vec3(0.05, 0.05, 0.06), smoothstep(aa, -aa, length(max(abs(sq) - vec2(0.0035, 0.0125), 0.0)) - 0.003));
+        float sg = stopHalt ? smoothstep(0.0, 1.0, u_ntStop.y) : 1.0;
+        vec2 dr = sq - vec2(0.0, 0.0072);
+        vec2 dg = sq + vec2(0.0, 0.0072);
+        vec3 red = vec3(1.0, 0.16, 0.08);
+        vec3 grn = vec3(0.25, 1.0, 0.6);
+        float glow = 0.35 + 0.65 * smoothstep(0.1, 0.6, night);
+        col = mix(col, mix(vec3(0.1, 0.06, 0.06), red * (1.0 + glow), 1.0 - sg), smoothstep(0.0036 + aa, 0.0036 - aa, length(dr)));
+        col = mix(col, mix(vec3(0.05, 0.09, 0.07), grn * (1.0 + glow), sg), smoothstep(0.0036 + aa, 0.0036 - aa, length(dg)));
+        col += (red * (1.0 - sg) * exp(-dot(dr, dr) * 6000.0) + grn * sg * exp(-dot(dg, dg) * 6000.0)) * 0.16 * glow;
+      }
+      // chimney smoke while a train stands here
+      if (stopHalt && u_ntStop2.y > 0.0) {
+        vec2 cq = vec2(p.x - b0 - bw * 0.75, y - yP - bh - 0.036);
+        if (cq.y > -0.006 && cq.y < 0.105 && cq.x > -0.1 && cq.x < 0.035) {
+          float sm = 0.0;
+          for (int k = 0; k < 4; k++) {
+            float a = fract(u_time * 0.085 + float(k) * 0.25);
+            vec2 d = cq - vec2(-0.055 * a * a + 0.003 * sin(u_time * 0.4 + float(k) * 2.3), 0.078 * a);
+            float r = 0.0045 + 0.016 * a;
+            sm += exp(-dot(d, d) / (r * r)) * smoothstep(0.0, 0.12, a) * (1.0 - a);
+          }
+          vec3 smokeC = mix(haze * 1.3, vec3(0.8, 0.79, 0.77) * light, 0.45) + warm * 0.06 * lampsH;
+          col = mix(col, smokeC, clamp(sm * 0.6, 0.0, 0.5) * u_ntStop2.y);
+        }
+      }
+      float ha = stopHalt ? u_ntStop.x : 1.0;
+      col = mix(col0, col, ha);
+      occ *= ha;
     }
 
     float fx = fract(X5);
@@ -455,7 +533,7 @@ vec3 renderNightTrain(vec2 uv) {
     float yT = 0.6;
     vec3 ink = mix(vec3(0.05, 0.05, 0.06), u_skyTop * 0.5, 0.4) * (0.4 + amb * 0.5);
     float pw = max(0.0026, 1.0 * px);
-    float pole = smoothstep(pw + aa, pw - aa, dpole) * smoothstep(yT + aa, yT - aa, y);
+    float pole = smoothstep(pw + aa, pw - aa, dpole) * smoothstep(yT + aa, yT - aa, y) * (1.0 - occ);
     float arm = smoothstep(0.034 + aa, 0.034 - aa, dpole) * smoothstep(0.004 + aa, 0.004 - aa, abs(y - (yT - 0.022)));
     arm = max(arm, smoothstep(0.022 + aa, 0.022 - aa, dpole) * smoothstep(0.0035 + aa, 0.0035 - aa, abs(y - (yT - 0.055))));
     float sagc = 1.0 - (2.0 * fx - 1.0) * (2.0 * fx - 1.0);

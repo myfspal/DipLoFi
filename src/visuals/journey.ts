@@ -126,6 +126,7 @@ export class Journey {
   pfPace = 1; // pixelForest: the courier's walking pace (0..1), eased to a stop at a waystone
   private grid = 0;
   private morph = 0;
+  ntSpeed = 1; // nightTrain: travel-speed factor, eased to 0 while the train stands at a halt
 
   setSeed(seed: string): void {
     const rnd = mulberry(hashSeed(`${seed}:world`));
@@ -142,6 +143,7 @@ export class Journey {
     else if (world === 6) this.cloudZ += push * 0.2;
     else if (world === 7) {
       this.train += push * 0.42;
+      this.train -= push * 0.42 * (1 - this.ntSpeed); // nightTrain: every layer follows the same eased speed
       this.morph += push * 0.0016;
     } else if (world === 8) this.zoom += push * 0.022;
     else if (world === 9) this.cityZ += push * 0.58;
@@ -219,6 +221,7 @@ export class Journey {
   }
 
   // -- Night Train ---------------------------------------------------------
+  ntPoles(): number { return this.train * TRAIN_LAYERS[5].parallax * TRAIN_LAYERS[5].freq + this.off[5] + 5 * 4099; } // nightTrain: unwrapped pole-layer travel
   nightTrain() {
     const layerCell: number[] = [];
     const layerFrac: number[] = [];

@@ -115,6 +115,7 @@ function bootstrap(): void {
   // deepField: the first landmark of each kind filed under a code gets one quiet whisper line, nothing more
   onFieldLogFiled((e) => { if (e.announce && store.get().config.seed === e.code) store.updateUI({ dispatchLine: fieldLogWhisper(e) }); }); // deepField
   store.subscribe((state) => setFieldLogWatch(state.hasEntered)); // deepField: nothing is filed behind the welcome screen
+  let ntSprints = store.get().timer.completedSprints; // nightTrain
   store.subscribe((state, changed) => {
     if (changed.has('config')) {
       audio.updateConfig(state.config);
@@ -140,6 +141,9 @@ function bootstrap(): void {
       renderer.pfSetBreak(t.running && t.mode === 'break'); // pixelForest
       if (t.completedSprints > cloudSeaSprints) renderer.cloudSeaSprintDone(); // cloudSea
       cloudSeaSprints = t.completedSprints; // cloudSea
+      if (t.completedSprints > ntSprints) renderer.ntSprintDone(); // nightTrain
+      ntSprints = t.completedSprints; // nightTrain
+      renderer.ntBreak(t.running && t.mode === 'break' ? t.endsAt : null); // nightTrain
       audio.setSprintEndTime(focusRunning && t.handoverNote ? t.endsAt : null);
       if (t.completedSprints > rangeSprints) renderer.rangeSprintDone(); // endlessRange
       rangeSprints = t.completedSprints; // endlessRange
