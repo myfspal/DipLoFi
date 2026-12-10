@@ -6,6 +6,8 @@ import { bossaStep, type StationStep } from './stations/bossa'; // bossa
 import { playFutureChop, stutterStep } from './stations/stutter'; // stutter
 import { NEON_GRID } from './stations/synthwave'; // synthwave
 import { LIQUID_GRID } from './stations/liquid'; // liquid
+import type { NoiseBuffers } from './instruments'; // garage
+import { GARAGE_VOICES } from './stations/garage'; // garage
 
 /**
  * Station definitions. Each station is data: its own drum grid and kit, bass
@@ -225,6 +227,8 @@ export interface StyleSpec {
     choirGain?: number;
     /** Station-owned chop voice replacing the shared one (same arguments as playVocalChop). */
     voice?: typeof playFutureChop; // stutter
+    /** Chance of a reversed vocal swell into a chord change (needs voices.reverseChop). */ // garage
+    reverse?: number; // garage
   };
   extra?: 'shimmer' | 'chimes';
   drone?: boolean;
@@ -240,7 +244,27 @@ export interface StyleSpec {
   topHat?: boolean; // indie
   /** Station-owned per-16th extras; returning true silences the grid drums for that step. */
   hook?: typeof stutterStep; // stutter
+  /** Station-owned synth voices that replace a shared one when present. */ // garage
+  voices?: StationVoices; // garage
 }
+
+/** One 16th of a station-owned drum lane set (used only with the Auto drum pattern). */ // garage
+export interface StationDrumStep { // garage
+  ctx: BaseAudioContext; out: AudioNode; wet: AudioNode; buffers: NoiseBuffers; // garage
+  time: number; six: number; step: number; tier: 1 | 2 | 3 | 4; bar: number; // garage
+  dyn: number; jitter: number; fillBar: boolean; kit: DrumKitSpec; swing: number; // garage
+  sidechain: (time: number, amount: number, dur: number) => void; // garage
+} // garage
+
+/** Opt-in station voices (see src/audio/stations/). */ // garage
+export interface StationVoices { // garage
+  drums?: (d: StationDrumStep) => void; // garage
+  bass?: (ctx: BaseAudioContext, out: AudioNode, midi: number, time: number, dur: number, vel: number, glideFrom: number | undefined, step: number, six: number) => void; // garage
+  reverseChop?: ( // garage
+    ctx: BaseAudioContext, out: AudioNode, wet: AudioNode, buffers: NoiseBuffers, midi: number, time: number, dur: number, // garage
+    vel: number, vowels: [Vowel, Vowel], pan: number // garage
+  ) => void; // garage
+} // garage
 
 const route = (
   drums: [number, number, number], bass: [number, number, number], chords: [number, number, number],
@@ -496,22 +520,26 @@ export const STYLES: Record<GenreId, StyleSpec> = {
   },
 
   garage: {
+    // 2-step at 130-140. With the Auto pattern the station plays its own shuffled grid (voices.drums,
+    // stations/garage.ts); a picked pattern falls back to the shared grids with plain swing.
     grid: 'twoStep',
-    kit: { kick: 'deep', snare: 'tight', hat: 'closed', open: 'open', p: 'rim', q: 'wood', clapTail: 0.5 },
-    swing: 0.15, humanize: 0.005, lateSnare: 0, form: 'song', fill: 'none', riser: false, duck: 0.5, delayFeel: 'dotted',
-    routing: route([0.12, 0.03, 0], [0, 0, 0.5], [0.45, 0.12, 0.5], [0.5, 0.4, 0.2], [0.7, 0.5, 0.25]),
-    bass: { tones: ['sub'], lo: 'R...............', hi: ['R.........r.....', 'R......r......a.'], legato: 0.9, glide: true, sustain: true },
+    kit: { kick: 'deep', snare: 'tight', hat: 'closed', open: 'open', p: 'rim', q: 'shaker', clapTail: 0.75 },
+    swing: 0.14, humanize: 0.006, lateSnare: 0, form: 'song', fill: 'none', riser: false, duck: 0.5, delayFeel: 'dotted',
+    voices: GARAGE_VOICES,
+    routing: route([0.16, 0.04, 0], [0, 0, 0.5], [0.5, 0.14, 0.5], [0.5, 0.4, 0.2], [0.75, 0.5, 0.25]),
+    // Deep sub under a slowly filtered reese; the second note follows the skipped kick.
+    bass: { tones: ['sub'], lo: 'R...............', hi: ['R.........r.....', 'R......r..r...a.'], legato: 0.92, glide: true, sustain: true },
     chords: [
-      { mode: 'pad', min: 0, pad: 'dark', attack: 0.4, bright: 0.45 },
+      { mode: 'pad', min: 0, pad: 'dark', attack: 0.6, bright: 0.42 },
       { mode: 'stabs', min: 0.55, tones: ['rhodes', 'glass'], pattern: ['...x.....x......', '......x......x..'], dur: 2, gain: 0.6 },
     ],
     lead: {
-      tones: ['glass', 'sine', 'kalimba'],
+      tones: ['glass', 'sine', 'soft'],
       profile: { lo: 72, hi: 86, slots: [3, 6, 7, 10, 11, 14], count: [1, 3], durs: [2, 3], space: 0.65 },
     },
     vocal: {
-      profile: { lo: 60, hi: 79, slots: [0, 3, 6, 7, 10, 11, 14], count: [2, 4], durs: [2, 3, 5], leap: 0.35 },
-      stutter: 0.35, oohs: 0.7, vowels: [['oo', 'ee'], ['ah', 'oo'], ['eh', 'oo'], ['oh', 'ah']],
+      profile: { lo: 62, hi: 81, slots: [0, 3, 6, 7, 10, 11, 14], count: [2, 4], durs: [2, 3, 5], leap: 0.35 },
+      stutter: 0.35, oohs: 0.7, vowels: [['oo', 'ee'], ['ah', 'oo'], ['eh', 'oo'], ['oh', 'ah']], reverse: 0.55,
     },
   },
 

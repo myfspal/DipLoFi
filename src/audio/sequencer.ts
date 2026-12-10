@@ -401,6 +401,14 @@ export class Sequencer {
           : style.grid;
     const gridId = cfg.drumPattern === 'auto' ? auto : PATTERN_TO_GRID[cfg.drumPattern];
     const grid = DRUM_GRIDS[gridId][b.tier - 1];
+    if (cfg.drumPattern === 'auto' && style.voices?.drums) { // garage
+      const sidechain = (t: number, amount: number, dur: number): void => this.bus.triggerSidechain(t, amount, dur); // garage
+      const tier = b.tier as 1 | 2 | 3 | 4; // garage
+      const dyn = (0.82 + b.I.drums * 0.18) * (0.92 + Math.random() * 0.16); // garage
+      const jitter = Math.random() * style.humanize * 0.4; // garage
+      style.voices.drums({ ctx, out: mix.drums, wet: mix.wet.drums, buffers, time, six, step: this.step, tier, bar: this.absBar + this.palette.variant, dyn, jitter, fillBar: b.fillBar, kit: style.kit, swing: style.swing, sidechain }); // garage
+      return; // garage
+    } // garage
     const step = this.step;
     const kit = style.kit;
     const out = mix.drums;
@@ -502,6 +510,12 @@ export class Sequencer {
       this.lastBass = midi; // piano
       return; // piano
     } // piano
+    const voice = tone === 'chip' ? undefined : style.voices?.bass; // garage
+    if (voice) { // garage
+      voice(ctx, mix.bass, midi, time, dur, vel, glide, this.step, six); // garage
+      this.lastBass = midi; // garage
+      return; // garage
+    } // garage
     playBass(ctx, mix.bass, midi, time, dur, vel, tone, glide);
     this.lastBass = midi;
   }
@@ -738,6 +752,8 @@ export class Sequencer {
       playChoir(ctx, mix.vocals, this.bank, buffers, top, human(), chordSec * 0.92, (0.55 + I * 0.35) * (v.choirGain ?? 1), from === 'ee' ? 'ah' : from, to === 'ee' ? 'oo' : to);
     }
 
+    if (v.reverse && step === 8 && I >= 0.25) this.reverseSwell(this.nextTime, six); // garage
+
     const motif = b.section.motif === 'A' ? chapter.vocalA : chapter.vocalB;
     const notes = motif[b.barInPhrase] ?? [];
     let played = false;
@@ -754,6 +770,22 @@ export class Sequencer {
       this.audition.delete('vocals');
     }
   }
+
+  /** A reversed vocal ghost that swells over the last half bar of a phrase and stops dead on the next downbeat. */ // garage
+  private reverseSwell(time: number, six: number): void { // garage
+    const { style, mix, buffers } = this; // garage
+    const b = this.barState; // garage
+    const rev = style.vocal.reverse ?? 0; // garage
+    // A phrase-end gesture: most likely into a new phrase or section, rarer at the 4-bar half, never mid-phrase. // garage
+    const phraseEnd = b.barInPhrase === this.chapter.phraseBars - 1 || b.nextSection !== null && b.barInSection === b.section.bars - 1; // garage
+    const odds = phraseEnd ? rev * (b.section.type === 'breakdown' ? 1.5 : 1.2) : b.barInPhrase % 4 === 3 ? rev * 0.3 : 0; // garage
+    if (!style.voices?.reverseChop || !this.rng.chance(odds)) return; // garage
+    const top = b.nextChord.voicing; // garage
+    const midi = foldInto(top[this.rng.int(Math.max(0, top.length - 3), top.length - 1)], style.vocal.profile.lo, style.vocal.profile.hi); // garage
+    const end = time + six * 8; // step 8 is on the beat, so this is the next bar's downbeat // garage
+    const dur = Math.min(1.8, end - time); // garage
+    style.voices.reverseChop(this.ctx, mix.vocals, mix.wet.vocals, buffers, midi, end - dur, dur, 0.55 + b.I.vocals * 0.3, this.rng.pick(style.vocal.vowels), this.rng.range(-0.45, 0.45)); // garage
+  } // garage
 
   private chop(midi: number, time: number, durSteps: number, six: number, vel: number): void {
     const v = this.style.vocal;

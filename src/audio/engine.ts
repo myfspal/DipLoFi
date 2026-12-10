@@ -61,7 +61,7 @@ export const STATION_MIX_DB: Record<GenreId, Record<MixLayer, number>> = {
   stutter: { drums: -0.6, bass: -10.6, chords: -7, melody: 12.4, vocals: -7 },
   synthwave: { drums: -7.4, bass: -10.4, chords: -7.3, melody: 8.3, vocals: -9.5 },
   liquid: { drums: -1.5, bass: -10.6, chords: -6.9, melody: 7, vocals: -10.4 },
-  garage: { drums: -6.4, bass: -14.3, chords: -12.6, melody: 8.5, vocals: -12.7 },
+  garage: { drums: -5.8, bass: -14.3, chords: -12.4, melody: 6.8, vocals: -13.3 },
   dub: { drums: -7.7, bass: -8.4, chords: -3.1, melody: 8.8, vocals: -1 },
   ambient: { drums: -1.4, bass: -10.2, chords: -9.5, melody: 6.4, vocals: -10.3 },
   zen: { drums: -4.9, bass: -10.2, chords: -2.8, melody: 13.7, vocals: -11.1 },
