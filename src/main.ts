@@ -110,6 +110,7 @@ function bootstrap(): void {
   let rcSprints = store.get().timer.completedSprints; // rainCorridor
   let pfSprints = store.get().timer.completedSprints; // pixelForest
   let cloudSeaSprints = store.get().timer.completedSprints; // cloudSea
+  let ntSprints = store.get().timer.completedSprints; // nightTrain
   store.subscribe((state, changed) => {
     if (changed.has('config')) {
       audio.updateConfig(state.config);
@@ -134,6 +135,9 @@ function bootstrap(): void {
       if (t.completedSprints > pfSprints) renderer.pfSprintDone(); pfSprints = t.completedSprints; // pixelForest
       if (t.completedSprints > cloudSeaSprints) renderer.cloudSeaSprintDone(); // cloudSea
       cloudSeaSprints = t.completedSprints; // cloudSea
+      if (t.completedSprints > ntSprints) renderer.ntSprintDone(); // nightTrain
+      ntSprints = t.completedSprints; // nightTrain
+      renderer.ntBreak(t.running && t.mode === 'break' ? t.endsAt : null); // nightTrain
       audio.setSprintEndTime(focusRunning && t.handoverNote ? t.endsAt : null);
       if (t.completedSprints > rangeSprints) renderer.rangeSprintDone(); // endlessRange
       rangeSprints = t.completedSprints; // endlessRange

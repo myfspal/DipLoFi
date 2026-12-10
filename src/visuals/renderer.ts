@@ -2,6 +2,7 @@ import { AudioMetrics } from '../audio/engine';
 import { DipLoFiConfig, WeatherId, WorldId } from '../state';
 import { BLIT_FRAGMENT, buildFragmentShader, VERTEX_SHADER } from './glsl/index';
 import { Journey } from './journey';
+import { NightTrainStop } from './nightTrainStop'; // nightTrain
 import { createNoiseData, NOISE_SIZE } from './noiseTexture';
 import { mixSky, skyAt, SkyState, TOD_INDEX } from './sky';
 
@@ -63,6 +64,8 @@ const UNIFORM_NAMES = [
   'u_ntHalt', // nightTrain
   'u_ntLow', // nightTrain
   'u_ntDate', // nightTrain
+  'u_ntStop', // nightTrain
+  'u_ntStop2', // nightTrain
   'u_dfA', // deepField
 ] as const;
 
@@ -148,7 +151,7 @@ export class WorldRenderer {
   private sky: SkyState;
   private driftSec = 0;
   private sprintProgress: number | null = null;
-  private ntHalt = -1; // nightTrain: block id of the halt the train calls at when a focus sprint ends
+  private ntStop = new NightTrainStop(); // nightTrain: the train calls at a halt when a focus sprint completes
   private onCallTarget = 0;
   private cloudSeaSprintDoneMs = -1e9; // cloudSea: when the last focus sprint ran to its end
   private onCall = 0;
@@ -264,10 +267,12 @@ export class WorldRenderer {
    */
   setSprintProgress(progress: number | null): void {
     if (progress === null && this.sprintProgress !== null) this.rangeHold = [this.sprintProgress, performance.now()]; // endlessRange
-    if (progress === null && (this.sprintProgress ?? 0) > 0.97) this.ntHalt = ((this.journey.nightTrain().layerCell[5] + 4) >> 2) + 1; // nightTrain
     this.dfNoteSprint(progress); // deepField
     this.sprintProgress = progress === null ? null : Math.max(0, Math.min(1, progress));
   }
+
+  ntSprintDone(): void { if (this.activeWorld === 7) this.ntStop.sprintDone(); } // nightTrain: a focus sprint ran to its end
+  ntBreak(endsAt: number | null): void { this.ntStop.breakEndsAt = endsAt; } // nightTrain: the train may stand until the break ends
 
   rangeSprintDone(): void { this.rangeDoneAt = performance.now(); this.rangeHold = [-1, -1]; } // endlessRange
 
@@ -665,6 +670,7 @@ export class WorldRenderer {
     this.simTime += dt * motion;
     this.wrapClock(true);
     if (this.config.skyDrift) this.driftSec += dt;
+    if (this.activeWorld === 7) this.journey.ntSpeed = this.ntStop.update(dt, this.journey.ntPoles(), intensity, this.worldCanvas.width / Math.max(1, this.worldCanvas.height), this.reducedMotion); // nightTrain
     this.journey.advance(dt, this.activeWorld, intensity, motion);
 
     // Selected time of day / drift / sprint ease in over ~2 s instead of cutting.
@@ -760,10 +766,13 @@ export class WorldRenderer {
       gl.uniform4iv(u.u_cell, j.cell);
       gl.uniform4fv(u.u_frac, j.frac);
       gl.uniform4fv(u.u_pA, j.pA);
-      gl.uniform1i(u.u_ntHalt, this.ntHalt); // nightTrain
+      gl.uniform1i(u.u_ntHalt, this.ntStop.halt); // nightTrain
+      const nt = this.ntStop; // nightTrain
+      gl.uniform4f(u.u_ntStop, nt.alpha, nt.signal, nt.life, nt.shift); // nightTrain
       gl.uniform1f(u.u_ntLow, this.config.lowPower ? 1 : 0); // nightTrain
       const ntNow = new Date(); // nightTrain
       gl.uniform1f(u.u_ntDate, ntNow.getMonth() + ntNow.getDate() / 32); // nightTrain
+      gl.uniform2f(u.u_ntStop2, ntNow.getHours() + ntNow.getMinutes() / 60 + ntNow.getSeconds() / 3600, nt.smoke(this.reducedMotion)); // nightTrain: station clock, chimney smoke
     } else if (world === 8) {
       const j = this.journey.deepField();
       gl.uniform4iv(u.u_cell, j.cell);
