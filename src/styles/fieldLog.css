@@ -1,0 +1,72 @@
+/* Deep Field: the field log card in Customize > Backdrop */
+
+.df-log[hidden],
+.df-log-list[hidden] {
+  display: none;
+}
+
+.df-log-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  background: var(--surface-elevated);
+  overflow: hidden;
+}
+
+.df-log-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 11px;
+  min-width: 0;
+}
+
+.df-log-row + .df-log-row {
+  border-top: 1px solid rgba(244, 239, 228, 0.06);
+}
+
+.df-log-glyph {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: rgba(4, 6, 14, 0.7);
+  box-shadow: 0 0 0 1px rgba(244, 239, 228, 0.07);
+}
+
+.df-log-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.df-log-name {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  letter-spacing: 0.02em;
+  color: var(--ink-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.df-log-kind {
+  display: block;
+  font-size: 0.68rem;
+  color: var(--ink-muted);
+}
+
+.df-log-time {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
