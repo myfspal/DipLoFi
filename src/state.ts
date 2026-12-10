@@ -357,7 +357,7 @@ export const TASKINGS: Tasking[] = [
   { id: 'urgent', label: 'Urgent Cable', blurb: 'Due in an hour. Fast, steady, no surprises.', genre: 'liquid', patch: { energy: 0.85, journey: 0.35, vocals: 0.2 } },
   { id: 'analysis', label: 'Deep Analysis', blurb: 'One long thought, held.', genre: 'dub', patch: { energy: 0.5, journey: 0.3, ambienceMode: 'brown', rain: 0.18 } },
   { id: 'language', label: 'Language Study', blurb: 'No voices to compete with the vocabulary.', genre: 'piano', patch: { vocals: 0, energy: 0.35 } },
-  { id: 'nightshift', label: 'Jet-Lagged Night Shift', blurb: 'Awake at 3 a.m. in a rain-lit megacity.', genre: 'garage', patch: { rain: 0.48, ambienceMode: 'rain', energy: 0.52, world: 'bladeRunner', timeOfDay: 'midnight', weather: 'rain' } },
+  { id: 'nightshift', label: 'Ops Center Night Shift', blurb: 'Awake at 3 a.m. in a rain-lit megacity.', genre: 'garage', patch: { rain: 0.48, ambienceMode: 'rain', energy: 0.52, world: 'bladeRunner', timeOfDay: 'midnight', weather: 'rain' } },
   { id: 'talkers', label: 'Talking Points Sprint', blurb: 'Momentum, with a drop for every bullet.', genre: 'indie', patch: { energy: 0.8, journey: 0.8 } },
   { id: 'weekend', label: 'Sunny Weekend Reading', blurb: 'Feet up. Phone face-down.', genre: 'bossa', patch: { world: 'tropicalCoast', timeOfDay: 'golden', weather: 'clear' } },
   { id: 'longhaul', label: 'Long-Haul Flight', blurb: 'Fourteen hours, window seat, orbital calm.', genre: 'ambient', patch: { world: 'cloudSea', timeOfDay: 'twilight', weather: 'clear', skyDrift: true, journey: 0.72, ambienceMode: 'cabin', rain: 0.28 } },
