@@ -412,7 +412,7 @@ export class DipLoFiUI {
                 <div class="toggle-row">
                   <div class="toggle-meta">
                     <span class="toggle-title" id="lbl-follow">Backdrop follows station</span>
-                    <span class="toggle-desc">Off keeps this backdrop when you change station</span>
+                    <span class="toggle-desc">Each station brings its own world. Off keeps this one.</span>
                   </div>
                   <button type="button" class="switch-btn" id="toggle-follow" role="switch" aria-checked="false" aria-labelledby="lbl-follow"></button>
                 </div>
@@ -740,15 +740,13 @@ export class DipLoFiUI {
     });
 
     // Backdrop
+    // A backdrop picked by hand lasts until the station changes: each station brings its own world
+    // unless "Backdrop follows station" is switched off.
     const pin = (patch: Partial<DipLoFiConfig>) => {
-      const wasFollowing = this.store.get().followStation;
       this.store.updateConfig(patch);
-      if (wasFollowing) {
-        this.store.updateUI({ followStation: false });
-        if (!this.pinHintShown) {
-          this.pinHintShown = true;
-          this.showToast('Backdrop pinned — it stays when you change station');
-        }
+      if (this.store.get().followStation && !this.pinHintShown) {
+        this.pinHintShown = true;
+        this.showToast('Backdrop changed — switch off “Backdrop follows station” to keep it', 5000);
       }
     };
     this.root.querySelectorAll<HTMLButtonElement>('[data-world]').forEach((btn) => {
@@ -775,7 +773,9 @@ export class DipLoFiUI {
       this.showToast(next ? 'Living sky on — the day will drift by' : 'Sky held at the chosen hour');
     });
     $('toggle-follow').addEventListener('click', () => {
-      this.store.updateUI({ followStation: !this.store.get().followStation });
+      const next = !this.store.get().followStation;
+      this.store.updateUI({ followStation: next });
+      this.showToast(next ? 'Each station brings its own backdrop' : 'Backdrop pinned — it stays when you change station');
     });
     $('toggle-crt').addEventListener('click', () => this.store.updateConfig({ crt: !this.store.get().config.crt }));
     $('toggle-lowpower').addEventListener('click', () => {

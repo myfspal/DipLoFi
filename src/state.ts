@@ -508,7 +508,8 @@ export interface Pouch {
 export interface Prefs {
   volume: number;
   lowPower: boolean;
-  followStation: boolean;
+  /** True only when the listener switched "Backdrop follows station" off themselves. */
+  keepBackdrop: boolean;
   lastHash: string;
   focusMinutes: number;
   breakMinutes: number;
@@ -526,7 +527,7 @@ const todayKey = (): string => {
 
 export function loadPrefs(): Prefs {
   const defaults: Prefs = {
-    volume: 0.8, lowPower: false, followStation: true, lastHash: '',
+    volume: 0.8, lowPower: false, keepBackdrop: false, lastHash: '',
     focusMinutes: 25, breakMinutes: 5, sprintDate: todayKey(), sprintCount: 0, pouches: [],
   };
   try {
@@ -539,7 +540,9 @@ export function loadPrefs(): Prefs {
     return {
       volume: num(p.volume, 0, 1, defaults.volume),
       lowPower: p.lowPower === true,
-      followStation: p.followStation !== false,
+      // Older versions stored `followStation: false` after any backdrop pick; that is ignored on purpose,
+      // so every station comes up with its own backdrop unless the switch was turned off by hand.
+      keepBackdrop: p.keepBackdrop === true,
       lastHash: typeof p.lastHash === 'string' ? p.lastHash.slice(0, 2048) : '',
       focusMinutes: num(p.focusMinutes, 1, 180, 25),
       breakMinutes: num(p.breakMinutes, 1, 60, 5),
@@ -626,7 +629,7 @@ export class Store {
       drawerTab: 'sound',
       zenMode: false,
       shortcutsOpen: false,
-      followStation: prefs.followStation,
+      followStation: !prefs.keepBackdrop,
       timer: {
         mode: 'focus',
         focusMinutes: prefs.focusMinutes,
@@ -675,7 +678,7 @@ export class Store {
       this.prefs = {
         volume: s.volume,
         lowPower: s.config.lowPower,
-        followStation: s.followStation,
+        keepBackdrop: !s.followStation,
         lastHash: encodeConfigToHash(s.config),
         focusMinutes: s.timer.focusMinutes,
         breakMinutes: s.timer.breakMinutes,
