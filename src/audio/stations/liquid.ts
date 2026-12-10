@@ -32,12 +32,13 @@ export const LIQUID_GRID: DrumGrid = [
     p: 'o-x-o-x-o-x-o-x-',
     q: ['...-.......-....', '...-.......-.-.-'],
   },
-  // Drops: ride 8ths on top, busier ghosts, a hat roll at the turn of the bar.
+  // Drops: ride on the quarters with soft offbeat bell taps, offbeat hats, busier ghosts,
+  // a hat roll at the turn of the bar and the second kick pushed to the 'a' of 3 in bar two.
   {
-    k: ['X.........X.....', 'X.........X..-..'],
+    k: ['X.........X.....', 'X..........x..-.'],
     s: ['....X..-.-..X..-', '....X.-..-..X.-.'],
-    h: ['x.x.x.x.x.x.x.xr', 'x.x.x.x.x.x.x.x.'],
-    o: 'x.o.x.o.x.o.x.o.',
+    h: ['..x...x...x...xr', '..x...x...x...x.'],
+    o: ['x...x.-.x...x...', 'x...x...x.-.x...'],
     p: 'o-x-o-x-o-x-o-x-',
     q: ['...-.......-....', '.-.-.......-.-.-'],
   },

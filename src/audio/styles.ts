@@ -384,9 +384,11 @@ export const STYLES: Record<GenreId, StyleSpec> = {
     // Two-step break with ghosted snares and a rolling shaker, warm sub, lush keys and wide air.
     grid: 'liquid',
     kit: { kick: 'punch', snare: 'liquid', hat: 'closed', open: 'ride', p: 'shaker', q: 'tick', clapTail: 0.3 },
-    swing: 0.05, humanize: 0.003, lateSnare: 0.002, form: 'song', fill: 'snare', riser: true, duck: 0.4, delayFeel: 'dotted',
-    routing: route([0.12, 0, 0], [0, 0, 0.4], [0.44, 0.12, 0.45], [0.4, 0.3, 0.2], [0.6, 0.42, 0.25]),
-    bass: { tones: ['liquid'], lo: 'R.........r.....', hi: ['R.........r.....', 'R.....r...r..a..'], legato: 0.96, glide: true },
+    // 'house' form: at 174 BPM its sections fall on 16/32-bar phrases with long rolling drops.
+    swing: 0.05, humanize: 0.003, lateSnare: 0.002, form: 'house', fill: 'snare', riser: true, duck: 0.4, delayFeel: 'dotted',
+    routing: route([0.12, 0, 0], [0, 0, 0.4], [0.5, 0.18, 0.45], [0.44, 0.34, 0.2], [0.6, 0.42, 0.25]),
+    // Drops roll: octave lift and a fifth between the kick-locked roots, so the glides have intervals to slide across.
+    bass: { tones: ['liquid'], lo: 'R.........r.....', hi: ['R.........r..f..', 'R.....o...r..a..'], legato: 0.96, glide: true },
     chords: [
       { mode: 'roll', min: 0, tones: ['rhodes', 'rhodes', 'piano'], pattern: ['X.........o.....', '......o...o.....'] },
       { mode: 'pad', min: 0.3, pad: 'liquidAir', attack: 0.9, bright: 0.55, gain: 0.6 },
