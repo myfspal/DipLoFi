@@ -169,9 +169,9 @@ export const GENRES: Record<GenreId, GenreMeta> = {
   synthwave: {
     id: 'synthwave', name: 'Synthwave', shortName: 'Synthwave', postTitle: 'Night Cable ’84',
     tagline: 'Gated snares, octave bass and neon rain corridors stretching forever.',
-    defaultBpm: 108, bpmMin: 94, bpmMax: 124,
+    defaultBpm: 104, bpmMin: 88, bpmMax: 118,
     defaultWorld: 'rainCorridor', defaultTimeOfDay: 'midnight', defaultWeather: 'rain',
-    defaultMix: { vocals: 0.5, melody: 0.76, chords: 0.7, bass: 0.74, drumsLevel: 0.78, chiptune: 0.15, rain: 0.28, ambienceMode: 'rain', vinyl: 0.15, warmth: 0.72, energy: 0.72, journey: 0.6, drumPattern: 'auto' },
+    defaultMix: { vocals: 0.5, melody: 0.76, chords: 0.7, bass: 0.74, drumsLevel: 0.78, chiptune: 0, rain: 0.28, ambienceMode: 'rain', vinyl: 0.15, warmth: 0.8, energy: 0.72, journey: 0.6, drumPattern: 'auto' },
   },
   liquid: {
     id: 'liquid', name: 'Liquid Drum & Bass', shortName: 'Liquid', postTitle: 'Country Team Prep',
