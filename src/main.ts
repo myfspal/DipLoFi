@@ -113,6 +113,7 @@ function bootstrap(): void {
       if (changed.has('config.genre') || changed.has('config.seed')) describeStation();
     }
     if (changed.has('onCall')) renderer.setOnCall(state.onCall);
+    if (changed.has('quietHours')) renderer.setRainCorridorQuiet(state.quietHours.active); // rainCorridor
     if (changed.has('volume') || changed.has('muted')) audio.setVolume(state.volume, state.muted);
     if (changed.has('isPlaying')) {
       if (state.isPlaying) anchor?.play().catch(() => undefined);

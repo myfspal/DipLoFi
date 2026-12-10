@@ -55,6 +55,8 @@ const UNIFORM_NAMES = [
   'u_layerCell',
   'u_noise',
   'u_onCall',
+  'u_rc', // rainCorridor
+  'u_rcB', // rainCorridor
 ] as const;
 
 type UniformMap = Record<string, WebGLUniformLocation | null>;
@@ -141,6 +143,11 @@ export class WorldRenderer {
   private sprintProgress: number | null = null;
   private onCallTarget = 0;
   private onCall = 0;
+  private rcSessionSec = 0; // rainCorridor: real seconds since load (session details)
+  private rcDoneSec = -1e9; // rainCorridor: session second the last focus sprint finished
+  private rcQuiet = 0; // rainCorridor
+  private rcQuietTarget = 0; // rainCorridor
+  private rcMonth = new Date().getMonth() + 1; // rainCorridor: December brings string lights
 
   // Transitions
   private activeWorld: number;
@@ -238,6 +245,7 @@ export class WorldRenderer {
    * Ignored while Living Sky (config.skyDrift) is on.
    */
   setSprintProgress(progress: number | null): void {
+    if (progress === null && this.sprintProgress !== null && this.sprintProgress > 0.97) this.rcDoneSec = this.rcSessionSec; // rainCorridor
     this.sprintProgress = progress === null ? null : Math.max(0, Math.min(1, progress));
   }
 
@@ -245,6 +253,9 @@ export class WorldRenderer {
   setOnCall(on: boolean): void {
     this.onCallTarget = on ? 1 : 0;
   }
+
+  /** Rain Corridor: quiet hours dim the signs and thin the sky traffic. */ // rainCorridor
+  setRainCorridorQuiet(on: boolean): void { this.rcQuietTarget = on ? 1 : 0; } // rainCorridor
 
   /** Diagnostics for tests and for a future "render stats" readout. */
   getDebugInfo(): RendererDebugInfo {
@@ -267,6 +278,7 @@ export class WorldRenderer {
   debugSkip(seconds: number): void {
     this.journey.skip(seconds);
     this.simTime += seconds;
+    this.rcSessionSec += seconds; // rainCorridor
     if (this.config.skyDrift) this.driftSec += seconds;
     this.wrapClock(false);
   }
@@ -610,6 +622,8 @@ export class WorldRenderer {
     const k = dt <= 0 ? 0 : 1 - Math.exp(-dt / 0.55);
     this.sky = mixSky(this.sky, this.targetSky(), k);
     this.onCall += (this.onCallTarget - this.onCall) * k;
+    this.rcSessionSec += dt; // rainCorridor
+    this.rcQuiet += (this.rcQuietTarget - this.rcQuiet) * k * 0.1; // rainCorridor
 
     this.pointerX += (this.targetPointerX - this.pointerX) * 0.04;
     this.pointerY += (this.targetPointerY - this.pointerY) * 0.04;
@@ -702,6 +716,7 @@ export class WorldRenderer {
       gl.uniform3fv(u.u_fw, j.fw);
       gl.uniform3fv(u.u_sun, j.sun);
       gl.uniform4fv(u.u_pA, j.pA);
+      this.rainCorridorUniforms(u); // rainCorridor
     } else if (world === 10) {
       const j = this.journey.pixelForest();
       gl.uniform1iv(u.u_layerCell, j.layerCell);
@@ -711,6 +726,17 @@ export class WorldRenderer {
 
     gl.drawArrays(gl.TRIANGLES, 0, 6);
   }
+
+  /** Rain Corridor session state: low power, weather, sprint, session clock, salute, quiet hours, month. */ // rainCorridor
+  private rainCorridorUniforms(u: UniformMap): void { // rainCorridor
+    const gl = this.gl!; // rainCorridor
+    const wx = { clear: 0, rain: 1, mist: 2, starlight: 3 }[this.config.weather] ?? 1; // rainCorridor
+    const since = this.rcSessionSec - this.rcDoneSec; // rainCorridor
+    // The salute swings the searchlights, so it is motion: none under reduced motion. // rainCorridor
+    const salute = this.reducedMotion ? 0 : Math.min(1, since / 4) * (1 - Math.min(1, Math.max(0, (since - 22) / 8))); // rainCorridor
+    gl.uniform4f(u.u_rc, this.config.lowPower ? 1 : 0, wx, this.sprintProgress ?? -1, this.rcSessionSec / 60); // rainCorridor
+    gl.uniform4f(u.u_rcB, Math.max(0, salute), this.rcQuiet, Math.min(1e4, since / 60), this.rcMonth); // rainCorridor
+  } // rainCorridor
 
   // ---------------------------------------------------------------------
   // World / seed transitions: dissolve from a snapshot of the last frame
