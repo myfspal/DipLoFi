@@ -31,7 +31,10 @@ float ${name}(vec2 x, float foot) {
     float w = 1.0 - smoothstep(0.18, 0.5, f * foot);
     if (w <= 0.0) break;
     vec3 n = noised(x, o);
-    float v = mix(n.x, 1.0 - abs(2.0 * n.x - 1.0), u_pA.y);
+    // Folded ("ridged") noise with a rounded crest: a hard abs() crease made the march and the
+    // normal disagree along every crest line, which showed up as a string of bright beads on dunes.
+    float c = 2.0 * n.x - 1.0;
+    float v = mix(n.x, 1.0 - sqrt(c * c + 0.02) + 0.02, u_pA.y);
     d += n.yz * u_pB.z;
     a += w * b * v / (1.0 + dot(d, d));
     b *= u_pB.w;
@@ -201,7 +204,10 @@ vec3 renderRange(vec2 uv) {
 
     float moon = u_sky.w;
     float sunPow = mix(1.7, 0.6, moon) * smoothstep(-0.06, 0.04, u_sun.y);
-    float dif = clamp(dot(n, u_sun), 0.0, 1.0) * sh;
+    // Crest tops seen edge-on are thinner than a pixel; lit at full strength they alias into a
+    // string of beads along every dune ridge, so direct light eases off at grazing view angles.
+    float nv = clamp(dot(n, -rd), 0.0, 1.0);
+    float dif = clamp(dot(n, u_sun), 0.0, 1.0) * sh * mix(0.3, 1.0, smoothstep(0.02, 0.28, nv));
     float amb = 0.5 + 0.5 * n.y;
     float bounce = clamp(dot(n, normalize(vec3(-u_sun.x, 0.3, -u_sun.z))), 0.0, 1.0);
 
@@ -233,6 +239,14 @@ vec3 renderRange(vec2 uv) {
     // snow sparkle under the moon / rim light toward the sun
     col += u_sunCol * cap * pow(max(dot(reflect(rd, n), u_sun), 0.0), 12.0) * 0.25 * sh * sunPow;
     col = rangeFog(col, rd, hit, p.y);
+    // The last stretch before the draw distance dissolves into the sky behind it, so the far
+    // skyline (marched coarsely) reads as haze rather than a row of teeth.
+    float far = smoothstep(0.34, 0.92, hit / R_TMAX);
+    if (far > 0.0) {
+      vec3 sk = skyDome(normalize(vec3(rd.x, abs(rd.y) + 0.012, rd.z)), true, u_pC.x);
+      sk = mix(sk, mix(u_horizon, u_skyMid * 1.15, 0.38), 0.45);
+      col = mix(col, sk, far);
+    }
   } else {
     col = skyDome(rd, true, u_pC.x);
     float ci = cirrus(rd);
