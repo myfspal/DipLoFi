@@ -161,8 +161,8 @@ export const GENRES: Record<GenreId, GenreMeta> = {
   },
   stutter: {
     id: 'stutter', name: 'Stutter Electronic', shortName: 'Stutter', postTitle: 'Control Officer Cascade',
-    tagline: 'Chopped vocal hooks, gated chords, tumbling toms and big-sky drops.',
-    defaultBpm: 100, bpmMin: 86, bpmMax: 114,
+    tagline: 'Half-time snares, pitched vocal chops and supersaw chords that pump into big-sky drops.',
+    defaultBpm: 150, bpmMin: 136, bpmMax: 164,
     defaultWorld: 'cascadeValley', defaultTimeOfDay: 'golden', defaultWeather: 'starlight',
     defaultMix: { vocals: 0.8, melody: 0.66, chords: 0.7, bass: 0.72, drumsLevel: 0.78, chiptune: 0.0, rain: 0.0, ambienceMode: 'rain', vinyl: 0.1, warmth: 0.7, energy: 0.75, journey: 0.75, drumPattern: 'auto' },
   },

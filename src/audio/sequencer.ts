@@ -55,6 +55,7 @@ import { lofiKeysStep } from './stations/lofi'; // lofi
 import { feltLeftHand, feltRubato, playFeltBass, playFeltTone } from './stations/piano'; // piano
 import { playIslandSax, playPanFlute } from './stations/tropical'; // tropical
 import { houseArpNote, houseLift, houseRoll, houseSweep, houseTop, playHouseArp, playHousePad, playHouseTop } from './stations/indie'; // indie
+import { futureChordStep } from './stations/stutter'; // stutter
 
 const HAT_TYPES: readonly string[] = ['closed', 'open', 'shaker', 'ride', 'tick', 'dusty', 'chip'];
 
@@ -363,7 +364,8 @@ export class Sequencer {
 
     if (step === 0 && b.isChordStart) this.events.onChord?.(b.chord.label, time);
 
-    this.drums(time, six);
+    const hushDrums = style.hook ? this.stationHook(time, six) : false; // stutter
+    if (!hushDrums) this.drums(time, six);
     this.bass(time, six);
     this.chords(time, six, human);
     this.melody(human, six);
@@ -643,6 +645,13 @@ export class Sequencer {
             playHousePad(ctx, out, this.bank, voicing.map((n) => n + oct), time, chordSec * 0.98, gain, sweep * (0.7 + cfg.warmth * 0.5), layer.attack, lift[0], lift[1]);
           }
           break;
+        case 'future': // stutter
+          futureChordStep({
+            ctx, out, bank: this.bank, chord: b.chord, step, time, six, section: b.section.type,
+            progress: (b.barInSection + step / 16) / b.section.bars, laneBar: this.absBar + this.palette.variant,
+            intensity: I, bright, gain, isChordStart: b.isChordStart, chordSec,
+          });
+          break;
       }
     });
   }
@@ -746,7 +755,8 @@ export class Sequencer {
       steps = Math.max(2, durSteps);
       stutter = Math.min(6, steps * (this.rng.chance(0.3) ? 2 : 1));
     }
-    playVocalChop(this.ctx, this.mix.vocals, this.bank, this.buffers, midi, time, steps * six * (stutter > 1 ? 1 : 0.92), vel * (v.chopGain ?? 1), {
+    const voice = v.voice ?? playVocalChop; // stutter
+    voice(this.ctx, this.mix.vocals, this.bank, this.buffers, midi, time, steps * six * (stutter > 1 ? 1 : 0.92), vel * (v.chopGain ?? 1), {
       from, to, stutter, scoop: this.rng.range(0.1, 0.8), pan: this.rng.range(-0.4, 0.4),
     });
   }
@@ -775,6 +785,15 @@ export class Sequencer {
     const b = this.barState; // piano
     return { chord: b.chord, isChordStart: b.isChordStart, chordBarsLeft: b.chordBarsLeft, barInPhrase: b.barInPhrase, phraseBars: this.chapter.phraseBars, barInSection: b.barInSection, sectionBars: b.section.bars, sectionType: b.section.type, phraseKey: this.chapterIndex * 4096 + b.section.startBar * 8 + b.phraseIndex }; // piano
   } // piano
+  /** Station-owned per-step extras (see StyleSpec.hook). */
+  private stationHook(time: number, six: number): boolean { // stutter
+    const b = this.barState;
+    return this.style.hook!({
+      ctx: this.ctx, mix: this.mix, bank: this.bank, buffers: this.buffers, step: this.step, time, six,
+      section: b.section.type, barInSection: b.barInSection, sectionBars: b.section.bars, tier: b.tier,
+      drums: b.I.drums, vocals: b.I.vocals, chord: b.chord, nextChord: b.nextChord, laneBar: this.absBar + this.palette.variant,
+    });
+  }
 
   private tone(tone: Tone, out: AudioNode, midi: number, time: number, dur: number, velocity: number, pan = 0, damp = false): void {
     playTone(this.ctx, out, this.bank, this.buffers, tone, midi, time, dur, velocity, pan, damp, this.cfg.vinyl, this.cfg.chiptune);
