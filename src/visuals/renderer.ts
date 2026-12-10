@@ -145,6 +145,7 @@ export class WorldRenderer {
   private driftSec = 0;
   private sprintProgress: number | null = null;
   private onCallTarget = 0;
+  private cloudSeaSprintDoneMs = -1e9; // cloudSea: when the last focus sprint ran to its end
   private onCall = 0;
   private rcSessionSec = 0; // rainCorridor: real seconds since load (session details)
   private rcDoneSec = -1e9; // rainCorridor: session second the last focus sprint finished
@@ -269,6 +270,13 @@ export class WorldRenderer {
   setRainCorridorQuiet(on: boolean): void { this.rcQuietTarget = on ? 1 : 0; } // rainCorridor
   /** Rain Corridor: a focus sprint really completed (not paused or stopped). */ // rainCorridor
   rainCorridorSprintDone(): void { this.rcDoneSec = this.rcSessionSec; } // rainCorridor
+  /** Above the Weather: a focus sprint just ran to its end (not paused or stopped). */ // cloudSea
+  cloudSeaSprintDone(): void { this.cloudSeaSprintDoneMs = performance.now(); } // cloudSea
+  /** Above the Weather: a 22-degree halo eases in for ~90 s after a completed sprint. */ // cloudSea
+  private cloudSeaHalo(): number { // cloudSea
+    const s = (performance.now() - this.cloudSeaSprintDoneMs) / 1000; // cloudSea
+    return s < 0 || s > 100 ? 0 : Math.min(1, s / 6) * Math.min(1, (100 - s) / 20); // cloudSea
+  } // cloudSea
 
   /** Diagnostics for tests and for a future "render stats" readout. */
   getDebugInfo(): RendererDebugInfo {
@@ -716,6 +724,7 @@ export class WorldRenderer {
       gl.uniform3fv(u.u_fw, j.fw);
       gl.uniform3fv(u.u_sun, j.sun);
       gl.uniform4fv(u.u_pA, j.pA);
+      gl.uniform4f(u.u_pB, this.config.lowPower ? 1 : 0, ['clear', 'rain', 'mist', 'starlight'].indexOf(this.config.weather), this.cloudSeaHalo(), calm); // cloudSea
     } else if (world === 7) {
       const j = this.journey.nightTrain();
       gl.uniform1iv(u.u_layerCell, j.layerCell);

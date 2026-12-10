@@ -109,6 +109,7 @@ function bootstrap(): void {
   // ---- Store → engines -----------------------------------------------------
   let rcSprints = store.get().timer.completedSprints; // rainCorridor
   let pfSprints = store.get().timer.completedSprints; // pixelForest
+  let cloudSeaSprints = store.get().timer.completedSprints; // cloudSea
   store.subscribe((state, changed) => {
     if (changed.has('config')) {
       audio.updateConfig(state.config);
@@ -131,6 +132,8 @@ function bootstrap(): void {
       if (t.completedSprints > rcSprints) renderer.rainCorridorSprintDone(); // rainCorridor
       rcSprints = t.completedSprints; // rainCorridor
       if (t.completedSprints > pfSprints) renderer.pfSprintDone(); pfSprints = t.completedSprints; // pixelForest
+      if (t.completedSprints > cloudSeaSprints) renderer.cloudSeaSprintDone(); // cloudSea
+      cloudSeaSprints = t.completedSprints; // cloudSea
       audio.setSprintEndTime(focusRunning && t.handoverNote ? t.endsAt : null);
       if (t.completedSprints > rangeSprints) renderer.rangeSprintDone(); // endlessRange
       rangeSprints = t.completedSprints; // endlessRange
