@@ -182,10 +182,6 @@ const GENERAL: readonly string[] = [
   'Country team agenda, per the DCM: 1. Focus. 2. Any other business.',
   'Acting DCM for the next 25 minutes: you.',
 
-  // Security engineering
-  'The Security Engineering Officer has certified this room acoustically delightful.',
-  'SEO? SE-NoBadVibes.',
-
   // Public Affairs
   'Public Affairs would like to post this chord. Pending clearance.',
   'Press guidance: “The beat is going well. We refer you to the beat.”',
