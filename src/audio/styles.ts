@@ -362,20 +362,23 @@ export const STYLES: Record<GenreId, StyleSpec> = {
     grid: 'dub',
     kit: { kick: 'deep', snare: 'tight', hat: 'closed', open: 'open', p: 'shaker', q: 'rim', clapTail: 0.9 },
     swing: 0.04, humanize: 0.002, lateSnare: 0, form: 'house', fill: 'none', riser: false, duck: 0.6, delayFeel: 'dotted',
-    routing: route([0.1, 0.04, 0], [0, 0, 0.7], [0.45, 0.08, 0.55], [0.5, 0.55, 0.2], [0.6, 0.6, 0.3]),
+    routing: route([0.1, 0.04, 0], [0, 0, 0.7], [0.45, 0.08, 0.55], [0.45, 0.7, 0.2], [0.75, 0.7, 0.3]),
     bass: { tones: ['sub'], lo: '..r...r...r...r.', hi: ['R.r...r.R.r...r.', 'R.r...r.R.r..r..'], legato: 0.8 },
     chords: [
       // The stab and its own feedback echo chamber, hiss bed included (src/audio/stations/dub.ts).
       { mode: 'dubEcho', min: 0 },
-      { mode: 'pad', min: 0.7, pad: 'dark', attack: 3, gain: 0.25 },
+      // A dark bed under the peaks only, kept low so the dry stab still leads.
+      { mode: 'pad', min: 0.95, pad: 'dark', attack: 3, gain: 0.16 },
     ],
+    // A rare, short filtered blip that mostly lives in the delay, not a tune.
     lead: {
-      tones: ['sine', 'glass'],
-      profile: { lo: 72, hi: 84, slots: [3, 6, 11, 14], count: [1, 2], durs: [2], space: 0.8, chordOnly: true },
+      tones: ['pluck'], gain: 1.3,
+      profile: { lo: 62, hi: 74, slots: [3, 11, 14, 6], count: [1, 1], durs: [2], space: 0.9, chordOnly: true },
     },
+    // A single drenched vocal fragment now and then, thrown into the reverb and delay.
     vocal: {
-      profile: { lo: 58, hi: 72, slots: [4, 12, 7], count: [1, 1], durs: [3], chordOnly: true },
-      stutter: 0.2, oohs: 2, vowels: [['oh', 'oo'], ['ah', 'oh']],
+      profile: { lo: 56, hi: 68, slots: [14, 6], count: [1, 1], durs: [2], space: 0.9, chordOnly: true },
+      stutter: 0, oohs: 2, vowels: [['oh', 'oo'], ['ah', 'oh']], chopGain: 0.8,
     },
   },
 

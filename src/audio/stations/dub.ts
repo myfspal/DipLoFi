@@ -24,11 +24,24 @@ interface Chamber {
   fb: GainNode;
   dl: DelayNode;
   dr: DelayNode;
+  ret: GainNode;
+  hiss: GainNode;
+  src: AudioBufferSourceNode;
+  nodes: AudioNode[];
   delay: number;
+  /** Audio time of the last stab, and until when the current watchdog runs. */
+  last: number;
+  dogUntil: number;
+  dead: boolean;
 }
 
 const FEEDBACK = 0.62;
+/** Chamber return into the chord layer: low enough that the dry stab leads and the repeats fall away. */
+const RETURN = 0.45;
+/** A chamber that has had no stab for this long is torn down (station change, chords muted). */
+const IDLE_SEC = 90;
 const chambers = new WeakMap<AudioNode, Chamber>();
+const newest = new WeakMap<Ctx, Chamber>();
 
 function kRate(f: BiquadFilterNode): BiquadFilterNode {
   try {
@@ -50,8 +63,42 @@ function tapeCurve(): Float32Array<ArrayBuffer> {
   return c;
 }
 
-/** One chamber per music epoch (keyed on the epoch's chord input), so a station change lets its echoes die with it. */
-function chamberFor(ctx: Ctx, out: AudioNode, wet: AudioNode, delay: number): Chamber {
+/** Fade the loop out at `time` and detach the whole chamber once its tail has gone. */
+function retire(ctx: Ctx, c: Chamber, time: number): void {
+  if (c.dead) return;
+  c.dead = true;
+  c.fb.gain.cancelScheduledValues(time);
+  c.fb.gain.setTargetAtTime(0, time, 0.5);
+  c.hiss.gain.cancelScheduledValues(time);
+  c.hiss.gain.setTargetAtTime(0, time, 0.5);
+  const t = ctx.createConstantSource();
+  t.offset.value = 0;
+  t.connect(c.send);
+  t.onended = () => { t.disconnect(); c.nodes.forEach((n) => n.disconnect()); };
+  t.start(time);
+  t.stop(time + 8);
+  c.src.stop(time + 8);
+}
+
+/** A cheap timer on the audio clock: when it ends, retire the chamber if it has gone idle. */
+function watchdog(ctx: Ctx, c: Chamber, time: number): void {
+  c.dogUntil = time + IDLE_SEC;
+  const t = ctx.createConstantSource();
+  t.offset.value = 0;
+  t.connect(c.send);
+  t.onended = () => {
+    t.disconnect();
+    if (c.dead) return;
+    const now = ctx.currentTime;
+    if (now - c.last > IDLE_SEC * 0.9) retire(ctx, c, now);
+    else if (c.dogUntil <= now + 0.5) watchdog(ctx, c, now); // the latest timer ran out: keep watching
+  };
+  t.start(time);
+  t.stop(c.dogUntil);
+}
+
+/** One chamber per music epoch (keyed on the epoch's chord input); the previous epoch's chamber is retired. */
+function chamberFor(ctx: Ctx, out: AudioNode, wet: AudioNode, buffers: NoiseBuffers, delay: number, time: number): Chamber {
   let c = chambers.get(out);
   if (!c) {
     const send = ctx.createGain();
@@ -76,9 +123,9 @@ function chamberFor(ctx: Ctx, out: AudioNode, wet: AudioNode, delay: number): Ch
     const pr = ctx.createStereoPanner();
     pr.pan.value = 0.75;
     const ret = ctx.createGain();
-    ret.gain.value = 0.8;
+    ret.gain.value = RETURN;
     const toVerb = ctx.createGain();
-    toVerb.gain.value = 0.45;
+    toVerb.gain.value = 0.5;
     send.connect(hp);
     hp.connect(lp);
     lp.connect(tape);
@@ -93,12 +140,39 @@ function chamberFor(ctx: Ctx, out: AudioNode, wet: AudioNode, delay: number): Ch
     ret.connect(out);
     ret.connect(toVerb);
     toVerb.connect(wet);
-    c = { send, lp, hp, fb, dl, dr, delay };
+    // Tape hiss: one looping band-limited pink source per chamber. Its level is set once a bar and
+    // simply holds when the chord layer goes quiet, so the texture never drops out.
+    const src = ctx.createBufferSource();
+    src.buffer = buffers.pink;
+    src.loop = true;
+    const hhp = kRate(ctx.createBiquadFilter());
+    hhp.type = 'highpass';
+    hhp.frequency.value = 2600;
+    const hlp = kRate(ctx.createBiquadFilter());
+    hlp.type = 'lowpass';
+    hlp.frequency.value = 9000;
+    const hiss = ctx.createGain();
+    hiss.gain.value = 0;
+    src.connect(hhp);
+    hhp.connect(hlp);
+    hlp.connect(hiss);
+    hiss.connect(out);
+    src.start(time, Math.random() * 2);
+    c = {
+      send, lp, hp, fb, dl, dr, ret, hiss, src, delay, last: time, dogUntil: 0, dead: false,
+      nodes: [send, hp, lp, tape, dl, dr, fb, pl, pr, ret, toVerb, src, hhp, hlp, hiss],
+    };
     chambers.set(out, c);
+    const prev = newest.get(ctx);
+    if (prev && prev !== c) retire(ctx, prev, time + 6);
+    newest.set(ctx, c);
+    watchdog(ctx, c, time);
   }
+  c.last = time;
+  if (time > c.dogUntil - 10) watchdog(ctx, c, time);
   if (Math.abs(c.delay - delay) > 1e-4) {
-    c.dl.delayTime.setTargetAtTime(delay, ctx.currentTime, 0.1);
-    c.dr.delayTime.setTargetAtTime(delay, ctx.currentTime, 0.1);
+    c.dl.delayTime.setTargetAtTime(delay, time, 0.1);
+    c.dr.delayTime.setTargetAtTime(delay, time, 0.1);
     c.delay = delay;
   }
   return c;
@@ -148,7 +222,10 @@ export interface DubStepInfo {
   step: number;
   absBar: number;
   seed: number;
+  /** Layer gain (style gain, before the arrangement). */
   gain: number;
+  /** Chord intensity from the arrangement, 0..1. */
+  I: number;
   energy: number;
   six: number;
 }
@@ -161,23 +238,33 @@ export function dubEchoStep(
   const a = Math.floor(hash(block * 3 + s.seed) * RHYTHMS.length);
   const b = hash(block * 5 + s.seed + 1) < 0.5 ? a : Math.floor(hash(block * 7 + s.seed) * RHYTHMS.length);
   const bar = RHYTHMS[s.absBar % 2 === 0 ? a : b];
-  if (s.step === 0) playHiss(ctx, out, buffers, time, s.six * 16, s.gain);
   const ch = bar[s.step];
+  if (s.step !== 0 && ch === '.') return;
+  const c = chamberFor(ctx, out, wet, buffers, s.six * 3, time);
+  // Quiet sections thin out: the stab drops further than the hiss, which barely follows the arrangement.
+  const I = Math.max(0, Math.min(1, s.I));
+  if (s.step === 0) c.hiss.gain.setTargetAtTime(0.036 * s.gain * (0.75 + 0.25 * I), time, 0.5);
   if (ch === '.') return;
   const hand = dubHand(s.absBar, s.step);
-  const cutoff = 300 * Math.pow(8, Math.min(1, hand * (0.75 + s.energy * 0.35)));
-  // A dub "throw": the last stab of every eighth bar goes into the echo much harder and the loop holds on.
+  // The cutoff opens with the hand, and further in the fuller sections (to ~3.5 kHz at a peak).
+  const open = Math.min(1, hand * (0.42 + 0.5 * I + 0.15 * s.energy) + 0.08 * I);
+  const cutoff = 260 * Math.pow(13.5, open);
+  // Dub "throws": a seeded, irregular handful of last-stabs (about one bar in six) go into the echo
+  // much harder, and the loop holds on for a varying while at a varying height.
   const lastHit = bar.slice(s.step + 1).replace(/\./g, '') === '';
-  const thrw = s.absBar % 8 === 7 && lastHit;
-  const c = chamberFor(ctx, out, wet, s.six * 3);
-  c.lp.frequency.setTargetAtTime(cutoff * 1.25, time, 0.3);
+  const hT = hash(s.absBar * 11 + s.seed * 3 + 0.5);
+  const thrw = lastHit && hT < 0.17 && s.absBar % 4 !== 0;
+  c.lp.frequency.setTargetAtTime(cutoff * 1.2, time, 0.3);
   c.hp.frequency.setTargetAtTime(200 + (1 - hand) * 260, time, 0.5);
+  let send = 1;
   if (thrw) {
-    c.fb.gain.setTargetAtTime(0.8, time, 0.05);
-    c.fb.gain.setTargetAtTime(FEEDBACK, time + s.six * 12, 0.4);
+    const hV = hash(s.absBar * 17 + s.seed + 2);
+    c.fb.gain.setTargetAtTime(0.72 + 0.14 * hV, time, 0.05);
+    c.fb.gain.setTargetAtTime(FEEDBACK, time + s.six * (6 + Math.floor(hV * 11)), 0.4);
+    send = 1.6 + 0.6 * hV;
   }
-  const vel = VEL[ch] * s.gain;
-  playDubStab(ctx, out, wet, c.send, buffers, dubVoicing(s.rootPc, s.pcs), time, vel, cutoff, s.six * (1.6 + hand * 1.4), thrw ? 1.9 : 1);
+  const vel = VEL[ch] * s.gain * (0.15 + 0.85 * I * I * I);
+  playDubStab(ctx, out, wet, c.send, buffers, dubVoicing(s.rootPc, s.pcs), time, vel, cutoff, s.six * (1.4 + hand * 1.2), send);
 }
 
 function playDubStab(
@@ -194,64 +281,59 @@ function playDubStab(
   hp.type = 'highpass';
   hp.frequency.value = 140;
   const amp = ctx.createGain();
-  const peak = 0.34 * vel;
+  const peak = 0.4 * vel;
   amp.gain.setValueAtTime(0.0001, time);
   amp.gain.linearRampToValueAtTime(peak, time + 0.004);
-  amp.gain.setTargetAtTime(peak * 0.35, time + 0.01, length * 0.25);
-  amp.gain.setTargetAtTime(0.0001, time + length, 0.04);
-  const end = time + length + 0.25;
-  const dry = ctx.createGain();
-  dry.gain.value = 1;
+  amp.gain.setTargetAtTime(peak * 0.3, time + 0.01, length * 0.22);
+  amp.gain.setTargetAtTime(0.0001, time + length, 0.035);
+  const end = time + length + 0.22;
   const toEcho = ctx.createGain();
-  toEcho.gain.value = 0.85 * sendAmt;
+  toEcho.gain.value = 0.58 * sendAmt;
   const toVerb = ctx.createGain();
-  toVerb.gain.value = 0.35;
+  toVerb.gain.value = 0.3;
   lp.connect(hp);
   hp.connect(amp);
-  amp.connect(dry);
+  amp.connect(out);
   amp.connect(toEcho);
   amp.connect(toVerb);
-  dry.connect(out);
   toEcho.connect(send);
   toVerb.connect(wet);
-  nodes.push(lp, hp, amp, dry, toEcho, toVerb);
-  // Two slightly detuned saws per note, split left/right: the chord is wide before the echoes even start.
+  nodes.push(lp, hp, amp, toEcho, toVerb);
+  // One saw per note, alternately detuned and split left/right: wide before the echoes start, at half the voices.
   const sides = [ctx.createStereoPanner(), ctx.createStereoPanner()];
-  sides[0].pan.value = -0.45;
-  sides[1].pan.value = 0.45;
+  sides[0].pan.value = -0.5;
+  sides[1].pan.value = 0.5;
   sides.forEach((p) => { p.connect(lp); nodes.push(p); });
   let live = 0;
   const done = (): void => {
     if (--live > 0) return;
     for (const n of nodes) n.disconnect();
   };
-  const norm = 1 / Math.sqrt(notes.length * 2);
+  const norm = 1.25 / Math.sqrt(notes.length);
   notes.forEach((midi, i) => {
-    for (let k = 0; k < 2; k++) {
-      const o = ctx.createOscillator();
-      o.type = 'sawtooth';
-      o.frequency.value = midiToFreq(midi);
-      o.detune.value = (k === 0 ? -7 : 7) + (Math.random() - 0.5) * 4;
-      const g = ctx.createGain();
-      g.gain.value = norm * (i === 0 ? 0.8 : 1);
-      o.connect(g);
-      g.connect(sides[k]);
-      nodes.push(g);
-      o.onended = done;
-      live++;
-      o.start(time);
-      o.stop(end);
-    }
+    const o = ctx.createOscillator();
+    o.type = 'sawtooth';
+    o.frequency.value = midiToFreq(midi);
+    o.detune.value = (i % 2 === 0 ? -6 : 6) + (Math.random() - 0.5) * 4;
+    const g = ctx.createGain();
+    g.gain.value = norm * (i === 0 ? 0.8 : 1);
+    o.connect(g);
+    g.connect(sides[i % 2]);
+    nodes.push(g);
+    o.onended = done;
+    live++;
+    o.start(time);
+    o.stop(end);
   });
   // The "chuff": a breath of band-passed noise on the attack, like an old poly synth's noise source.
   const n = ctx.createBufferSource();
   n.buffer = buffers.white;
   const bp = kRate(ctx.createBiquadFilter());
   bp.type = 'bandpass';
-  bp.frequency.value = Math.min(4000, cutoff * 2.5);
+  bp.frequency.value = Math.min(4500, cutoff * 2.5);
   bp.Q.value = 0.8;
   const ng = ctx.createGain();
-  ng.gain.setValueAtTime(0.09 * vel, time);
+  ng.gain.setValueAtTime(0.1 * vel, time);
   ng.gain.exponentialRampToValueAtTime(0.0001, time + 0.05);
   n.connect(bp);
   bp.connect(ng);
@@ -261,30 +343,4 @@ function playDubStab(
   live++;
   n.start(time, Math.random() * 1.5);
   n.stop(time + 0.06);
-}
-
-/** Tape hiss bed, one bar at a time with overlapping fades. It rides the chord layer, so it breathes with the kick. */
-function playHiss(ctx: Ctx, out: AudioNode, buffers: NoiseBuffers, time: number, barSec: number, gain: number): void {
-  const src = ctx.createBufferSource();
-  src.buffer = buffers.pink;
-  const hp = kRate(ctx.createBiquadFilter());
-  hp.type = 'highpass';
-  hp.frequency.value = 2600;
-  const lp = kRate(ctx.createBiquadFilter());
-  lp.type = 'lowpass';
-  lp.frequency.value = 9000;
-  const g = ctx.createGain();
-  const lvl = 0.05 * gain;
-  const fade = 0.12;
-  g.gain.setValueAtTime(0.0001, time);
-  g.gain.linearRampToValueAtTime(lvl, time + fade);
-  g.gain.setValueAtTime(lvl, time + barSec);
-  g.gain.linearRampToValueAtTime(0.0001, time + barSec + fade);
-  src.connect(hp);
-  hp.connect(lp);
-  lp.connect(g);
-  g.connect(out);
-  src.onended = () => { src.disconnect(); hp.disconnect(); lp.disconnect(); g.disconnect(); };
-  src.start(time, Math.random() * 2.4);
-  src.stop(time + barSec + fade + 0.02);
 }

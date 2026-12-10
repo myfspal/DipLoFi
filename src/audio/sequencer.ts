@@ -585,7 +585,7 @@ export class Sequencer {
           break;
         }
         case 'dubEcho': // dub
-          dubEchoStep(ctx, out, mix.wet.chords, this.buffers, time, { rootPc: b.chord.rootPc, pcs: b.chord.pcs, step, absBar: this.absBar, seed: this.chapter.key * 13 + this.palette.variant, gain: (layer.gain ?? 1) * (0.3 + I * 0.7), energy: this.energyNow, six }); // dub
+          dubEchoStep(ctx, out, mix.wet.chords, this.buffers, time, { rootPc: b.chord.rootPc, pcs: b.chord.pcs, step, absBar: this.absBar, seed: this.chapter.key * 13 + this.palette.variant, gain: layer.gain ?? 1, I, energy: this.energyNow, six }); // dub
           break; // dub
       }
     });
