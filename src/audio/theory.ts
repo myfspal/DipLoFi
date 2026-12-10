@@ -155,10 +155,15 @@ const HARMONY: Record<GenreId, HarmonySpec> = {
       [[0, 'min'], [8, 'maj'], [3, 'maj'], [10, 'maj']],
       [[0, 'min7'], [10, 'add9'], [8, 'maj7'], [7, 'min']],
       [[8, 'maj7'], [10, 'maj'], [0, 'min9'], [0, 'min']],
+      // i–iv(sus)–bVI–bVII: the open sus2 on iv lifts without a third clashing with the minor-scale melody.
+      [[0, 'madd9'], [5, 'sus2'], [8, 'maj7'], [10, 'sus4']],
+      [[0, 'min'], [3, 'add9'], [10, 'maj'], [8, 'maj7']],
     ],
     B: [
       [[5, 'min7'], [8, 'maj'], [10, 'sus4'], [10, 'maj']],
       [[3, 'maj7'], [10, 'maj'], [5, 'min7'], [0, 'min']],
+      // bVI–bVII–i rise, then the minor v to pull back home.
+      [[8, 'maj7'], [10, 'add9'], [0, 'min9'], [7, 'min7']],
     ],
   },
   ambient: {

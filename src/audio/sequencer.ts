@@ -51,6 +51,7 @@ import {
 import { SeededRng } from './prng';
 import { ChordLayer, DRUM_GRIDS, GridId, Lane, LaneKey, STYLES, StyleSpec, Tone } from './styles';
 import { ChordStep, foldInto, Progression } from './theory';
+import { playNeonLead, playNeonPad, playNeonToms, setNeonSixteenth } from './stations/synthwave'; // synthwave
 
 const HAT_TYPES: readonly string[] = ['closed', 'open', 'shaker', 'ride', 'tick', 'dusty', 'chip'];
 
@@ -71,6 +72,7 @@ export const TONE_TRIM: Record<Tone, number> = {
   rhodes: 1.07, piano: 0.74, nylon: 1.68, koto: 1.43, harp: 1.45,
   marimba: 1.95, vibes: 1.3, kalimba: 1.88, bell: 1.55, steelpan: 2.07, glass: 1.74,
   pluck: 2.11, soft: 0.91, saw: 1.5, sine: 0.76, whistle: 0.68, flute: 0.6, shaku: 0.6, spaceBrass: 0.95, rpgPulse: 1.05,
+  neonSaw: 1.5, neonBrass: 1.5, // synthwave
 };
 
 /** Handover Note: how long before a sprint's end the layers thin out, and how long they take to return. */
@@ -398,6 +400,7 @@ export class Sequencer {
       this.bus.triggerSidechain(time, style.duck * k, six * 3);
     }
     const s = lane('s');
+    if (kit.snare === 'neonGate') setNeonSixteenth(six); // synthwave
     if (s > 0 && !cleared) playSnare(ctx, out, wet, buffers, time + style.lateSnare + jitter, s * dyn, kit.snare);
     const c = lane('c');
     if (c > 0 && !cleared) {
@@ -435,6 +438,7 @@ export class Sequencer {
         if (toms[step]) playPerc(ctx, out, time, (0.6 + (step - 10) * 0.07) * dyn, toms[step], (step - 12.5) * 0.18);
       }
     }
+    if (style.fill === 'neonToms') playNeonToms(ctx, out, wet, buffers, time, step, b.tier, this.absBar + this.palette.variant, b.fillBar, dyn); // synthwave
   }
 
   private bass(time: number, six: number): void {
@@ -573,6 +577,9 @@ export class Sequencer {
           playRpgArp(ctx, out, n, time, (layer.dur ?? 1.5) * six, vel, 0.35 + bright * 0.5, pan);
           break;
         }
+        case 'neonPad': // synthwave
+          if (step === 0 && b.isChordStart) playNeonPad(ctx, out, this.bank, voicing.map((n) => n + oct), time, chordSec * 0.98, gain, (layer.bright ?? 0.5) * (0.6 + bright * 0.6), layer.attack);
+          break;
         case 'broken': {
           if (ch === '.') break;
           const str = typeof layer.pattern === 'string' ? layer.pattern : layer.pattern![this.palette.variant];
@@ -637,7 +644,9 @@ export class Sequencer {
     const synth = tone === 'soft' || tone === 'saw' || tone === 'sine' || tone === 'whistle' || tone === 'pluck' || tone === 'spaceBrass' || tone === 'rpgPulse';
     // A high Chiptune blend swaps acoustic leads for a synth one, except on 8-Bit Quest, whose own
     // flute, harp and bell leads are part of the station and would otherwise never be heard.
+    const neon = tone === 'neonSaw' || tone === 'neonBrass'; // synthwave
     if (chip > 0.5 && !synth && this.cfg.genre !== 'chiptune') tone = 'soft';
+    if (neon) tone = this.palette.lead; // synthwave
     const trimDb = this.style.lead.trim?.[tone] ?? 0;
     withVoiceGain(Math.pow(10, trimDb / 20), () => {
       this.tone(tone, out, midi, time, dur, vel, Math.sin(this.absBar * 0.7 + this.step) * 0.3);
@@ -755,6 +764,10 @@ export function playTone(
         break;
       case 'rpgPulse':
         playRpgLead(ctx, out, midi, time, dur, vel, chiptune, pan);
+        break;
+      case 'neonSaw': // synthwave
+      case 'neonBrass': // synthwave
+        playNeonLead(ctx, out, midi, time, dur, vel, tone === 'neonBrass' ? 1 : 0, pan);
         break;
       default:
         playLead(ctx, out, midi, time, dur, vel, tone, chiptune, pan);

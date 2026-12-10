@@ -2,6 +2,7 @@ import type { GenreId } from '../state';
 import type { FormId, MelodyProfile } from './arrangement';
 import type { BusRouting } from './effects';
 import type { BassStyle, HatType, KickKit, PadType, PercType, SnareKit, Vowel } from './instruments';
+import { NEON_GRID } from './stations/synthwave'; // synthwave
 
 /**
  * Station definitions. Each station is data: its own drum grid and kit, bass
@@ -14,7 +15,8 @@ import type { BassStyle, HatType, KickKit, PadType, PercType, SnareKit, Vowel } 
 export type Tone =
   | 'rhodes' | 'piano' | 'nylon' | 'koto' | 'harp'
   | 'marimba' | 'vibes' | 'kalimba' | 'bell' | 'steelpan' | 'glass'
-  | 'pluck' | 'soft' | 'saw' | 'sine' | 'whistle' | 'flute' | 'shaku' | 'spaceBrass' | 'rpgPulse';
+  | 'pluck' | 'soft' | 'saw' | 'sine' | 'whistle' | 'flute' | 'shaku' | 'spaceBrass' | 'rpgPulse'
+  | 'neonSaw' | 'neonBrass'; // synthwave
 
 /** A 16-step lane, or two alternating bars. X=accent x=normal o=soft -=ghost r=roll .=rest */
 export type Lane = string | [string, string];
@@ -25,7 +27,8 @@ export type DrumGrid = [Tier, Tier, Tier, Tier];
 
 export type GridId =
   | 'boombap' | 'fourOnFloor' | 'tropical' | 'stutterBreak' | 'halftime' | 'synth'
-  | 'twoStep' | 'breakbeat' | 'bossa' | 'dub' | 'zen' | 'pulse' | 'rpg' | 'none';
+  | 'twoStep' | 'breakbeat' | 'bossa' | 'dub' | 'zen' | 'pulse' | 'rpg' | 'none'
+  | 'neon'; // synthwave
 
 export const DRUM_GRIDS: Record<GridId, DrumGrid> = {
   boombap: [
@@ -107,6 +110,7 @@ export const DRUM_GRIDS: Record<GridId, DrumGrid> = {
     { k: ['X.....x.x...x...', 'X..x....x..x....'], s: ['....X.......X..-', '....X..-....X...'], h: 'x-o.x-o.x-o.x-o.', p: '..o.......o...o.', q: ['................', '............x.x.'] },
   ],
   none: [{}, {}, {}, {}],
+  neon: NEON_GRID, // synthwave
 };
 
 export interface DrumKitSpec {
@@ -120,7 +124,8 @@ export interface DrumKitSpec {
 }
 
 export interface ChordLayer {
-  mode: 'roll' | 'pad' | 'gated' | 'stabs' | 'arp' | 'comp' | 'broken' | 'dubstab' | 'pulseArp' | 'rpgArp';
+  mode: 'roll' | 'pad' | 'gated' | 'stabs' | 'arp' | 'comp' | 'broken' | 'dubstab' | 'pulseArp' | 'rpgArp'
+    | 'neonPad'; // synthwave
   /** Chord-intensity window in which this layer plays. */
   min: number;
   max?: number;
@@ -142,7 +147,8 @@ export interface StyleSpec {
   humanize: number;
   lateSnare: number;
   form: FormId;
-  fill: 'snare' | 'toms' | 'none';
+  fill: 'snare' | 'toms' | 'none'
+    | 'neonToms'; // synthwave
   riser: boolean;
   duck: number;
   delayFeel: 'dotted' | 'quarter' | 'triplet';
@@ -269,18 +275,21 @@ export const STYLES: Record<GenreId, StyleSpec> = {
   },
 
   synthwave: {
-    grid: 'synth',
-    kit: { kick: 'punch', snare: 'gated', hat: 'closed', open: 'open', p: 'shaker', q: 'tomMid', clapTail: 0.6 },
-    swing: 0, humanize: 0.002, lateSnare: 0, form: 'song', fill: 'toms', riser: true, duck: 0.55, delayFeel: 'dotted',
-    routing: route([0.08, 0, 0], [0, 0, 0.6], [0.34, 0.1, 0.65], [0.34, 0.42, 0.2], [0.5, 0.3, 0.3]),
-    bass: { tones: ['octave'], lo: 'R.r.r.r.r.r.r.r.', hi: 'R.rorrorR.rorror', legato: 0.6 },
+    // 80s night drive: rock backbeat in the grooves, four-on-the-floor at the peaks, a snare whose
+    // reverb is gated, 8th-note root/octave bass pumping under the kick, chorus pads, 8th/16th arps
+    // into dotted-eighth echoes, and a wide saw or polysynth-brass lead. Voices: stations/synthwave.ts.
+    grid: 'neon',
+    kit: { kick: 'punch', snare: 'neonGate', hat: 'closed', open: 'open', p: 'shaker', q: 'tomMid', clapTail: 0.15 },
+    swing: 0, humanize: 0.002, lateSnare: 0, form: 'song', fill: 'neonToms', riser: true, duck: 0.6, delayFeel: 'dotted',
+    routing: route([0.06, 0, 0], [0, 0, 0.62], [0.36, 0.2, 0.68], [0.36, 0.4, 0.2], [0.5, 0.3, 0.3]),
+    bass: { tones: ['octave'], lo: ['R.r.r.r.R.r.r.o.', 'R.r.r.r.R.r.o.r.'], hi: ['R.o.r.o.R.o.r.o.', 'R.o.r.o.R.orr.o.'], legato: 0.62 },
     chords: [
-      { mode: 'pad', min: 0, pad: 'strings', attack: 0.25, bright: 0.6 },
-      { mode: 'arp', min: 0.4, max: 0.85, tones: ['pluck'], pattern: 'x.x.x.x.x.x.x.x.', order: 'up', octave: 12, dur: 1.6, gain: 0.55 },
-      { mode: 'arp', min: 0.85, tones: ['pluck'], pattern: 'XxxxXxxxXxxxXxxx', order: 'updown', octave: 12, dur: 1, gain: 0.5 },
+      { mode: 'neonPad', min: 0, attack: 0.35, bright: 0.55 },
+      { mode: 'arp', min: 0.4, max: 0.85, tones: ['pluck'], pattern: 'x.o.x.o.x.o.x.o.', order: 'up', octave: 12, dur: 1.6, gain: 0.55 },
+      { mode: 'arp', min: 0.85, tones: ['pluck'], pattern: 'XxoxXxoxXxoxXxox', order: 'updown', octave: 12, dur: 1, gain: 0.5 },
     ],
     lead: {
-      tones: ['saw'], peakOctave: true,
+      tones: ['neonSaw', 'neonBrass'], peakOctave: true,
       profile: { lo: 67, hi: 84, slots: [0, 4, 6, 8, 10, 12, 14], count: [2, 4], durs: [4, 6, 8], leap: 0.25 },
     },
     vocal: {

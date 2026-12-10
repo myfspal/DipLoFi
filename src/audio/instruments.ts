@@ -1,5 +1,6 @@
 import type { AudioEffectsBus } from './effects';
 import { midiToFreq } from './theory';
+import { playNeonSnare } from './stations/synthwave'; // synthwave
 
 /**
  * Every DipLoFi instrument: 100% synthesized, zero samples downloaded.
@@ -1675,11 +1676,13 @@ export function playKick(ctx: Ctx, out: AudioNode, time: number, level: number, 
   }
 }
 
-export type SnareKit = 'dusty' | 'crisp' | 'gated' | 'big' | 'brush' | 'tight' | 'chip';
+export type SnareKit = 'dusty' | 'crisp' | 'gated' | 'big' | 'brush' | 'tight' | 'chip'
+  | 'neonGate'; // synthwave
 
 export function playSnare(
   ctx: Ctx, out: AudioNode, wet: AudioNode, buffers: NoiseBuffers, time: number, level: number, kit: SnareKit = 'crisp'
 ): void {
+  if (kit === 'neonGate') return playNeonSnare(ctx, out, wet, buffers, time, level); // synthwave
   const v = new Voice(ctx);
   if (level <= 0.01) return;
   const p = {
@@ -1690,6 +1693,7 @@ export function playSnare(
     brush: { hp: 1800, lp: 7000, decay: 0.2, body: 200, bodyAmt: 0.08, wet: 0.1 },
     tight: { hp: 1900, lp: 12000, decay: 0.1, body: 230, bodyAmt: 0.4, wet: 0.1 },
     chip: { hp: 1400, lp: 6400, decay: 0.11, body: 260, bodyAmt: 0.48, wet: 0.12 },
+    neonGate: { hp: 1000, lp: 9000, decay: 0.3, body: 190, bodyAmt: 0.55, wet: 0.9 }, // synthwave (fallback; the station plays playNeonSnare)
   }[kit];
 
   const src = noiseSource(v, ctx, buffers.white, time, p.decay + 0.08);
