@@ -140,6 +140,7 @@ export class WorldRenderer {
   private driftSec = 0;
   private sprintProgress: number | null = null;
   private onCallTarget = 0;
+  private cloudSeaSprintDoneMs = -1e9; // cloudSea: when the last focus sprint ran to its end
   private onCall = 0;
 
   // Transitions
@@ -238,6 +239,7 @@ export class WorldRenderer {
    * Ignored while Living Sky (config.skyDrift) is on.
    */
   setSprintProgress(progress: number | null): void {
+    if (progress === null && this.sprintProgress !== null && this.sprintProgress > 0.97) this.cloudSeaSprintDoneMs = performance.now(); // cloudSea
     this.sprintProgress = progress === null ? null : Math.max(0, Math.min(1, progress));
   }
 
@@ -245,6 +247,12 @@ export class WorldRenderer {
   setOnCall(on: boolean): void {
     this.onCallTarget = on ? 1 : 0;
   }
+
+  /** Above the Weather: a 22-degree halo eases in for ~90 s after a focus sprint runs to its end. */ // cloudSea
+  private cloudSeaHalo(): number { // cloudSea
+    const s = (performance.now() - this.cloudSeaSprintDoneMs) / 1000; // cloudSea
+    return s < 0 || s > 100 ? 0 : Math.min(1, s / 6) * Math.min(1, (100 - s) / 20); // cloudSea
+  } // cloudSea
 
   /** Diagnostics for tests and for a future "render stats" readout. */
   getDebugInfo(): RendererDebugInfo {
@@ -682,6 +690,7 @@ export class WorldRenderer {
       gl.uniform3fv(u.u_fw, j.fw);
       gl.uniform3fv(u.u_sun, j.sun);
       gl.uniform4fv(u.u_pA, j.pA);
+      gl.uniform4f(u.u_pB, this.config.lowPower ? 1 : 0, ['clear', 'rain', 'mist', 'starlight'].indexOf(this.config.weather), this.cloudSeaHalo(), calm); // cloudSea
     } else if (world === 7) {
       const j = this.journey.nightTrain();
       gl.uniform1iv(u.u_layerCell, j.layerCell);
