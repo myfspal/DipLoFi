@@ -2,6 +2,7 @@ import type { GenreId } from '../state';
 import type { FormId, MelodyProfile } from './arrangement';
 import type { BusRouting } from './effects';
 import type { BassStyle, HatType, KickKit, PadType, PercType, SnareKit, Vowel } from './instruments';
+import { CHIP_GRID, CHIP_VOICES } from './stations/chiptune'; // chiptune
 
 /**
  * Station definitions. Each station is data: its own drum grid and kit, bass
@@ -14,7 +15,8 @@ import type { BassStyle, HatType, KickKit, PadType, PercType, SnareKit, Vowel } 
 export type Tone =
   | 'rhodes' | 'piano' | 'nylon' | 'koto' | 'harp'
   | 'marimba' | 'vibes' | 'kalimba' | 'bell' | 'steelpan' | 'glass'
-  | 'pluck' | 'soft' | 'saw' | 'sine' | 'whistle' | 'flute' | 'shaku' | 'spaceBrass' | 'rpgPulse';
+  | 'pluck' | 'soft' | 'saw' | 'sine' | 'whistle' | 'flute' | 'shaku' | 'spaceBrass' | 'rpgPulse'
+  | 'chipPulse12' | 'chipPulse25' | 'chipPulse50'; // chiptune
 
 /** A 16-step lane, or two alternating bars. X=accent x=normal o=soft -=ghost r=roll .=rest */
 export type Lane = string | [string, string];
@@ -25,7 +27,8 @@ export type DrumGrid = [Tier, Tier, Tier, Tier];
 
 export type GridId =
   | 'boombap' | 'fourOnFloor' | 'tropical' | 'stutterBreak' | 'halftime' | 'synth'
-  | 'twoStep' | 'breakbeat' | 'bossa' | 'dub' | 'zen' | 'pulse' | 'rpg' | 'none';
+  | 'twoStep' | 'breakbeat' | 'bossa' | 'dub' | 'zen' | 'pulse' | 'rpg' | 'none'
+  | 'chipQuest'; // chiptune
 
 export const DRUM_GRIDS: Record<GridId, DrumGrid> = {
   boombap: [
@@ -107,6 +110,7 @@ export const DRUM_GRIDS: Record<GridId, DrumGrid> = {
     { k: ['X.....x.x...x...', 'X..x....x..x....'], s: ['....X.......X..-', '....X..-....X...'], h: 'x-o.x-o.x-o.x-o.', p: '..o.......o...o.', q: ['................', '............x.x.'] },
   ],
   none: [{}, {}, {}, {}],
+  chipQuest: CHIP_GRID, // chiptune
 };
 
 export interface DrumKitSpec {
@@ -120,7 +124,8 @@ export interface DrumKitSpec {
 }
 
 export interface ChordLayer {
-  mode: 'roll' | 'pad' | 'gated' | 'stabs' | 'arp' | 'comp' | 'broken' | 'dubstab' | 'pulseArp' | 'rpgArp';
+  mode: 'roll' | 'pad' | 'gated' | 'stabs' | 'arp' | 'comp' | 'broken' | 'dubstab' | 'pulseArp' | 'rpgArp'
+    | 'chip'; // chiptune
   /** Chord-intensity window in which this layer plays. */
   min: number;
   max?: number;
@@ -133,6 +138,8 @@ export interface ChordLayer {
   octave?: number;
   dur?: number;
   order?: 'up' | 'updown';
+  /** mode 'chip': a broken-chord arpeggio, or the whole chord cycled every frame on one channel. */ // chiptune
+  chip?: 'arp' | 'frame'; // chiptune
 }
 
 export interface StyleSpec {
@@ -173,7 +180,27 @@ export interface StyleSpec {
   };
   extra?: 'shimmer' | 'chimes';
   drone?: boolean;
+  /** Station-built voices that stand in for the shared ones (src/audio/stations/). Opt-in. */ // chiptune
+  voices?: StationVoices; // chiptune
 }
+
+/** Hooks a station can supply to replace shared voices; anything left out falls back to the shared one. */ // chiptune
+export interface StationVoices { // chiptune
+  /** kind: a drum lane key, 'fill' (tom fill, with its step) or 'crash'. */
+  drum?: (ctx: BaseAudioContext, out: AudioNode, kind: string, time: number, level: number, pan?: number, step?: number) => void;
+  bass?: (ctx: BaseAudioContext, out: AudioNode, midi: number, time: number, dur: number, vel: number, chip: number) => void;
+  /** Chord layers with mode 'chip'. `pos` is the running arpeggio position. */
+  chord?: (
+    ctx: BaseAudioContext, out: AudioNode, layer: ChordLayer, voicing: number[], time: number, six: number,
+    vel: number, pos: number, bright: number, chip: number
+  ) => void;
+  /** Replaces vocal chops (the choir is switched off with vocal.oohs = 2). */
+  vocal?: (ctx: BaseAudioContext, out: AudioNode, midi: number, time: number, dur: number, vel: number, pan: number, chip: number) => void;
+  /** Replaces the 'extra' layer; called every 16th with the melody intensity and a seeded coin. */
+  sparkle?: (
+    ctx: BaseAudioContext, out: AudioNode, voicing: number[], time: number, I: number, chance: (p: number) => boolean, chip: number
+  ) => void;
+} // chiptune
 
 const route = (
   drums: [number, number, number], bass: [number, number, number], chords: [number, number, number],
@@ -442,35 +469,41 @@ export const STYLES: Record<GenreId, StyleSpec> = {
   },
 
   chiptune: {
-    // Classic 8-bit/16-bit RPG enchanted forest soundtrack
-    grid: 'rpg',
+    // Console-chip RPG overworld: two pulse channels, a stepped triangle and LFSR noise (src/audio/stations/chiptune.ts).
+    grid: 'chipQuest',
     kit: { kick: 'chip', snare: 'chip', hat: 'chip', open: 'open', p: 'wood', q: 'tomMid', clapTail: 0.2 },
-    swing: 0.04, humanize: 0.002, lateSnare: 0, form: 'song', fill: 'toms', riser: false, duck: 0.14, delayFeel: 'dotted',
-    routing: route([0.14, 0.04, 0], [0.04, 0, 0.08], [0.36, 0.28, 0.12], [0.34, 0.26, 0.06], [0.55, 0.25, 0.1]),
+    // A sound driver ticks on the video frame: dead straight, no swing, no humanising.
+    swing: 0, humanize: 0, lateSnare: 0, form: 'song', fill: 'toms', riser: false, duck: 0.08, delayFeel: 'dotted',
+    routing: route([0.06, 0.02, 0], [0, 0, 0.04], [0.2, 0.2, 0.08], [0.18, 0.3, 0.04], [0.26, 0.26, 0.06]),
     bass: {
       tones: ['chip'],
-      lo: ['R...f...R...f...', 'R...f...R...a...'],
-      hi: ['R.o.f.r.R.o.f.a.', 'R.r.f.o.R.t.f.a.'],
-      legato: 0.86,
+      lo: ['R...f...R...f...', 'R...f...R.o.a...'],
+      hi: ['R.R.f.R.o.f.R.a.', 'R.R.f.o.R.f.t.a.'],
+      legato: 0.72,
     },
     chords: [
-      // Signature shimmering 8-bit RPG broken-chord forest arp
-      { mode: 'rpgArp', min: 0, pattern: ['x.x.x.x.x.x.x.x.', 'x.x.x.xox.x.x.xo'], order: 'updown', dur: 1.5, gain: 0.84 },
-      // Warm 16-bit-era square/triangle strings pad blooming in groove & peaks
-      { mode: 'pad', min: 0.42, pad: 'chipPad', attack: 0.85, bright: 0.48, gain: 0.56 },
-      // Sparkling upper-octave harp/bell counterpoint on high energy / peaks
-      { mode: 'rpgArp', min: 0.78, pattern: 'o...x...o...x...', octave: 12, order: 'up', dur: 2.2, gain: 0.52 },
+      // Pulse 2 breaking the chord into an even 8th-note arpeggio, the accompaniment of every overworld.
+      // Intro, breakdown and outro hear it thinned to a lilting quarter-and-eighth figure.
+      { mode: 'chip', chip: 'arp', min: 0, max: 0.58, pattern: 'x...x.o.x...x.o.', order: 'updown', dur: 2.2, gain: 0.6 },
+      { mode: 'chip', chip: 'arp', min: 0.58, pattern: ['x.o.x.o.x.o.x.o.', 'x.o.x.o.x.o.xox.'], order: 'updown', dur: 1.6, gain: 0.9 },
+      // The one-channel chord: tones cycled every frame, struck on a gentle push rhythm once the groove is in.
+      { mode: 'chip', chip: 'frame', min: 0.66, pattern: ['x.....x.....x...', 'x.....x...x.....'], dur: 3, gain: 0.55 },
+      // Peak only: the arpeggio doubled an octave up on the off-beats, like an echo channel.
+      { mode: 'chip', chip: 'arp', min: 0.8, pattern: '..o...o...o...o.', octave: 12, order: 'up', dur: 1.2, gain: 0.45 },
     ],
     lead: {
-      tones: ['rpgPulse', 'flute', 'harp', 'bell'],
-      trim: { rpgPulse: 1.5, harp: -0.8, flute: -2.6, bell: -2.2 },
-      profile: { lo: 67, hi: 84, slots: [0, 2, 4, 6, 8, 10, 12, 14], count: [3, 6], durs: [2, 4, 6], space: 0.25, leap: 0.22 },
-      peakOctave: true,
+      tones: ['chipPulse25', 'chipPulse50', 'chipPulse12'],
+      trim: { chipPulse50: -4.7, chipPulse12: 2 },
+      profile: {
+        lo: 67, hi: 84, slots: [0, 2, 3, 4, 6, 8, 10, 11, 12, 14], weights: [4, 2, 1, 3, 2, 4, 2, 1, 3, 2],
+        count: [3, 6], durs: [2, 2, 3, 4, 6], space: 0.3, leap: 0.25,
+      },
     },
     vocal: {
-      profile: { lo: 62, hi: 76, slots: [0, 8], count: [1, 2], durs: [6, 8], chordOnly: true },
-      stutter: 0, oohs: 0.65, vowels: [['oo', 'ah'], ['ah', 'oo']], chopGain: 0.4, choirGain: 0.55,
+      // No singer on a sound chip: the vocal layer is a soft 50 % pulse harmony line under the lead.
+      profile: { lo: 60, hi: 74, slots: [0, 8, 4, 12], weights: [4, 3, 1, 1], count: [1, 2], durs: [6, 8], chordOnly: true },
+      stutter: 0, oohs: 2, vowels: [['oo', 'ah']], chopGain: 1,
     },
-    extra: 'shimmer',
+    voices: CHIP_VOICES,
   },
 };

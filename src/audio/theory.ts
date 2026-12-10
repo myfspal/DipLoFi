@@ -245,21 +245,20 @@ const HARMONY: Record<GenreId, HarmonySpec> = {
     ],
   },
   chiptune: {
-    // Classic 8-bit/16-bit RPG enchanted forest & overworld progressions
-    scale: 'dorian', melodyScale: 'minor', keys: [0, 2, 4, 5, 7, 9], barsPerChord: 1,
+    // Modal overworld harmony: Dorian minor with its bright major IV, the bVII and the relative-major bIII.
+    // Triads and plain sevenths, since an arpeggio on one channel spells out every note it is given.
+    scale: 'dorian', melodyScale: 'dorian', keys: [0, 2, 4, 5, 7, 9], barsPerChord: 1,
     A: [
-      // Heroic enchanted woods: i - bVII - bVI - bVII
-      [[0, 'madd9'], [10, 'add9'], [8, 'maj7'], [10, 'sus4']],
-      // Forest Dorian warmth: i9 - IV9 - bVI - Vsus4
-      [[0, 'min9'], [5, 'dom9'], [8, 'maj7'], [7, 'sus4']],
-      // Nostalgic RPG village glade: i7 - III - bVII - IV
-      [[0, 'min7'], [3, 'maj9'], [10, 'add9'], [5, 'maj7']],
+      [[0, 'min'], [10, 'maj'], [5, 'maj'], [0, 'min']],
+      [[0, 'min7'], [5, 'dom7'], [0, 'min7'], [5, 'maj']],
+      [[0, 'madd9'], [3, 'maj7'], [10, 'maj'], [5, 'add9']],
+      [[0, 'min'], [7, 'min7'], [10, 'maj'], [5, 'sus2']],
     ],
     B: [
-      // Sunlit forest clearing B-section
-      [[8, 'maj9'], [10, 'add9'], [3, 'maj9'], [7, 'sus4']],
-      [[5, 'maj9'], [7, 'add9'], [0, 'min9'], [10, 'sus2']],
-      [[3, 'maj7'], [8, 'maj9'], [5, 'min7'], [7, 'sus4']],
+      [[3, 'maj7'], [5, 'maj'], [10, 'add9'], [0, 'min']],
+      [[5, 'maj'], [7, 'min7'], [3, 'maj'], [10, 'sus4']],
+      [[10, 'maj'], [5, 'maj'], [3, 'add9'], [7, 'sus4']],
+      [[2, 'min7'], [5, 'maj'], [10, 'maj'], [0, 'sus2']],
     ],
   },
 };

@@ -1944,3 +1944,4 @@ export function playDrone(ctx: Ctx, out: AudioNode, midi: number, time: number, 
     o.stop(stop);
   }
 }
+export { Voice as StationVoice }; // chiptune

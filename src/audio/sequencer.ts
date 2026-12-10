@@ -51,6 +51,7 @@ import {
 import { SeededRng } from './prng';
 import { ChordLayer, DRUM_GRIDS, GridId, Lane, LaneKey, STYLES, StyleSpec, Tone } from './styles';
 import { ChordStep, foldInto, Progression } from './theory';
+import { playChipLead } from './stations/chiptune'; // chiptune
 
 const HAT_TYPES: readonly string[] = ['closed', 'open', 'shaker', 'ride', 'tick', 'dusty', 'chip'];
 
@@ -71,6 +72,7 @@ export const TONE_TRIM: Record<Tone, number> = {
   rhodes: 1.07, piano: 0.74, nylon: 1.68, koto: 1.43, harp: 1.45,
   marimba: 1.95, vibes: 1.3, kalimba: 1.88, bell: 1.55, steelpan: 2.07, glass: 1.74,
   pluck: 2.11, soft: 0.91, saw: 1.5, sine: 0.76, whistle: 0.68, flute: 0.6, shaku: 0.6, spaceBrass: 0.95, rpgPulse: 1.05,
+  chipPulse12: 1, chipPulse25: 1, chipPulse50: 1, // chiptune
 };
 
 /** Handover Note: how long before a sprint's end the layers thin out, and how long they take to return. */
@@ -322,7 +324,8 @@ export class Sequencer {
       } else if (section.type === 'breakdown' && style.riser && fx > 0.25) {
         playDownlifter(this.ctx, this.mix.fx, this.buffers, time, Math.min(3.5, barSec * 2), fx * 0.5);
       } else if ((section.type === 'peak' || section.type === 'peak2') && tier >= 2 && fx > 0.25) {
-        playCrash(this.ctx, this.mix.drums, this.buffers, time, 0.5 * fx);
+        if (style.voices?.drum) style.voices.drum(this.ctx, this.mix.drums, 'crash', time, 0.5 * fx); // chiptune
+        else playCrash(this.ctx, this.mix.drums, this.buffers, time, 0.5 * fx);
       }
     }
 
@@ -385,6 +388,7 @@ export class Sequencer {
     const dyn = (0.82 + b.I.drums * 0.18) * (0.92 + Math.random() * 0.16);
     const jitter = Math.random() * style.humanize * 0.4;
     const cleared = b.fillBar && step >= 12;
+    const vd = style.voices?.drum; // chiptune
 
     const lane = (key: LaneKey): number => {
       const ch = laneAt(grid[key], this.absBar + this.palette.variant, step);
@@ -394,18 +398,22 @@ export class Sequencer {
 
     const k = lane('k');
     if (k > 0 && !cleared) {
-      playKick(ctx, out, time, k * dyn, kit.kick);
+      if (vd) vd(ctx, out, 'k', time, k * dyn); // chiptune
+      else playKick(ctx, out, time, k * dyn, kit.kick);
       this.bus.triggerSidechain(time, style.duck * k, six * 3);
     }
     const s = lane('s');
-    if (s > 0 && !cleared) playSnare(ctx, out, wet, buffers, time + style.lateSnare + jitter, s * dyn, kit.snare);
+    if (s > 0 && !cleared && vd) vd(ctx, out, 's', time + style.lateSnare + jitter, s * dyn); // chiptune
+    else if (s > 0 && !cleared) playSnare(ctx, out, wet, buffers, time + style.lateSnare + jitter, s * dyn, kit.snare);
     const c = lane('c');
-    if (c > 0 && !cleared) {
+    if (c > 0 && !cleared && vd) vd(ctx, out, 'c', time + jitter, c * dyn * 0.9); // chiptune
+    else if (c > 0 && !cleared) {
       playClap(ctx, out, wet, buffers, time + jitter, c * dyn * 0.9, kit.clapTail);
       if (kit.snare === 'big' && c >= 1) playSnare(ctx, out, wet, buffers, time, 0.7 * dyn, 'big');
     }
     const h = lane('h');
-    if (h > 0) {
+    if (h > 0 && vd) vd(ctx, out, 'h', time + jitter, h * dyn, step % 4 === 2 ? 0.18 : -0.12); // chiptune
+    else if (h > 0) {
       const pan = step % 4 === 2 ? 0.18 : -0.12;
       if (isRoll('h')) {
         playHat(ctx, out, buffers, time, h * dyn, kit.hat, pan);
@@ -415,12 +423,14 @@ export class Sequencer {
       }
     }
     const o = lane('o');
-    if (o > 0) playHat(ctx, out, buffers, time, o * dyn, kit.open, 0.22);
+    if (o > 0 && vd) vd(ctx, out, 'o', time, o * dyn); // chiptune
+    else if (o > 0) playHat(ctx, out, buffers, time, o * dyn, kit.open, 0.22);
     for (const key of ['p', 'q'] as const) {
       const v = lane(key);
       if (v <= 0) continue;
       const inst = kit[key];
       const pan = key === 'p' ? -0.25 : 0.3;
+      if (vd) { vd(ctx, out, key, time + jitter, v * dyn, pan); continue; } // chiptune
       if (HAT_TYPES.includes(inst)) playHat(ctx, out, buffers, time + jitter, v * dyn, inst as HatType, pan);
       else playPerc(ctx, inst === 'taiko' ? wet : out, time + jitter, v * dyn * (inst === 'taiko' ? 0.5 : 1), inst as PercType, pan);
       if (inst === 'taiko') playPerc(ctx, out, time + jitter, v * dyn, 'taiko', 0);
@@ -432,7 +442,8 @@ export class Sequencer {
         if (hits[step]) playSnare(ctx, out, wet, buffers, time, hits[step] * dyn, kit.snare);
       } else if (style.fill === 'toms') {
         const toms: Record<number, PercType> = { 10: 'tomHigh', 11: 'tomHigh', 12: 'tomMid', 13: 'tomMid', 14: 'tomLow', 15: 'tomLow' };
-        if (toms[step]) playPerc(ctx, out, time, (0.6 + (step - 10) * 0.07) * dyn, toms[step], (step - 12.5) * 0.18);
+        if (toms[step] && vd) vd(ctx, out, 'fill', time, (0.6 + (step - 10) * 0.07) * dyn, (step - 12.5) * 0.18, step); // chiptune
+        else if (toms[step]) playPerc(ctx, out, time, (0.6 + (step - 10) * 0.07) * dyn, toms[step], (step - 12.5) * 0.18);
       }
     }
   }
@@ -462,7 +473,8 @@ export class Sequencer {
     const tone: BassStyle = cfg.chiptune > 0.6 ? 'chip' : this.palette.bass;
     const vel = (ch === 'R' ? 1 : 0.8) * (0.72 + b.I.bass * 0.28);
     const glide = style.bass.glide && this.lastBass !== null && this.lastBass !== midi && this.rng.chance(0.5) ? this.lastBass : undefined;
-    playBass(ctx, mix.bass, midi, time, dur, vel, tone, glide);
+    if (style.voices?.bass) style.voices.bass(ctx, mix.bass, midi, time, dur, vel, cfg.chiptune); // chiptune
+    else playBass(ctx, mix.bass, midi, time, dur, vel, tone, glide);
     this.lastBass = midi;
   }
 
@@ -573,6 +585,11 @@ export class Sequencer {
           playRpgArp(ctx, out, n, time, (layer.dur ?? 1.5) * six, vel, 0.35 + bright * 0.5, pan);
           break;
         }
+        case 'chip': { // chiptune
+          if (ch === '.' || !style.voices?.chord) break;
+          style.voices.chord(ctx, out, layer, voicing, time, six, (VELOCITY[ch] ?? 0.7) * gain, this.arpPos++, bright, cfg.chiptune);
+          break;
+        }
         case 'broken': {
           if (ch === '.') break;
           const str = typeof layer.pattern === 'string' ? layer.pattern : layer.pattern![this.palette.variant];
@@ -678,6 +695,10 @@ export class Sequencer {
 
   private chop(midi: number, time: number, durSteps: number, six: number, vel: number): void {
     const v = this.style.vocal;
+    if (this.style.voices?.vocal) { // chiptune
+      this.style.voices.vocal(this.ctx, this.mix.vocals, midi, time, durSteps * six * 0.92, vel * (v.chopGain ?? 1), this.rng.range(-0.4, 0.4), this.cfg.chiptune);
+      return;
+    }
     const [from, to] = this.rng.pick(v.vowels);
     let steps = durSteps;
     let stutter = 1;
@@ -693,6 +714,10 @@ export class Sequencer {
   private extras(time: number, six: number): void {
     const { style, mix } = this;
     const b = this.barState;
+    if (style.voices?.sparkle && b.I.melody > 0.02) { // chiptune
+      style.voices.sparkle(this.ctx, mix.wet.melody, b.chord.voicing, time, b.I.melody, (p) => this.rng.chance(p), this.cfg.chiptune);
+      return;
+    }
     if (!style.extra || b.I.melody <= 0.02) return;
     if (style.extra === 'shimmer') {
       if (this.rng.chance(0.035 + b.I.melody * 0.05)) {
@@ -756,6 +781,11 @@ export function playTone(
       case 'rpgPulse':
         playRpgLead(ctx, out, midi, time, dur, vel, chiptune, pan);
         break;
+      case 'chipPulse12': // chiptune
+      case 'chipPulse25': // chiptune
+      case 'chipPulse50': // chiptune
+        playChipLead(ctx, out, midi, time, dur, vel, tone === 'chipPulse12' ? 0.125 : tone === 'chipPulse25' ? 0.25 : 0.5, chiptune, pan); // chiptune
+        break; // chiptune
       default:
         playLead(ctx, out, midi, time, dur, vel, tone, chiptune, pan);
     }

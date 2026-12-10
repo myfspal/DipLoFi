@@ -210,10 +210,10 @@ export const GENRES: Record<GenreId, GenreMeta> = {
   },
   chiptune: {
     id: 'chiptune', name: '8-Bit Quest', shortName: '8-Bit', postTitle: 'Side-Quest Desk',
-    tagline: 'Classic 8-bit RPG pulse leads, triangle bass and enchanted forest arps.',
+    tagline: 'Pulse-wave leads, triangle bass, noise-channel drums and frame-fast arpeggios.',
     defaultBpm: 102, bpmMin: 84, bpmMax: 124,
     defaultWorld: 'pixelForest', defaultTimeOfDay: 'golden', defaultWeather: 'starlight',
-    defaultMix: { vocals: 0.4, melody: 0.74, chords: 0.74, bass: 0.72, drumsLevel: 0.62, chiptune: 0.85, rain: 0.0, ambienceMode: 'hearth', vinyl: 0.06, warmth: 0.64, energy: 0.6, journey: 0.68, drumPattern: 'auto' },
+    defaultMix: { vocals: 0.45, melody: 0.74, chords: 0.72, bass: 0.72, drumsLevel: 0.68, chiptune: 0.85, rain: 0.0, ambienceMode: 'hearth', vinyl: 0.04, warmth: 0.68, energy: 0.6, journey: 0.68, drumPattern: 'auto' },
   },
 };
 
