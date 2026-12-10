@@ -57,6 +57,7 @@ import { playIslandSax, playPanFlute } from './stations/tropical'; // tropical
 import { houseArpNote, houseLift, houseRoll, houseSweep, houseTop, playHouseArp, playHousePad, playHouseTop } from './stations/indie'; // indie
 import { futureChordStep } from './stations/stutter'; // stutter
 import { playNeonLead, playNeonPad, playNeonToms, setNeonSixteenth } from './stations/synthwave'; // synthwave
+import { dubEchoStep } from './stations/dub'; // dub
 
 const HAT_TYPES: readonly string[] = ['closed', 'open', 'shaker', 'ride', 'tick', 'dusty', 'chip'];
 
@@ -673,6 +674,9 @@ export class Sequencer {
             intensity: I, bright, gain, isChordStart: b.isChordStart, chordSec,
           });
           break;
+        case 'dubEcho': // dub
+          dubEchoStep(ctx, out, mix.wet.chords, this.buffers, time, { rootPc: b.chord.rootPc, pcs: b.chord.pcs, step, absBar: this.absBar, seed: this.chapter.key * 13 + this.palette.variant, gain: layer.gain ?? 1, I, energy: this.energyNow, six }); // dub
+          break; // dub
       }
     });
   }

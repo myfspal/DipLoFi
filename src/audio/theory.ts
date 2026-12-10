@@ -224,7 +224,7 @@ const HARMONY: Record<GenreId, HarmonySpec> = {
     ],
   },
   dub: {
-    scale: 'dorian', melodyScale: 'minPent', keys: [0, 2, 3, 5, 7, 9], barsPerChord: 4,
+    scale: 'dorian', melodyScale: 'minPent', keys: [0, 2, 3, 5, 7, 9], barsPerChord: 8,
     A: [
       [[0, 'min9'], [0, 'min11']],
       [[0, 'min7'], [5, 'min9']],

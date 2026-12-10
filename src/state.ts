@@ -190,9 +190,9 @@ export const GENRES: Record<GenreId, GenreMeta> = {
   dub: {
     id: 'dub', name: 'Dub Techno', shortName: 'Dub', postTitle: 'The Back Channel',
     tagline: 'One chord, endless echoes. Hypnotic pulse for deep analysis.',
-    defaultBpm: 118, bpmMin: 108, bpmMax: 126,
+    defaultBpm: 120, bpmMin: 115, bpmMax: 125,
     defaultWorld: 'deepField', defaultTimeOfDay: 'midnight', defaultWeather: 'starlight',
-    defaultMix: { vocals: 0.3, melody: 0.4, chords: 0.74, bass: 0.72, drumsLevel: 0.7, chiptune: 0, rain: 0.0, ambienceMode: 'rain', vinyl: 0.25, warmth: 0.5, energy: 0.55, journey: 0.45, drumPattern: 'auto' },
+    defaultMix: { vocals: 0.2, melody: 0.3, chords: 0.74, bass: 0.72, drumsLevel: 0.7, chiptune: 0, rain: 0.0, ambienceMode: 'rain', vinyl: 0.25, warmth: 0.5, energy: 0.55, journey: 0.45, drumPattern: 'auto' },
   },
   ambient: {
     id: 'ambient', name: 'Space Ambient', shortName: 'Ambient', postTitle: 'Orbital Attaché',
