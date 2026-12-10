@@ -77,6 +77,7 @@ function bootstrap(): void {
   const worldCanvas = document.getElementById('world-canvas') as HTMLCanvasElement;
   const overlayCanvas = document.getElementById('overlay-canvas') as HTMLCanvasElement;
   const renderer = new WorldRenderer(worldCanvas, overlayCanvas, store.get().config, () => audio.getMetrics());
+  let rangeSprints = store.get().timer.completedSprints; // endlessRange
 
   const appRoot = document.getElementById('app') as HTMLElement;
   ui = new DipLoFiUI(appRoot, store, audio, { resumed: !fromHash && !!fromLast });
@@ -131,6 +132,8 @@ function bootstrap(): void {
       rcSprints = t.completedSprints; // rainCorridor
       if (t.completedSprints > pfSprints) renderer.pfSprintDone(); pfSprints = t.completedSprints; // pixelForest
       audio.setSprintEndTime(focusRunning && t.handoverNote ? t.endsAt : null);
+      if (t.completedSprints > rangeSprints) renderer.rangeSprintDone(); // endlessRange
+      rangeSprints = t.completedSprints; // endlessRange
     }
   });
 

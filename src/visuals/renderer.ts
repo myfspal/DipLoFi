@@ -58,6 +58,8 @@ const UNIFORM_NAMES = [
   'u_rc', // rainCorridor
   'u_rcB', // rainCorridor
   'u_pfState', // pixelForest
+  'u_rangeX', // endlessRange
+  'u_rangeY', // endlessRange
 ] as const;
 
 type UniformMap = Record<string, WebGLUniformLocation | null>;
@@ -150,6 +152,10 @@ export class WorldRenderer {
   private rcQuietTarget = 0; // rainCorridor
   private rcMonth = new Date().getMonth() + 1; // rainCorridor: December brings string lights
   private pfSprintDoneAt = -1e12; // pixelForest: when the last focus sprint ran to completion (ms)
+  private rangeWx = [0, 0]; // endlessRange
+  private rangeDoneAt = -1; // endlessRange
+  private rangeT0 = performance.now(); // endlessRange
+  private rangeHold = [-1, -1]; // endlessRange
 
   // Transitions
   private activeWorld: number;
@@ -248,8 +254,11 @@ export class WorldRenderer {
    * Ignored while Living Sky (config.skyDrift) is on.
    */
   setSprintProgress(progress: number | null): void {
+    if (progress === null && this.sprintProgress !== null) this.rangeHold = [this.sprintProgress, performance.now()]; // endlessRange
     this.sprintProgress = progress === null ? null : Math.max(0, Math.min(1, progress));
   }
+
+  rangeSprintDone(): void { this.rangeDoneAt = performance.now(); this.rangeHold = [-1, -1]; } // endlessRange
 
   /** Staffer on Duty: the beach scene shows the work laptop and phone (fades in and out). */
   setOnCall(on: boolean): void {
@@ -692,6 +701,13 @@ export class WorldRenderer {
       gl.uniform3fv(u.u_c0, j.c0);
       gl.uniform3fv(u.u_c1, j.c1);
       gl.uniform3fv(u.u_c2, j.c2);
+      const wx = this.rangeWx; // endlessRange
+      wx[0] += ((this.config.weather === 'rain' ? 1 : 0) - wx[0]) * 0.04; // endlessRange
+      wx[1] += ((this.config.weather === 'mist' ? 1 : 0) - wx[1]) * 0.04; // endlessRange
+      const doneSec = this.rangeDoneAt < 0 ? -1 : (performance.now() - this.rangeDoneAt) / 1000; // endlessRange
+      const holdK = this.sprintProgress === null && this.rangeHold[1] >= 0 ? 1 - (performance.now() - this.rangeHold[1]) / 2500 : 1; // endlessRange
+      gl.uniform4f(u.u_rangeX, wx[0], wx[1], this.sprintProgress ?? (holdK > 0 ? this.rangeHold[0] : -1), calm); // endlessRange
+      gl.uniform4f(u.u_rangeY, this.config.lowPower ? 1 : 0, (performance.now() - this.rangeT0) / 60000, doneSec > 90 ? -1 : doneSec, Math.max(holdK, 0)); // endlessRange
     } else if (world === 6) {
       const j = this.journey.cloudSea(this.pointerX, this.pointerY, s.sunAlt);
       gl.uniform4iv(u.u_cell, j.cell);
