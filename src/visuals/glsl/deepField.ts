@@ -16,7 +16,7 @@
  *   u_cell.yz           = lattice offset from the cable code
  *   u_pA = (hue bias, nebula density, dust, galaxy presence)
  *   u_pB.x = travel since the page loaded (zoom octaves), drives the courier
- *   u_dfA = (sprint progress or -1, sprint-complete glow 0..1, low power, unused)
+ *   u_dfA = (sprint progress or -1, finished-star presence 1..0, low power, completion bloom 0..1)
  */
 
 export const DEEP_FIELD = `
@@ -28,7 +28,7 @@ vec3 dfPair(int i, bool second) {
   if (i == 0) return second ? vec3(0.16, 0.56, 0.66) : vec3(0.82, 0.28, 0.40); // H-alpha rose / OIII teal
   if (i == 1) return second ? vec3(0.86, 0.52, 0.30) : vec3(0.26, 0.40, 0.86); // reflection blue / dust amber
   if (i == 2) return second ? vec3(0.28, 0.52, 0.88) : vec3(0.70, 0.28, 0.70); // magenta / cornflower
-  if (i == 3) return second ? vec3(0.94, 0.56, 0.34) : vec3(0.76, 0.22, 0.32); // crimson / peach
+  if (i == 3) return second ? vec3(0.92, 0.5, 0.44) : vec3(0.76, 0.22, 0.32);  // crimson / peach-rose
   return second ? vec3(0.88, 0.42, 0.56) : vec3(0.44, 0.32, 0.86);              // violet / rose
 }
 
@@ -43,7 +43,8 @@ vec4 dfLandmark(vec2 u, float kind, float h, float aa) {
     vec2 e = u * vec2(1.0, 1.18 + 0.2 * h);
     float re = length(e);
     float lobes = 0.8 + 0.2 * cos(atan(e.y, e.x) * 2.0 + h * 6.0);
-    float shell = exp(-pow((re - 0.5) / (0.13 + aa), 2.0)) * lobes;
+    float sx = (re - 0.5) / (0.13 + aa);
+    float shell = exp(-sx * sx) * lobes;
     float inner = exp(-re * re * 7.0);
     float dwarf = exp(-r * r / (aa * aa * 1.6 + 0.0004));
     return vec4(vec3(0.86, 0.34, 0.42) * shell * 0.5 + vec3(0.25, 0.66, 0.72) * inner * 0.32 + vec3(0.85, 0.92, 1.0) * dwarf * 0.9, 0.0);
@@ -111,7 +112,8 @@ vec4 dfPouch(vec2 u, float aa) {
   float lightSide = 0.65 + 0.6 * smoothstep(-0.5, 0.5, u.y + u.x * 0.4);
   vec3 c = vec3(0.25, 0.21, 0.16) * lightSide * mB + vec3(0.16, 0.13, 0.1) * mH * (1.0 - mB);
   c = mix(c, vec3(0.15, 0.12, 0.1) * lightSide, mF);
-  c = mix(c, vec3(0.78, 0.6, 0.28), seal);
+  float glint = exp(-dot(u - vec2(-0.03, 0.1), u - vec2(-0.03, 0.1)) * 120.0);   // a catch-light on the brass
+  c = mix(c, vec3(0.78, 0.6, 0.28) + vec3(0.5, 0.42, 0.26) * glint, seal);
   return vec4(c, max(mB, mH));
 }
 
@@ -237,8 +239,9 @@ vec3 renderDeepField(vec2 uv) {
     float lh = hashI2(ivec2(k, u_cell.y + 7919));
     if (lh < 0.12 && l < 3.6) {
       float la = hashI2(ivec2(k, u_cell.y + 101)) * TAU;
-      // keep them inside a phone's narrow frame as well
-      vec2 c = vec2(cos(la) * min(asp, 1.0), sin(la)) * (0.42 + 0.3 * hashI2(ivec2(k, 211)));
+      // placed in screen space (then into this layer's frame) so the best octave stays
+      // inside a phone's narrow frame and clear of the top pills and bottom dock
+      vec2 c = R * (mat2(ca, sa, -sa, ca) * vec2(cos(la) * min(asp, 1.0) * 0.85, sin(la) * 0.6) * (0.42 + 0.3 * hashI2(ivec2(k, 211))));
       float sz = 0.1 + 0.05 * hashI2(ivec2(k, 307));
       vec2 du = (qs - c) / sz;
       if (dot(du, du) < 2.25) {
@@ -256,7 +259,9 @@ vec3 renderDeepField(vec2 uv) {
   float h = hue * inv;
   float f3 = fil * inv;
   // more open sky than before: the nebula sits in dark space instead of filling the frame
-  float neb = smoothstep(0.48, 0.8, d + (u_pA.y - 0.85) * 0.13);
+  // (the per-seed term is narrow, and a faint floor keeps some gas in the sparsest skies)
+  float neb = smoothstep(0.48, 0.8, d + (u_pA.y - 0.85) * 0.08);
+  neb = max(neb, 0.09 * smoothstep(0.42, 0.62, d));
   float filament = pow(clamp(f3 * 1.3, 0.0, 1.0), 3.0);
   float lane = low ? 0.0 : smoothstep(0.52, 0.7, dust / max(dsum, 1e-3)) * u_pA.z * 0.85;
 
@@ -297,18 +302,21 @@ vec3 renderDeepField(vec2 uv) {
     float prog = max(u_dfA.x, 0.0);
     float done = u_dfA.y;
     vec2 sp = ps - vec2(0.12, 0.07);
-    float on = max(smoothstep(0.0, 0.03, prog), done);
+    // after a finished sprint the star stays fully kindled and only fades as a whole
+    if (done > 0.0) prog = 1.0;
+    float bloom = u_dfA.w;
+    float on = done > 0.0 ? done : smoothstep(0.0, 0.03, prog);
     float glob = exp(-dot(sp * vec2(1.0, 1.4), sp * vec2(1.0, 1.4)) / 0.0045);
-    col *= 1.0 - 0.6 * glob * on * (1.0 - done * 0.5);
-    float heat = max(prog * prog, done);
+    col *= 1.0 - 0.6 * glob * on * (1.0 - bloom * 0.5);
+    float heat = prog * prog;
     vec3 ember = mix(vec3(0.9, 0.3, 0.16), vec3(1.0, 0.88, 0.72), heat);
     col += ember * glob * (1.0 - glob) * on * (0.03 + 0.06 * prog);   // its rim catches the new light
     float px = 1.0 / u_resolution.y;
     float core = exp(-dot(sp, sp) / (px * px * (2.0 + 4.0 * heat)));
-    float halo = exp(-length(sp) / (0.006 + 0.02 * heat + 0.03 * done));
+    float halo = exp(-length(sp) / (0.006 + 0.02 * heat + 0.03 * bloom));
     // bipolar jets in the last third of the sprint
     float jet = exp(-abs(sp.x * 0.8 + sp.y * 0.6) / (px * 1.5)) * exp(-abs(sp.y * 0.8 - sp.x * 0.6) / 0.03);
-    col += ember * on * (core * (0.25 + 0.9 * heat) + halo * (0.05 + 0.2 * heat + 0.25 * done) + jet * smoothstep(0.66, 1.0, prog) * 0.12);
+    col += ember * on * (core * (0.25 + 0.9 * heat) + halo * (0.05 + 0.2 * heat + 0.25 * bloom) + jet * smoothstep(0.66, 1.0, prog) * 0.12);
   }
 
   // --- long sessions: after ~40 min, a diplomatic pouch drifts across now and then
@@ -323,7 +331,7 @@ vec3 renderDeepField(vec2 uv) {
       float span = asp * 0.5 + 0.08;
       vec2 pc = vec2(dir * mix(-span, span, lt / 170.0), y0 + 0.05 * (lt / 170.0 - 0.5));
       vec2 pu = ps - pc;
-      float s = 0.022;
+      float s = 0.032;
       if (dot(pu, pu) < s * s * 4.0) {
         float a2 = lt * 0.03 + slot;
         pu = mat2(cos(a2), sin(a2), -sin(a2), cos(a2)) * pu / s;

@@ -251,13 +251,14 @@ export class WorldRenderer {
     const now = performance.now();
     if (progress !== null) {
       if (!this.dfSprintFirst || progress < this.dfSprintFirst[0]) this.dfSprintFirst = [progress, now];
+      if (progress < 0.5) this.dfSprintDoneAt = null; // deepField: a new sprint takes over the globule
       this.dfSprintLast = [progress, now];
       return;
     }
     const a = this.dfSprintFirst;
     const b = this.dfSprintLast;
     this.dfSprintFirst = this.dfSprintLast = null;
-    if (!a || !b || this.reducedMotion) return;
+    if (!a || !b) return;
     // extrapolate from the last tick: a background tab may have ticked rarely
     const rate = b[1] > a[1] ? (b[0] - a[0]) / (b[1] - a[1]) : 0;
     if (b[0] + rate * (now - b[1]) >= 0.995) this.dfSprintDoneAt = now;
@@ -718,8 +719,9 @@ export class WorldRenderer {
       gl.uniform4fv(u.u_pA, j.pA);
       gl.uniform4fv(u.u_pB, j.pB); // deepField
       const dfSince = this.dfSprintDoneAt === null ? 1e9 : (performance.now() - this.dfSprintDoneAt) / 1000; // deepField
-      const dfGlow = Math.min(1, dfSince / 4) * Math.max(0, 1 - Math.max(0, dfSince - 4) / 150); // deepField
-      gl.uniform4f(u.u_dfA, this.sprintProgress ?? -1, dfGlow, this.config.lowPower ? 1 : 0, 0); // deepField
+      const dfStay = Math.max(0, Math.min(1, 1 - (dfSince - 20) / 130)); // deepField: the new star stays lit, then fades
+      const dfBloom = this.reducedMotion ? 0 : Math.min(1, dfSince / 4) * dfStay; // deepField: extra halo only, no motion under reduced motion
+      gl.uniform4f(u.u_dfA, this.sprintProgress ?? -1, dfStay, this.config.lowPower ? 1 : 0, dfBloom); // deepField
     } else if (world === 9) {
       const j = this.journey.rainCorridor(this.pointerX, this.pointerY, s.sunAlt);
       gl.uniform4iv(u.u_cell, j.cell);
