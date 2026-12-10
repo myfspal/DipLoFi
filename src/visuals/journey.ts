@@ -239,13 +239,16 @@ export class Journey {
 
   // -- Deep Field ----------------------------------------------------------
   deepField() {
-    const [zc, zf] = split(this.zoom + this.off[9]);
+    // start low in the 2^20 cell range so the wrap (a visible jump) is >1 year of travel away
+    const [zc, zf] = split(this.zoom + (this.off[9] & 0xffff));
     const rot = ((this.zoom * 0.11 * (this.seedF[2] > 0.5 ? 1 : -1)) % (Math.PI * 2)) + this.seedF[2] * 6.28;
     return {
       cell: [zc, this.off[10] & 0xffff, this.off[11] & 0xffff, 0],
       frac: [zf, rot, 0, 0],
       // hue bias, nebula density, dust amount, galaxy presence
       pA: [this.seedF[0], 0.55 + this.seedF[1] * 0.6, 0.3 + this.seedF[3] * 0.6, this.seedF[2]],
+      // travel since the page opened (octaves): schedules the long-session courier
+      pB: [this.zoom, 0, 0, 0],
     };
   }
 

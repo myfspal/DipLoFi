@@ -63,6 +63,7 @@ const UNIFORM_NAMES = [
   'u_ntHalt', // nightTrain
   'u_ntLow', // nightTrain
   'u_ntDate', // nightTrain
+  'u_dfA', // deepField
 ] as const;
 
 type UniformMap = Record<string, WebGLUniformLocation | null>;
@@ -161,6 +162,9 @@ export class WorldRenderer {
   private rangeDoneAt = -1; // endlessRange
   private rangeT0 = performance.now(); // endlessRange
   private rangeHold = [-1, -1]; // endlessRange
+  private dfSprintDoneAt: number | null = null; // deepField: when the last focus sprint ran to the end (ms)
+  private dfSprintFirst: [number, number] | null = null; // deepField: first [progress, ms] of this sprint
+  private dfSprintLast: [number, number] | null = null; // deepField: latest [progress, ms]
 
   // Transitions
   private activeWorld: number;
@@ -261,10 +265,29 @@ export class WorldRenderer {
   setSprintProgress(progress: number | null): void {
     if (progress === null && this.sprintProgress !== null) this.rangeHold = [this.sprintProgress, performance.now()]; // endlessRange
     if (progress === null && (this.sprintProgress ?? 0) > 0.97) this.ntHalt = ((this.journey.nightTrain().layerCell[5] + 4) >> 2) + 1; // nightTrain
+    this.dfNoteSprint(progress); // deepField
     this.sprintProgress = progress === null ? null : Math.max(0, Math.min(1, progress));
   }
 
   rangeSprintDone(): void { this.rangeDoneAt = performance.now(); this.rangeHold = [-1, -1]; } // endlessRange
+
+  /** deepField: notice a focus sprint that ran to the end (not one stopped early) for the protostar's glow. */
+  private dfNoteSprint(progress: number | null): void {
+    const now = performance.now();
+    if (progress !== null) {
+      if (!this.dfSprintFirst || progress < this.dfSprintFirst[0]) this.dfSprintFirst = [progress, now];
+      if (progress < 0.5) this.dfSprintDoneAt = null; // deepField: a new sprint takes over the globule
+      this.dfSprintLast = [progress, now];
+      return;
+    }
+    const a = this.dfSprintFirst;
+    const b = this.dfSprintLast;
+    this.dfSprintFirst = this.dfSprintLast = null;
+    if (!a || !b) return;
+    // extrapolate from the last tick: a background tab may have ticked rarely
+    const rate = b[1] > a[1] ? (b[0] - a[0]) / (b[1] - a[1]) : 0;
+    if (b[0] + rate * (now - b[1]) >= 0.995) this.dfSprintDoneAt = now;
+  }
 
   /** Staffer on Duty: the beach scene shows the work laptop and phone (fades in and out). */
   setOnCall(on: boolean): void {
@@ -746,6 +769,11 @@ export class WorldRenderer {
       gl.uniform4iv(u.u_cell, j.cell);
       gl.uniform4fv(u.u_frac, j.frac);
       gl.uniform4fv(u.u_pA, j.pA);
+      gl.uniform4fv(u.u_pB, j.pB); // deepField
+      const dfSince = this.dfSprintDoneAt === null ? 1e9 : (performance.now() - this.dfSprintDoneAt) / 1000; // deepField
+      const dfStay = Math.max(0, Math.min(1, 1 - (dfSince - 20) / 130)); // deepField: the new star stays lit, then fades
+      const dfBloom = this.reducedMotion ? 0 : Math.min(1, dfSince / 4) * dfStay; // deepField: extra halo only, no motion under reduced motion
+      gl.uniform4f(u.u_dfA, this.sprintProgress ?? -1, dfStay, this.config.lowPower ? 1 : 0, dfBloom); // deepField
     } else if (world === 9) {
       const j = this.journey.rainCorridor(this.pointerX, this.pointerY, s.sunAlt);
       gl.uniform4iv(u.u_cell, j.cell);
