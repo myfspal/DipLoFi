@@ -144,7 +144,7 @@ export class Journey {
       this.morph += push * 0.0016;
     } else if (world === 8) this.zoom += push * 0.022;
     else if (world === 9) this.cityZ += push * 0.58;
-    else if (world === 10) this.forestX += push * 0.26;
+    else if (world === 10) this.forestX += push * 0.15; // pixelForest: an unhurried walking pace
     else if (world === 3) this.grid = (this.grid + dt * motion * 1.85) % 1;
   }
 
@@ -156,7 +156,7 @@ export class Journey {
     this.morph += seconds * 0.0016;
     this.zoom += seconds * 0.022;
     this.cityZ += seconds * 0.58;
-    this.forestX += seconds * 0.26;
+    this.forestX += seconds * 0.15; // pixelForest
     this.grid = (this.grid + seconds * 1.85) % 1;
   }
 

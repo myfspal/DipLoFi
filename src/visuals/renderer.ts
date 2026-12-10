@@ -55,6 +55,7 @@ const UNIFORM_NAMES = [
   'u_layerCell',
   'u_noise',
   'u_onCall',
+  'u_pfState', // pixelForest
 ] as const;
 
 type UniformMap = Record<string, WebGLUniformLocation | null>;
@@ -141,6 +142,7 @@ export class WorldRenderer {
   private sprintProgress: number | null = null;
   private onCallTarget = 0;
   private onCall = 0;
+  private pfSprintDoneAt = -1e12; // pixelForest: when the last focus sprint ran to completion (ms)
 
   // Transitions
   private activeWorld: number;
@@ -238,6 +240,7 @@ export class WorldRenderer {
    * Ignored while Living Sky (config.skyDrift) is on.
    */
   setSprintProgress(progress: number | null): void {
+    if (progress === null && (this.sprintProgress ?? 0) > 0.97) this.pfSprintDoneAt = performance.now(); // pixelForest
     this.sprintProgress = progress === null ? null : Math.max(0, Math.min(1, progress));
   }
 
@@ -707,6 +710,9 @@ export class WorldRenderer {
       gl.uniform1iv(u.u_layerCell, j.layerCell);
       gl.uniform1fv(u.u_layerFrac, j.layerFrac);
       gl.uniform4fv(u.u_pA, j.pA);
+      const pfAge = (performance.now() - this.pfSprintDoneAt) / 1000; // pixelForest
+      const pfLantern = pfAge > 150 ? -1 : this.reducedMotion ? 40 : pfAge; // pixelForest: held still under reduced motion
+      gl.uniform4f(u.u_pfState, (this.config.lowPower ? 1 : 0) + (this.reducedMotion ? 2 : 0), performance.now() / 60000, this.sprintProgress ?? -1, pfLantern); // pixelForest
     }
 
     gl.drawArrays(gl.TRIANGLES, 0, 6);
