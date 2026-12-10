@@ -2,6 +2,11 @@ import type { GenreId } from '../state';
 import type { FormId, MelodyProfile } from './arrangement';
 import type { BusRouting } from './effects';
 import type { BassStyle, HatType, KickKit, PadType, PercType, SnareKit, Vowel } from './instruments';
+import type { Intensities, SectionType } from './arrangement'; // ambient
+import type { Mix } from './effects'; // ambient
+import type { NoiseBuffers, SampleBank } from './instruments'; // ambient
+import type { ChordStep } from './theory'; // ambient
+import { AMBIENT_HOOKS } from './stations/ambient'; // ambient
 
 /**
  * Station definitions. Each station is data: its own drum grid and kit, bass
@@ -173,6 +178,25 @@ export interface StyleSpec {
   };
   extra?: 'shimmer' | 'chimes';
   drone?: boolean;
+  /** Opt-in station code (src/audio/stations/*): extra voices, layer wrappers. Absent = stock behaviour. */
+  station?: StationHooks; // ambient
+}
+
+/** What a station hook sees at the start of every bar. */
+export interface StationBarInfo { // ambient
+  ctx: BaseAudioContext; mix: Mix; buffers: NoiseBuffers; bank: SampleBank;
+  time: number; barSec: number; key: number; chord: ChordStep;
+  barInPhrase: number; phraseBars: number; barInSection: number; section: SectionType;
+  absBar: number; I: Intensities; contrast: number;
+}
+
+export interface StationHooks { // ambient
+  /** Wraps a layer's input node (e.g. through a station-only reverb); must return a stable node per `out`. */
+  out?: (ctx: BaseAudioContext, layer: 'chords' | 'melody' | 'vocals', out: AudioNode) => AudioNode;
+  /** Called once at the start of every bar, after the stock bar logic. */
+  bar?: (info: StationBarInfo) => void;
+  /** The station draws its own section-boundary effects (no stock impact / crash / downlifter). */
+  ownSectionFx?: boolean;
 }
 
 const route = (
@@ -290,30 +314,32 @@ export const STYLES: Record<GenreId, StyleSpec> = {
   },
 
   ambient: {
-    // Haunting, futuristic space ambient:
-    // slow filter-swept analog pulse arpeggio,
-    // slow-blooming analog cosmic brass swells, deep sub drone, distant choir & glass shimmer.
+    // Weightless space ambient: a nebula pedal drone and long brass/glass pads in a ~7 s
+    // deep-space hall, a slow filter-swept analog arpeggio, distant choir and starlight
+    // shimmer. Near-beatless: a soft low pulse only at the peaks. Dorian/Lydian harmony
+    // that changes every four bars (see HARMONY.ambient) so nothing ever feels like a cadence.
     grid: 'pulse',
     kit: { kick: 'deep', snare: 'brush', hat: 'tick', open: 'ride', p: 'wood', q: 'taiko', clapTail: 0.65 },
-    swing: 0, humanize: 0.015, lateSnare: 0, form: 'drift', fill: 'none', riser: true, duck: 0.18, delayFeel: 'dotted',
-    routing: route([0.38, 0.15, 0], [0.08, 0, 0], [0.64, 0.36, 0.12], [0.68, 0.52, 0.08], [0.74, 0.42, 0.1]),
-    bass: { tones: ['sub', 'reese'], lo: 'R...............', hi: ['R...............', 'R.......f.......'], legato: 1, glide: true, sustain: true },
+    swing: 0, humanize: 0.015, lateSnare: 0, form: 'drift', fill: 'none', riser: true, duck: 0.12, delayFeel: 'dotted',
+    routing: route([0.38, 0.15, 0], [0.04, 0, 0], [0.5, 0.3, 0.06], [0.6, 0.5, 0.05], [0.62, 0.36, 0.05]),
+    bass: { tones: ['sub'], lo: 'R...............', hi: 'R...............', legato: 1, glide: true, sustain: true },
     chords: [
-      { mode: 'pad', min: 0, pad: 'spaceBrass', attack: 2.8, bright: 0.48, gain: 0.78 },
-      { mode: 'pulseArp', min: 0.34, pattern: ['x.x.x.x.x.x.x.x.', 'x.x.x.x.x.x.x...'], order: 'updown', octave: 0, dur: 2.2, gain: 0.72 },
-      { mode: 'pad', min: 0.62, pad: 'dark', attack: 3.2, octave: -12, bright: 0.35, gain: 0.52 },
-      { mode: 'pad', min: 0.85, pad: 'glass', attack: 2.4, octave: 12, bright: 0.55, gain: 0.32 },
+      { mode: 'pad', min: 0, pad: 'spaceBrass', attack: 3.4, bright: 0.44, gain: 0.74 },
+      { mode: 'pulseArp', min: 0.34, pattern: ['x.o.x.o.x.o.x.o.', 'x.o.x.o.x.o.x...'], order: 'updown', octave: 0, dur: 2.6, gain: 0.68 },
+      { mode: 'pad', min: 0.6, pad: 'dark', attack: 4, octave: -12, bright: 0.32, gain: 0.48 },
+      { mode: 'pad', min: 0.8, pad: 'glass', attack: 3, octave: 12, bright: 0.55, gain: 0.32 },
     ],
     lead: {
       tones: ['spaceBrass', 'glass', 'sine', 'bell'], peakOctave: true,
-      trim: { spaceBrass: -6, sine: 1, glass: 2.5, bell: 2.8 },
-      profile: { lo: 67, hi: 86, slots: [0, 4, 8, 12, 6, 10], weights: [4, 2, 3, 2, 1, 1], count: [1, 3], durs: [6, 8, 10], space: 0.65, leap: 0.25 },
+      trim: { spaceBrass: -7.3, sine: 1.9, glass: 4.1, bell: 3.9 },
+      profile: { lo: 67, hi: 86, slots: [0, 4, 8, 12, 6, 10], weights: [4, 2, 3, 2, 1, 1], count: [1, 2], durs: [8, 10, 12], space: 0.7, leap: 0.3 },
     },
     vocal: {
-      profile: { lo: 60, hi: 74, slots: [0, 8], count: [1, 1], durs: [10], chordOnly: true, space: 0.55 },
+      profile: { lo: 60, hi: 74, slots: [0, 8], count: [1, 1], durs: [12], chordOnly: true, space: 0.6 },
       stutter: 0, oohs: 0.35, vowels: [['oo', 'oh'], ['oh', 'oo'], ['ah', 'oo']], chopGain: 0.65, choirGain: 0.9,
     },
-    extra: 'shimmer', drone: true,
+    extra: 'shimmer',
+    station: AMBIENT_HOOKS,
   },
 
   piano: {
