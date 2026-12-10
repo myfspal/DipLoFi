@@ -3,7 +3,7 @@ import type { FormId, MelodyProfile } from './arrangement';
 import type { BusRouting } from './effects';
 import type { BassStyle, HatType, KickKit, PadType, PercType, SnareKit, Vowel } from './instruments';
 import type { NoiseBuffers } from './instruments'; // garage
-import { GARAGE_GRID, GARAGE_GROOVE, GARAGE_VOICES } from './stations/garage'; // garage
+import { GARAGE_VOICES } from './stations/garage'; // garage
 
 /**
  * Station definitions. Each station is data: its own drum grid and kit, bass
@@ -27,8 +27,7 @@ export type DrumGrid = [Tier, Tier, Tier, Tier];
 
 export type GridId =
   | 'boombap' | 'fourOnFloor' | 'tropical' | 'stutterBreak' | 'halftime' | 'synth'
-  | 'twoStep' | 'breakbeat' | 'bossa' | 'dub' | 'zen' | 'pulse' | 'rpg' | 'none'
-  | 'futureGarage'; // garage
+  | 'twoStep' | 'breakbeat' | 'bossa' | 'dub' | 'zen' | 'pulse' | 'rpg' | 'none';
 
 export const DRUM_GRIDS: Record<GridId, DrumGrid> = {
   boombap: [
@@ -110,7 +109,6 @@ export const DRUM_GRIDS: Record<GridId, DrumGrid> = {
     { k: ['X.....x.x...x...', 'X..x....x..x....'], s: ['....X.......X..-', '....X..-....X...'], h: 'x-o.x-o.x-o.x-o.', p: '..o.......o...o.', q: ['................', '............x.x.'] },
   ],
   none: [{}, {}, {}, {}],
-  futureGarage: GARAGE_GRID, // garage
 };
 
 export interface DrumKitSpec {
@@ -179,15 +177,22 @@ export interface StyleSpec {
   };
   extra?: 'shimmer' | 'chimes';
   drone?: boolean;
-  /** Per-lane micro-timing, fractions of a 16th: [swing on odd 16ths (replaces `swing`), extra lateness off the beat]. */ // garage
-  groove?: Partial<Record<LaneKey, [number, number]>>; // garage
   /** Station-owned synth voices that replace a shared one when present. */ // garage
   voices?: StationVoices; // garage
 }
 
+/** One 16th of a station-owned drum lane set (used only with the Auto drum pattern). */ // garage
+export interface StationDrumStep { // garage
+  ctx: BaseAudioContext; out: AudioNode; wet: AudioNode; buffers: NoiseBuffers; // garage
+  time: number; six: number; step: number; tier: 1 | 2 | 3 | 4; bar: number; // garage
+  dyn: number; jitter: number; fillBar: boolean; kit: DrumKitSpec; swing: number; // garage
+  sidechain: (time: number, amount: number, dur: number) => void; // garage
+} // garage
+
 /** Opt-in station voices (see src/audio/stations/). */ // garage
 export interface StationVoices { // garage
-  bass?: (ctx: BaseAudioContext, out: AudioNode, midi: number, time: number, dur: number, vel: number, glideFrom?: number) => void; // garage
+  drums?: (d: StationDrumStep) => void; // garage
+  bass?: (ctx: BaseAudioContext, out: AudioNode, midi: number, time: number, dur: number, vel: number, glideFrom: number | undefined, step: number, six: number) => void; // garage
   reverseChop?: ( // garage
     ctx: BaseAudioContext, out: AudioNode, wet: AudioNode, buffers: NoiseBuffers, midi: number, time: number, dur: number, // garage
     vel: number, vowels: [Vowel, Vowel], pan: number // garage
@@ -418,12 +423,11 @@ export const STYLES: Record<GenreId, StyleSpec> = {
   },
 
   garage: {
-    // 2-step at 130-140: kick on the one plus a dragged skip-kick, claps on 2 & 4 on the grid,
-    // hats / ghost snares / rims leaning late by their own amounts (GARAGE_GROOVE), shaker straight.
-    grid: 'futureGarage',
+    // 2-step at 130-140. With the Auto pattern the station plays its own shuffled grid (voices.drums,
+    // stations/garage.ts); a picked pattern falls back to the shared grids with plain swing.
+    grid: 'twoStep',
     kit: { kick: 'deep', snare: 'tight', hat: 'closed', open: 'open', p: 'rim', q: 'shaker', clapTail: 0.75 },
     swing: 0.14, humanize: 0.006, lateSnare: 0, form: 'song', fill: 'none', riser: false, duck: 0.5, delayFeel: 'dotted',
-    groove: GARAGE_GROOVE,
     voices: GARAGE_VOICES,
     routing: route([0.16, 0.04, 0], [0, 0, 0.5], [0.5, 0.14, 0.5], [0.5, 0.4, 0.2], [0.75, 0.5, 0.25]),
     // Deep sub under a slowly filtered reese; the second note follows the skipped kick.
