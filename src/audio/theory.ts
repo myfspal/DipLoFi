@@ -138,15 +138,19 @@ const HARMONY: Record<GenreId, HarmonySpec> = {
     ],
   },
   stutter: {
-    scale: 'major', melodyScale: 'majPent', keys: [0, 1, 3, 5, 7, 8, 10], barsPerChord: 1,
+    // Bright, emotional major-key loops with sevenths and ninths; two bars per chord at half-time
+    // tempo. Includes the IV-V-iii-vi climb and a borrowed minor iv for the bittersweet turn.
+    scale: 'major', melodyScale: 'majPent', keys: [0, 1, 3, 5, 7, 8, 10], barsPerChord: 2,
     A: [
+      [[5, 'maj9'], [7, 'add9'], [4, 'min7'], [9, 'min9']],
+      [[9, 'min9'], [5, 'maj9'], [0, 'add9'], [7, 'sus4']],
+      [[0, 'add9'], [7, 'add9'], [9, 'min9'], [5, 'maj7']],
       [[5, 'maj9'], [0, 'add9'], [9, 'min9'], [7, 'sus4']],
-      [[9, 'min9'], [5, 'maj9'], [0, 'add9'], [7, 'add9']],
-      [[0, 'add9'], [4, 'min7'], [5, 'maj9'], [7, 'sus4']],
     ],
     B: [
-      [[5, 'maj7'], [7, 'add9'], [9, 'min9'], [0, 'maj9']],
       [[2, 'min9'], [5, 'maj9'], [9, 'min7'], [7, 'add9']],
+      [[5, 'maj7'], [7, 'dom9'], [4, 'min7'], [9, 'madd9']],
+      [[5, 'maj9'], [5, 'min6'], [0, 'add9'], [7, 'sus4']],
     ],
   },
   synthwave: {

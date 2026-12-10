@@ -2,6 +2,7 @@ import type { GenreId } from '../state';
 import type { FormId, MelodyProfile } from './arrangement';
 import type { BusRouting } from './effects';
 import type { BassStyle, HatType, KickKit, PadType, PercType, SnareKit, Vowel } from './instruments';
+import { playFutureChop, stutterStep } from './stations/stutter'; // stutter
 
 /**
  * Station definitions. Each station is data: its own drum grid and kit, bass
@@ -25,7 +26,8 @@ export type DrumGrid = [Tier, Tier, Tier, Tier];
 
 export type GridId =
   | 'boombap' | 'fourOnFloor' | 'tropical' | 'stutterBreak' | 'halftime' | 'synth'
-  | 'twoStep' | 'breakbeat' | 'bossa' | 'dub' | 'zen' | 'pulse' | 'rpg' | 'none';
+  | 'twoStep' | 'breakbeat' | 'bossa' | 'dub' | 'zen' | 'pulse' | 'rpg' | 'none'
+  | 'futureHalf'; // stutter
 
 export const DRUM_GRIDS: Record<GridId, DrumGrid> = {
   boombap: [
@@ -107,6 +109,14 @@ export const DRUM_GRIDS: Record<GridId, DrumGrid> = {
     { k: ['X.....x.x...x...', 'X..x....x..x....'], s: ['....X.......X..-', '....X..-....X...'], h: 'x-o.x-o.x-o.x-o.', p: '..o.......o...o.', q: ['................', '............x.x.'] },
   ],
   none: [{}, {}, {}, {}],
+  // stutter: half-time future bass at 136-164 BPM. One big snare+clap on beat three, the kick
+  // syncopated around it, eighth hats with 32nd rolls; odd bars leave the last beat to a triplet hat roll.
+  futureHalf: [
+    { h: 'x...x...x...x...', p: '........o.......' },
+    { k: 'X.........x.....', c: '........X.......', h: 'x.x.x.x.x.x.x.x.' },
+    { k: ['X.........x.....', 'X......x..x.....'], c: '........X.......', h: ['x.x.x.x.x.x.xrx.', 'x.x.x.x.x.x.x.x.'], p: '...............o', o: '......o.........' },
+    { k: ['X.........x..x..', 'X......x..x.....'], c: '........X.......', s: '.......-......-.', h: ['x.x.x.xrx.x.x.xr', 'x.x.x.x.x.xrx...'], p: ['...o...........o', '...o............'], o: '......o.........' },
+  ], // stutter
 };
 
 export interface DrumKitSpec {
@@ -120,7 +130,8 @@ export interface DrumKitSpec {
 }
 
 export interface ChordLayer {
-  mode: 'roll' | 'pad' | 'gated' | 'stabs' | 'arp' | 'comp' | 'broken' | 'dubstab' | 'pulseArp' | 'rpgArp';
+  mode: 'roll' | 'pad' | 'gated' | 'stabs' | 'arp' | 'comp' | 'broken' | 'dubstab' | 'pulseArp' | 'rpgArp'
+    | 'future'; // stutter
   /** Chord-intensity window in which this layer plays. */
   min: number;
   max?: number;
@@ -170,9 +181,13 @@ export interface StyleSpec {
     vowels: Array<[Vowel, Vowel]>;
     chopGain?: number;
     choirGain?: number;
+    /** Station-owned chop voice replacing the shared one (same arguments as playVocalChop). */
+    voice?: typeof playFutureChop; // stutter
   };
   extra?: 'shimmer' | 'chimes';
   drone?: boolean;
+  /** Station-owned per-16th extras; returning true silences the grid drums for that step. */
+  hook?: typeof stutterStep; // stutter
 }
 
 const route = (
@@ -247,25 +262,29 @@ export const STYLES: Record<GenreId, StyleSpec> = {
   },
 
   stutter: {
-    grid: 'stutterBreak',
-    kit: { kick: 'punch', snare: 'big', hat: 'closed', open: 'open', p: 'rim', q: 'tomMid', clapTail: 0.7 },
-    swing: 0.04, humanize: 0.004, lateSnare: 0, form: 'song', fill: 'toms', riser: true, duck: 0.75, delayFeel: 'dotted',
-    routing: route([0.1, 0, 0], [0, 0, 0.7], [0.32, 0.1, 0.8], [0.35, 0.3, 0.25], [0.45, 0.4, 0.3]),
-    bass: { tones: ['sub'], lo: 'R...............', hi: ['R.....r...r.....', 'R.....r...r..f..'], legato: 1, sustain: true },
+    // Future bass / chillstep: half-time, supersaw chord stacks that scoop, pump and wobble,
+    // pitched-up stuttering vocal chops, snare-roll builds into a held breath and a drop.
+    grid: 'futureHalf',
+    kit: { kick: 'punch', snare: 'big', hat: 'closed', open: 'open', p: 'rim', q: 'tomMid', clapTail: 0.75 },
+    swing: 0, humanize: 0.003, lateSnare: 0, form: 'song', fill: 'none', riser: true, duck: 0.8, delayFeel: 'dotted',
+    routing: route([0.12, 0, 0], [0, 0, 0.75], [0.3, 0.08, 0.85], [0.32, 0.3, 0.3], [0.42, 0.38, 0.35]),
+    bass: { tones: ['sub'], lo: 'R...............', hi: ['R.........r.....', 'R......r..r.....'], legato: 1, glide: true, sustain: true },
     chords: [
-      { mode: 'pad', min: 0, max: 0.5, pad: 'juno', attack: 0.3 },
-      { mode: 'gated', min: 0.5, pad: 'super', pattern: ['x.xx..x.x.xx.x..', 'x..x.xx.x.x.xx.x'], bright: 0.7 },
-      { mode: 'pad', min: 0.9, pad: 'brass', attack: 0.14, gain: 0.45 },
+      { mode: 'pad', min: 0, max: 0.62, pad: 'super', attack: 0.9, bright: 0.32, gain: 0.62 },
+      { mode: 'future', min: 0.62, gain: 1 },
+      { mode: 'pad', min: 0.9, pad: 'glass', attack: 0.5, octave: 12, bright: 0.6, gain: 0.3 },
     ],
     lead: {
-      tones: ['kalimba', 'bell', 'pluck'],
-      trim: { kalimba: -0.5, bell: -1.8, pluck: 2.5 },
-      profile: { lo: 72, hi: 86, slots: [0, 3, 4, 6, 8, 10, 11, 14], count: [3, 5], durs: [1, 2, 3] },
+      tones: ['pluck', 'bell', 'kalimba'], peakOctave: true,
+      trim: { kalimba: -1.2, bell: -2.6, pluck: 6 },
+      profile: { lo: 72, hi: 88, slots: [0, 3, 6, 8, 10, 11, 12, 14], weights: [3, 2, 3, 2, 2, 1, 2, 1], count: [3, 5], durs: [2, 2, 3, 4], space: 0.35, leap: 0.25 },
     },
     vocal: {
-      profile: { lo: 60, hi: 76, slots: [0, 2, 3, 6, 8, 10, 11, 12, 14], count: [3, 6], durs: [1, 2, 2, 3], leap: 0.3 },
-      stutter: 0.55, oohs: 0.8, vowels: [['ah', 'oo'], ['eh', 'ah'], ['oh', 'ee'], ['ee', 'ah'], ['ah', 'ah']],
+      profile: { lo: 64, hi: 81, slots: [0, 2, 3, 6, 8, 10, 11, 12, 14], count: [3, 6], durs: [1, 2, 2, 3, 4], leap: 0.3, space: 0.3 },
+      stutter: 0.5, oohs: 0.85, vowels: [['ah', 'oo'], ['eh', 'ah'], ['oh', 'ee'], ['ee', 'ah'], ['ah', 'ah']],
+      voice: playFutureChop,
     },
+    hook: stutterStep,
   },
 
   synthwave: {
