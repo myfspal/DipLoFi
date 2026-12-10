@@ -175,17 +175,20 @@ const HARMONY: Record<GenreId, HarmonySpec> = {
     ],
   },
   ambient: {
-    // Haunting, futuristic cosmic minor/Dorian harmonies
-    scale: 'dorian', melodyScale: 'minor', keys: [2, 4, 5, 7, 9, 0], barsPerChord: 2,
+    // Modal and static: a Dorian shuttle (i <-> IV, the major IV carrying the raised sixth)
+    // in bank A, and a Lydian float on the relative bIII (bIII maj7#11 <-> IV, the Lydian
+    // I <-> II) in bank B. Roots repeat with a changed extension, so the real harmonic rhythm
+    // is four bars and the colour still shifts every two. No dominant, no cadence.
+    scale: 'dorian', keys: [2, 4, 5, 7, 9, 0], barsPerChord: 2,
     A: [
-      [[0, 'min9'], [8, 'maj7'], [10, 'sus2'], [0, 'madd9']],
-      [[0, 'min11'], [5, 'min9'], [8, 'maj9'], [7, 'sus4']],
-      [[0, 'madd9'], [10, 'add9'], [8, 'maj7'], [5, 'min9']],
+      [[0, 'min9'], [0, 'min11'], [5, 'six9'], [5, 'add9']],
+      [[0, 'min11'], [0, 'min9'], [10, 'add9'], [5, 'six9']],
+      [[0, 'quartal'], [0, 'min9'], [5, 'add9'], [2, 'min7']],
     ],
     B: [
-      [[8, 'maj9'], [10, 'sus2'], [0, 'min9'], [3, 'maj7']],
-      [[5, 'min9'], [8, 'maj7'], [10, 'add9'], [0, 'min11']],
-      [[3, 'maj9'], [10, 'sus2'], [5, 'min9'], [0, 'madd9']],
+      [[3, 'lyd'], [3, 'maj9'], [5, 'six9'], [5, 'add9']],
+      [[3, 'lyd'], [5, 'add9'], [3, 'maj9'], [0, 'min11']],
+      [[10, 'add9'], [3, 'lyd'], [5, 'six9'], [0, 'min9']],
     ],
   },
   piano: {

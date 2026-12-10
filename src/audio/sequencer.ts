@@ -328,7 +328,9 @@ export class Sequencer {
       }
       this.bus.rampLift(0, time, 0.06);
       const fx = contrast * (0.35 + cfg.energy * 0.65);
-      if ((section.type === 'peak' || section.type === 'peak2') && style.riser && fx > 0.25) {
+      if (style.station?.ownSectionFx) {
+        // The station draws its own section-boundary effects in its bar hook. // ambient
+      } else if ((section.type === 'peak' || section.type === 'peak2') && style.riser && fx > 0.25) {
         playImpact(this.ctx, this.mix.fx, this.mix.wet.fx, this.buffers, time, fx);
       } else if (section.type === 'breakdown' && style.riser && fx > 0.25) {
         playDownlifter(this.ctx, this.mix.fx, this.buffers, time, Math.min(3.5, barSec * 2), fx * 0.5);
@@ -352,6 +354,10 @@ export class Sequencer {
       const phraseSec = chapter.phraseBars * barSec;
       playDrone(this.ctx, this.mix.chords, 36 + ((chapter.key + 12 - 0) % 12), time, phraseSec, 0.35 + I.chords * 0.4);
     }
+    style.station?.bar?.({ // ambient
+      ctx: this.ctx, mix: this.mix, buffers: this.buffers, bank: this.bank, time, barSec, key: chapter.key, chord,
+      barInPhrase, phraseBars: chapter.phraseBars, barInSection, section: section.type, absBar: this.absBar, I, contrast,
+    });
   }
 
   /* ---------------------------------------------------------------------
@@ -522,14 +528,14 @@ export class Sequencer {
   }
 
   private chords(time: number, six: number, human: () => number): void {
-    const { cfg, style, ctx, mix } = this;
+    const { cfg, style, ctx } = this;
     const b = this.barState;
     const I = b.I.chords;
     if (I <= 0.02) return;
     const step = this.step;
     const barSec = six * 16;
     const chordSec = b.chordBarsLeft * barSec;
-    const out = mix.chords;
+    const out = this.layerOut('chords');
     const voicing = b.chord.voicing;
     const bright = 0.35 + cfg.warmth * 0.4 + this.energyNow * 0.25;
 
@@ -650,7 +656,7 @@ export class Sequencer {
           break;
         case 'felt': { // piano
           const bassOn = b.I.bass >= 0.2 && cfg.bass >= 0.02; // piano
-          feltLeftHand(ctx, out, mix.wet.chords, step, time, six, this.feltBar(), I, gain, bassOn, this.chapterIndex * 2 + this.palette.variant); // piano
+          feltLeftHand(ctx, out, this.mix.wet.chords, step, time, six, this.feltBar(), I, gain, bassOn, this.chapterIndex * 2 + this.palette.variant); // piano
           break; // piano
         } // piano
         case 'houseArp': { // indie
@@ -675,17 +681,17 @@ export class Sequencer {
           });
           break;
         case 'dubEcho': // dub
-          dubEchoStep(ctx, out, mix.wet.chords, this.buffers, time, { rootPc: b.chord.rootPc, pcs: b.chord.pcs, step, absBar: this.absBar, seed: this.chapter.key * 13 + this.palette.variant, gain: layer.gain ?? 1, I, energy: this.energyNow, six }); // dub
+          dubEchoStep(ctx, out, this.mix.wet.chords, this.buffers, time, { rootPc: b.chord.rootPc, pcs: b.chord.pcs, step, absBar: this.absBar, seed: this.chapter.key * 13 + this.palette.variant, gain: layer.gain ?? 1, I, energy: this.energyNow, six }); // dub
           break; // dub
       }
     });
   }
 
   private melody(human: () => number, six: number): void {
-    const { cfg, style, mix, chapter } = this;
+    const { cfg, style, chapter } = this;
     const b = this.barState;
     const step = this.step;
-    const out = mix.melody;
+    const out = this.layerOut('melody');
 
     if (cfg.genre !== 'chiptune' && cfg.chiptune > 0.18 && cfg.melody > 0.02 && b.I.chords > 0.1) {
       const every = cfg.chiptune > 0.6 ? 1 : 2;
@@ -742,7 +748,7 @@ export class Sequencer {
   }
 
   private vocals(human: () => number, six: number): void {
-    const { style, ctx, mix, buffers, chapter } = this;
+    const { style, ctx, buffers, chapter } = this;
     const b = this.barState;
     const I = b.I.vocals;
     if (I <= 0.02) return;
@@ -753,7 +759,7 @@ export class Sequencer {
       const top = b.chord.voicing.slice(-3).map((n) => foldInto(n, 57, 74));
       const [from, to] = this.rng.pick(v.vowels);
       const chordSec = b.chordBarsLeft * six * 16;
-      playChoir(ctx, mix.vocals, this.bank, buffers, top, human(), chordSec * 0.92, (0.55 + I * 0.35) * (v.choirGain ?? 1), from === 'ee' ? 'ah' : from, to === 'ee' ? 'oo' : to);
+      playChoir(ctx, this.layerOut('vocals'), this.bank, buffers, top, human(), chordSec * 0.92, (0.55 + I * 0.35) * (v.choirGain ?? 1), from === 'ee' ? 'ah' : from, to === 'ee' ? 'oo' : to);
     }
 
     if (v.reverse && step === 8 && I >= 0.25) this.reverseSwell(this.nextTime, six); // garage
@@ -801,7 +807,7 @@ export class Sequencer {
       stutter = Math.min(6, steps * (this.rng.chance(0.3) ? 2 : 1));
     }
     const voice = v.voice ?? playVocalChop; // stutter
-    voice(this.ctx, this.mix.vocals, this.bank, this.buffers, midi, time, steps * six * (stutter > 1 ? 1 : 0.92), vel * (v.chopGain ?? 1), {
+    voice(this.ctx, this.layerOut('vocals'), this.bank, this.buffers, midi, time, steps * six * (stutter > 1 ? 1 : 0.92), vel * (v.chopGain ?? 1), {
       from, to, stutter, scoop: this.rng.range(0.1, 0.8), pan: this.rng.range(-0.4, 0.4),
     });
   }
@@ -838,6 +844,12 @@ export class Sequencer {
       section: b.section.type, barInSection: b.barInSection, sectionBars: b.section.bars, tier: b.tier,
       drums: b.I.drums, vocals: b.I.vocals, chord: b.chord, nextChord: b.nextChord, laneBar: this.absBar + this.palette.variant,
     });
+  }
+
+  /** A layer's input, wrapped by the station's own processing when it has any (opt-in). */
+  private layerOut(layer: 'chords' | 'melody' | 'vocals'): AudioNode { // ambient
+    const wrap = this.style.station?.out;
+    return wrap ? wrap(this.ctx, layer, this.mix[layer]) : this.mix[layer];
   }
 
   private tone(tone: Tone, out: AudioNode, midi: number, time: number, dur: number, velocity: number, pan = 0, damp = false): void {
