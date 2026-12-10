@@ -10,6 +10,36 @@ Evidence base: v1 and v2 rendered through `OfflineAudioContext` in headless Chro
 
 ---
 
+## Status update — v2.6 (2026-12-10)
+
+Sections A–E below are the review as written for v2 (12 stations, 4 infinite worlds, one-seed numbers) and are kept as history. This is where each open item stands now. Same caveat as before: everything is measured in headless Chromium; nobody has listened to it and nothing has run on a real GPU.
+
+**Since v2:** 13 stations (8-Bit Quest added), 6 infinite worlds (Rain Corridor, 8-Bit Woods added), Lock & Mutate, four focus atmospheres, the daily mix, Handover note, Quiet hours, PNG install icons.
+
+| Item | Status | What was done |
+|---|---|---|
+| B20 Beatless stations and the Drums slider | Fixed · measured | Space Ambient steps up to a half-time pulse above 45 % Drums. At 100 % its drums play 27 % of the time at −18.1 dBFS (target −18). |
+| B21 Flat arrangements | Fixed · measured | The bass now sits out of intros and breakdowns at the default Journey, bass and chord levels follow section intensity more, and Lo-Fi and Bossa gain a pad at the peaks. Section range at default sliders, 200 s: synthwave 3.3, ambient 3.3, zen 4.5, indie 4.7, bossa 4.8, chiptune 4.8, tropical 5.2, dub 5.3, lofi 5.9, stutter 5.9, garage 5.9, liquid 6.2, piano 6.5 dB. Felt Piano's peak layers were turned down (its peaks were 6 dB over the grooves, now about 4) and Liquid's intro was lifted by 1–2 dB. |
+| B22 Postcards and shader artifacts | Fixed · measured in software GL | Tropical Coast: new palm, glint-column sun reflection, portrait layout. Endless Range: dune-crest beading gone (a faint fringe remains on the far skyline). Cascade Valley and Orbital Horizon rebuilt with depth layers, haze and lighting; they now do several times more noise lookups per pixel, cost not measured on a GPU. |
+| B23 One-seed calibration | Fixed · measured | `--calibrate` averages three cable codes and prints the spread; all 13 stations recalibrated from it. Melody is the layer that still varies most between cable codes (up to ±2.6 dB on stutter and zen). |
+| B24 Install icons | Fixed · read | 192 and 512 px PNGs and an `apple-touch-icon`. No install prompt was exercised on a device. |
+| Roadmap 3: CI audit | Fixed · run locally | `--check` exits 1 when a layer soloed at 100 % is more than 3 dB off target, a default mix leaves −19.5…−13 dBFS RMS, or a sample reaches the ceiling. The deploy workflow runs it as `audio-check` on every push to `main`, beside the deploy. |
+| Handover note | Fixed · read | The thinned layers now ease back over 20 s when the break starts (or the sprint is stopped in its last half-minute) instead of returning at once. Setter logic tested; the ramp itself was not listened to. |
+| Quiet vocals | Fixed · measured | Voices default to 50 % on lofi, bossa, synthwave and zen: the layer measures about −24 to −25 dBFS there at defaults (was −29 to −36). |
+| 8-Bit Quest leads | Fixed · measured | The station keeps its own flute, harp and bell leads at a high Chiptune blend; the four leads are trimmed to within 1.4 dB of each other. |
+| Stations 11–13 keys | Fixed · measured | `Shift`+`1`…`3`. |
+| Backdrops | Fixed · measured | A station always brings its own backdrop unless "Backdrop follows station" is switched off by hand. |
+
+**Measured at v2.6 (200 s, default sliders, 13 stations):** full mix −14.6 to −17.7 dBFS RMS, peaks −2.0 to −2.6 dBFS; every slider, energy and rain at 100 %: −9.6 to −11.1 dBFS RMS, 0 samples on the ceiling.
+
+**Soak, 15 minutes** (production build, software GL, three stations): JS heap after forced collection went 16 → 37 MB, rising as each station loaded its samples and level for the last four minutes; DOM node count constant. Too short to rule out a slow leak.
+
+**Still not verified:** how it sounds; real GPUs, heat and battery; Safari and Firefox; phones; screen readers; hardware media keys; a multi-hour run.
+
+**Not built:** Post Clock, Diplomatic Bag and Window Seat (section C, ideas 2, 6, 8) were dropped by the owner.
+
+---
+
 ## A. Executive Verdict
 
 v1 was a demo, not a daily driver. It was one pad-and-kick loop wearing six station names: soloed at slider 100 %, the vocal layer sat 18 dB under the pad, the lead 22 dB under and the snare 22 dB under, so most of the mixer moved nothing a listener could hear and the stations were indistinguishable — exactly what the owner reported. The "nothing leaves your browser, works offline" pitch was false twice (Google Fonts on every load, no service worker), the sprint timer ran slow in a background tab, and nothing was remembered between visits. v2 rebuilds the music engine around measured levels and a real arrangement, adds four infinite worlds, and closes every P0 below; what is still unproven is the part a headless container cannot judge — how it sounds to a person over four hours, and how hot it runs on an Intel-graphics ThinkPad.

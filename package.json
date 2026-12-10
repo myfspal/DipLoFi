@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "audit:check": "node scripts/audio-audit.cjs --check",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "audit:audio": "node scripts/audio-audit.cjs"

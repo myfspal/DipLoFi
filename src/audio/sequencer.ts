@@ -73,6 +73,10 @@ export const TONE_TRIM: Record<Tone, number> = {
   pluck: 2.11, soft: 0.91, saw: 1.5, sine: 0.76, whistle: 0.68, flute: 0.6, shaku: 0.6, spaceBrass: 0.95, rpgPulse: 1.05,
 };
 
+/** Handover Note: how long before a sprint's end the layers thin out, and how long they take to return. */
+const HANDOVER_SECONDS = 28;
+const HANDOVER_RETURN_SECONDS = 20;
+
 const CHORD_OPEN: Record<SectionType, number> = {
   intro: 0.6, grooveA: 0.8, build: 1, peak: 1, breakdown: 0.5, grooveB: 0.85, build2: 1, peak2: 1, outro: 0.6,
 };
@@ -118,7 +122,23 @@ export class Sequencer {
   energyNow = 0.5;
   sectionNow: SectionType = 'intro';
   /** Wall-clock ms when an active Focus Sprint ends (Handover Note gentle cadence). */
-  sprintEndsAt: number | null = null;
+  private sprintEnd: number | null = null;
+  /** After a sprint ends (or is stopped inside its last half-minute) the thinned layers ease back in. */
+  private handoverReturn: { from: number; at: number } | null = null;
+
+  get sprintEndsAt(): number | null {
+    return this.sprintEnd;
+  }
+
+  set sprintEndsAt(endsAt: number | null) {
+    if (endsAt === null && this.sprintEnd !== null) {
+      const secLeft = (this.sprintEnd - Date.now()) / 1000;
+      if (secLeft <= HANDOVER_SECONDS) this.handoverReturn = { from: Math.max(0, secLeft / HANDOVER_SECONDS), at: Date.now() };
+    } else if (endsAt !== null) {
+      this.handoverReturn = null;
+    }
+    this.sprintEnd = endsAt;
+  }
 
   private cfg: DipLoFiConfig;
   private style: StyleSpec;
@@ -237,15 +257,21 @@ export class Sequencer {
 
     const I = layerIntensities(section.type, cfg.journey, cfg.energy, progress);
     // Handover Note: in the final ~28 seconds of a Focus Sprint, ease gently into a resolving outro cadence.
-    if (this.sprintEndsAt !== null) {
-      const secLeft = (this.sprintEndsAt - Date.now()) / 1000;
-      if (secLeft > 0 && secLeft <= 28) {
-        const ease = secLeft / 28; // 1 → 0 as 00:00 approaches
-        I.drums *= ease * ease;
-        I.bass *= 0.25 + 0.75 * ease;
-        I.melody *= 0.35 + 0.65 * ease;
-        I.vocals *= 0.4 + 0.6 * ease;
-      }
+    let handover = 1; // 1 = untouched, 0 = fully thinned
+    if (this.sprintEnd !== null) {
+      const secLeft = (this.sprintEnd - Date.now()) / 1000;
+      if (secLeft <= HANDOVER_SECONDS) handover = Math.max(0, secLeft / HANDOVER_SECONDS); // 1 → 0 as 00:00 approaches
+    } else if (this.handoverReturn) {
+      // The break has started: bring the layers back over a few bars instead of all at once.
+      const t = (Date.now() - this.handoverReturn.at) / 1000 / HANDOVER_RETURN_SECONDS;
+      if (t >= 1) this.handoverReturn = null;
+      else handover = this.handoverReturn.from + (1 - this.handoverReturn.from) * t;
+    }
+    if (handover < 1) {
+      I.drums *= handover * handover;
+      I.bass *= 0.25 + 0.75 * handover;
+      I.melody *= 0.35 + 0.65 * handover;
+      I.vocals *= 0.4 + 0.6 * handover;
     }
     // The sliders set level; they also nudge density so "more" really is more.
     I.vocals = Math.min(1, I.vocals * (0.55 + cfg.vocals * 0.9));
@@ -414,7 +440,8 @@ export class Sequencer {
   private bass(time: number, six: number): void {
     const { cfg, style, ctx, mix } = this;
     const b = this.barState;
-    if (b.I.bass < 0.12) return;
+    // Below this the bass sits out, so intros and breakdowns really do open up at the default Journey.
+    if (b.I.bass < 0.2) return;
     if (b.lastBarOfBuild && this.step >= 12) return;
     const lane = b.I.bass < 0.62 ? style.bass.lo : style.bass.hi;
     const str = typeof lane === 'string' ? lane : lane[(this.absBar + this.palette.variant) % 2];
@@ -433,7 +460,7 @@ export class Sequencer {
     let dur = gap * six * style.bass.legato;
     if (style.bass.sustain && gap + this.step >= 16) dur = Math.max(dur, gap * six + (b.chordBarsLeft - 1) * six * 16 * 0.98);
     const tone: BassStyle = cfg.chiptune > 0.6 ? 'chip' : this.palette.bass;
-    const vel = (ch === 'R' ? 1 : 0.8) * (0.85 + b.I.bass * 0.15);
+    const vel = (ch === 'R' ? 1 : 0.8) * (0.72 + b.I.bass * 0.28);
     const glide = style.bass.glide && this.lastBass !== null && this.lastBass !== midi && this.rng.chance(0.5) ? this.lastBass : undefined;
     playBass(ctx, mix.bass, midi, time, dur, vel, tone, glide);
     this.lastBass = midi;
@@ -453,7 +480,7 @@ export class Sequencer {
 
     style.chords.forEach((layer: ChordLayer, li: number) => {
       if (I < layer.min || (layer.max !== undefined && I >= layer.max)) return;
-      const gain = (layer.gain ?? 1) * (0.8 + I * 0.2);
+      const gain = (layer.gain ?? 1) * (0.66 + I * 0.34);
       const oct = layer.octave ?? 0;
       const tone = this.palette.chordTones[li];
       const ch = laneAt(layer.pattern, this.absBar + this.palette.variant, step);
@@ -608,7 +635,9 @@ export class Sequencer {
     const chip = this.cfg.chiptune;
     let tone = this.palette.lead;
     const synth = tone === 'soft' || tone === 'saw' || tone === 'sine' || tone === 'whistle' || tone === 'pluck' || tone === 'spaceBrass' || tone === 'rpgPulse';
-    if (chip > 0.5 && !synth) tone = 'soft';
+    // A high Chiptune blend swaps acoustic leads for a synth one, except on 8-Bit Quest, whose own
+    // flute, harp and bell leads are part of the station and would otherwise never be heard.
+    if (chip > 0.5 && !synth && this.cfg.genre !== 'chiptune') tone = 'soft';
     const trimDb = this.style.lead.trim?.[tone] ?? 0;
     withVoiceGain(Math.pow(10, trimDb / 20), () => {
       this.tone(tone, out, midi, time, dur, vel, Math.sin(this.absBar * 0.7 + this.step) * 0.3);

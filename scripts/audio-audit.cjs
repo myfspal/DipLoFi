@@ -27,14 +27,21 @@ const jsonIdx = args.indexOf('--json');
 const jsonOut = jsonIdx >= 0 ? args[jsonIdx + 1] : null;
 const CALIBRATE = args.includes('--calibrate');
 const LEADS = args.includes('--leads');
+const CHECK = args.includes('--check');
 const positional = args.filter((a, i) => !a.startsWith('--') && (jsonIdx < 0 || i !== jsonIdx + 1));
-const SECONDS = Number(positional[0]) || (CALIBRATE || LEADS ? 120 : 150);
+const SECONDS = Number(positional[0]) || (CALIBRATE || LEADS || CHECK ? 120 : 150);
 /** Solo loudness (active RMS, dBFS, after the master chain) each layer should reach at slider = 100 %. */
 const TARGETS = { drums: -18, bass: -16.5, chords: -17, melody: -15, vocals: -15.5 };
 const ONLY = positional[1] ? positional[1].split(',') : null;
 const URL = process.env.AUDIT_URL || 'http://localhost:5173/';
 /** Cable code to render. The lead instrument is picked per seed, so calibrate over a few (AUDIT_SEED=... node ...). */
 const SEED_NAME = process.env.AUDIT_SEED || 'GENEVA-BRIEFING-042';
+/** --calibrate and --check average over these, because instruments are picked per cable code. AUDIT_SEED narrows it to one. */
+const CAL_SEEDS = process.env.AUDIT_SEED
+  ? [process.env.AUDIT_SEED]
+  : (process.env.AUDIT_SEEDS || 'GENEVA-BRIEFING-042,LAGOS-ANNEX-317,OSLO-DEMARCHE-908').split(',');
+/** --check fails when a layer soloed at 100 % is further than this from its target (dB, mean of the seeds). */
+const CHECK_TOLERANCE_DB = Number(process.env.AUDIT_TOLERANCE_DB) || 3;
 
 (async () => {
   const browser = await chromium.launch();
@@ -46,7 +53,7 @@ const SEED_NAME = process.env.AUDIT_SEED || 'GENEVA-BRIEFING-042';
   await page.route('**/__audit__', (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>audit</title>' }));
   await page.goto(URL + '__audit__');
 
-  const result = await page.evaluate(async ({ SECONDS, ONLY, CALIBRATE, LEADS, SEED }) => {
+  const result = await page.evaluate(async ({ SECONDS, ONLY, CALIBRATE, LEADS, CHECK, SEED, CAL_SEEDS }) => {
     const S = await import('/src/state.ts');
     const E = await import('/src/audio/effects.ts');
     const I = await import('/src/audio/instruments.ts');
@@ -192,13 +199,29 @@ const SEED_NAME = process.env.AUDIT_SEED || 'GENEVA-BRIEFING-042';
       }
       return out;
     }
-    if (CALIBRATE) {
+    if (CALIBRATE || CHECK) {
       const MAX = { vocals: 1, melody: 1, chords: 1, bass: 1, drumsLevel: 1 };
       for (const genre of genres) {
-        const solos = await Promise.all(LAYERS.map((l) => render(genre, MAX, l, SECONDS).then((r) => stats(r, 1))));
-        out[genre] = { current: G.STATION_MIX_DB[genre], layers: {} };
-        LAYERS.forEach((l, i) => { out[genre].layers[l] = solos[i]; });
-        console.log('calibrated ' + genre);
+        out[genre] = { current: G.STATION_MIX_DB[genre], layers: {}, seeds: {} };
+        for (const seed of CAL_SEEDS) {
+          const solos = await Promise.all(LAYERS.map((l) => render(genre, MAX, l, SECONDS, seed).then((r) => stats(r, 1))));
+          out[genre].seeds[seed] = {};
+          LAYERS.forEach((l, i) => { out[genre].seeds[seed][l] = solos[i]; });
+        }
+        for (const l of LAYERS) {
+          const per = CAL_SEEDS.map((seed) => out[genre].seeds[seed][l]);
+          const vals = per.map((x) => x.activeRms);
+          out[genre].layers[l] = {
+            activeRms: +(vals.reduce((a, v) => a + v, 0) / vals.length).toFixed(1),
+            presence: per.reduce((a, x) => a + x.presence, 0) / per.length,
+            spread: +(Math.max(...vals) - Math.min(...vals)).toFixed(1),
+          };
+        }
+        if (CHECK) {
+          out[genre].allMax = await render(genre, { ...MAX, energy: 1, rain: 1, vinyl: 0.5 }, null, SECONDS).then((r) => stats(r, 1));
+          out[genre].full = await render(genre, {}, null, SECONDS).then((r) => stats(r, 1));
+        }
+        console.log((CHECK ? 'checked ' : 'calibrated ') + genre);
       }
       return out;
     }
@@ -228,7 +251,7 @@ const SEED_NAME = process.env.AUDIT_SEED || 'GENEVA-BRIEFING-042';
       console.log('rendered ' + genre + ' in ' + out[genre].renderMs + ' ms');
     }
     return out;
-  }, { SECONDS, ONLY, CALIBRATE, LEADS, SEED: SEED_NAME });
+  }, { SECONDS, ONLY, CALIBRATE, LEADS, CHECK, SEED: SEED_NAME, CAL_SEEDS });
 
   const pad = (s, n) => String(s).padEnd(n);
   if (LEADS) {
@@ -241,12 +264,40 @@ const SEED_NAME = process.env.AUDIT_SEED || 'GENEVA-BRIEFING-042';
     await browser.close();
     return;
   }
+  if (CHECK) {
+    // The gate for CI: levels may not drift from their targets, and nothing may reach the safety ceiling.
+    const problems = [];
+    console.log(`\n=== Level check: solo at 100 % vs target (mean of ${CAL_SEEDS.length} cable codes, ${SECONDS}s), tolerance ±${CHECK_TOLERANCE_DB} dB ===`);
+    console.log(pad('station', 11) + Object.keys(TARGETS).map((l) => pad(`${l} (${TARGETS[l]})`, 16)).join('') + 'default mix   all-max peak / on ceiling');
+    for (const [g, r] of Object.entries(result)) {
+      const cells = Object.keys(TARGETS).map((l) => {
+        const s = r.layers[l];
+        const off = +(s.activeRms - TARGETS[l]).toFixed(1);
+        // A layer that barely plays in the window (the bass on Felt Piano and Zen Garden only enters at
+        // the peaks) cannot be measured reliably.
+        const bad = s.presence >= 0.15 && Math.abs(off) > CHECK_TOLERANCE_DB;
+        if (bad) problems.push(`${g}: ${l} solo is ${off > 0 ? '+' : ''}${off} dB from its target`);
+        return pad(s.presence < 0.15 ? 'sparse' : `${off > 0 ? '+' : ''}${off}${bad ? ' !' : ''}`, 16);
+      });
+      if (r.allMax.clipped > 0) problems.push(`${g}: ${r.allMax.clipped} samples on the safety ceiling with every slider at 100 %`);
+      if (r.full.rms < -19.5 || r.full.rms > -13) problems.push(`${g}: default mix is ${r.full.rms} dBFS RMS (expected -19.5 to -13)`);
+      console.log(pad(g, 11) + cells.join('') + pad(r.full.rms, 14) + `${r.allMax.peak} / ${r.allMax.clipped}`);
+    }
+    if (jsonOut) require('fs').writeFileSync(jsonOut, JSON.stringify(result, null, 2));
+    await browser.close();
+    if (problems.length) {
+      console.log('\nFAILED:\n  ' + problems.join('\n  ') + '\nRun `node scripts/audio-audit.cjs --calibrate` and paste the table into STATION_MIX_DB.');
+      process.exit(1);
+    }
+    console.log('\nAll levels within tolerance; nothing on the ceiling.');
+    return;
+  }
   if (CALIBRATE) {
-    console.log(`\n=== Solo loudness at slider 100 % (active RMS dBFS / presence), ${SECONDS}s ===`);
-    console.log(pad('station', 11) + Object.keys(TARGETS).map((l) => pad(`${l} (${TARGETS[l]})`, 18)).join(''));
+    console.log(`\n=== Solo loudness at slider 100 % (active RMS dBFS / presence / spread across ${CAL_SEEDS.length} cable codes), ${SECONDS}s ===`);
+    console.log(pad('station', 11) + Object.keys(TARGETS).map((l) => pad(`${l} (${TARGETS[l]})`, 22)).join(''));
     const table = [];
     for (const [g, r] of Object.entries(result)) {
-      console.log(pad(g, 11) + Object.values(r.layers).map((s) => pad(`${s.activeRms} (${Math.round(s.presence * 100)}%)`, 18)).join(''));
+      console.log(pad(g, 11) + Object.values(r.layers).map((s) => pad(`${s.activeRms} (${Math.round(s.presence * 100)}%) ±${(s.spread / 2).toFixed(1)}`, 22)).join(''));
       const row = Object.keys(TARGETS).map((l) => {
         const s = r.layers[l];
         // A layer that barely plays cannot be measured reliably: leave its trim alone.

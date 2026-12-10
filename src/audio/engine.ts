@@ -53,19 +53,19 @@ type MixLayer = 'drums' | 'bass' | 'chords' | 'melody' | 'vocals';
  * at 100 % and reports how far it lands from the target loudness.
  */
 export const STATION_MIX_DB: Record<GenreId, Record<MixLayer, number>> = {
-  lofi: { drums: -0.6, bass: -9.6, chords: 2.3, melody: 4.6, vocals: -13.6 },
-  piano: { drums: 0.4, bass: -11, chords: 3.3, melody: 7.4, vocals: -8.8 },
-  bossa: { drums: 7.7, bass: -5.5, chords: 1.2, melody: 8.0, vocals: -8.2 },
-  tropical: { drums: -3.3, bass: -9.1, chords: -3.8, melody: 11.5, vocals: -8 },
-  indie: { drums: -3.8, bass: -7.8, chords: -8.3, melody: 6.8, vocals: -9.3 },
-  stutter: { drums: -3, bass: -9.4, chords: -4.2, melody: 6.6, vocals: -8.3 },
-  synthwave: { drums: -6.2, bass: -10.7, chords: -13, melody: 4.4, vocals: -10 },
-  liquid: { drums: -3.2, bass: -11.8, chords: -4.9, melody: 8.1, vocals: -10.9 },
-  garage: { drums: -6.4, bass: -15.9, chords: -13, melody: 9.2, vocals: -11.6 },
-  dub: { drums: -7.7, bass: -8.5, chords: -3.2, melody: 9.2, vocals: 0.3 },
-  ambient: { drums: -1.5, bass: -10.2, chords: -7.6, melody: 6.2, vocals: -9.8 },
-  zen: { drums: -4.4, bass: -10.5, chords: -3.4, melody: 12.0, vocals: -9.9 },
-  chiptune: { drums: 1.2, bass: -9.8, chords: -6.7, melody: 9.1, vocals: -5.0 },
+  lofi: { drums: 0.6, bass: -11.8, chords: -0.2, melody: 3.5, vocals: -14 },
+  piano: { drums: 2.3, bass: -10.7, chords: 1.1, melody: 8.2, vocals: -8.5 },
+  bossa: { drums: 10.1, bass: -5, chords: 0.6, melody: 7.1, vocals: -8.8 },
+  tropical: { drums: -2.2, bass: -6.5, chords: -3.3, melody: 13.2, vocals: -7.3 },
+  indie: { drums: -2.7, bass: -7.5, chords: -8.2, melody: 7.5, vocals: -10 },
+  stutter: { drums: -2, bass: -9, chords: -3.8, melody: 10.7, vocals: -8.8 },
+  synthwave: { drums: -5.9, bass: -10.4, chords: -12.6, melody: 5.4, vocals: -9.7 },
+  liquid: { drums: -2.4, bass: -11.3, chords: -5.8, melody: 7.6, vocals: -10.7 },
+  garage: { drums: -6.4, bass: -14.3, chords: -12.6, melody: 8.5, vocals: -12.7 },
+  dub: { drums: -7.7, bass: -8.4, chords: -3.1, melody: 8.8, vocals: -1 },
+  ambient: { drums: -1.4, bass: -10.2, chords: -9.5, melody: 6.4, vocals: -10.3 },
+  zen: { drums: -4.9, bass: -10.2, chords: -2.8, melody: 13.7, vocals: -11.1 },
+  chiptune: { drums: 4.8, bass: -9.5, chords: -6.4, melody: 8.1, vocals: -4.7 },
 };
 
 const SLIDER_OF: Record<MixLayer, 'drumsLevel' | 'bass' | 'chords' | 'melody' | 'vocals'> = {

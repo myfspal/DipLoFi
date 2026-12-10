@@ -522,6 +522,7 @@ export class DipLoFiUI {
             <div class="shortcut-row"><span>Mute instantly (boss key)</span><kbd>M</kbd></div>
             <div class="shortcut-row"><span>Previous / next station</span><span><kbd>[</kbd> <kbd>]</kbd></span></div>
             <div class="shortcut-row"><span>Jump to station 1 – 10</span><span><kbd>1</kbd> … <kbd>0</kbd></span></div>
+            <div class="shortcut-row"><span>Jump to station 11 – ${GENRE_ORDER.length}</span><span><kbd>Shift</kbd> + <kbd>1</kbd> … <kbd>${GENRE_ORDER.length - 10}</kbd></span></div>
             <div class="shortcut-row"><span>New variation of this station</span><kbd>N</kbd></div>
             <div class="shortcut-row"><span>Random dispatch</span><kbd>R</kbd></div>
             <div class="shortcut-row"><span>Volume up / down</span><span><kbd>↑</kbd> <kbd>↓</kbd></span></div>

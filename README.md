@@ -24,7 +24,7 @@
 - **Drafting Sprint, Handover Note & Quiet Hours.** Wall-clock Pomodoro (`25/5`, `50/10`, `15/3`, `90/15`) that stays accurate in a background tab, thins drums and layers in the final half-minute (**Handover note**), and chimes gently even when paused. **Quiet hours** fades Energy, Drums & Voices into a midnight hush over 20 minutes; cancel it and the mix comes back.
 - **Selected by today’s Duty Officer & the Diplomatic pouch.** One click tunes every post to the same deterministic daily mix, or copy any cable code / link to reproduce a mix exactly; seal up to 12 favorites locally. Volume, last mix and preferences are remembered between visits.
 - **A deck of ~165 diplomatic dispatches** that react to the station, the time of day, the sprint and where the music is in its arc — and never repeat until the deck runs out.
-- **Keyboard:** `Space` play/pause · `M` mute · `[` `]` previous/next station · `1`–`0` stations · `N` mutate unlocked parts · `R` random dispatch · `↑` `↓` volume · `T` sprint · `C` customize · `H` zen mode · `?` help. Hardware media keys are wired through the Media Session API.
+- **Keyboard:** `Space` play/pause · `M` mute · `[` `]` previous/next station · `1`–`0` stations 1–10, `Shift`+`1`–`3` stations 11–13 · `N` mutate unlocked parts · `R` random dispatch · `↑` `↓` volume · `T` sprint · `C` customize · `H` zen mode · `?` help. Hardware media keys are wired through the Media Session API.
 
 ## Local Development
 
@@ -70,13 +70,19 @@ renders every station offline in headless Chromium and reports per-layer loudnes
 npm run audit:audio -- --calibrate 100
 ```
 
-prints the per-station level table to paste into `STATION_MIX_DB` in `src/audio/engine.ts`. Re-run it after changing an instrument or a station palette.
+prints the per-station level table to paste into `STATION_MIX_DB` in `src/audio/engine.ts`, averaged over three cable codes (instruments are picked per code). Re-run it after changing an instrument or a station palette.
+
+```bash
+npm run audit:check
+```
+
+is the pass/fail version: it fails if any layer soloed at 100 % is more than 3 dB from its target, if the default mix leaves its loudness window, or if anything reaches the safety ceiling with every slider at 100 %. The deploy workflow runs it on every push to `main` (job `audio-check`); it reports beside the deploy and does not hold it back.
 
 ```bash
 npm run audit:audio -- --leads 110
 ```
 
-solos the melody once for each lead instrument a station can pick. A new chapter may bring a different lead, so the instruments of one station have to match each other; the corrections live in `lead.trim` in `src/audio/styles.ts`. Run any of these on a second cable code with `AUDIT_SEED=LISBON-1207` in front before trusting a number. See [`docs/SKEPTIC_RUNBOOK.md`](docs/SKEPTIC_RUNBOOK.md) for the full review protocol and [`docs/SKEPTIC_REVIEW_V1.md`](docs/SKEPTIC_REVIEW_V1.md) for the first review.
+solos the melody once for each lead instrument a station can pick. A new chapter may bring a different lead, so the instruments of one station have to match each other; the corrections live in `lead.trim` in `src/audio/styles.ts`. Run the plain audit or `--leads` on a second cable code with `AUDIT_SEED=LISBON-1207` in front before trusting a number. See [`docs/SKEPTIC_RUNBOOK.md`](docs/SKEPTIC_RUNBOOK.md) for the full review protocol and [`docs/SKEPTIC_REVIEW_V1.md`](docs/SKEPTIC_REVIEW_V1.md) for the first review.
 
 ## Free Hosting on GitHub Pages
 

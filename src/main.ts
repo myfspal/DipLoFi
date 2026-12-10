@@ -178,8 +178,12 @@ function bootstrap(): void {
       e.preventDefault();
       const volume = Math.max(0, Math.min(1, state.volume + (e.key === 'ArrowUp' ? 0.05 : -0.05)));
       store.updateUI({ volume, muted: false });
-    } else if (/^[0-9]$/.test(e.key) && tag !== 'INPUT') {
-      const genre = GENRE_ORDER[e.key === '0' ? 9 : Number(e.key) - 1];
+    } else if (tag !== 'INPUT' && (/^[0-9]$/.test(e.key) || (e.shiftKey && /^Digit[0-9]$/.test(e.code)))) {
+      // 1–0 are stations 1–10; Shift+1, Shift+2 … carry on from station 11. (On layouts where a digit
+      // already needs Shift, e.key is the digit itself and it stays a plain 1–10.)
+      const plain = /^[0-9]$/.test(e.key);
+      const digit = plain ? e.key : e.code.slice(5);
+      const genre = GENRE_ORDER[(digit === '0' ? 9 : Number(digit) - 1) + (plain ? 0 : 10)];
       if (genre) view.selectStation(genre);
     }
   });

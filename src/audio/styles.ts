@@ -192,7 +192,7 @@ export const STYLES: Record<GenreId, StyleSpec> = {
     bass: { tones: ['upright', 'sub'], lo: 'R.........r.....', hi: ['R......r..f.....', 'R.........r...a.'], legato: 0.9 },
     chords: [
       { mode: 'roll', min: 0, tones: ['rhodes', 'piano', 'nylon'], pattern: ['X.........o.....', 'X......o........'] },
-      { mode: 'pad', min: 0.88, pad: 'glass', attack: 0.8, gain: 0.3 },
+      { mode: 'pad', min: 0.72, pad: 'glass', attack: 0.8, gain: 0.3 },
     ],
     lead: {
       tones: ['vibes', 'whistle', 'piano', 'soft'],
@@ -324,8 +324,8 @@ export const STYLES: Record<GenreId, StyleSpec> = {
     bass: { tones: ['sub'], lo: '................', hi: 'R...............', legato: 1, sustain: true },
     chords: [
       { mode: 'broken', min: 0, tones: ['piano'], pattern: ['0.2.1.2.0.2.1.2.', '0.1.2.1.3.1.2.1.'], octave: -12, gain: 0.68 },
-      { mode: 'pad', min: 0.68, pad: 'strings', attack: 1.8, bright: 0.34, gain: 0.42 },
-      { mode: 'roll', min: 0.84, tones: ['piano'], pattern: ['X...............', 'X.......o.......'], gain: 0.55 },
+      { mode: 'pad', min: 0.68, pad: 'strings', attack: 1.8, bright: 0.34, gain: 0.3 },
+      { mode: 'roll', min: 0.84, tones: ['piano'], pattern: ['X...............', 'X.......o.......'], gain: 0.4 },
     ],
     lead: {
       tones: ['piano'], peakOctave: true,
@@ -345,7 +345,7 @@ export const STYLES: Record<GenreId, StyleSpec> = {
     bass: { tones: ['upright'], lo: 'R.......r.......', hi: 'R.....f.r.....f.', legato: 0.7 },
     chords: [
       { mode: 'comp', min: 0, tones: ['nylon'], pattern: ['x..x..x...x.x...', 'x.x...x..x..x...'], dur: 2.5 },
-      { mode: 'pad', min: 0.85, pad: 'strings', attack: 1, bright: 0.3, gain: 0.25 },
+      { mode: 'pad', min: 0.72, pad: 'strings', attack: 1, bright: 0.3, gain: 0.25 },
     ],
     lead: {
       tones: ['flute', 'piano', 'vibes', 'whistle'],
@@ -385,7 +385,7 @@ export const STYLES: Record<GenreId, StyleSpec> = {
     bass: { tones: ['reese'], lo: 'R...............', hi: ['R.....r...R.....', 'R.....r...R..f..'], legato: 0.95, sustain: true },
     chords: [
       { mode: 'roll', min: 0, tones: ['rhodes', 'piano'], pattern: ['X.........o.....', '......o.........'] },
-      { mode: 'pad', min: 0.58, pad: 'juno', attack: 0.6, gain: 0.55 },
+      { mode: 'pad', min: 0.5, pad: 'juno', attack: 0.6, gain: 0.55 },
       { mode: 'pad', min: 0.86, pad: 'strings', attack: 0.4, octave: 12, bright: 0.6, gain: 0.35 },
     ],
     lead: {
@@ -457,12 +457,13 @@ export const STYLES: Record<GenreId, StyleSpec> = {
       // Signature shimmering 8-bit RPG broken-chord forest arp
       { mode: 'rpgArp', min: 0, pattern: ['x.x.x.x.x.x.x.x.', 'x.x.x.xox.x.x.xo'], order: 'updown', dur: 1.5, gain: 0.84 },
       // Warm 16-bit-era square/triangle strings pad blooming in groove & peaks
-      { mode: 'pad', min: 0.48, pad: 'chipPad', attack: 0.85, bright: 0.48, gain: 0.56 },
+      { mode: 'pad', min: 0.42, pad: 'chipPad', attack: 0.85, bright: 0.48, gain: 0.56 },
       // Sparkling upper-octave harp/bell counterpoint on high energy / peaks
       { mode: 'rpgArp', min: 0.78, pattern: 'o...x...o...x...', octave: 12, order: 'up', dur: 2.2, gain: 0.52 },
     ],
     lead: {
       tones: ['rpgPulse', 'flute', 'harp', 'bell'],
+      trim: { rpgPulse: 1.5, harp: -0.8, flute: -2.6, bell: -2.2 },
       profile: { lo: 67, hi: 84, slots: [0, 2, 4, 6, 8, 10, 12, 14], count: [3, 6], durs: [2, 4, 6], space: 0.25, leap: 0.22 },
       peakOctave: true,
     },

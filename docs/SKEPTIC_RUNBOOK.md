@@ -131,7 +131,13 @@ renders every station through the real sequencer and effects bus in an `OfflineA
 node scripts/audio-audit.cjs --calibrate 100
 ```
 
-solos each layer with its slider at 100 % and prints the `STATION_MIX_DB` table (`src/audio/engine.ts`) that would put every layer on target. Re-run it after changing any instrument, station palette, or bus setting, and repeat until the table stops moving (the master compressor makes it converge in two or three passes).
+solos each layer with its slider at 100 % and prints the `STATION_MIX_DB` table (`src/audio/engine.ts`) that would put every layer on target. It averages three cable codes (`AUDIT_SEEDS=a,b,c` to choose them, `AUDIT_SEED=x` for one) and prints the spread between them. Re-run it after changing any instrument, station palette, or bus setting, and repeat until the table stops moving (the master compressor makes it converge in two or three passes).
+
+```bash
+node scripts/audio-audit.cjs --check
+```
+
+is the gate: exit code 1 if a layer soloed at 100 % is more than 3 dB (`AUDIT_TOLERANCE_DB`) off target, if a default mix is outside −19.5 to −13 dBFS RMS, or if any sample reaches the safety ceiling with every slider at 100 %. CI runs it on every push to `main` (`audio-check` in `.github/workflows/deploy.yml`). A red `audio-check` means levels drifted: calibrate, paste, push.
 
 ```bash
 node scripts/audio-audit.cjs --leads 110
