@@ -129,7 +129,7 @@ export const GENRES: Record<GenreId, GenreMeta> = {
     tagline: 'Swung boom-bap, dusty keys, upright bass and tape hiss for cable drafting.',
     defaultBpm: 78, bpmMin: 66, bpmMax: 92,
     defaultWorld: 'studyWindow', defaultTimeOfDay: 'midnight', defaultWeather: 'rain',
-    defaultMix: { vocals: 0.35, melody: 0.62, chords: 0.7, bass: 0.68, drumsLevel: 0.7, chiptune: 0, rain: 0.42, ambienceMode: 'rain', vinyl: 0.5, warmth: 0.42, energy: 0.5, journey: 0.55, drumPattern: 'auto' },
+    defaultMix: { vocals: 0.5, melody: 0.62, chords: 0.7, bass: 0.68, drumsLevel: 0.7, chiptune: 0, rain: 0.42, ambienceMode: 'rain', vinyl: 0.5, warmth: 0.42, energy: 0.5, journey: 0.55, drumPattern: 'auto' },
   },
   piano: {
     id: 'piano', name: 'Felt Piano', shortName: 'Piano', postTitle: 'The Residence Salon',
@@ -143,7 +143,7 @@ export const GENRES: Record<GenreId, GenreMeta> = {
     tagline: 'Nylon guitar, brushed percussion and a flute that never raises its voice.',
     defaultBpm: 80, bpmMin: 68, bpmMax: 94,
     defaultWorld: 'tropicalCoast', defaultTimeOfDay: 'golden', defaultWeather: 'clear',
-    defaultMix: { vocals: 0.25, melody: 0.68, chords: 0.72, bass: 0.66, drumsLevel: 0.6, chiptune: 0, rain: 0.0, ambienceMode: 'rain', vinyl: 0.1, warmth: 0.62, energy: 0.5, journey: 0.5, drumPattern: 'auto' },
+    defaultMix: { vocals: 0.5, melody: 0.68, chords: 0.72, bass: 0.66, drumsLevel: 0.6, chiptune: 0, rain: 0.0, ambienceMode: 'rain', vinyl: 0.1, warmth: 0.62, energy: 0.5, journey: 0.5, drumPattern: 'auto' },
   },
   tropical: {
     id: 'tropical', name: 'Tropical House', shortName: 'Tropical', postTitle: 'Island Post',
@@ -171,7 +171,7 @@ export const GENRES: Record<GenreId, GenreMeta> = {
     tagline: 'Gated snares, octave bass and neon rain corridors stretching forever.',
     defaultBpm: 108, bpmMin: 94, bpmMax: 124,
     defaultWorld: 'bladeRunner', defaultTimeOfDay: 'midnight', defaultWeather: 'rain',
-    defaultMix: { vocals: 0.3, melody: 0.76, chords: 0.7, bass: 0.74, drumsLevel: 0.78, chiptune: 0.15, rain: 0.28, ambienceMode: 'rain', vinyl: 0.15, warmth: 0.72, energy: 0.72, journey: 0.6, drumPattern: 'auto' },
+    defaultMix: { vocals: 0.5, melody: 0.76, chords: 0.7, bass: 0.74, drumsLevel: 0.78, chiptune: 0.15, rain: 0.28, ambienceMode: 'rain', vinyl: 0.15, warmth: 0.72, energy: 0.72, journey: 0.6, drumPattern: 'auto' },
   },
   liquid: {
     id: 'liquid', name: 'Liquid Drum & Bass', shortName: 'Liquid', postTitle: 'Country Team Prep',
@@ -206,14 +206,14 @@ export const GENRES: Record<GenreId, GenreMeta> = {
     tagline: 'Koto, bamboo flute, a far-off drum. Composure, rendered in pentatonic.',
     defaultBpm: 60, bpmMin: 48, bpmMax: 76,
     defaultWorld: 'cascadeValley', defaultTimeOfDay: 'dawn', defaultWeather: 'mist',
-    defaultMix: { vocals: 0.3, melody: 0.7, chords: 0.7, bass: 0.45, drumsLevel: 0.5, chiptune: 0, rain: 0.2, ambienceMode: 'rain', vinyl: 0.05, warmth: 0.56, energy: 0.4, journey: 0.62, drumPattern: 'auto' },
+    defaultMix: { vocals: 0.5, melody: 0.7, chords: 0.7, bass: 0.45, drumsLevel: 0.5, chiptune: 0, rain: 0.2, ambienceMode: 'rain', vinyl: 0.05, warmth: 0.56, energy: 0.4, journey: 0.62, drumPattern: 'auto' },
   },
   chiptune: {
     id: 'chiptune', name: '8-Bit Quest', shortName: '8-Bit', postTitle: 'Side-Quest Desk',
     tagline: 'Classic NES/SNES RPG pulse leads, triangle bass and enchanted forest arps.',
     defaultBpm: 102, bpmMin: 84, bpmMax: 124,
     defaultWorld: 'pixelForest', defaultTimeOfDay: 'golden', defaultWeather: 'starlight',
-    defaultMix: { vocals: 0.18, melody: 0.74, chords: 0.74, bass: 0.72, drumsLevel: 0.62, chiptune: 0.85, rain: 0.0, ambienceMode: 'hearth', vinyl: 0.06, warmth: 0.64, energy: 0.6, journey: 0.68, drumPattern: 'auto' },
+    defaultMix: { vocals: 0.4, melody: 0.74, chords: 0.74, bass: 0.72, drumsLevel: 0.62, chiptune: 0.85, rain: 0.0, ambienceMode: 'hearth', vinyl: 0.06, warmth: 0.64, energy: 0.6, journey: 0.68, drumPattern: 'auto' },
   },
 };
 

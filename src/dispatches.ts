@@ -59,7 +59,7 @@ const GENERAL: readonly string[] = [
   'Peace through superior chord voicings.',
   'Open skies. Closed tabs.',
   'Sanctions imposed on the “reply all” button.',
-  'Multilateral by design: twelve stations, one consensus.',
+  'Multilateral by design: thirteen stations, one consensus.',
 
   // Vienna Convention
   'Article 22: the premises of your concentration shall be inviolable.',

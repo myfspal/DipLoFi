@@ -353,7 +353,7 @@ export const STYLES: Record<GenreId, StyleSpec> = {
     },
     vocal: {
       profile: { lo: 60, hi: 74, slots: [0, 3, 6, 10, 12], count: [2, 3], durs: [2, 3], chordOnly: true },
-      stutter: 0, oohs: 0.75, vowels: [['ah', 'ah'], ['oo', 'ah'], ['ah', 'oo']], chopGain: 0.8,
+      stutter: 0, oohs: 0.62, vowels: [['ah', 'ah'], ['oo', 'ah'], ['ah', 'oo']], chopGain: 0.8,
     },
   },
 

@@ -30,7 +30,7 @@ Inspect both the repository and the running app (`npm run dev`, and **also** `np
 | Subsystem | Files to Audit |
 |---|---|
 | Music theory, scales, voicings, PRNG | `src/audio/theory.ts`, `src/audio/prng.ts` |
-| Station definitions (12 stations: grids, kits, palettes, routing) | `src/audio/styles.ts` |
+| Station definitions (13 stations: grids, kits, palettes, routing) | `src/audio/styles.ts` |
 | Macro-arrangement (chapters, sections, layer intensities, motifs) | `src/audio/arrangement.ts` |
 | Step sequencer (drums, bass, chords, lead, vocals, fills, FX) | `src/audio/sequencer.ts` |
 | Clock, mixer, lifecycle, chime, per-station level calibration | `src/audio/engine.ts` |
@@ -38,7 +38,7 @@ Inspect both the repository and the running app (`npm run dev`, and **also** `np
 | Bus, sends, sidechain, compressor → limiter → safety shaper | `src/audio/effects.ts` |
 | Offline measurement harness | `scripts/audio-audit.cjs` |
 | WebGL2 renderer, resolution governor, context loss, overlay | `src/visuals/renderer.ts`, `src/visuals/journey.ts`, `src/visuals/sky.ts`, `src/visuals/noiseTexture.ts` |
-| Shaders (5 infinite worlds + 5 postcards) | `src/visuals/glsl/*.ts` |
+| Shaders (6 infinite worlds + 5 postcards) | `src/visuals/glsl/*.ts` |
 | State, presets, taskings, persistence, share-link codec | `src/state.ts`, `src/main.ts` |
 | Whisper lines and sprint copy | `src/dispatches.ts` |
 | UI, design system | `src/ui/components.ts`, `src/ui/icons.ts`, `src/styles/index.css` |
@@ -79,7 +79,7 @@ Work through all seven axes. Do not skip any.
 1. **Shader cost on real hardware.** The infinite worlds raymarch. The renderer has a resolution governor (`renderer.ts`) that scales between 0.35× and the device pixel ratio toward a frame-time target. On an Intel UHD-class GPU measure frame time, the scale it settles at, and package power for each world at 1080p and 1440p. **This has never been measured on a real GPU** — treat it as the top open risk.
 2. **Compile time.** First-frame shader compile on ANGLE/D3D11 for each world. A multi-second freeze on world switch is a P1.
 3. **Lifecycle.** Context loss and restore, hidden-tab pause, Low-Power mode (20 fps), `prefers-reduced-motion` (still frame), WebGL2 unavailable (Canvas2D fallback).
-4. **Fidelity across combinations.** 10 worlds × 4 times of day × 4 weathers × CRT on/off, plus Living Sky drift. Text contrast (WCAG AA) over the brightest skies; aspect handling at `2560×1080` and `375×812`; banding, shimmer, popping or visible tiling in the infinite worlds; precision drift after hours of uptime.
+4. **Fidelity across combinations.** 11 worlds × 4 times of day × 4 weathers × CRT on/off, plus Living Sky drift. Text contrast (WCAG AA) over the brightest skies; aspect handling at `2560×1080` and `375×812`; banding, shimmer, popping or visible tiling in the infinite worlds; precision drift after hours of uptime.
 5. **Postcards.** The five original scenes are kept as "Postcards". Are they good enough to keep next to the infinite worlds, or should the weak ones (`orbitalHorizon`, `cascadeValley`) be rebuilt or retired?
 
 ### Axis 4 — Laws of UX, Accessibility & Daily-Driver Friction
@@ -87,7 +87,7 @@ Work through all seven axes. Do not skip any.
 
 1. **Persistence.** Volume, last mix, Low-Power, saved "Diplomatic pouch" presets and the resume flow across restarts; behavior when `localStorage` is blocked or full.
 2. **Hick's Law.** The Sound tab now has Shape (Energy, Journey, Tone, Tempo), Layers, Lock & Mutate, Focus Atmosphere (four beds on one slider), Station, Tasking, Cable code and Pouch. Is that progressive disclosure or a wall? Is the difference between Energy and Journey obvious without reading?
-3. **Fitts's Law and mobile.** Station tuner in the dock at `< 780px`; slider touch targets inside the scrolling drawer; landing grid of 12 tiles on a small phone.
+3. **Fitts's Law and mobile.** Station tuner in the dock at `< 780px`; slider touch targets inside the scrolling drawer; landing grid of 13 tiles on a small phone.
 4. **OS integration.** Media Session metadata and handlers are wired through a silent `<audio>` anchor. **Unverified on real hardware:** hardware play/pause keys, AirPods taps, lock-screen controls, and whether the iOS ring/silent switch mutes Web Audio.
 5. **Accessibility.** Focus trap and focus return for drawer and modal, `inert` on hidden regions, `aria-valuetext` on sliders, live-region announcements that inform without spamming, forced-colors mode, keyboard shortcuts that never fire while typing.
 
