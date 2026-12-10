@@ -188,15 +188,21 @@ const HARMONY: Record<GenreId, HarmonySpec> = {
     ],
   },
   bossa: {
+    // One chord per two feel bars. Major-key jazz harmony with the genre's chromatic habits:
+    // I-VI7-ii-V turnarounds, the IV to minor iv drop, passing diminished chords, a tritone-substitute
+    // dominant sliding down by semitone, and a backdoor bVII9.
     scale: 'major', keys: [0, 2, 5, 7, 9, 10], barsPerChord: 1,
     A: [
       [[0, 'maj9'], [9, 'dom7b9'], [2, 'min9'], [7, 'dom13']],
       [[5, 'maj9'], [5, 'min6'], [4, 'min7'], [9, 'dom9']],
       [[0, 'six9'], [1, 'dim7'], [2, 'min9'], [7, 'dom9']],
+      [[2, 'min9'], [1, 'dom9'], [0, 'maj9'], [9, 'dom7b9']],
     ],
     B: [
       [[4, 'm7b5'], [9, 'dom7b9'], [2, 'min9'], [7, 'dom13']],
       [[2, 'min9'], [7, 'dom13'], [0, 'maj9'], [0, 'six9']],
+      [[4, 'min7'], [3, 'dim7'], [2, 'min9'], [7, 'dom7b9']],
+      [[5, 'maj9'], [10, 'dom9'], [4, 'min7'], [9, 'dom7b9']],
     ],
   },
   dub: {

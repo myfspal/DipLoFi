@@ -362,6 +362,18 @@ export class Sequencer {
     this.melody(human, six);
     this.vocals(human, six);
     this.extras(time, six);
+    if (style.stepHook) this.stationStep(style.stepHook, time, six); // bossa
+  }
+
+  /** Opt-in station hook (StyleSpec.stepHook): hands one step's context to station-owned voices. */ // bossa
+  private stationStep(hook: NonNullable<StyleSpec['stepHook']>, time: number, six: number): void { // bossa
+    const b = this.barState;
+    hook({
+      ctx: this.ctx, mix: this.mix, buffers: this.buffers, cfg: this.cfg, time, six, step: this.step,
+      absBar: this.absBar, chapterIndex: this.chapterIndex, variant: this.palette.variant, I: b.I, tier: b.tier,
+      chord: b.chord, nextChord: b.nextChord, section: b.section.type, barInSection: b.barInSection,
+      tone: (tone, out, midi, t, dur, vel, pan = 0, damp = false) => this.tone(tone, out, midi, t, dur, vel, pan, damp),
+    });
   }
 
   private drums(time: number, six: number): void {

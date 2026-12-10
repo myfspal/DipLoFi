@@ -141,7 +141,7 @@ export const GENRES: Record<GenreId, GenreMeta> = {
   bossa: {
     id: 'bossa', name: 'Bossa Nova', shortName: 'Bossa', postTitle: 'Consulate Veranda',
     tagline: 'Nylon guitar, brushed percussion and a flute that never raises its voice.',
-    defaultBpm: 80, bpmMin: 68, bpmMax: 94,
+    defaultBpm: 68, bpmMin: 60, bpmMax: 82,
     defaultWorld: 'tropicalCoast', defaultTimeOfDay: 'golden', defaultWeather: 'clear',
     defaultMix: { vocals: 0.5, melody: 0.68, chords: 0.72, bass: 0.66, drumsLevel: 0.6, chiptune: 0, rain: 0.0, ambienceMode: 'rain', vinyl: 0.1, warmth: 0.62, energy: 0.5, journey: 0.5, drumPattern: 'auto' },
   },
