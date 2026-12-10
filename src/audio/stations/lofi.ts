@@ -18,7 +18,8 @@ import type { ChordStep } from '../theory';
  *   X / x  full voicing, held to the next hit      o  top two notes, a soft re-strike
  *   p      push: on a chord's last bar, the NEXT chord arrives early and is tied
  *          over the bar line (the downbeat that follows is not struck again);
- *          on any other bar it plays like 'o'.
+ *          on any other bar, or when the next chord is not known (end of a
+ *          chapter, where the next one may change key), it plays like 'o'.
  */
 
 const TWO_PI = Math.PI * 2;
@@ -34,13 +35,17 @@ const CURVE_RATE = 40; // points per second: enough for 6.3 Hz flutter
 
 interface KeysVoice {
   gain: number;
+  /** Low-pass cutoff (Hz) for a velocity, before the Warmth scaling. */
   lp: (vel: number) => number;
   spread: number;
 }
 
+/** Warmth slider (0 dark .. 1 open) opens the keys' dust filter a little, like the pad's brightness. */
+const warmthLp = (warmth: number): number => 1.2 + 0.7 * Math.max(0, Math.min(1, warmth));
+
 const VOICES: Partial<Record<Tone, KeysVoice>> = {
-  rhodes: { gain: 0.3, lp: (v) => 1900 + v * 1700, spread: 0.018 },
-  piano: { gain: 0.36, lp: (v) => 1500 + v * 2300, spread: 0.012 },
+  rhodes: { gain: 0.3, lp: (v) => 2300 + v * 2100, spread: 0.018 },
+  piano: { gain: 0.36, lp: (v) => 1900 + v * 2500, spread: 0.012 },
   nylon: { gain: 0.58, lp: (v) => 1800 + v * 1800, spread: 0.03 },
 };
 
@@ -53,7 +58,7 @@ function source(bank: SampleBank, tone: Tone, midi: number, vel: number): { buff
 /** One worn-tape key note. Disconnects itself when it ends. */
 export function playTapeKey(
   ctx: BaseAudioContext, out: AudioNode, bank: SampleBank, tone: Tone, midi: number, time: number,
-  dur: number, vel: number, level: number, wear: number
+  dur: number, vel: number, level: number, wear: number, lpMul = 1
 ): void {
   const voice = VOICES[tone] ?? VOICES.rhodes!;
   const { buffer, rate } = source(bank, tone, midi, vel);
@@ -71,7 +76,7 @@ export function playTapeKey(
 
   const lp = ctx.createBiquadFilter();
   lp.type = 'lowpass';
-  lp.frequency.value = voice.lp(vel);
+  lp.frequency.value = Math.min(9000, voice.lp(vel) * lpMul);
   lp.Q.value = 0.5;
 
   const amp = ctx.createGain();
@@ -101,22 +106,34 @@ export interface KeysStep {
   six: number;
   /** Bar index used for two-bar pattern alternation. */
   bar: number;
+  /** Monotonic bar counter (does not jump at chapter changes). */
+  absBar: number;
   chord: ChordStep;
   nextChord: ChordStep;
   isChordStart: boolean;
   chordBarsLeft: number;
+  /** False on a chapter's very last bar: the next chapter may change key, so nextChord is a guess. */
+  nextKnown: boolean;
+  /** Is the bass playing this bar? Rootless voicings only make sense when it is. */
+  bassOn: boolean;
   gain: number;
   octave: number;
   /** Vinyl slider (0..1): how worn the tape is. */
   vinyl: number;
+  /** Warmth slider (0..1). */
+  warmth: number;
   human: () => number;
 }
+
+/** Absolute bar of the last push that actually sounded, per audio context (live and offline renders are separate). */
+const lastPush = new WeakMap<BaseAudioContext, number>();
 
 const laneOf = (lane: Lane | undefined, bar: number): string =>
   !lane ? '' : typeof lane === 'string' ? lane : lane[((bar % 2) + 2) % 2];
 
 /** Rootless voicing: the bass plays the root, so the keys leave it out once there are enough other colours. */
-function rootless(c: ChordStep): number[] {
+function rootless(c: ChordStep, bassOn: boolean): number[] {
+  if (!bassOn) return c.voicing;
   const v = c.voicing.filter((n) => ((n % 12) + 12) % 12 !== c.rootPc);
   return v.length >= 3 ? v : c.voicing;
 }
@@ -127,14 +144,15 @@ export function lofiKeysStep(ctx: BaseAudioContext, out: AudioNode, bank: Sample
   let ch = str[s.step] ?? '.';
   if (ch === '.') return;
   const lastBar = s.chordBarsLeft === 1;
-  if (ch === 'p' && !lastBar) ch = 'o';
-  // The previous bar pushed this chord in early: it is already ringing, so do not strike the downbeat.
-  if (s.step === 0 && s.isChordStart && laneOf(pattern, s.bar - 1).slice(12).includes('p')) return;
+  if (ch === 'p' && (!lastBar || !s.nextKnown)) ch = 'o';
+  // The previous bar really pushed this chord in early: it is already ringing, so do not strike the downbeat.
+  if (s.step === 0 && s.isChordStart && lastPush.get(ctx) === s.absBar - 1) return;
 
   const push = ch === 'p';
   const chord = push ? s.nextChord : s.chord;
   const full = ch === 'X' || ch === 'x' || push;
-  const voicing = rootless(chord);
+  if (push) lastPush.set(ctx, s.absBar);
+  const voicing = rootless(chord, s.bassOn);
   const notes = full ? voicing : voicing.slice(-2);
 
   let gap = 1;
@@ -151,13 +169,14 @@ export function lofiKeysStep(ctx: BaseAudioContext, out: AudioNode, bank: Sample
   }
 
   const vel0 = ch === 'X' ? 0.86 : ch === 'x' || push ? 0.72 : 0.5;
-  const wear = 0.35 + s.vinyl * 1.1;
+  const wear = 0.2 + s.vinyl * 0.8;
+  const lpMul = warmthLp(s.warmth);
   const spread = (VOICES[tone] ?? VOICES.rhodes!).spread;
   const t0 = s.human();
   const scale = s.gain / Math.sqrt(notes.length / 2);
   notes.forEach((n, i) => {
     const top = i === notes.length - 1 ? 1.12 : 1;
     const vel = Math.min(1, vel0 * top * (0.88 + Math.random() * 0.2));
-    playTapeKey(ctx, out, bank, tone, n + s.octave, t0 + i * spread, dur * 0.97, vel, scale, wear);
+    playTapeKey(ctx, out, bank, tone, n + s.octave, t0 + i * spread, dur * 0.97, vel, scale, wear, lpMul);
   });
 }

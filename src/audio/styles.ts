@@ -152,7 +152,7 @@ export interface StyleSpec {
   lateSnare: number;
   form: FormId;
   fill: 'snare' | 'toms' | 'none'
-    | 'drop'; // lofi: kick and snare drop out for the last beat before a lift
+    | 'drop'; // lofi: the kick drops out for the last two beats before a lift, the snare for the last one
   riser: boolean;
   duck: number;
   delayFeel: 'dotted' | 'quarter' | 'triplet';
@@ -199,7 +199,7 @@ export const STYLES: Record<GenreId, StyleSpec> = {
     // rootless 7th/9th/11th voicings on worn keys that bend with tape wow, a round upright/sub bass that
     // follows the kick, and sparse mellow leads. The beat drops out for a beat before each lift.
     grid: 'lofiBap',
-    kit: { kick: 'dusty', snare: 'dusty', hat: 'dusty', open: 'open', p: 'rim', q: 'wood', clapTail: 0.1 },
+    kit: { kick: 'lofiDusty', snare: 'lofiDusty', hat: 'dusty', open: 'open', p: 'rim', q: 'wood', clapTail: 0.1 },
     swing: 0.2, humanize: 0.012, lateSnare: 0.024, form: 'song', fill: 'drop', riser: false, duck: 0.35, delayFeel: 'dotted',
     routing: route([0.05, 0, 0], [0, 0, 0.5], [0.22, 0.04, 0.5], [0.3, 0.22, 0.15], [0.5, 0.3, 0.2]),
     bass: { tones: ['upright', 'sub'], lo: 'R.........r.....', hi: ['R......r..f.....', 'R.........r...a.'], legato: 0.9 },
@@ -209,7 +209,7 @@ export const STYLES: Record<GenreId, StyleSpec> = {
     ],
     lead: {
       tones: ['vibes', 'piano', 'flute', 'nylon'],
-      trim: { piano: 0.6, nylon: 3.8, flute: -0.5 },
+      trim: { piano: 0.6, nylon: 4.3, flute: -2 },
       profile: { lo: 67, hi: 84, slots: [0, 2, 3, 6, 7, 8, 10, 11, 14], weights: [3, 1, 2, 3, 1, 2, 3, 1, 2], count: [2, 4], durs: [2, 3, 4, 6], leap: 0.15, space: 0.35 },
     },
     vocal: {
