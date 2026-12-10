@@ -69,7 +69,13 @@ renders every station offline in headless Chromium and reports per-layer loudnes
 npm run audit:audio -- --calibrate 100
 ```
 
-prints the per-station level table to paste into `STATION_MIX_DB` in `src/audio/engine.ts`. Re-run it after changing an instrument or a station palette. See [`docs/SKEPTIC_RUNBOOK.md`](docs/SKEPTIC_RUNBOOK.md) for the full review protocol and [`docs/SKEPTIC_REVIEW_V1.md`](docs/SKEPTIC_REVIEW_V1.md) for the first review.
+prints the per-station level table to paste into `STATION_MIX_DB` in `src/audio/engine.ts`. Re-run it after changing an instrument or a station palette.
+
+```bash
+npm run audit:audio -- --leads 110
+```
+
+solos the melody once for each lead instrument a station can pick. A new chapter may bring a different lead, so the instruments of one station have to match each other; the corrections live in `lead.trim` in `src/audio/styles.ts`. Run any of these on a second cable code with `AUDIT_SEED=LISBON-1207` in front before trusting a number. See [`docs/SKEPTIC_RUNBOOK.md`](docs/SKEPTIC_RUNBOOK.md) for the full review protocol and [`docs/SKEPTIC_REVIEW_V1.md`](docs/SKEPTIC_REVIEW_V1.md) for the first review.
 
 ## Free Hosting on GitHub Pages
 

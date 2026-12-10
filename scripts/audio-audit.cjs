@@ -11,9 +11,14 @@
  * Usage:   npm run dev -- --port 5173      (in another terminal)
  *          node scripts/audio-audit.cjs [seconds=150] [genre,genre,...] [--json out.json]
  *          node scripts/audio-audit.cjs --calibrate [seconds=120] [genre,...]
+ *          node scripts/audio-audit.cjs --leads [seconds=120] [genre,...]
  *
  * --calibrate solos each layer with every layer slider at 100 % and prints the
  * STATION_MIX_DB table (src/audio/engine.ts) that would put each one on target.
+ *
+ * --leads solos the melody (default sliders) once per lead instrument a station can pick, so the
+ * instruments of one station can be matched to each other (StyleSpec.lead.trim).
+ * A new chapter may pick a different lead, and the melody must not jump in level.
  */
 const { chromium } = require('playwright');
 
@@ -21,12 +26,15 @@ const args = process.argv.slice(2);
 const jsonIdx = args.indexOf('--json');
 const jsonOut = jsonIdx >= 0 ? args[jsonIdx + 1] : null;
 const CALIBRATE = args.includes('--calibrate');
+const LEADS = args.includes('--leads');
 const positional = args.filter((a, i) => !a.startsWith('--') && (jsonIdx < 0 || i !== jsonIdx + 1));
-const SECONDS = Number(positional[0]) || (CALIBRATE ? 120 : 150);
+const SECONDS = Number(positional[0]) || (CALIBRATE || LEADS ? 120 : 150);
 /** Solo loudness (active RMS, dBFS, after the master chain) each layer should reach at slider = 100 %. */
 const TARGETS = { drums: -18, bass: -16.5, chords: -17, melody: -15, vocals: -15.5 };
 const ONLY = positional[1] ? positional[1].split(',') : null;
 const URL = process.env.AUDIT_URL || 'http://localhost:5173/';
+/** Cable code to render. The lead instrument is picked per seed, so calibrate over a few (AUDIT_SEED=... node ...). */
+const SEED_NAME = process.env.AUDIT_SEED || 'GENEVA-BRIEFING-042';
 
 (async () => {
   const browser = await chromium.launch();
@@ -38,7 +46,7 @@ const URL = process.env.AUDIT_URL || 'http://localhost:5173/';
   await page.route('**/__audit__', (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>audit</title>' }));
   await page.goto(URL + '__audit__');
 
-  const result = await page.evaluate(async ({ SECONDS, ONLY, CALIBRATE }) => {
+  const result = await page.evaluate(async ({ SECONDS, ONLY, CALIBRATE, LEADS, SEED }) => {
     const S = await import('/src/state.ts');
     const E = await import('/src/audio/effects.ts');
     const I = await import('/src/audio/instruments.ts');
@@ -48,7 +56,7 @@ const URL = process.env.AUDIT_URL || 'http://localhost:5173/';
     const LAYERS = ['drums', 'bass', 'chords', 'melody', 'vocals'];
     const db = (x) => 20 * Math.log10(x + 1e-9);
 
-    async function render(genre, patch, solo, seconds, seed = 'GENEVA-BRIEFING-042') {
+    async function render(genre, patch, solo, seconds, seed = SEED, forceLead = null) {
       const cfg = { ...S.createDefaultConfig(genre, seed), ...patch };
       const ctx = new OfflineAudioContext(2, Math.floor(sr * seconds), sr);
       const bus = E.createEffectsBus(ctx);
@@ -58,6 +66,12 @@ const URL = process.env.AUDIT_URL || 'http://localhost:5173/';
       const seq = new Q.Sequencer(ctx, bus, buffers, bank, cfg, {
         onSection: (type, chapter, time) => sections.push({ type, chapter, time }),
       });
+      if (forceLead) {
+        // Pin the lead instrument for every chapter (the sequencer normally picks one per chapter).
+        const load = seq.loadChapter.bind(seq);
+        seq.loadChapter = () => { load(); seq.palette.lead = forceLead; };
+        seq.palette.lead = forceLead;
+      }
       G.applyMixer(bus, cfg);
       if (solo) {
         for (const l of LAYERS) if (l !== solo) bus.setLayerLevel(l, 0);
@@ -165,6 +179,19 @@ const URL = process.env.AUDIT_URL || 'http://localhost:5173/';
 
     const genres = ONLY || S.GENRE_ORDER;
     const out = {};
+    if (LEADS) {
+      const Y = await import('/src/audio/styles.ts');
+      // Default sliders, not 100 %: a solo at full level leans on the master limiter, which hides
+      // part of the difference between instruments.
+      for (const genre of genres) {
+        const tones = Y.STYLES[genre].lead.tones;
+        const rs = await Promise.all(tones.map((t) => render(genre, {}, 'melody', SECONDS, SEED, t).then((r) => stats(r, 1))));
+        out[genre] = {};
+        tones.forEach((t, i) => { out[genre][t] = rs[i]; });
+        console.log('leads ' + genre);
+      }
+      return out;
+    }
     if (CALIBRATE) {
       const MAX = { vocals: 1, melody: 1, chords: 1, bass: 1, drumsLevel: 1 };
       for (const genre of genres) {
@@ -201,9 +228,19 @@ const URL = process.env.AUDIT_URL || 'http://localhost:5173/';
       console.log('rendered ' + genre + ' in ' + out[genre].renderMs + ' ms');
     }
     return out;
-  }, { SECONDS, ONLY, CALIBRATE });
+  }, { SECONDS, ONLY, CALIBRATE, LEADS, SEED: SEED_NAME });
 
   const pad = (s, n) => String(s).padEnd(n);
+  if (LEADS) {
+    console.log(`\n=== Melody solo at the default sliders, per lead instrument (active RMS dBFS / peak / presence), ${SECONDS}s, seed ${SEED_NAME} ===`);
+    for (const [genre, tones] of Object.entries(result)) {
+      const vals = Object.values(tones).map((t) => t.activeRms);
+      const spread = (Math.max(...vals) - Math.min(...vals)).toFixed(1);
+      console.log(genre.padEnd(10), Object.entries(tones).map(([t, v]) => `${t} ${v.activeRms} / ${v.peak} (${Math.round(v.presence * 100)}%)`.padEnd(34)).join(''), `spread ${spread} dB`);
+    }
+    await browser.close();
+    return;
+  }
   if (CALIBRATE) {
     console.log(`\n=== Solo loudness at slider 100 % (active RMS dBFS / presence), ${SECONDS}s ===`);
     console.log(pad('station', 11) + Object.keys(TARGETS).map((l) => pad(`${l} (${TARGETS[l]})`, 18)).join(''));

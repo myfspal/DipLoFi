@@ -143,7 +143,19 @@ export interface StyleSpec {
   routing: BusRouting;
   bass: { tones: BassStyle[]; lo: Lane; hi: Lane; legato: number; glide?: boolean; sustain?: boolean };
   chords: ChordLayer[];
-  lead: { tones: Tone[]; profile: MelodyProfile; gain?: number; peakOctave?: boolean };
+  lead: {
+    tones: Tone[];
+    profile: MelodyProfile;
+    gain?: number;
+    peakOctave?: boolean;
+    /**
+     * Per-instrument level correction in dB. A chapter may pick any of `tones`, and the melody
+     * must not jump in level when it does. Measured with `scripts/audio-audit.cjs --leads`
+     * (two seeds): blown and bowed leads land on the same level, struck and plucked ones about
+     * 2.5 dB under that, because a decaying note sounds louder than its average level says.
+     */
+    trim?: Partial<Record<Tone, number>>;
+  };
   vocal: {
     profile: MelodyProfile;
     stutter: number;
@@ -199,6 +211,7 @@ export const STYLES: Record<GenreId, StyleSpec> = {
     ],
     lead: {
       tones: ['flute', 'steelpan', 'pluck'],
+      trim: { flute: -1.8, steelpan: -1.5, pluck: 3.2 },
       profile: { lo: 72, hi: 88, slots: [0, 2, 3, 4, 6, 8, 10, 11, 12, 14], count: [4, 6], durs: [1, 2, 2, 3], leap: 0.2 },
     },
     vocal: {
@@ -240,6 +253,7 @@ export const STYLES: Record<GenreId, StyleSpec> = {
     ],
     lead: {
       tones: ['kalimba', 'bell', 'pluck'],
+      trim: { kalimba: -0.5, bell: -1.8, pluck: 2.5 },
       profile: { lo: 72, hi: 86, slots: [0, 3, 4, 6, 8, 10, 11, 14], count: [3, 5], durs: [1, 2, 3] },
     },
     vocal: {
@@ -286,6 +300,7 @@ export const STYLES: Record<GenreId, StyleSpec> = {
     ],
     lead: {
       tones: ['spaceBrass', 'glass', 'sine', 'bell'], peakOctave: true,
+      trim: { spaceBrass: -6, sine: 1, glass: 2.5, bell: 2.8 },
       profile: { lo: 67, hi: 86, slots: [0, 4, 8, 12, 6, 10], weights: [4, 2, 3, 2, 1, 1], count: [1, 3], durs: [6, 8, 10], space: 0.65, leap: 0.25 },
     },
     vocal: {
@@ -410,6 +425,7 @@ export const STYLES: Record<GenreId, StyleSpec> = {
     ],
     lead: {
       tones: ['shaku', 'koto'],
+      trim: { shaku: -3, koto: 3.5 },
       profile: { lo: 67, hi: 86, slots: [0, 4, 6, 10, 12, 14], count: [1, 3], durs: [4, 6, 8], space: 0.6, leap: 0.25 },
     },
     vocal: {

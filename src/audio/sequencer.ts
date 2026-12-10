@@ -597,7 +597,10 @@ export class Sequencer {
     let tone = this.palette.lead;
     const synth = tone === 'soft' || tone === 'saw' || tone === 'sine' || tone === 'whistle' || tone === 'pluck' || tone === 'spaceBrass';
     if (chip > 0.5 && !synth) tone = 'soft';
-    this.tone(tone, out, midi, time, dur, vel, Math.sin(this.absBar * 0.7 + this.step) * 0.3);
+    const trimDb = this.style.lead.trim?.[tone] ?? 0;
+    withVoiceGain(Math.pow(10, trimDb / 20), () => {
+      this.tone(tone, out, midi, time, dur, vel, Math.sin(this.absBar * 0.7 + this.step) * 0.3);
+    });
   }
 
   private vocals(human: () => number, six: number): void {

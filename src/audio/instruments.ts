@@ -635,10 +635,10 @@ function biquad(ctx: Ctx): BiquadFilterNode {
 /** Loudness trim picked up by every voice created inside `withVoiceGain`. */
 let voiceGain = 1;
 
-/** Runs `fn` with all voices it creates scaled by `gain` (timbre and touch are unaffected). */
+/** Runs `fn` with all voices it creates scaled by `gain` (timbre and touch are unaffected). Nested calls multiply. */
 export function withVoiceGain(gain: number, fn: () => void): void {
   const prev = voiceGain;
-  voiceGain = gain;
+  voiceGain = prev * gain;
   try {
     fn();
   } finally {
