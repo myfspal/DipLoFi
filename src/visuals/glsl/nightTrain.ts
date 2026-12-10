@@ -29,11 +29,16 @@ const F = (i: number) => TRAIN_LAYERS[i].freq.toFixed(2);
 const P = (i: number) => (TRAIN_LAYERS[i].parallax * 0.014).toFixed(5);
 
 export const NIGHT_TRAIN = `
-float tRidge(float X, int c, int k) {
+uniform int u_ntHalt;   // block id of the halt called at when a focus sprint ends (-1: none)
+uniform float u_ntLow;  // 1 in Low-Power mode: fewer octaves, no second star / cloud layer
+uniform float u_ntDate; // month (0..11) + day / 32, for the seasons
+
+float tRidge(float X, int c, int k, int oct) {
   float a = 0.0;
   float b = 0.5;
   float f = 1.0;
   for (int i = 0; i < 4; i++) {
+    if (i >= oct) break;
     float n = noiset(vec2(X * f, 0.37), ivec2(c, k + i * 31));
     a += b * (1.0 - abs(2.0 * n - 1.0));
     b *= 0.5;
@@ -81,6 +86,8 @@ vec3 renderNightTrain(vec2 uv) {
   float relief = u_pA.x;
   float hz = 0.45;
   float ptr = u_pointer.x;
+  bool lowQ = u_ntLow > 0.5;
+  int ridgeOct = lowQ ? 3 : 4;
 
   // --- sky -----------------------------------------------------------------
   float sy = clamp((y - hz + 0.06) / (1.06 - hz), 0.0, 1.0);
@@ -97,22 +104,34 @@ vec3 renderNightTrain(vec2 uv) {
   float X0 = (x + ptr * ${P(0)}) * ${F(0)} + u_layerFrac[0];
   int C0 = u_layerCell[0];
 
-  vec2 sp = vec2(x + u_layerFrac[0] * 0.02, y);
-  float st = starCell(sp, 44.0, u_resolution.y / 44.0, 0.0) + starCell(sp + 3.7, 86.0, u_resolution.y / 86.0, 13.0) * 0.7;
-  col += vec3(0.84, 0.9, 1.0) * st * night * smoothstep(0.02, 0.4, sy) * (1.0 - u_rain * 0.6) * (0.85 + u_highs * 0.3);
+  // Stars sit at infinity: no travel drift (v1 drifted them by layer 0's
+  // fraction, so the whole field jumped ~2% of the screen every 3 minutes).
+  // Everything below hz - 0.07 is covered by the valley floor, so the sky's
+  // costly parts are skipped there.
+  if (y > hz - 0.05 && night > 0.0) {
+    vec2 sp = vec2(x, y);
+    float st = starCell(sp, 44.0, u_resolution.y / 44.0, 0.0);
+    if (!lowQ) st += starCell(sp + 3.7, 86.0, u_resolution.y / 86.0, 13.0) * 0.7;
+    col += vec3(0.84, 0.9, 1.0) * st * night * smoothstep(0.02, 0.4, sy) * (1.0 - u_rain * 0.6) * (0.85 + u_highs * 0.3);
+  }
 
   float cr = mix(0.034, 0.027, moon);
-  float disc = smoothstep(cr + aa, cr - aa, cd);
-  float mare = noise((vec2(x, y) - cpos) * 46.0 + 7.0) * 0.5 + noise((vec2(x, y) - cpos) * 110.0) * 0.25;
-  vec3 discCol = u_sunCol * mix(2.6, 1.7 * (0.72 + 0.4 * mare), moon);
-  col = mix(col, discCol, disc);
+  if (cd < cr + 2.0 * aa) {
+    float disc = smoothstep(cr + aa, cr - aa, cd);
+    float mare = noise((vec2(x, y) - cpos) * 46.0 + 7.0) * 0.5 + noise((vec2(x, y) - cpos) * 110.0) * 0.25;
+    vec3 discCol = u_sunCol * mix(2.6, 1.7 * (0.72 + 0.4 * mare), moon);
+    col = mix(col, discCol, disc);
+  }
 
   // high cloud streaks, lit from the horizon
-  float cl = noiset(vec2(X0 * 1.0, y * 9.0), ivec2(C0, 40)) * 0.6 + noiset(vec2(X0 * 3.0, y * 26.0), ivec2(C0 * 3, 90)) * 0.4;
-  float band = smoothstep(hz + 0.1, hz + 0.3, y) * smoothstep(1.02, 0.7, y);
-  float cloud = smoothstep(0.52 - u_rain * 0.16, 0.86, cl) * band * (0.55 + u_rain * 0.4);
-  vec3 cloudCol = mix(u_skyMid * 1.25, u_horizon, 0.45 * smoothstep(0.75, 0.2, sy)) + u_sunCol * exp(-cd * cd * 5.0) * 0.35;
-  col = mix(col, cloudCol * (0.7 + amb * 0.4), cloud);
+  if (y > hz + 0.1 && y < 1.02) {
+    float cl = noiset(vec2(X0 * 1.0, y * 9.0), ivec2(C0, 40)) * 0.6;
+    cl += lowQ ? 0.2 : noiset(vec2(X0 * 3.0, y * 26.0), ivec2(C0 * 3, 90)) * 0.4;
+    float band = smoothstep(hz + 0.1, hz + 0.3, y) * smoothstep(1.02, 0.7, y);
+    float cloud = smoothstep(0.52 - u_rain * 0.16, 0.86, cl) * band * (0.55 + u_rain * 0.4);
+    vec3 cloudCol = mix(u_skyMid * 1.25, u_horizon, 0.45 * smoothstep(0.75, 0.2, sy)) + u_sunCol * exp(-cd * cd * 5.0) * 0.35;
+    col = mix(col, cloudCol * (0.7 + amb * 0.4), cloud);
+  }
 
   // --- shared light --------------------------------------------------------
   vec3 haze = mix(u_horizon, u_skyMid, 0.42) * (0.94 - 0.1 * night);
@@ -121,11 +140,20 @@ vec3 renderNightTrain(vec2 uv) {
   float lamps = smoothstep(0.22, 0.5, night);                    // lights come on at dusk
   float awake = mix(0.78, 0.3, smoothstep(0.5, 1.0, night));     // ...and go out toward midnight
 
+  // Each layer below is evaluated only inside the band of rows it can reach
+  // and that nearer, opaque layers do not fully cover (ridge sums <= 0.9375,
+  // lattice noise is 0..1). The picture is unchanged; roughly half the
+  // per-pixel noise work disappears.
+  float yFloor = hz - 0.07 - aa;   // valley floor is opaque below this
+  float yVillage = hz - 0.26 - aa; // village ground is opaque below this
+  float yLine = hz - 0.335 - aa;   // line-side ground is opaque below this
+  float yBank = 0.07 - 3.0 * aa;   // embankment is opaque below this
+
   // --- 0: far massif -------------------------------------------------------
-  {
-    float r = tRidge(X0, C0, 3);
+  if (y > yFloor && y < hz - 0.03 + relief * 0.352 + aa) {
+    float r = tRidge(X0, C0, 3, ridgeOct);
     float h = hz - 0.03 + relief * 0.25 * r * r * 1.6;
-    float sl = (tRidgeLo(X0 + 0.06, C0, 3) - tRidgeLo(X0 - 0.06, C0, 3)) / 0.12;
+    float sl = lowQ ? 0.0 : (tRidgeLo(X0 + 0.06, C0, 3) - tRidgeLo(X0 - 0.06, C0, 3)) / 0.12;
     float lit = mix(0.5, clamp(0.5 - sl * sunSide * 0.45, 0.0, 1.0), exp(-(h - y) * 7.0));
     float m = smoothstep(aa, -aa, y - h);
     float alt = (y - hz) / (relief * 0.24);
@@ -137,10 +165,10 @@ vec3 renderNightTrain(vec2 uv) {
   // --- 1: mid range --------------------------------------------------------
   float X1 = (x + ptr * ${P(1)}) * ${F(1)} + u_layerFrac[1];
   int C1 = u_layerCell[1];
-  {
-    float r = tRidge(X1, C1, 9);
+  if (y > yFloor && y < hz - 0.075 + relief * 0.141 + aa) {
+    float r = tRidge(X1, C1, 9, ridgeOct);
     float h = hz - 0.075 + relief * 0.15 * r;
-    float sl = (tRidgeLo(X1 + 0.06, C1, 9) - tRidgeLo(X1 - 0.06, C1, 9)) / 0.12;
+    float sl = lowQ ? 0.0 : (tRidgeLo(X1 + 0.06, C1, 9) - tRidgeLo(X1 - 0.06, C1, 9)) / 0.12;
     float lit = mix(0.5, clamp(0.5 - sl * sunSide * 0.5, 0.0, 1.0), exp(-(h - y) * 9.0));
     float m = smoothstep(aa, -aa, y - h);
     vec3 c = mix(vec3(0.2, 0.26, 0.24), vec3(0.34, 0.33, 0.33), smoothstep(0.3, 0.7, r)) * light * (0.5 + 0.8 * lit);
@@ -148,8 +176,9 @@ vec3 renderNightTrain(vec2 uv) {
   }
 
   // --- valley floor: fields and still water --------------------------------
-  {
+  if (y > yVillage) {
     float top = hz - 0.07;
+    if (y < top + aa) {
     float m = smoothstep(aa, -aa, y - top);
     float fieldN = noiset(vec2(X1 * 6.0, y * 60.0), ivec2(C1 * 6, 5));
     vec3 c = mix(vec3(0.36, 0.4, 0.2), vec3(0.5, 0.44, 0.24), fieldN) * light;
@@ -158,6 +187,7 @@ vec3 renderNightTrain(vec2 uv) {
     water += u_sunCol * exp(-abs(x - cpos.x) * 9.0) * (0.55 + 0.45 * noise(vec2(x * 90.0, y * 400.0 + u_time * 1.5))) * 0.6;
     c = mix(mix(c, haze, 0.36), water, lake);
     col = mix(col, c, m);
+    }
     // mist pooling under the mountains
     float mist = exp(-abs(y - (hz - 0.07)) * 34.0) * (0.16 + 0.3 * night * (1.0 - moon * 0.5) + u_rain * 0.3);
     col = mix(col, haze * 1.05, clamp(mist, 0.0, 0.7));
@@ -166,22 +196,23 @@ vec3 renderNightTrain(vec2 uv) {
   // --- 2: wooded hills -----------------------------------------------------
   float X2 = (x + ptr * ${P(2)}) * ${F(2)} + u_layerFrac[2];
   int C2 = u_layerCell[2];
-  {
+  if (y > yVillage && y < hz - 0.062 + aa) {
     float hl = tHills(X2, C2, 21);
     float wood = smoothstep(0.35, 0.65, noiset(vec2(X2 * 2.0, 0.8), ivec2(C2 * 2, 60)) + (u_pA.w - 0.5) * 0.7);
-    float trees = (noiset(vec2(X2 * 48.0, 0.3), ivec2(C2 * 48, 33)) * 0.6 + noiset(vec2(X2 * 96.0, 0.3), ivec2(C2 * 96, 35)) * 0.4) * 0.014 * wood;
+    float trees = noiset(vec2(X2 * 48.0, 0.3), ivec2(C2 * 48, 33)) * 0.6;
+    trees = (trees + (lowQ ? 0.2 : noiset(vec2(X2 * 96.0, 0.3), ivec2(C2 * 96, 35)) * 0.4)) * 0.014 * wood;
     float h = hz - 0.19 + 0.13 * hl + trees;
     float m = smoothstep(aa, -aa, y - h);
     float depth = clamp((h - y) * 9.0, 0.0, 1.0);
     vec3 c = mix(vec3(0.34, 0.4, 0.18), vec3(0.11, 0.19, 0.12), wood) * light * (0.95 - 0.3 * depth);
-    c *= 0.85 + 0.3 * noiset(vec2(X2 * 12.0, y * 50.0), ivec2(C2 * 12, 71));
+    c *= lowQ ? 1.0 : 0.85 + 0.3 * noiset(vec2(X2 * 12.0, y * 50.0), ivec2(C2 * 12, 71));
     col = mix(col, mix(c, haze, 0.27), m);
   }
 
   // --- 3: villages ---------------------------------------------------------
   float X3 = (x + ptr * ${P(3)}) * ${F(3)} + u_layerFrac[3];
   int C3 = u_layerCell[3];
-  {
+  if (y > yLine && y < hz - 0.103 + aa) {
     float g = hz - 0.26 + 0.03 * tSlow(X3, C3, 4, 77) + 0.012 * tSlow(X3, C3, 2, 79);
     float m = smoothstep(aa, -aa, y - g);
     float fieldN = noiset(vec2(X3, (y - g) * 90.0), ivec2(C3, 12));
@@ -240,7 +271,7 @@ vec3 renderNightTrain(vec2 uv) {
   // --- 4: line-side trees ---------------------------------------------------
   float X4 = (x + ptr * ${P(4)}) * ${F(4)} + u_layerFrac[4];
   int C4 = u_layerCell[4];
-  {
+  if (y > yBank && y < hz - 0.03) {
     float g = hz - 0.335 + 0.035 * tSlow(X4, C4, 2, 51) + 0.01 * noiset(vec2(X4 * 2.0, 0.4), ivec2(C4 * 2, 53));
     float tree = 0.0;
     for (int k = 0; k < 2; k++) {
@@ -282,7 +313,7 @@ vec3 renderNightTrain(vec2 uv) {
 
   // --- 5: poles and wires ---------------------------------------------------
   float X5 = (x + ptr * ${P(5)}) * ${F(5)} + u_layerFrac[5];
-  {
+  if (y > yBank && y < 0.6 + aa) {
     float fx = fract(X5);
     float dpole = min(fx, 1.0 - fx) / ${F(5)};
     float yT = 0.6;
@@ -305,7 +336,7 @@ vec3 renderNightTrain(vec2 uv) {
   // --- 6: embankment --------------------------------------------------------
   float X6 = (x + ptr * ${P(6)}) * ${F(6)} + u_layerFrac[6];
   int C6 = u_layerCell[6];
-  {
+  if (y < 0.13 + 3.0 * aa) {
     float g = 0.07 + 0.045 * tHills(X6 * 2.0, C6 * 2, 81);
     float grass = noiset(vec2(X6 * 40.0, 0.2), ivec2(C6 * 40, 83)) * 0.012 + noiset(vec2(X6 * 90.0, 0.2), ivec2(C6 * 90, 85)) * 0.006;
     float m = smoothstep(aa * 2.5, -aa * 2.5, y - g - grass);
@@ -316,7 +347,7 @@ vec3 renderNightTrain(vec2 uv) {
   // --- 7: brush against the glass (motion-blurred) --------------------------
   float X7 = (x + ptr * ${P(7)}) * ${F(7)} + u_layerFrac[7];
   int C7 = u_layerCell[7];
-  {
+  if (y < 0.21) {
     float n = noiset(vec2(X7, 0.5), ivec2(C7, 97));
     float h = 0.0 + 0.1 * n * n + 0.07 * smoothstep(0.68, 1.0, tSlow(X7, C7, 2, 99));
     float m = smoothstep(h + 0.035, h - 0.02, y);
