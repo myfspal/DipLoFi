@@ -136,7 +136,7 @@ export const GENRES: Record<GenreId, GenreMeta> = {
     tagline: 'Unhurried solo felt piano. No drums, no words — just room to think.',
     defaultBpm: 66, bpmMin: 54, bpmMax: 84,
     defaultWorld: 'cloudSea', defaultTimeOfDay: 'dawn', defaultWeather: 'mist',
-    defaultMix: { vocals: 0.0, melody: 0.72, chords: 0.75, bass: 0.4, drumsLevel: 0.0, chiptune: 0, rain: 0.15, ambienceMode: 'rain', vinyl: 0.12, warmth: 0.5, energy: 0.4, journey: 0.6, drumPattern: 'auto' },
+    defaultMix: { vocals: 0.0, melody: 0.66, chords: 0.78, bass: 0.42, drumsLevel: 0.0, chiptune: 0, rain: 0.15, ambienceMode: 'rain', vinyl: 0.12, warmth: 0.5, energy: 0.4, journey: 0.6, drumPattern: 'auto' },
   },
   bossa: {
     id: 'bossa', name: 'Bossa Nova', shortName: 'Bossa', postTitle: 'Consulate Veranda',

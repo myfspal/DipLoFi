@@ -176,15 +176,20 @@ const HARMONY: Record<GenreId, HarmonySpec> = {
     ],
   },
   piano: {
+    // Diatonic and unhurried: I, vi, IV and V coloured with added ninths and suspensions,
+    // plus the plagal and deceptive turns that keep a quiet piece from ever quite resolving.
     scale: 'major', keys: [0, 2, 3, 5, 7, 8, 10], barsPerChord: 1,
     A: [
       [[0, 'add9'], [9, 'min7'], [5, 'maj7'], [7, 'sus4']],
       [[9, 'madd9'], [5, 'maj9'], [0, 'add9'], [4, 'min7']],
       [[5, 'maj7'], [0, 'maj'], [2, 'min7'], [7, 'add9']],
+      [[0, 'maj7'], [4, 'min7'], [9, 'madd9'], [5, 'six9']],
+      [[5, 'add9'], [0, 'sus2'], [7, 'sus4'], [9, 'min7']],
     ],
     B: [
       [[2, 'min9'], [7, 'sus4'], [4, 'min7'], [9, 'min7']],
       [[5, 'add9'], [7, 'add9'], [9, 'min7'], [0, 'maj9']],
+      [[9, 'min7'], [7, 'sus2'], [5, 'maj7'], [5, 'min6']],
     ],
   },
   bossa: {

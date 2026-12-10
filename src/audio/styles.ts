@@ -14,7 +14,8 @@ import type { BassStyle, HatType, KickKit, PadType, PercType, SnareKit, Vowel } 
 export type Tone =
   | 'rhodes' | 'piano' | 'nylon' | 'koto' | 'harp'
   | 'marimba' | 'vibes' | 'kalimba' | 'bell' | 'steelpan' | 'glass'
-  | 'pluck' | 'soft' | 'saw' | 'sine' | 'whistle' | 'flute' | 'shaku' | 'spaceBrass' | 'rpgPulse';
+  | 'pluck' | 'soft' | 'saw' | 'sine' | 'whistle' | 'flute' | 'shaku' | 'spaceBrass' | 'rpgPulse'
+  | 'felt'; // piano
 
 /** A 16-step lane, or two alternating bars. X=accent x=normal o=soft -=ghost r=roll .=rest */
 export type Lane = string | [string, string];
@@ -120,7 +121,8 @@ export interface DrumKitSpec {
 }
 
 export interface ChordLayer {
-  mode: 'roll' | 'pad' | 'gated' | 'stabs' | 'arp' | 'comp' | 'broken' | 'dubstab' | 'pulseArp' | 'rpgArp';
+  mode: 'roll' | 'pad' | 'gated' | 'stabs' | 'arp' | 'comp' | 'broken' | 'dubstab' | 'pulseArp' | 'rpgArp'
+    | 'felt'; // piano
   /** Chord-intensity window in which this layer plays. */
   min: number;
   max?: number;
@@ -173,6 +175,8 @@ export interface StyleSpec {
   };
   extra?: 'shimmer' | 'chimes';
   drone?: boolean;
+  /** Phrase-level rubato depth (0 = metronomic). */ // piano
+  rubato?: number; // piano
 }
 
 const route = (
@@ -317,24 +321,26 @@ export const STYLES: Record<GenreId, StyleSpec> = {
   },
 
   piano: {
+    // A felt-muted upright, close-miked, with the sustain pedal down: an open left-hand ostinato
+    // (stations/piano.ts), the low octave on the bass layer, a plain singing right hand, rubato.
     grid: 'none',
     kit: { kick: 'soft', snare: 'brush', hat: 'shaker', open: 'ride', p: 'rim', q: 'wood', clapTail: 0.2 },
-    swing: 0, humanize: 0.02, lateSnare: 0, form: 'drift', fill: 'none', riser: false, duck: 0, delayFeel: 'quarter',
-    routing: route([0.1, 0, 0], [0.05, 0, 0], [0.34, 0.03, 0], [0.38, 0.06, 0], [0.6, 0.2, 0]),
-    bass: { tones: ['sub'], lo: '................', hi: 'R...............', legato: 1, sustain: true },
+    swing: 0, humanize: 0.014, lateSnare: 0, form: 'drift', fill: 'none', riser: false, duck: 0, delayFeel: 'quarter',
+    routing: route([0.1, 0, 0], [0.12, 0, 0], [0.3, 0, 0], [0.32, 0.03, 0], [0.6, 0.2, 0]),
+    bass: { tones: ['feltBass'], lo: 'R...............', hi: 'R...............', legato: 1, sustain: true },
     chords: [
-      { mode: 'broken', min: 0, tones: ['piano'], pattern: ['0.2.1.2.0.2.1.2.', '0.1.2.1.3.1.2.1.'], octave: -12, gain: 0.68 },
-      { mode: 'pad', min: 0.68, pad: 'strings', attack: 1.8, bright: 0.34, gain: 0.3 },
-      { mode: 'roll', min: 0.84, tones: ['piano'], pattern: ['X...............', 'X.......o.......'], gain: 0.4 },
+      { mode: 'felt', min: 0, gain: 0.8 },
+      { mode: 'pad', min: 0.66, pad: 'strings', attack: 3.2, octave: -12, bright: 0.26, gain: 0.2 },
     ],
     lead: {
-      tones: ['piano'], peakOctave: true,
-      profile: { lo: 67, hi: 86, slots: [0, 2, 4, 6, 8, 10, 12, 14, 3, 11], weights: [4, 2, 3, 2, 4, 2, 3, 2, 1, 1], count: [3, 6], durs: [2, 3, 4, 6], leap: 0.2 },
+      tones: ['felt'], peakOctave: true,
+      profile: { lo: 65, hi: 84, slots: [0, 4, 6, 8, 12, 10, 14, 2], weights: [5, 3, 2, 4, 3, 1, 1, 1], count: [2, 4], durs: [3, 4, 6, 8], leap: 0.3 },
     },
     vocal: {
       profile: { lo: 60, hi: 74, slots: [0, 8], count: [1, 1], durs: [8], chordOnly: true },
       stutter: 0, oohs: 0.35, vowels: [['oo', 'oo'], ['oo', 'oh']], chopGain: 0.5, choirGain: 0.8,
     },
+    rubato: 1,
   },
 
   bossa: {
