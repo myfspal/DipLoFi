@@ -15,7 +15,8 @@ export type Tone =
   | 'rhodes' | 'piano' | 'nylon' | 'koto' | 'harp'
   | 'marimba' | 'vibes' | 'kalimba' | 'bell' | 'steelpan' | 'glass'
   | 'pluck' | 'soft' | 'saw' | 'sine' | 'whistle' | 'flute' | 'shaku' | 'spaceBrass' | 'rpgPulse'
-  | 'felt'; // piano
+  | 'felt' // piano
+  | 'panflute' | 'islandSax'; // tropical
 
 /** A 16-step lane, or two alternating bars. X=accent x=normal o=soft -=ghost r=roll .=rest */
 export type Lane = string | [string, string];
@@ -43,10 +44,12 @@ export const DRUM_GRIDS: Record<GridId, DrumGrid> = {
     { k: 'X...X...X...X...', c: '....X.......X...', o: '..x...x...x...x.', h: 'o-.-o-.-o-.-o-.-', p: '-o-o-o-o-o-o-o-o', q: ['...........x....', '......x......x..'] },
   ],
   tropical: [
-    { p: 'o-o-o-o-o-o-o-o-' },
-    { k: 'X...X...X...X...', c: '....x.......x...', p: 'o-o-o-o-o-o-o-o-' },
-    { k: 'X...X...X...X...', c: '....X.......X...', p: 'x-o-x-o-x-o-x-o-', q: ['...x..x......x.x', '...x..x...x..x..'], o: '..o...o...o...o.' },
-    { k: 'X...X..xX...X...', c: '....X.......X...', p: 'x-o-x-o-x-o-x-o-', q: ['.x.x..x..x...x.x', '...x.xx...x..x.x'], o: '..o...o...o...o.', h: '......-.......-.' },
+    // Soft four-on-the-floor house: the off-beat open hat ("tss") from the first groove on, a shaker
+    // leaning on the off-beats, hand percussion tucked underneath rather than on top.
+    { p: 'o-o-o-o-o-o-o-o-', o: '..-...-...-...-.' },
+    { k: 'X...X...X...X...', c: '....x.......x...', o: '..x...x...x...x.', p: 'o-x-o-x-o-x-o-x-' },
+    { k: 'X...X...X...X...', c: '....X.......X...', o: '..X...X...X...X.', p: 'o-xoo-xoo-xoo-xo', q: ['...-..-......-.o', '...-..-...-..-..'] },
+    { k: 'X...X...X...X...', c: '....X.......X...', o: '..X...X...X...X.', p: 'o-xoo-xoo-xoo-xo', q: ['.-.o..-..-...-.o', '...-.-o...-..-.o'], h: '.-.-.-.-.-.-.-.-' },
   ],
   stutterBreak: [
     { h: 'x...x...x...x...', p: '....o.......o...' },
@@ -223,20 +226,22 @@ export const STYLES: Record<GenreId, StyleSpec> = {
   },
 
   tropical: {
+    // Sunny, chilled tropical house: soft kick, off-beat open hats and shakers, marimba/steel-pan chord
+    // plucks on a tresillo, pads and bass pumping against the kick, a breathy pan flute or soft reed lead.
     grid: 'tropical',
-    kit: { kick: 'soft', snare: 'tight', hat: 'closed', open: 'open', p: 'shaker', q: 'conga', clapTail: 0.25 },
-    swing: 0.03, humanize: 0.005, lateSnare: 0, form: 'song', fill: 'toms', riser: true, duck: 0.55, delayFeel: 'dotted',
-    routing: route([0.08, 0, 0], [0, 0, 0.6], [0.3, 0.12, 0.6], [0.32, 0.3, 0.2], [0.45, 0.35, 0.25]),
-    bass: { tones: ['pluck', 'moog'], lo: 'R.....r...r.....', hi: ['R..r..r...r..r..', 'R..r..r...r..o..'], legato: 0.7 },
+    kit: { kick: 'soft', snare: 'tight', hat: 'closed', open: 'open', p: 'shaker', q: 'conga', clapTail: 0.3 },
+    swing: 0.06, humanize: 0.005, lateSnare: 0, form: 'song', fill: 'toms', riser: true, duck: 0.75, delayFeel: 'dotted',
+    routing: route([0.08, 0, 0], [0, 0, 0.75], [0.3, 0.12, 0.85], [0.32, 0.3, 0.2], [0.45, 0.35, 0.25]),
+    bass: { tones: ['pluck', 'moog'], lo: 'R.....r...r.....', hi: ['R..r..o...r..r..', 'R..r..o...r..a..'], legato: 0.7 },
     chords: [
       { mode: 'pad', min: 0.15, pad: 'glass', attack: 0.25, gain: 0.45 },
-      { mode: 'stabs', min: 0.52, tones: ['marimba', 'steelpan', 'kalimba'], pattern: ['x..x..x...x..x..', 'x..x..x..x..x.x.'], dur: 2, gain: 1.08 },
+      { mode: 'stabs', min: 0.52, tones: ['marimba', 'marimba', 'steelpan', 'kalimba'], pattern: ['x..x..x...x..x..', 'x..x..x..x..x.x.'], dur: 2, gain: 1.08 },
       { mode: 'pad', min: 0.86, pad: 'juno', attack: 0.2, bright: 0.65, gain: 0.42 },
     ],
     lead: {
-      tones: ['flute', 'steelpan', 'pluck'],
-      trim: { flute: -1.8, steelpan: -1.5, pluck: 3.2 },
-      profile: { lo: 72, hi: 88, slots: [0, 2, 3, 4, 6, 8, 10, 11, 12, 14], count: [4, 6], durs: [1, 2, 2, 3], leap: 0.2 },
+      tones: ['panflute', 'steelpan', 'islandSax', 'pluck'],
+      trim: { panflute: -1.5, steelpan: -3.9, islandSax: 3.3, pluck: 4.1 },
+      profile: { lo: 72, hi: 88, slots: [0, 2, 3, 4, 6, 8, 10, 11, 12, 14], count: [4, 6], durs: [1, 2, 2, 3, 4], leap: 0.2 },
     },
     vocal: {
       profile: { lo: 62, hi: 76, slots: [2, 6, 10, 14, 4, 12], count: [2, 3], durs: [2, 3], chordOnly: true },

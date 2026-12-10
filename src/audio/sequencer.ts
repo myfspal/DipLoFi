@@ -53,6 +53,7 @@ import { ChordLayer, DRUM_GRIDS, GridId, Lane, LaneKey, STYLES, StyleSpec, Tone 
 import { ChordStep, foldInto, Progression } from './theory';
 import { lofiKeysStep } from './stations/lofi'; // lofi
 import { feltLeftHand, feltRubato, playFeltBass, playFeltTone } from './stations/piano'; // piano
+import { playIslandSax, playPanFlute } from './stations/tropical'; // tropical
 
 const HAT_TYPES: readonly string[] = ['closed', 'open', 'shaker', 'ride', 'tick', 'dusty', 'chip'];
 
@@ -74,6 +75,7 @@ export const TONE_TRIM: Record<Tone, number> = {
   marimba: 1.95, vibes: 1.3, kalimba: 1.88, bell: 1.55, steelpan: 2.07, glass: 1.74,
   pluck: 2.11, soft: 0.91, saw: 1.5, sine: 0.76, whistle: 0.68, flute: 0.6, shaku: 0.6, spaceBrass: 0.95, rpgPulse: 1.05,
   felt: 1, // piano
+  panflute: 0.6, islandSax: 0.6, // tropical
 };
 
 /** Handover Note: how long before a sprint's end the layers thin out, and how long they take to return. */
@@ -786,6 +788,12 @@ export function playTone(
       case 'felt': // piano
         playFeltTone(ctx, out, midi, time, dur, vel, pan); // piano
         break; // piano
+      case 'panflute': // tropical
+        playPanFlute(ctx, out, buffers, midi, time, dur, vel, pan); // tropical
+        break; // tropical
+      case 'islandSax': // tropical
+        playIslandSax(ctx, out, buffers, midi, time, dur, vel, pan); // tropical
+        break; // tropical
       default:
         playLead(ctx, out, midi, time, dur, vel, tone, chiptune, pan);
     }
