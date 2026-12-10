@@ -134,7 +134,7 @@ vec3 renderPixelForest(vec2 uv) {
   // 1. SKY: solid bands with a narrow dithered seam, sun / moon, stars, clouds
   // =========================================================================
   float skyT = clamp((wy - 0.26) / 0.74, 0.0, 1.0);
-  float bandT = floor(skyT * 7.0 + (dith - 0.5) * 0.3) / 7.0;
+  float bandT = clamp(floor(skyT * 7.0 + (dith - 0.5) * 0.2), 0.0, 7.0) / 7.0;
   vec3 col = bandT < 0.45
     ? mix(u_horizon, u_skyMid, bandT / 0.45)
     : mix(u_skyMid, u_skyTop, (bandT - 0.45) / 0.55);
@@ -155,14 +155,17 @@ vec3 renderPixelForest(vec2 uv) {
   float rCel = length(dCel);
   float celRad = night > 0.55 ? 0.055 : 0.068;
   float celDim = 1.0 - rain * 0.55;
-  float ring = floor(exp(-rCel * 7.0) * 4.0 + (dith - 0.5) * 0.35) / 4.0;
+  float ring = max(0.0, floor(exp(-rCel * 7.0) * 4.0 + (dith - 0.5) * 0.35)) / 4.0;
   col = mix(col, u_sunCol, ring * 0.32 * (1.0 - night * 0.4) * celDim);
+  float celWarm = smoothstep(0.4, 0.05, sunElev);
+  vec3 celPix = vec3(-1.0); // the disc pixel as drawn, so it can be lit past the palette later
   if (rCel < celRad) {
     if (night > 0.55) {
       float cut = length(dCel - vec2(0.024, 0.012));
-      if (cut > celRad * 0.88) col = mix(col, vec3(0.94, 0.96, 1.0), celDim);
+      if (cut > celRad * 0.88) { col = mix(col, vec3(0.94, 0.96, 1.0), celDim); celPix = col; }
     } else {
-      col = mix(col, mix(u_sunCol, vec3(1.0, 0.98, 0.88), 0.55), celDim);
+      col = mix(col, mix(u_sunCol, mix(vec3(1.0, 0.97, 0.86), vec3(1.0, 0.8, 0.42), celWarm), 0.6), celDim);
+      celPix = col;
     }
   }
 
@@ -262,7 +265,7 @@ vec3 renderPixelForest(vec2 uv) {
     float canopy = 0.28 + 0.10 * pfRidge(fCell, fFrac, 89) + 0.035 * abs(sin((float(fCell & 63) + fFrac) * 6.2831853));
     if (wy < canopy) {
       vec3 farForest = mix(vec3(0.06, 0.17, 0.15), vec3(0.12, 0.26, 0.20), 1.0 - night * 0.6);
-      float mist = floor(smoothstep(canopy, 0.12, wy) * 3.0 + (dith - 0.5) * 0.35) / 3.0;
+      float mist = max(0.0, floor(smoothstep(canopy, 0.12, wy) * 3.0 + (dith - 0.5) * 0.35)) / 3.0;
       col = mix(farForest, mix(u_horizon, farForest, 0.55), 0.12 + mist * 0.38);
     }
   }
@@ -281,7 +284,7 @@ vec3 renderPixelForest(vec2 uv) {
       if (dBeam < 1.0) {
         float strength = (1.0 - dBeam) * smoothstep(0.16, 0.45, wy) * smoothstep(0.92, 0.55, wy);
         float sway = 0.8 + 0.2 * sin(T * 0.5 + bRnd * 20.0);
-        float s = floor(strength * sway * 3.0 + dith * 0.6) / 3.0;
+        float s = max(0.0, floor(strength * sway * 3.0 + (dith - 0.5) * 0.3)) / 3.0;
         vec3 beamCol = night > 0.55 ? vec3(0.55, 0.78, 0.98) : mix(u_sunCol, vec3(1.0, 0.92, 0.62), 0.5);
         col = mix(col, beamCol, s * (0.16 + u_energy * 0.05) * (1.0 - rain));
       }
@@ -300,8 +303,9 @@ vec3 renderPixelForest(vec2 uv) {
   vec3 leafLit   = mix(vec3(0.34, 0.62, 0.24), vec3(0.12, 0.32, 0.30), night);
   float warmTint = (1.0 - night) * smoothstep(0.35, 0.0, sunElev) * 0.42;
   leafLit = mix(leafLit, vec3(0.86, 0.66, 0.24), warmTint + u_pA.x * 0.22);
-  leafLit = mix(leafLit, mix(vec3(0.92, 0.52, 0.18), vec3(0.4, 0.26, 0.16), night), autumn);
-  leafMid = mix(leafMid, mix(vec3(0.62, 0.3, 0.12), vec3(0.26, 0.16, 0.12), night), autumn * 0.8);
+  vec3 autLit = mix(vec3(0.98, 0.5, 0.16), vec3(0.42, 0.3, 0.2), night);
+  vec3 autMid = mix(vec3(0.62, 0.2, 0.1), vec3(0.26, 0.14, 0.12), night);
+  float autW = autumn * (1.0 - night * 0.45);
 
   if (wy > 0.2 && wy < 0.76) {
     int tCell; float tFrac;
@@ -317,12 +321,14 @@ vec3 renderPixelForest(vec2 uv) {
       float jx = (hashI(id * 53 + 7) - 0.5) * 0.28;
       float th = 0.30 + fract(r * 7.1) * 0.24;
       float tw = 0.32 + fract(r * 4.3) * 0.16;
-      vec2 hit = pfEvalTree(tFrac - float(o) - 0.5 - jx, wy - 0.21, th, tw, fract(r * 11.7), id, pxc);
+      float st = fract(r * 11.7);
+      vec2 hit = pfEvalTree(tFrac - float(o) - 0.5 - jx, wy - 0.21, th, tw, st, id, pxc);
       if (hit.x > 0.5) {
         if (hit.y < 0.2) {
           col = hit.y > 0.09 ? barkLight * 0.78 : barkDark * 0.82;
         } else {
-          vec3 lc = hit.y > 0.68 ? leafLit : (hit.y > 0.42 ? leafMid : leafDeep);
+          float aw = autW * (st > 0.45 ? 1.0 : 0.2);
+          vec3 lc = hit.y > 0.68 ? mix(leafLit, autLit, aw) : (hit.y > 0.42 ? mix(leafMid, autMid, aw) : leafDeep);
           col = mix(lc, mix(u_horizon, leafMid, 0.6), 0.18);
         }
       }
@@ -355,10 +361,12 @@ vec3 renderPixelForest(vec2 uv) {
         float jx = (hashI(id * 83 + 5) - 0.5) * 0.24;
         float th = 0.44 + fract(r * 6.3) * 0.24;
         float tw = 0.36 + fract(r * 9.1) * 0.16;
-        vec2 hit = pfEvalTree(lx - jx, ly, th, tw, fract(r * 13.3), id + 100, low ? 0.0 : P);
+        float st = fract(r * 13.3);
+        vec2 hit = pfEvalTree(lx - jx, ly, th, tw, st, id + 100, low ? 0.0 : P);
         if (hit.x > 0.5) {
+          float aw = autW * (st > 0.45 ? 1.0 : 0.2);
           if (hit.y < 0.2) col = hit.y > 0.09 ? barkLight : barkDark;
-          else col = hit.y > 0.70 ? leafLit : (hit.y > 0.44 ? leafMid : leafDeep);
+          else col = hit.y > 0.70 ? mix(leafLit, autLit, aw) : (hit.y > 0.44 ? mix(leafMid, autMid, aw) : leafDeep);
         }
       }
     }
@@ -373,7 +381,7 @@ vec3 renderPixelForest(vec2 uv) {
       float dLamp = length(vec2(lx * 1.15, ly - 0.095));
       vec3 runeCol = hashI(id * 19 + 3) > 0.45 ? vec3(1.0, 0.78, 0.32) : vec3(0.32, 0.96, 0.88);
       if (dLamp < 0.3) {
-        float hs = floor(exp(-dLamp * 9.5) * pulse * 4.0 + (dith - 0.5) * 0.4) / 4.0;
+        float hs = max(0.0, floor(exp(-dLamp * 9.5) * pulse * 4.0 + (dith - 0.5) * 0.4)) / 4.0;
         lanternGlow += runeCol * hs * 0.22 * (0.6 + night * 0.6);
       }
       if (ly >= -0.01 && ly < 0.155 && abs(lx) < 0.085) {
@@ -433,13 +441,15 @@ vec3 renderPixelForest(vec2 uv) {
       } else if (q.x == 18 && q.y < 40) {
         col = vec3(0.72, 0.72, 0.7) * (1.0 - night * 0.4);                   // flagpole
       } else if (q.x > 18 && q.x <= 29) {
-        // Invented swallow-tailed pennant: slate field, cream band, gold dot. Gentle 1px ripple.
-        int wave = still ? 0 : int(floor(sin(T * 1.1 - float(q.x) * 0.55) * 1.2 + 0.5));
-        int fy = q.y - 31 - (q.x > 21 ? wave : 0);
+        // Invented swallow-tailed pennant: deep green, ochre hoist stripe, cream dot.
+        // The whole pennant lifts as one piece by 1px now and then (no split halves).
+        int wave = still ? 0 : int(sin(T * 0.7) > 0.4);
+        int fy = q.y - 31 - wave;
         bool notch = abs(float(fy) - 3.5) < float(q.x - 25) * 0.5;
         if (fy >= 0 && fy <= 7 && !notch) {
-          col = (fy == 3 || fy == 4) ? vec3(0.92, 0.88, 0.74) : mix(vec3(0.24, 0.42, 0.5), vec3(0.12, 0.2, 0.26), night);
-          if (q.x >= 21 && q.x <= 22 && fy >= 3 && fy <= 4) col = vec3(0.95, 0.75, 0.25);
+          col = q.x <= 20 ? vec3(0.8, 0.58, 0.2) : vec3(0.1, 0.36, 0.22);
+          if (q.x >= 23 && q.x <= 24 && fy >= 3 && fy <= 4) col = vec3(0.94, 0.9, 0.78);
+          col *= 1.0 - night * 0.45;
         }
       } else if (onCallLit && q.x == 9 && q.y >= 28 && q.y < 34) {
         col = stone;                                                         // duty antenna
@@ -546,6 +556,12 @@ vec3 renderPixelForest(vec2 uv) {
   // 16-bit palette quantization (posterized; dithering stays in the band seams), with a
   // touch of extra exposure: the shared filmic curve flattens flat pixel-art palettes
   col = floor(clamp(col * 1.12, 0.0, 1.0) * 22.0 + 0.5) / 22.0;
+  // Sun / moon disc (where still unoccluded) shines past the palette so it survives the
+  // shared tonemap: warm gold low in the sky, soft white at noon, pale silver at night
+  if (celPix.x >= 0.0 && distance(col, floor(clamp(celPix * 1.12, 0.0, 1.0) * 22.0 + 0.5) / 22.0) < 0.01) {
+    vec3 boost = night > 0.55 ? vec3(1.9, 2.0, 2.2) : mix(vec3(1.9, 1.9, 1.8), vec3(3.4, 2.3, 1.4), celWarm);
+    col *= mix(vec3(1.0), boost, 1.0 - rain * 0.7);
+  }
 
   // Sky lantern released when a focus sprint ends: rises from the trees for 150 s
   // (drawn after quantization so it can glow past the palette)
@@ -554,11 +570,15 @@ vec3 renderPixelForest(vec2 uv) {
     vec2 lp = vec2(0.5 + (u_pA.y - 0.5) * 0.3 + 0.025 * sin(lanAge * 0.35), 0.38 + lanAge * 0.0046);
     ivec2 l = pfPx - ivec2(floor(lp * pfG));
     float vis = smoothstep(0.0, 4.0, lanAge) * smoothstep(150.0, 120.0, lanAge);
-    if (l.x >= -1 && l.x <= 1 && l.y >= -2 && l.y <= 1) {
-      col = mix(col, l.y == 1 ? vec3(1.1, 0.55, 0.25) : (l.y == -2 ? vec3(1.7, 1.55, 0.95) : vec3(1.6, 1.1, 0.5)), vis);
-    } else {
-      float g = floor(exp(-length(vec2(l)) * 0.38) * 3.0 + (dith - 0.5) * 0.3) / 3.0;
-      col = mix(col, vec3(1.0, 0.7, 0.3), g * 0.45 * vis);
+    int ax = abs(l.x), ay = abs(2 * l.y + 1); // centred on the 3x4 body
+    if (ax <= 1 && l.y >= -2 && l.y <= 1) {
+      // paper body: cap, lit panel with a bright flame core, open base
+      // (values chosen against the shared x/(x+0.88) tonemap so they read as lit amber)
+      vec3 body = l.y == 1 ? vec3(1.2, 0.35, 0.1) : (l.y == -2 ? vec3(6.0, 2.4, 0.6) : (ax == 0 ? vec3(8.0, 1.8, 0.35) : vec3(4.0, 0.9, 0.18)));
+      col = mix(col, body, vis);
+    } else if ((ax <= 2 && ay <= 3) || (ax == 0 && ay <= 7) || (ay <= 1 && ax <= 3)) {
+      // solid one-pixel warm glow (plus shape), no dither
+      col = mix(col, vec3(1.8, 0.7, 0.16), (ax <= 2 && ay <= 3 ? 0.5 : 0.3) * vis);
     }
   }
 

@@ -233,6 +233,7 @@ export class WorldRenderer {
     if (next.weather !== this.activeWeather) this.seedParticles(next.weather);
   }
 
+  pfSprintDone(): void { this.pfSprintDoneAt = performance.now(); } // pixelForest: a focus sprint ran to completion
   /**
    * Optional: tie the sky to a focus sprint. Pass 0..1 as the sprint elapses and
    * the selected time of day deepens toward the next one (golden hour slides
@@ -240,7 +241,6 @@ export class WorldRenderer {
    * Ignored while Living Sky (config.skyDrift) is on.
    */
   setSprintProgress(progress: number | null): void {
-    if (progress === null && (this.sprintProgress ?? 0) > 0.97) this.pfSprintDoneAt = performance.now(); // pixelForest
     this.sprintProgress = progress === null ? null : Math.max(0, Math.min(1, progress));
   }
 
