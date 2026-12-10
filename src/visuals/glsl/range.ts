@@ -49,6 +49,27 @@ float ${name}(vec2 x, float foot) {
 export const RANGE = `
 ${SKY3D}
 const float R_TMAX = 26.0;
+uniform vec4 u_rangeX; // overcast (rain), valley mist, sprint progress (-1 = none), motion allowed
+uniform vec4 u_rangeY; // low power, session minutes, seconds since a sprint was completed (-1 = none), -
+
+// Sky with the weather on it: rain pulls a soft grey deck over the sun instead of rain under a
+// cloudless golden sky.
+// Horizon haze colour, greyed under rain cloud.
+vec3 rangeHaze() {
+  vec3 c = mix(u_horizon, u_skyMid * 1.15, 0.38);
+  return mix(c, vec3(dot(c, vec3(0.3, 0.55, 0.15))) * 1.1, u_rangeX.x * 0.5);
+}
+
+vec3 rangeSky(vec3 rd) {
+  vec3 c = skyDome(rd, true, u_pC.x);
+  float ov = u_rangeX.x;
+  if (ov > 0.002) {
+    vec3 base = mix(u_skyMid, u_horizon, 0.45);
+    vec3 deck = mix(vec3(dot(base, vec3(0.3, 0.55, 0.15))), base, 0.4) * (1.08 - 0.3 * smoothstep(0.0, 0.6, rd.y));
+    c = mix(c, deck, ov * 0.8);
+  }
+  return c;
+}
 
 // The flight path meanders with a 256-unit period (so the wrapped travel cell
 // stays seamless); the lateral lane drifts aperiodically in JS, so the terrain
@@ -79,17 +100,242 @@ vec3 rangeFog(vec3 col, vec3 rd, float t, float py) {
   float sd = max(dot(rd, u_sun), 0.0);
   vec3 fogCol = mix(u_horizon, u_skyMid * 1.15, 0.38);
   fogCol += u_sunCol * (pow(sd, 6.0) * 0.4 + pow(sd, 30.0) * 0.3) * mix(1.0, 0.3, u_sky.w);
-  float haze = u_pC.w * (1.0 + u_rain * 0.9);
-  // distance haze + mist pooled in the valleys (denser near the floor)
+  float mist = u_rangeX.y;
+  fogCol = mix(fogCol, vec3(dot(fogCol, vec3(0.3, 0.55, 0.15))) * 1.1, u_rangeX.x * 0.5);
+  float haze = u_pC.w * (1.0 + u_rain * 0.9 + mist * 0.5);
+  // distance haze + mist pooled in the valleys (denser near the floor; deeper on misty days)
   float dist = 1.0 - exp(-t * 0.034 * haze);
-  float low = exp(-max(py, 0.0) * 3.4) * (1.0 - exp(-t * 0.11 * haze));
-  return mix(col, fogCol, clamp(dist + low * 0.5, 0.0, 1.0));
+  float low = exp(-max(py, 0.0) * mix(3.4, 1.9, mist)) * (1.0 - exp(-t * 0.11 * haze));
+  return mix(col, fogCol, clamp(dist + low * (0.5 + mist * 0.35), 0.0, 1.0));
+}
+
+// ---------------------------------------------------------------------------
+// Discoveries: rare, seeded and slow. A hillside outpost every few minutes of
+// flight (lit window at night, a small invented pennant by day), a courier's
+// lantern on the valley floor while a focus sprint runs, a sky lantern when it
+// completes, now and then a balloon by day or a faint meteor at night.
+// ---------------------------------------------------------------------------
+float rBox(vec3 ro, vec3 rd, vec3 c, vec3 h, out vec3 n) {
+  vec3 m = 1.0 / (rd + vec3(1e-7));
+  vec3 o = (ro - c) * m;
+  vec3 k = abs(m) * h;
+  vec3 t1 = -o - k;
+  vec3 t2 = -o + k;
+  float tn = max(max(t1.x, t1.y), t1.z);
+  float tf = min(min(t2.x, t2.y), t2.z);
+  n = -sign(rd) * step(t1.yzx, t1.xyz) * step(t1.zxy, t1.xyz);
+  return (tn > tf || tn < 0.0) ? -1.0 : tn;
+}
+
+// A point light a few pixels wide with a faint halo, hidden behind nearer ground.
+float rGlow(vec3 ro, vec3 rd, vec3 q, float tScene, float px) {
+  vec3 d = q - ro;
+  float tq = length(d);
+  if (tScene < tq - 0.05) return 0.0;
+  float a = max(1.0 - dot(rd, d / tq), 0.0); // ~ angle^2 / 2
+  float s2 = px * px / (u_resolution.y * u_resolution.y);
+  return (exp(-a / s2) + 0.12 * exp(-a / (s2 * 16.0))) * exp(-tq * 0.03 * u_pC.w);
+}
+
+float rSeed(int k, int salt) { return hashI2(ivec2(k, int(u_seed.z * 65535.0) + salt)); }
+
+// Does the ray pass near the vertical column over xz? (Cheap gate: the terrain lookups below run
+// only for the thin screen strip around a candidate, not for every pixel.)
+bool rNear(vec3 ro, vec3 rd, vec2 xz, float r) {
+  vec2 rel = xz - ro.xz;
+  float t = max(dot(rel, rd.xz) / max(dot(rd.xz, rd.xz), 1e-6), 0.0);
+  return length(rel - rd.xz * t) < r + t * 0.045;
+}
+
+// Outpost j cells ahead (cells are 7 units of travel; ~1 in 10 holds one). A plot must be dry and
+// not too steep: F = floor level (highest corner), base = foundation depth under it.
+bool rHut(int j, vec3 ro, vec3 rd, out vec3 c, out float base, out float lit) {
+  int kz0 = u_cell.y / 7;
+  int kz = kz0 + j;
+  float h = rSeed(kz, 911);
+  c = vec3(0.0);
+  lit = step(0.022, h); // most keep a light on
+  base = 0.0;
+  float dz = float(j * 7 - (u_cell.y - kz0 * 7)) - u_frac.y + 1.0 + 5.0 * rSeed(kz, 13);
+  float side = rSeed(kz, 29) < 0.5 ? -1.0 : 1.0;
+  float o = u_pB.y * (0.4 + 0.7 * rSeed(kz, 47));
+  // world-fixed: the lane drifts sideways at 3.1% of travel (see journey.ts)
+  float x = pathX(dz) + 0.031 * dz;
+  // one loop with a single terrain lookup keeps the unrolled shader small
+  float hi = -1e9, lo = 1e9;
+  bool near = true;
+  for (int i = 0; i < 8; i++) {
+    if (i == 4) {
+      if (near && hi - lo < 0.09 && lo > u_pA.w + 0.012) break;
+      hi = -1e9;
+      lo = 1e9;
+    }
+    vec2 xz = vec2(x + side * o * (i < 4 ? 1.0 : 2.0), dz);
+    if ((i & 3) == 0) near = rNear(ro, rd, xz, 0.1);
+    if (!near) continue;
+    float g = hM(xz + vec2((i & 1) == 0 ? -0.034 : 0.034, (i & 2) == 0 ? -0.028 : 0.028));
+    hi = max(hi, g);
+    lo = min(lo, g);
+    c = vec3(xz.x, 0.0, dz);
+  }
+  if (!near) return false;
+  c.y = hi;
+  base = hi - lo;
+  return base < 0.09 && lo > u_pA.w + 0.012;
+}
+
+vec3 rLight(vec3 n, vec3 alb) {
+  float sunPow = mix(1.7, 0.6, u_sky.w) * smoothstep(-0.06, 0.04, u_sun.y) * (1.0 - 0.6 * u_rangeX.x);
+  vec3 lin = u_sunCol * clamp(dot(n, u_sun), 0.0, 1.0) * sunPow * 1.3;
+  lin += mix(u_skyMid * 1.2, u_skyTop * 1.4, 0.4) * (0.6 + 0.4 * n.y) * (0.4 + u_sky.z * 0.8);
+  return alb * lin;
+}
+
+vec3 rDiscover(vec3 col, vec3 ro, vec3 rd, float tScene, float focal) {
+  float px = 1.0 / focal;
+  float night = smoothstep(0.3, 0.75, u_sky.x);
+  vec3 warm = vec3(1.0, 0.68, 0.34);
+  int sd = int(u_seed.w * 65535.0);
+
+  // --- outposts: the (at most) two nearest candidates ahead ---
+  int ja = -1;
+  int jb = -1;
+  for (int j = 0; j < 5; j++) {
+    if (rSeed(u_cell.y / 7 + j, 911) > 0.1) continue;
+    if (ja < 0) ja = j;
+    else if (jb < 0) jb = j;
+  }
+  for (int m = 0; m < 2; m++) {
+    int j = m == 0 ? ja : jb;
+    if (j < 0) break;
+    vec3 c;
+    float lit, base;
+    if (!rHut(j, ro, rd, c, base, lit)) continue;
+    float lamp = lit * max(night, u_onCall);
+    vec3 nb, nr, nf, np;
+    // walls run from below the lowest corner (a foundation on slopes) to 0.044 above the floor
+    float hh = 0.027 + base * 0.5;
+    vec3 bc = c + vec3(0.0, 0.044 - hh, 0.0);
+    float tb = rBox(ro, rd, bc, vec3(0.034, hh, 0.028), nb);
+    float tr = rBox(ro, rd, c + vec3(0.0, 0.05, 0.0), vec3(0.041, 0.006, 0.034), nr);
+    float tp = rBox(ro, rd, c + vec3(0.03, 0.074, 0.024), vec3(0.0016, 0.02, 0.0016), np);
+    float tf = rBox(ro, rd, c + vec3(0.044, 0.086, 0.024), vec3(0.013, 0.0075, 0.001), nf);
+    float tm = 1e9;
+    vec3 hc = vec3(0.0);
+    if (tb > 0.0 && tb < tm) {
+      tm = tb;
+      vec3 lp = ro + rd * tb - c - vec3(0.0, 0.022, 0.0);
+      float foot = tb / (focal * u_resolution.y);
+      // windows: drawn when near, averaged into the wall when they would be sub-pixel
+      float wk = 1.0 - smoothstep(0.005, 0.012, foot);
+      float win = 0.0;
+      if (nb.z < -0.5) win = step(abs(abs(lp.x) - 0.016), 0.0065) * step(abs(lp.y), 0.0075);
+      else if (abs(nb.x) > 0.5) win = step(abs(lp.z), 0.008) * step(abs(lp.y), 0.0075);
+      win = mix(0.12, win, wk);
+      vec3 wall = rLight(nb, vec3(0.84, 0.8, 0.72));
+      hc = mix(wall, mix(vec3(0.05, 0.07, 0.09) * u_sky.z, warm * 2.2, lamp), win);
+    }
+    if (tr > 0.0 && tr < tm) { tm = tr; hc = rLight(nr, vec3(0.33, 0.17, 0.13)); }
+    if (tp > 0.0 && tp < tm) { tm = tp; hc = rLight(np, vec3(0.2)); }
+    if (tf > 0.0 && tf < tm) {
+      tm = tf;
+      // an invented pennant: teal at the hoist, sand at the fly
+      float fx = (ro + rd * tf - c).x;
+      hc = rLight(vec3(0.0, 0.3, -1.0), fx < 0.044 ? vec3(0.12, 0.5, 0.5) : vec3(0.92, 0.74, 0.4));
+    }
+    if (tm < tScene) {
+      col = rangeFog(hc, rd, tm, c.y);
+      tScene = tm;
+    }
+    if (lamp > 0.0) col += warm * rGlow(ro, rd, c + vec3(0.0, 0.022, -0.03), tScene + 0.1, 1.4 * px) * lamp * 1.1;
+  }
+
+  // --- the courier's lantern (focus sprint running), the sky lantern (sprint completed) ---
+  float spr = u_rangeX.z;
+  float done = u_rangeY.z;
+  if (spr >= 0.0 || done >= 0.0) {
+    // it walks toward you as the sprint runs down (held still under reduced motion)
+    float dL = spr >= 0.0 ? mix(15.0, 5.5, u_rangeX.w > 0.5 ? spr : 0.5) : 5.5 + done * 0.12 * u_rangeX.w;
+    vec2 lxz = vec2(pathX(dL) + 0.031 * dL + 0.1, dL);
+    if (rNear(ro, rd, lxz, 0.1)) {
+      vec3 q = vec3(lxz.x, max(hM(lxz), u_pA.w) + 0.03, lxz.y);
+      float amt = spr >= 0.0 ? smoothstep(0.0, 0.03, spr) : 1.0 - smoothstep(35.0, 80.0, done);
+      if (spr < 0.0) q.y += done * done * 0.0006 * u_rangeX.w; // released: drifts up and away
+      col += warm * rGlow(ro, rd, q, tScene, 1.3 * px) * amt * mix(0.7, 1.5, u_sky.x) * (0.92 + 0.08 * u_energy);
+    }
+  }
+
+  float longSession = smoothstep(40.0, 50.0, u_rangeY.y);
+
+  // --- a meteor, now and then, at night (never under reduced motion) ---
+  if (u_rangeX.w > 0.5 && u_sky.x > 0.6 && rd.y > 0.04 && tScene > 1e8) {
+    float sl = floor(u_time / 300.0);
+    int si = int(sl);
+    if (rSeed(si, sd + 17) < mix(0.3, 0.55, longSession)) {
+      float age = (u_time - sl * 300.0 - 15.0 - 260.0 * rSeed(si, sd + 23)) / 1.6;
+      if (age > 0.0 && age < 1.0) {
+        float az = atan(u_fw.x, u_fw.z) + (rSeed(si, sd + 31) - 0.5) * 1.3;
+        float el = 0.13 + 0.17 * rSeed(si, sd + 37);
+        float sg = rSeed(si, sd + 41) < 0.5 ? -1.0 : 1.0;
+        vec3 a = vec3(sin(az) * cos(el), sin(el), cos(az) * cos(el));
+        vec3 T = normalize(vec3(cos(az) * sg, -0.55, -sin(az) * sg));
+        vec3 p1 = a + T * 0.16 * age;
+        vec3 p0 = a + T * 0.16 * max(age - 0.3, 0.0);
+        vec3 ba = p1 - p0;
+        float hh = clamp(dot(rd - p0, ba) / max(dot(ba, ba), 1e-6), 0.0, 1.0);
+        float dd = length(rd - p0 - ba * hh) * focal * u_resolution.y;
+        col += vec3(0.85, 0.9, 1.0) * exp(-dd * dd * 0.5) * hh * sin(3.14159 * age) * 0.45;
+      }
+    }
+  }
+
+  // --- a balloon on the wind, by day ---
+  if (u_sky.x < 0.45 && u_rangeX.x < 0.5) {
+    float bs = floor(u_time / 420.0);
+    int bi = int(bs);
+    if (rSeed(bi, sd + 71) < mix(0.14, 0.4, longSession)) {
+      float ph = u_time / 420.0 - bs;
+      float dz = mix(24.0, 7.0, ph);
+      float side = rSeed(bi, sd + 83) < 0.5 ? -1.0 : 1.0;
+      vec3 bc = vec3(pathX(dz) + side * (1.4 + 1.2 * rSeed(bi, sd + 89)), u_pA.x * 0.8 + 0.55, dz);
+      float fade = smoothstep(0.0, 0.1, ph) * (1.0 - smoothstep(0.88, 1.0, ph)) * (1.0 - smoothstep(0.25, 0.45, u_sky.x));
+      vec3 sc = vec3(0.2, 0.24, 0.2);
+      vec3 o = (ro - bc) / sc;
+      vec3 d = rd / sc;
+      float qa = dot(d, d);
+      float qb = dot(o, d);
+      float disc = qb * qb - qa * (dot(o, o) - 1.0);
+      vec3 nk;
+      float tk = rBox(ro, rd, bc - vec3(0.0, 0.31, 0.0), vec3(0.035, 0.028, 0.035), nk);
+      float tm = 1e9;
+      vec3 bcol = vec3(0.0);
+      if (disc > 0.0) {
+        float te = (-qb - sqrt(disc)) / qa;
+        if (te > 0.0) {
+          tm = te;
+          vec3 lp = ro + rd * te - bc;
+          vec3 n = normalize(lp / (sc * sc));
+          float rpx = 0.2 * focal * u_resolution.y / te;
+          float stripe = mix(0.5, 0.5 + 0.5 * sin(atan(lp.x, lp.z) * 8.0), smoothstep(6.0, 14.0, rpx));
+          bcol = rLight(n, mix(vec3(0.74, 0.3, 0.18), vec3(0.92, 0.86, 0.7), stripe));
+        }
+      }
+      if (tk > 0.0 && tk < tm) { tm = tk; bcol = rLight(nk, vec3(0.3, 0.2, 0.12)); }
+      if (tm < tScene) col = mix(col, rangeFog(bcol, rd, tm, bc.y), fade);
+    }
+  }
+  return col;
 }
 
 vec3 renderRange(vec2 uv) {
   float asp = u_resolution.x / u_resolution.y;
   vec2 sp = (uv - 0.5) * vec2(asp, 1.0);
   float focal = mix(0.82, 1.25, smoothstep(0.5, 1.4, asp));
+  // Portrait phones: tilt the view up so the ridgeline sits in the middle of the screen, well
+  // clear of the control dock, instead of a tall strip of blurry foreground under it.
+  sp.y += 0.09 * (1.0 - smoothstep(0.6, 1.0, asp));
+  bool lowP = u_rangeY.x > 0.5;
+  float ov = u_rangeX.x;
 
   vec3 ro = u_ro;
   vec3 fw = normalize(u_fw);
@@ -106,7 +352,9 @@ vec3 renderRange(vec2 uv) {
   float pt = t;
   float pd = 1.0;
   bool escaped = false;
+  int steps = lowP ? 44 : 64;
   for (int i = 0; i < 64; i++) {
+    if (i >= steps) break;
     vec3 p = ro + rd * t;
     if (rd.y > 0.0 && p.y > maxH) { escaped = true; break; }
     float d = p.y - hM(p.xz);
@@ -117,7 +365,7 @@ vec3 renderRange(vec2 uv) {
     }
     pt = t;
     pd = d;
-    t += d * 0.42 + 0.006 * t + 0.004;
+    t += lowP ? d * 0.5 + 0.009 * t + 0.006 : d * 0.42 + 0.006 * t + 0.004;
     if (t > R_TMAX) { escaped = true; break; }
   }
   // out of steps while still skimming distant ground: call it ground, so far
@@ -156,18 +404,20 @@ vec3 renderRange(vec2 uv) {
     vec3 wn = normalize(vec3((w1 * 0.026 + w2 * 0.012) * rip, 1.0).xzy);
     vec3 rr = reflect(rd, wn);
     rr.y = abs(rr.y);
-    vec3 refl = skyDome(rr, true, u_pC.x);
+    vec3 refl = rangeSky(rr);
     refl = mix(refl, u_skyMid * 1.2 + u_horizon * 0.4, cirrus(rr) * 0.35);
 
     // mirrored ridgelines: smooth analytical transition into fogged silhouette
     float rtm = 0.08;
     float rhit = 0.0;
+    int rsteps = lowP ? 9 : 18;
     for (int i = 0; i < 18; i++) {
+      if (i >= rsteps) break;
       vec3 q = p + rr * rtm;
       if (q.y > maxH) break;
       float d = q.y - hM(q.xz);
       if (d < 0.008 * (tw + rtm)) { rhit = smoothstep(0.012 * (tw + rtm), -0.002, d); break; }
-      rtm += d * 0.55 + 0.025;
+      rtm += lowP ? d * 0.8 + 0.05 : d * 0.55 + 0.025;
       if (rtm > 9.0) break;
     }
     vec3 sil = mix(u_c0, u_c1, 0.4) * (u_skyMid * 0.9 + u_horizon * 0.25) * (0.35 + u_sky.z * 0.5);
@@ -177,7 +427,7 @@ vec3 renderRange(vec2 uv) {
     vec3 body = mix(vec3(0.05, 0.2, 0.2) * (0.3 + u_sky.z), u_skyTop * 0.4, depthW) * (0.5 + u_sky.z * 0.5);
     float fres = 0.22 + 0.78 * pow(1.0 - max(dot(-rd, wn), 0.0), 4.0);
     col = mix(body, refl, fres);
-    float sunPow = mix(1.0, 0.5, u_sky.w) * smoothstep(-0.05, 0.03, u_sun.y);
+    float sunPow = mix(1.0, 0.5, u_sky.w) * smoothstep(-0.05, 0.03, u_sun.y) * (1.0 - 0.75 * ov);
     col += u_sunCol * pow(max(dot(rr, u_sun), 0.0), 160.0) * 1.8 * sunPow * (0.8 + u_bass * 0.3);
     // shoreline foam
     col += (u_horizon * 0.4 + 0.25) * (1.0 - smoothstep(0.0, 0.07, depthW)) * 0.22 * u_sky.z;
@@ -185,6 +435,7 @@ vec3 renderRange(vec2 uv) {
   } else if (hit > 0.0) {
     vec3 p = ro + rd * hit;
     float foot = hit * 1.3 / (focal * u_resolution.y);
+    if (lowP) foot *= 1.6; // fewer fine octaves in the normal: the cheap path
     float e = max(foot * 2.0, 0.0009);
     float h0 = hH(p.xz, foot);
     float hx = hH(p.xz + vec2(e, 0.0), foot);
@@ -195,7 +446,9 @@ vec3 renderRange(vec2 uv) {
     // soft sun shadow: four coarse probes toward the light
     float sh = 1.0;
     float st = 0.05;
+    int sprobes = lowP ? 2 : 4;
     for (int i = 0; i < 4; i++) {
+      if (i >= sprobes) break;
       vec3 q = p + u_sun * st + vec3(0.0, 0.012, 0.0);
       float d = q.y - hM(q.xz);
       sh = min(sh, clamp(d * 11.0 / st + 0.4, 0.0, 1.0));
@@ -203,7 +456,7 @@ vec3 renderRange(vec2 uv) {
     }
 
     float moon = u_sky.w;
-    float sunPow = mix(1.7, 0.6, moon) * smoothstep(-0.06, 0.04, u_sun.y);
+    float sunPow = mix(1.7, 0.6, moon) * smoothstep(-0.06, 0.04, u_sun.y) * (1.0 - 0.6 * ov);
     // Crest tops seen edge-on are thinner than a pixel; lit at full strength they alias into a
     // string of beads along every dune ridge, so direct light eases off at grazing view angles.
     float nv = clamp(dot(n, -rd), 0.0, 1.0);
@@ -212,11 +465,14 @@ vec3 renderRange(vec2 uv) {
     float bounce = clamp(dot(n, normalize(vec3(-u_sun.x, 0.3, -u_sun.z))), 0.0, 1.0);
 
     // materials
-    float grain = noiset((p.xz + u_frac.xy) * 37.0, u_cell.xy * 37 + 5);
+    // The fine grain and the strata bands are finer than a pixel in the distance: fade them to
+    // their mean there, or they crawl and shimmer as the camera glides.
+    float fineK = 1.0 - smoothstep(0.006, 0.02, foot);
+    float grain = fineK > 0.0 ? mix(0.5, noiset((p.xz + u_frac.xy) * 37.0, u_cell.xy * 37 + 5), fineK) : 0.5;
     float slope = n.y;
     vec3 alb = mix(u_c0, u_c1, smoothstep(u_pC.z - 0.12, u_pC.z + 0.18, hn + (grain - 0.5) * 0.18) * 0.85 + (1.0 - smoothstep(0.55, 0.82, slope)) * 0.5);
     // sedimentary strata (mesa)
-    float strata = sin(p.y * 46.0 + grain * 1.6) * 0.5 + 0.5;
+    float strata = mix(0.5, sin(p.y * 46.0 + grain * 1.6) * 0.5 + 0.5, 1.0 - smoothstep(0.012, 0.04, foot));
     alb = mix(alb, alb * mix(0.72, 1.22, strata), u_pC.y * (1.0 - smoothstep(0.75, 0.95, slope)));
     // cap: snow on shallow high slopes, or lit crests
     float cap = smoothstep(u_pB.x - 0.06, u_pB.x + 0.1, hn + (grain - 0.5) * 0.14) * smoothstep(0.52, 0.78, slope);
@@ -237,25 +493,27 @@ vec3 renderRange(vec2 uv) {
     lin += u_skyTop * clamp(dot(n, normalize(vec3(-fw.x, 0.35, -fw.z))), 0.0, 1.0) * 0.5 * (0.4 + u_sky.z);
     col = alb * lin;
     // snow sparkle under the moon / rim light toward the sun
-    col += u_sunCol * cap * pow(max(dot(reflect(rd, n), u_sun), 0.0), 12.0) * 0.25 * sh * sunPow;
+    col += u_sunCol * cap * pow(max(dot(reflect(rd, n), u_sun), 0.0), 12.0) * 0.25 * sh * sunPow * fineK;
     col = rangeFog(col, rd, hit, p.y);
     // The last stretch before the draw distance dissolves into the sky behind it, so the far
     // skyline (marched coarsely) reads as haze rather than a row of teeth.
     float far = smoothstep(0.34, 0.92, hit / R_TMAX);
     if (far > 0.0) {
-      vec3 sk = skyDome(normalize(vec3(rd.x, abs(rd.y) + 0.012, rd.z)), true, u_pC.x);
-      sk = mix(sk, mix(u_horizon, u_skyMid * 1.15, 0.38), 0.45);
+      vec3 sk = rangeSky(normalize(vec3(rd.x, abs(rd.y) + 0.012, rd.z)));
+      sk = mix(sk, rangeHaze(), 0.45);
       col = mix(col, sk, far);
     }
   } else {
-    col = skyDome(rd, true, u_pC.x);
+    col = rangeSky(rd);
     float ci = cirrus(rd);
+    ci = mix(ci, 0.35 + 0.65 * ci, u_rangeX.x * smoothstep(0.0, 0.1, rd.y));
     float sd = max(dot(rd, u_sun), 0.0);
     vec3 ciCol = mix(u_skyMid * 1.15 + u_horizon * 0.25, u_sunCol, 0.25 + 0.6 * pow(sd, 5.0)) * (0.55 + u_sky.z * 0.7);
     col = mix(col, ciCol, ci * 0.5);
     // horizon haze so distant ridges dissolve into the sky rather than cut out
-    col = mix(col, mix(u_horizon, u_skyMid * 1.15, 0.38), exp(-max(rd.y, 0.0) * 26.0) * 0.45);
+    col = mix(col, rangeHaze(), exp(-max(rd.y, 0.0) * 26.0) * 0.45);
   }
+  col = rDiscover(col, ro, rd, tw > 0.0 ? tw : (hit > 0.0 ? hit : 1e9), focal);
   // exposure + a touch of saturation: the shared filmic curve is tuned for the flat postcards
   col *= 1.5;
   col = mix(vec3(dot(col, vec3(0.3, 0.55, 0.15))), col, 1.14);

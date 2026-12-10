@@ -55,6 +55,8 @@ const UNIFORM_NAMES = [
   'u_layerCell',
   'u_noise',
   'u_onCall',
+  'u_rangeX', // endlessRange
+  'u_rangeY', // endlessRange
 ] as const;
 
 type UniformMap = Record<string, WebGLUniformLocation | null>;
@@ -141,6 +143,9 @@ export class WorldRenderer {
   private sprintProgress: number | null = null;
   private onCallTarget = 0;
   private onCall = 0;
+  private rangeWx = [0, 0]; // endlessRange: eased rain overcast, mist
+  private rangeDoneAt = -1; // endlessRange: when the last focus sprint ran to completion
+  private rangeT0 = performance.now(); // endlessRange: session start
 
   // Transitions
   private activeWorld: number;
@@ -238,6 +243,7 @@ export class WorldRenderer {
    * Ignored while Living Sky (config.skyDrift) is on.
    */
   setSprintProgress(progress: number | null): void {
+    if (progress === null && (this.sprintProgress ?? 0) > 0.97) this.rangeDoneAt = performance.now(); // endlessRange
     this.sprintProgress = progress === null ? null : Math.max(0, Math.min(1, progress));
   }
 
@@ -674,6 +680,12 @@ export class WorldRenderer {
       gl.uniform3fv(u.u_c0, j.c0);
       gl.uniform3fv(u.u_c1, j.c1);
       gl.uniform3fv(u.u_c2, j.c2);
+      const wx = this.rangeWx; // endlessRange
+      wx[0] += ((this.config.weather === 'rain' ? 1 : 0) - wx[0]) * 0.04; // endlessRange
+      wx[1] += ((this.config.weather === 'mist' ? 1 : 0) - wx[1]) * 0.04; // endlessRange
+      const doneSec = this.rangeDoneAt < 0 ? -1 : (performance.now() - this.rangeDoneAt) / 1000; // endlessRange
+      gl.uniform4f(u.u_rangeX, wx[0], wx[1], this.sprintProgress ?? -1, calm); // endlessRange
+      gl.uniform4f(u.u_rangeY, this.config.lowPower ? 1 : 0, (performance.now() - this.rangeT0) / 60000, doneSec > 90 ? -1 : doneSec, 0); // endlessRange
     } else if (world === 6) {
       const j = this.journey.cloudSea(this.pointerX, this.pointerY, s.sunAlt);
       gl.uniform4iv(u.u_cell, j.cell);
