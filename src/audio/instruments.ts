@@ -1944,3 +1944,8 @@ export function playDrone(ctx: Ctx, out: AudioNode, midi: number, time: number, 
     o.stop(stop);
   }
 }
+
+/** The trim `withVoiceGain` currently applies, for voices built outside this module. */ // zen
+export function currentVoiceGain(): number { // zen
+  return voiceGain; // zen
+} // zen

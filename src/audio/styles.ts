@@ -14,7 +14,8 @@ import type { BassStyle, HatType, KickKit, PadType, PercType, SnareKit, Vowel } 
 export type Tone =
   | 'rhodes' | 'piano' | 'nylon' | 'koto' | 'harp'
   | 'marimba' | 'vibes' | 'kalimba' | 'bell' | 'steelpan' | 'glass'
-  | 'pluck' | 'soft' | 'saw' | 'sine' | 'whistle' | 'flute' | 'shaku' | 'spaceBrass' | 'rpgPulse';
+  | 'pluck' | 'soft' | 'saw' | 'sine' | 'whistle' | 'flute' | 'shaku' | 'spaceBrass' | 'rpgPulse'
+  | 'zenShaku' | 'zenKoto'; // zen
 
 /** A 16-step lane, or two alternating bars. X=accent x=normal o=soft -=ghost r=roll .=rest */
 export type Lane = string | [string, string];
@@ -92,7 +93,7 @@ export const DRUM_GRIDS: Record<GridId, DrumGrid> = {
     {},
     { p: ['X...............', '................'], q: ['................', '......o.........'] },
     { p: ['X.........o.....', '................'], q: ['......o.........', '..o.......o.....'] },
-    { p: ['X.........o.....', 'x...............'], q: ['......o.....o...', '..o.......o.....'], h: '....-.......-...' },
+    { p: ['X.........o.....', 'x...............'], q: ['o.......o.......', 'o.......o...-...'] },
   ],
   pulse: [
     {},
@@ -173,6 +174,8 @@ export interface StyleSpec {
   };
   extra?: 'shimmer' | 'chimes';
   drone?: boolean;
+  /** Zen Garden's own voices and garden events (src/audio/stations/zen.ts). */ // zen
+  garden?: boolean; // zen
 }
 
 const route = (
@@ -419,26 +422,29 @@ export const STYLES: Record<GenreId, StyleSpec> = {
   },
 
   zen: {
+    // Meditative garden: koto strings tuned to the scale, an end-blown bamboo flute breathing long
+    // tones with space between phrases, a far-off drum, a wooden fish, temple bell and singing bowl,
+    // and water (src/audio/stations/zen.ts). No groove: percussion only punctuates.
     grid: 'zen',
     kit: { kick: 'soft', snare: 'brush', hat: 'shaker', open: 'ride', p: 'taiko', q: 'wood', clapTail: 0.3 },
-    swing: 0, humanize: 0.025, lateSnare: 0, form: 'drift', fill: 'none', riser: false, duck: 0, delayFeel: 'quarter',
-    routing: route([0.35, 0, 0], [0.05, 0, 0], [0.45, 0.1, 0], [0.5, 0.2, 0], [0.7, 0.3, 0]),
-    bass: { tones: ['sub'], lo: '................', hi: 'R...............', legato: 1, sustain: true },
+    swing: 0, humanize: 0.03, lateSnare: 0, form: 'drift', fill: 'none', riser: false, duck: 0, delayFeel: 'quarter',
+    routing: route([0.4, 0.05, 0], [0.08, 0, 0], [0.45, 0.12, 0], [0.55, 0.22, 0], [0.7, 0.3, 0]),
+    bass: { tones: ['sub'], lo: 'R...............', hi: 'R...............', legato: 1, sustain: true },
     chords: [
-      { mode: 'roll', min: 0, tones: ['koto', 'harp'], pattern: ['X...............', 'X.......o.......'] },
-      { mode: 'pad', min: 0.64, pad: 'glass', attack: 3, bright: 0.38, gain: 0.48 },
-      { mode: 'pad', min: 0.86, pad: 'spaceBrass', attack: 3.2, octave: -12, bright: 0.3, gain: 0.32 },
+      { mode: 'roll', min: 0, tones: ['koto'], pattern: ['X...............', 'X.......o.......'] },
+      { mode: 'broken', min: 0.5, tones: ['koto'], pattern: ['......2.....3...', '..........1...2.'] },
+      { mode: 'pad', min: 0.7, pad: 'glass', attack: 3.5, bright: 0.3, gain: 0.4 },
     ],
     lead: {
-      tones: ['shaku', 'koto'],
-      trim: { shaku: -3, koto: 3.5 },
-      profile: { lo: 67, hi: 86, slots: [0, 4, 6, 10, 12, 14], count: [1, 3], durs: [4, 6, 8], space: 0.6, leap: 0.25 },
+      tones: ['zenShaku', 'zenKoto'],
+      trim: { zenShaku: -5, zenKoto: 4.5 },
+      profile: { lo: 64, hi: 84, slots: [0, 4, 6, 8, 10, 12], weights: [4, 2, 1, 3, 1, 1], count: [1, 3], durs: [6, 8, 12], space: 0.65, leap: 0.3 },
     },
     vocal: {
-      profile: { lo: 60, hi: 74, slots: [0], count: [1, 1], durs: [10], chordOnly: true },
-      stutter: 0, oohs: 0.4, vowels: [['oo', 'oo'], ['oh', 'oo']], chopGain: 0.5,
+      profile: { lo: 57, hi: 69, slots: [0], count: [1, 1], durs: [10], chordOnly: true },
+      stutter: 0, oohs: 0.5, vowels: [['oo', 'oo'], ['oh', 'oo']], chopGain: 0.5,
     },
-    extra: 'chimes', drone: true,
+    garden: true, // zen
   },
 
   chiptune: {

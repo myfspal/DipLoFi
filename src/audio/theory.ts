@@ -234,14 +234,18 @@ const HARMONY: Record<GenreId, HarmonySpec> = {
     ],
   },
   zen: {
+    // Hirajoshi is also the koto's standard tuning. Every chord stays inside it: open fifths and
+    // sus shapes on the tonic and fifth, the tonic with its minor third and ninth, and the
+    // flat-sixth major seventh (all five scale tones but one) as the one warm colour.
     scale: 'hirajoshi', keys: [0, 2, 4, 5, 7, 9], barsPerChord: 2,
     A: [
-      [[0, 'open5'], [7, 'sus4'], [0, 'sus2'], [8, 'open5']],
-      [[0, 'sus2'], [0, 'open5'], [7, 'open5'], [0, 'sus4']],
+      [[0, 'open5'], [7, 'sus4'], [0, 'madd9'], [8, 'open5']],
+      [[0, 'sus2'], [8, 'maj7'], [7, 'open5'], [0, 'open5']],
+      [[0, 'open5'], [0, 'sus2'], [8, 'open5'], [7, 'sus4']],
     ],
     B: [
-      [[8, 'open5'], [7, 'sus4'], [0, 'open5'], [0, 'sus2']],
-      [[7, 'open5'], [8, 'open5'], [0, 'sus2'], [0, 'open5']],
+      [[8, 'maj7'], [7, 'sus4'], [0, 'madd9'], [0, 'sus2']],
+      [[7, 'open5'], [8, 'maj7'], [0, 'sus2'], [0, 'open5']],
     ],
   },
   chiptune: {
