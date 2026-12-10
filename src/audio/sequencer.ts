@@ -54,6 +54,7 @@ import { ChordStep, foldInto, Progression } from './theory';
 import { lofiKeysStep } from './stations/lofi'; // lofi
 import { feltLeftHand, feltRubato, playFeltBass, playFeltTone } from './stations/piano'; // piano
 import { playIslandSax, playPanFlute } from './stations/tropical'; // tropical
+import { houseArpNote, houseLift, houseRoll, houseSweep, houseTop, playHouseArp, playHousePad, playHouseTop } from './stations/indie'; // indie
 
 const HAT_TYPES: readonly string[] = ['closed', 'open', 'shaker', 'ride', 'tick', 'dusty', 'chip'];
 
@@ -445,6 +446,14 @@ export class Sequencer {
       if (inst === 'taiko') playPerc(ctx, out, time + jitter, v * dyn, 'taiko', 0);
     }
 
+    if (style.topHat && gridId === 'melodicHouse') { // indie
+      playHouseTop(ctx, out, buffers, time + jitter, houseTop(b.tier, step) * dyn, step % 2 ? 0.32 : -0.28);
+    }
+    if (style.buildRoll) { // indie
+      const roll = houseRoll(b.section.type, b.section.bars - b.barInSection, step);
+      if (roll > 0) playSnare(ctx, out, wet, buffers, time, roll * dyn, kit.snare);
+    }
+
     if (b.fillBar && step >= 8) {
       if (style.fill === 'snare') {
         const hits: Record<number, number> = { 8: 0.4, 10: 0.5, 12: 0.6, 13: 0.68, 14: 0.8, 15: 0.92 };
@@ -620,6 +629,20 @@ export class Sequencer {
           feltLeftHand(ctx, out, mix.wet.chords, step, time, six, this.feltBar(), I, gain, bassOn, this.chapterIndex * 2 + this.palette.variant); // piano
           break; // piano
         } // piano
+        case 'houseArp': { // indie
+          if (ch === '.') break;
+          const sweep = houseSweep(b.section.type, b.barInSection / b.section.bars, this.absBar, step);
+          const n = houseArpNote(voicing, this.arpPos++, this.chapterIndex) + oct;
+          playHouseArp(ctx, out, n, time, (layer.dur ?? 1.5) * six, (VELOCITY[ch] ?? 0.7) * gain, sweep, Math.sin(this.arpPos * 0.5) * 0.45);
+          break;
+        }
+        case 'housePad': // indie
+          if (step === 0 && b.isChordStart) {
+            const sweep = houseSweep(b.section.type, b.barInSection / b.section.bars, this.absBar, 0);
+            const lift = [b.barInSection, b.barInSection + b.chordBarsLeft].map((x) => houseLift(b.section.type, Math.min(1, x / b.section.bars)));
+            playHousePad(ctx, out, this.bank, voicing.map((n) => n + oct), time, chordSec * 0.98, gain, sweep * (0.7 + cfg.warmth * 0.5), layer.attack, lift[0], lift[1]);
+          }
+          break;
       }
     });
   }
@@ -649,6 +672,7 @@ export class Sequencer {
       if (note.step !== step) continue;
       const thin = b.phraseIndex % 2 === 1 && !peak ? 0.12 : 0;
       if (note.rank > I - thin) continue;
+      if (!peak && style.leadFocus && note.rank > I - style.leadFocus) continue; // indie
       let midi = note.midi;
       if (peak && (style.lead.peakOctave || b.section.type === 'peak2') && midi + 12 <= 93 && b.phraseIndex % 2 === 1) midi += 12;
       const vel = note.vel * (0.75 + I * 0.25) * (style.lead.gain ?? 1);

@@ -155,9 +155,9 @@ export const GENRES: Record<GenreId, GenreMeta> = {
   indie: {
     id: 'indie', name: 'Melodic House', shortName: 'Indie', postTitle: 'BCL Drafting',
     tagline: 'Rolling analog bass, long breathing pads, slow builds toward the horizon.',
-    defaultBpm: 120, bpmMin: 108, bpmMax: 128,
+    defaultBpm: 122, bpmMin: 116, bpmMax: 126,
     defaultWorld: 'endlessRange', defaultTimeOfDay: 'twilight', defaultWeather: 'clear',
-    defaultMix: { vocals: 0.55, melody: 0.62, chords: 0.72, bass: 0.74, drumsLevel: 0.76, chiptune: 0, rain: 0.0, ambienceMode: 'rain', vinyl: 0.08, warmth: 0.62, energy: 0.7, journey: 0.65, drumPattern: 'auto' },
+    defaultMix: { vocals: 0.55, melody: 0.56, chords: 0.72, bass: 0.74, drumsLevel: 0.76, chiptune: 0, rain: 0.0, ambienceMode: 'rain', vinyl: 0.08, warmth: 0.88, energy: 0.7, journey: 0.65, drumPattern: 'auto' },
   },
   stutter: {
     id: 'stutter', name: 'Stutter Electronic', shortName: 'Stutter', postTitle: 'Control Officer Cascade',

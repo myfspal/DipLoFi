@@ -30,7 +30,8 @@ export type GridId =
   | 'boombap' | 'fourOnFloor' | 'tropical' | 'stutterBreak' | 'halftime' | 'synth'
   | 'twoStep' | 'breakbeat' | 'bossa' | 'dub' | 'zen' | 'pulse' | 'rpg' | 'none'
   | 'lofiBap' // lofi
-  | 'bossaNova'; // bossa
+  | 'bossaNova' // bossa
+  | 'melodicHouse'; // indie
 
 export const DRUM_GRIDS: Record<GridId, DrumGrid> = {
   boombap: [
@@ -68,8 +69,8 @@ export const DRUM_GRIDS: Record<GridId, DrumGrid> = {
   synth: [
     { h: 'x.x.x.x.x.x.x.x.' },
     { k: 'X...X...X...X...', s: '....X.......X...', h: 'x.o.x.o.x.o.x.o.' },
-    { k: 'X...X...X...X...', s: '....X.......X...', h: 'xoxoxoxoxoxoxoxo', o: '..............o.' },
-    { k: 'X...X...X..xX...', s: '....X.......X...', c: '....x.......x...', h: 'xoxoxoxoxoxoxoxo', o: '......o.......o.', q: ['................', '..........x.x.x.'] },
+    { k: 'X...X...X...X...', s: '....X.......X...', h: 'xo.oxo.oxo.oxo.o', o: '..............o.' },
+    { k: 'X...X...X..xX...', s: '....X.......X...', c: '....x.......x...', h: 'xo.oxo.oxo.oxo.o', o: '......o.......o.', q: ['................', '..........x.x.x.'] },
   ],
   twoStep: [
     { h: '..x...x...x...x.', p: '...o.....o......' },
@@ -81,7 +82,7 @@ export const DRUM_GRIDS: Record<GridId, DrumGrid> = {
     { h: 'x.x.x.x.x.x.x.x.' },
     { k: 'X.........X.....', s: '....X.......X...', h: 'x.x.x.x.x.x.x.x.' },
     { k: ['X.........X.....', 'X.........X..x..'], s: ['....X..-....X...', '....X..-.-..X...'], h: 'x.x.x.x.x.x.x.x.', o: 'x...x...x...x...' },
-    { k: ['X.....x...X.....', 'X.........X..x..'], s: ['....X..-.-..X..-', '....X.-..-..X.-.'], h: 'xoxoxoxoxoxoxoxo', o: 'x...x...x...x...', p: '-.-.-.-.-.-.-.-.' },
+    { k: ['X.....x...X.....', 'X.........X..x..'], s: ['....X..-.-..X..-', '....X.-..-..X.-.'], h: 'xo.oxo.oxo.oxo.o', o: 'x...x...x...x...', p: '-.-.-.-.-.-.-.-.' },
   ],
   bossa: [
     { h: 'o-x-o-x-o-x-o-x-' },
@@ -129,6 +130,12 @@ export const DRUM_GRIDS: Record<GridId, DrumGrid> = {
     { k: 'x...o...x...o...' },
     { k: 'x..-o..-x..-o..-' },
   ],
+  melodicHouse: [ // indie
+    { k: 'o...o...o...o...', h: '..x...x...x...x.', p: '..-...-...-...-.' },
+    { k: 'X...X...X...X...', h: '..X...X...X...X.', p: 'o.-oo.-oo.-oo.-o' },
+    { k: 'X...X...X...X...', c: '....X.......X...', o: '..X...X...X...X.', h: 'xo.oxo.oxo.oxo.o', p: 'oxoxoxoxoxoxoxox', q: ['...........o....', '......o.......o.'] },
+    { k: 'X...X...X...X...', c: '....X.......X...', o: '..X...X...X...X.', h: 'Xo.xXo.xXo.xXo.x', p: 'oXoxoXoxoXoxoXox', q: ['...x......x..o..', '...o..x...x....x'] },
+  ],
 };
 
 export interface DrumKitSpec {
@@ -144,7 +151,8 @@ export interface DrumKitSpec {
 export interface ChordLayer {
   mode: 'roll' | 'pad' | 'gated' | 'stabs' | 'arp' | 'comp' | 'broken' | 'dubstab' | 'pulseArp' | 'rpgArp'
     | 'lofiKeys' // lofi
-    | 'felt'; // piano
+    | 'felt' // piano
+    | 'houseArp' | 'housePad'; // indie
   /** Chord-intensity window in which this layer plays. */
   min: number;
   max?: number;
@@ -202,6 +210,12 @@ export interface StyleSpec {
   rubato?: number; // piano
   /** Station-owned voices scheduled every step, opt-in (only Bossa Nova uses it). */ // bossa
   stepHook?: (s: StationStep) => void; // bossa
+  /** Four-bar snare roll at the end of builds (see stations/indie.ts). */
+  buildRoll?: boolean; // indie
+  /** Outside the peaks the lead plays only its strongest notes (intensity is reduced by this much). */
+  leadFocus?: number; // indie
+  /** Extra 16th-note top hat over the melodicHouse grid (see stations/indie.ts). */
+  topHat?: boolean; // indie
 }
 
 const route = (
@@ -262,23 +276,30 @@ export const STYLES: Record<GenreId, StyleSpec> = {
   },
 
   indie: {
-    grid: 'fourOnFloor',
-    kit: { kick: 'punch', snare: 'crisp', hat: 'closed', open: 'open', p: 'shaker', q: 'rim', clapTail: 0.4 },
-    swing: 0, humanize: 0.003, lateSnare: 0, form: 'house', fill: 'snare', riser: true, duck: 0.8, delayFeel: 'dotted',
-    routing: route([0.07, 0, 0], [0, 0, 0.85], [0.36, 0.08, 0.9], [0.36, 0.34, 0.3], [0.55, 0.4, 0.4]),
-    bass: { tones: ['moog'], lo: '..r...r...r...r.', hi: 'R.rrR.rrR.rrR.ro', legato: 0.55 },
+    // Melodic house: deep round four-on-the-floor, a rolling bass between the kicks, a hypnotic
+    // arp whose filter follows the form, breathing pads, long builds with a snare roll.
+    grid: 'melodicHouse',
+    kit: { kick: 'house', snare: 'crisp', hat: 'closed', open: 'open', p: 'shaker', q: 'rim', clapTail: 0.45 },
+    swing: 0.02, humanize: 0.003, lateSnare: 0, form: 'house', fill: 'snare', riser: true, duck: 0.8, delayFeel: 'dotted',
+    routing: route([0.07, 0, 0], [0, 0, 0.85], [0.36, 0.2, 0.85], [0.4, 0.36, 0.3], [0.58, 0.42, 0.4]),
+    bass: { tones: ['rolling'], lo: '..R...R...R...R.', hi: ['.rRr.rRr.rRr.rRr', '.rRr.rRr.rRr.oRa'], legato: 0.8 },
     chords: [
-      { mode: 'pad', min: 0, pad: 'juno', attack: 0.5, bright: 0.5 },
-      { mode: 'arp', min: 0.5, tones: ['pluck'], pattern: 'XxoxXxoxXxoxXxox', order: 'updown', octave: 12, dur: 1.1, gain: 0.55 },
+      { mode: 'housePad', min: 0, attack: 1.6, gain: 0.52 },
+      { mode: 'houseArp', min: 0.52, pattern: ['XxoxXxoxXxoxXxox', 'Xxox.xoxXxoxXxo.'], dur: 1.7, gain: 1.6 },
     ],
     lead: {
-      tones: ['sine', 'soft', 'saw'],
-      profile: { lo: 69, hi: 84, slots: [0, 3, 6, 8, 11, 14], count: [2, 4], durs: [3, 4, 6], space: 0.6 },
+      // A plucked or struck hook that mostly speaks in the peaks; the arp carries the grooves.
+      tones: ['pluck', 'bell'],
+      trim: { pluck: 1, bell: -2.8 },
+      profile: { lo: 69, hi: 84, slots: [0, 3, 6, 8, 11, 14], count: [2, 3], durs: [2, 3, 4], space: 0.7 },
     },
     vocal: {
       profile: { lo: 60, hi: 74, slots: [0, 6, 10, 3, 12], count: [1, 3], durs: [3, 4, 8], chordOnly: true },
-      stutter: 0.3, oohs: 0.45, vowels: [['oo', 'ah'], ['oh', 'oo'], ['ah', 'oh']],
+      stutter: 0.12, oohs: 0.45, vowels: [['oo', 'ah'], ['oh', 'oo'], ['ah', 'oh']],
     },
+    buildRoll: true,
+    leadFocus: 0.25,
+    topHat: true,
   },
 
   stutter: {

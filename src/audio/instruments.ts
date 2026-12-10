@@ -1,5 +1,6 @@
 import type { AudioEffectsBus } from './effects';
 import { midiToFreq } from './theory';
+import { playRollingBass } from './stations/indie'; // indie
 
 /**
  * Every DipLoFi instrument: 100% synthesized, zero samples downloaded.
@@ -1367,7 +1368,8 @@ export function playFlute(
  * ========================================================================= */
 
 export type BassStyle = 'sub' | 'moog' | 'octave' | 'reese' | 'upright' | 'chip' | 'pluck'
-  | 'feltBass'; // piano
+  | 'feltBass' // piano
+  | 'rolling'; // indie
 
 /**
  * Every bass style carries energy at 2×–4× the fundamental on purpose: a pure
@@ -1378,6 +1380,7 @@ export function playBass(
   ctx: Ctx, out: AudioNode, midi: number, time: number, duration: number, velocity: number,
   style: BassStyle, glideFrom?: number
 ): void {
+  if (style === 'rolling') return playRollingBass(ctx, out, midi, time, duration, velocity); // indie
   const v = new Voice(ctx);
   const freq = midiToFreq(midi);
   const from = glideFrom !== undefined ? midiToFreq(glideFrom) : freq;
@@ -1622,7 +1625,8 @@ export function playChoir(
  * ========================================================================= */
 
 export type KickKit = 'soft' | 'punch' | 'deep' | 'long' | 'dusty' | 'chip'
-  | 'lofiDusty'; // lofi
+  | 'lofiDusty' // lofi
+  | 'house'; // indie
 
 export function playKick(ctx: Ctx, out: AudioNode, time: number, level: number, kit: KickKit = 'punch'): void {
   const v = new Voice(ctx);
@@ -1635,6 +1639,7 @@ export function playKick(ctx: Ctx, out: AudioNode, time: number, level: number, 
     dusty: { f0: 135, f1: 55, sweep: 0.09, decay: 0.22, click: 0.2, knock: 0.5 },
     chip: { f0: 195, f1: 44, sweep: 0.065, decay: 0.17, click: 0.38, knock: 0.45 },
     lofiDusty: { f0: 118, f1: 50, sweep: 0.085, decay: 0.32, click: 0.08, knock: 0.4 }, // lofi: rounder, longer, softer attack
+    house: { f0: 150, f1: 47, sweep: 0.085, decay: 0.46, click: 0.3, knock: 0.3 }, // indie
   }[kit];
 
   const osc = v.src(ctx.createOscillator());
