@@ -55,6 +55,9 @@ const UNIFORM_NAMES = [
   'u_layerCell',
   'u_noise',
   'u_onCall',
+  'u_ntHalt', // nightTrain
+  'u_ntLow', // nightTrain
+  'u_ntDate', // nightTrain
 ] as const;
 
 type UniformMap = Record<string, WebGLUniformLocation | null>;
@@ -139,6 +142,7 @@ export class WorldRenderer {
   private sky: SkyState;
   private driftSec = 0;
   private sprintProgress: number | null = null;
+  private ntHalt = -1; // nightTrain: block id of the halt the train calls at when a focus sprint ends
   private onCallTarget = 0;
   private onCall = 0;
 
@@ -238,6 +242,7 @@ export class WorldRenderer {
    * Ignored while Living Sky (config.skyDrift) is on.
    */
   setSprintProgress(progress: number | null): void {
+    if (progress === null && (this.sprintProgress ?? 0) > 0.97) this.ntHalt = ((this.journey.nightTrain().layerCell[5] + 4) >> 2) + 1; // nightTrain
     this.sprintProgress = progress === null ? null : Math.max(0, Math.min(1, progress));
   }
 
@@ -689,6 +694,10 @@ export class WorldRenderer {
       gl.uniform4iv(u.u_cell, j.cell);
       gl.uniform4fv(u.u_frac, j.frac);
       gl.uniform4fv(u.u_pA, j.pA);
+      gl.uniform1i(u.u_ntHalt, this.ntHalt); // nightTrain
+      gl.uniform1f(u.u_ntLow, this.config.lowPower ? 1 : 0); // nightTrain
+      const ntNow = new Date(); // nightTrain
+      gl.uniform1f(u.u_ntDate, ntNow.getMonth() + ntNow.getDate() / 32); // nightTrain
     } else if (world === 8) {
       const j = this.journey.deepField();
       gl.uniform4iv(u.u_cell, j.cell);
