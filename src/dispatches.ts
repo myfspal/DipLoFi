@@ -168,6 +168,44 @@ const GENERAL: readonly string[] = [
   'Posture check approved at the highest level.',
   'Blink. The memo will still be there.',
 
+  // Diplomatic Security and the RSO
+  'The RSO has reviewed this bassline. It may proceed unescorted.',
+  'Security briefing summary: lock your screen, not your groove.',
+  'The RSO approves of this tempo. Steady, predictable, no surprises.',
+  'Diplomatic Security has swept the room. Only chords were found.',
+  'Badge check complete. You are cleared for the chorus.',
+  'Clean desk policy: observed. Clean mix policy: also observed.',
+
+  // The DCM
+  'The DCM would like a word. The word is “nice.”',
+  'The DCM read your draft and made one edit. It was a comma.',
+  'Country team agenda, per the DCM: 1. Focus. 2. Any other business.',
+  'Acting DCM for the next 25 minutes: you.',
+
+  // Security engineering
+  'The Security Engineering Officer has certified this room acoustically delightful.',
+  'The SEO checked the wiring. Every cable in here is a bassline.',
+  'Technical sweep complete. The only signal in the room is the sub-bass.',
+
+  // Public Affairs
+  'Public Affairs would like to post this chord. Pending clearance.',
+  'Press guidance: “The beat is going well. We refer you to the beat.”',
+  'Public Affairs has a hashtag ready. The bassline declined to comment.',
+  'Embassy social media draft: “Focusing.” Cleared in record time.',
+
+  // GSO
+  'GSO says the furniture arrives Tuesday. Which Tuesday is unclear.',
+  'GSO has approved one ergonomic chair and this exact reverb.',
+  'The GSO warehouse holds 400 chairs and one perfect beat.',
+  'Housing pool update: your flow state has been assigned a three-bedroom.',
+
+  // Diplomatic Technology
+  'Diplomatic Technology suggests turning the bassline off and on again.',
+  'DT has pushed an update. The update is this chord.',
+  'Help desk ticket closed: “User reports excellent focus.”',
+  'DT reminds you: never reuse a password. Reusing a chorus is fine.',
+  'The help desk put you on hold. This is better than the hold music.',
+
   // Titles
   'Deputy Assistant Secretary for Groove Affairs.',
   'Acting Under Secretary for Low Frequencies.',
@@ -440,6 +478,11 @@ const WIRE_DECK: readonly string[] = [
   'Last-minute interagency call declined with regret.',
   'Special Envoy to the Next Paragraph.',
   'Ambassador-at-Large for Getting It Done.',
+  'GSO says the furniture arrives Tuesday. Which Tuesday is unclear.',
+  'The DCM read your draft and made one edit. It was a comma.',
+  'Security briefing summary: lock your screen, not your groove.',
+  'DT reminds you: never reuse a password. Reusing a chorus is fine.',
+  'Help desk ticket closed: “User reports excellent focus.”',
 ];
 
 /** The scrolling wire on the welcome screen: the welcome lines plus a handful from WIRE_DECK. */
