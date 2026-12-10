@@ -253,12 +253,16 @@ const HARMONY: Record<GenreId, HarmonySpec> = {
       [[0, 'min7'], [5, 'dom7'], [0, 'min7'], [5, 'maj']],
       [[0, 'madd9'], [3, 'maj7'], [10, 'maj'], [5, 'add9']],
       [[0, 'min'], [7, 'min7'], [10, 'maj'], [5, 'sus2']],
+      // Heroic chapters: the mode's relative major (bVII as home), I-IV-V-I and I-vi-IV-V, all still diatonic.
+      [[10, 'maj'], [3, 'maj'], [5, 'maj'], [10, 'maj']],
+      [[10, 'add9'], [7, 'min7'], [3, 'maj'], [5, 'sus4']],
     ],
     B: [
       [[3, 'maj7'], [5, 'maj'], [10, 'add9'], [0, 'min']],
       [[5, 'maj'], [7, 'min7'], [3, 'maj'], [10, 'sus4']],
       [[10, 'maj'], [5, 'maj'], [3, 'add9'], [7, 'sus4']],
       [[2, 'min7'], [5, 'maj'], [10, 'maj'], [0, 'sus2']],
+      [[3, 'maj'], [10, 'maj'], [5, 'maj'], [5, 'sus4']],
     ],
   },
 };

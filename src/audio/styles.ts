@@ -473,8 +473,9 @@ export const STYLES: Record<GenreId, StyleSpec> = {
     grid: 'chipQuest',
     kit: { kick: 'chip', snare: 'chip', hat: 'chip', open: 'open', p: 'wood', q: 'tomMid', clapTail: 0.2 },
     // A sound driver ticks on the video frame: dead straight, no swing, no humanising.
-    swing: 0, humanize: 0, lateSnare: 0, form: 'song', fill: 'toms', riser: false, duck: 0.08, delayFeel: 'dotted',
-    routing: route([0.06, 0.02, 0], [0, 0, 0.04], [0.2, 0.2, 0.08], [0.18, 0.3, 0.04], [0.26, 0.26, 0.06]),
+    swing: 0, humanize: 0, lateSnare: 0, form: 'song', fill: 'toms', riser: false, duck: 0, delayFeel: 'dotted',
+    // Chip music never pumps, and its "echo channel" stands in for a room: little reverb, the delay does the work.
+    routing: route([0.04, 0.02, 0], [0, 0, 0.04], [0.1, 0.2, 0.08], [0.1, 0.3, 0.04], [0.12, 0.26, 0.06]),
     bass: {
       tones: ['chip'],
       lo: ['R...f...R...f...', 'R...f...R.o.a...'],
@@ -488,15 +489,15 @@ export const STYLES: Record<GenreId, StyleSpec> = {
       { mode: 'chip', chip: 'arp', min: 0.58, pattern: ['x.o.x.o.x.o.x.o.', 'x.o.x.o.x.o.xox.'], order: 'updown', dur: 1.6, gain: 0.9 },
       // The one-channel chord: tones cycled every frame, struck on a gentle push rhythm once the groove is in.
       { mode: 'chip', chip: 'frame', min: 0.66, pattern: ['x.....x.....x...', 'x.....x...x.....'], dur: 3, gain: 0.55 },
-      // Peak only: the arpeggio doubled an octave up on the off-beats, like an echo channel.
-      { mode: 'chip', chip: 'arp', min: 0.8, pattern: '..o...o...o...o.', octave: 12, order: 'up', dur: 1.2, gain: 0.45 },
     ],
     lead: {
       tones: ['chipPulse25', 'chipPulse50', 'chipPulse12'],
       trim: { chipPulse50: -4.7, chipPulse12: 2 },
       profile: {
-        lo: 67, hi: 84, slots: [0, 2, 3, 4, 6, 8, 10, 11, 12, 14], weights: [4, 2, 1, 3, 2, 4, 2, 1, 3, 2],
-        count: [3, 6], durs: [2, 2, 3, 4, 6], space: 0.3, leap: 0.25,
+        // A flowing, singable line: more notes per bar, each held until the next one (durations are capped
+        // by the gap), so 8ths join up legato and longer notes get the delayed vibrato.
+        lo: 67, hi: 84, slots: [0, 2, 3, 4, 6, 8, 10, 11, 12, 14], weights: [4, 2, 1, 3, 3, 4, 3, 1, 3, 2],
+        count: [5, 8], durs: [3, 4, 4, 6, 8], space: 0.15, leap: 0.25,
       },
     },
     vocal: {

@@ -127,7 +127,8 @@ function osc(v: Voice, ctx: Ctx, wave: PeriodicWave, hz: number, t: number, stop
 function noise(v: Voice, ctx: Ctx, buf: AudioBuffer, t: number, secs: number): AudioBufferSourceNode {
   const s = v.src(ctx.createBufferSource());
   s.buffer = buf;
-  s.start(t, Math.random() * Math.max(0, buf.duration - secs - 0.02));
+  s.loop = true; // LFSR noise is periodic anyway, so long hits (the crash) never run off the buffer
+  s.start(t, Math.random() * buf.duration);
   s.stop(t + secs + 0.02);
   return s;
 }
@@ -152,7 +153,7 @@ export function playChipLead(
   const stop = time + dur + 6 * FRAME;
   const body = osc(v, ctx, pulseWave(ctx, duty), f, time, stop);
   const bite = osc(v, ctx, pulseWave(ctx, duty === 0.125 ? 0.25 : 0.125), f, time, time + 4 * FRAME);
-  if (dur > 0.3 && Math.random() < 0.3) {
+  if (dur > 0.25 && Math.random() < 0.25) {
     body.frequency.setValueAtTime(f * 0.944, time);
     body.frequency.setValueAtTime(f * 0.972, time + FRAME);
     body.frequency.setValueAtTime(f, time + 2 * FRAME);
@@ -163,14 +164,15 @@ export function playChipLead(
   const biteG = ctx.createGain();
   biteG.gain.setValueAtTime(1, time);
   biteG.gain.setValueAtTime(0, time + 3 * FRAME);
-  if (dur > 0.32) {
+  if (dur > 0.2) {
     const lfo = v.src(ctx.createOscillator());
     lfo.type = 'triangle';
     lfo.frequency.value = 5.6;
     const depth = ctx.createGain();
-    const onset = time + Math.min(0.3, dur * 0.45);
+    // Delayed vibrato: from about 0.12 s on an 8th note, later on held notes, deeper the longer it sounds.
+    const onset = time + Math.min(0.28, Math.max(0.1, dur * 0.4));
     depth.gain.setValueAtTime(0, onset);
-    depth.gain.linearRampToValueAtTime(f * 0.011, onset + 0.25);
+    depth.gain.linearRampToValueAtTime(f * (dur > 0.4 ? 0.011 : 0.007), onset + Math.min(0.22, dur * 0.5));
     lfo.connect(depth);
     depth.connect(body.frequency);
     lfo.start(onset);
@@ -215,11 +217,15 @@ function playChipHarmony(ctx: Ctx, out: AudioNode, midi: number, time: number, d
   o.connect(lowpass(ctx, capHz(chip, -1600))).connect(amp).connect(v.to(out, pan));
 }
 
-/** Triangle bass: no volume control on the chip, so every note is full level, cut clean by the length counter. */
+/**
+ * Triangle bass: no volume control on the chip, so every note is full level, cut clean by the length counter.
+ * Played at its written register (roots about 55-110 Hz, octave jumps up to 220 Hz), where the chip's triangle
+ * bass lives; the 4-bit staircase's upper harmonics keep it audible on small speakers.
+ */
 function playTriBass(ctx: Ctx, out: AudioNode, midi: number, time: number, dur: number, vel: number): void {
   const v = new Voice(ctx);
-  let n = midi + 12;
-  while (n > 64) n -= 12;
+  let n = midi;
+  while (n < 33) n += 12;
   const end = time + Math.max(dur, 3 * FRAME);
   const o = osc(v, ctx, triWave(ctx), midiToFreq(n), time, end + 0.05);
   const amp = ctx.createGain();
