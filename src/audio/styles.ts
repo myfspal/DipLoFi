@@ -2,6 +2,8 @@ import type { GenreId } from '../state';
 import type { FormId, MelodyProfile } from './arrangement';
 import type { BusRouting } from './effects';
 import type { BassStyle, HatType, KickKit, PadType, PercType, SnareKit, Vowel } from './instruments';
+import type { NoiseBuffers } from './instruments'; // garage
+import { GARAGE_GRID, GARAGE_GROOVE, GARAGE_VOICES } from './stations/garage'; // garage
 
 /**
  * Station definitions. Each station is data: its own drum grid and kit, bass
@@ -25,7 +27,8 @@ export type DrumGrid = [Tier, Tier, Tier, Tier];
 
 export type GridId =
   | 'boombap' | 'fourOnFloor' | 'tropical' | 'stutterBreak' | 'halftime' | 'synth'
-  | 'twoStep' | 'breakbeat' | 'bossa' | 'dub' | 'zen' | 'pulse' | 'rpg' | 'none';
+  | 'twoStep' | 'breakbeat' | 'bossa' | 'dub' | 'zen' | 'pulse' | 'rpg' | 'none'
+  | 'futureGarage'; // garage
 
 export const DRUM_GRIDS: Record<GridId, DrumGrid> = {
   boombap: [
@@ -107,6 +110,7 @@ export const DRUM_GRIDS: Record<GridId, DrumGrid> = {
     { k: ['X.....x.x...x...', 'X..x....x..x....'], s: ['....X.......X..-', '....X..-....X...'], h: 'x-o.x-o.x-o.x-o.', p: '..o.......o...o.', q: ['................', '............x.x.'] },
   ],
   none: [{}, {}, {}, {}],
+  futureGarage: GARAGE_GRID, // garage
 };
 
 export interface DrumKitSpec {
@@ -170,10 +174,25 @@ export interface StyleSpec {
     vowels: Array<[Vowel, Vowel]>;
     chopGain?: number;
     choirGain?: number;
+    /** Chance of a reversed vocal swell into a chord change (needs voices.reverseChop). */ // garage
+    reverse?: number; // garage
   };
   extra?: 'shimmer' | 'chimes';
   drone?: boolean;
+  /** Per-lane micro-timing, fractions of a 16th: [swing on odd 16ths (replaces `swing`), extra lateness off the beat]. */ // garage
+  groove?: Partial<Record<LaneKey, [number, number]>>; // garage
+  /** Station-owned synth voices that replace a shared one when present. */ // garage
+  voices?: StationVoices; // garage
 }
+
+/** Opt-in station voices (see src/audio/stations/). */ // garage
+export interface StationVoices { // garage
+  bass?: (ctx: BaseAudioContext, out: AudioNode, midi: number, time: number, dur: number, vel: number, glideFrom?: number) => void; // garage
+  reverseChop?: ( // garage
+    ctx: BaseAudioContext, out: AudioNode, wet: AudioNode, buffers: NoiseBuffers, midi: number, time: number, dur: number, // garage
+    vel: number, vowels: [Vowel, Vowel], pan: number // garage
+  ) => void; // garage
+} // garage
 
 const route = (
   drums: [number, number, number], bass: [number, number, number], chords: [number, number, number],
@@ -399,22 +418,27 @@ export const STYLES: Record<GenreId, StyleSpec> = {
   },
 
   garage: {
-    grid: 'twoStep',
-    kit: { kick: 'deep', snare: 'tight', hat: 'closed', open: 'open', p: 'rim', q: 'wood', clapTail: 0.5 },
-    swing: 0.15, humanize: 0.005, lateSnare: 0, form: 'song', fill: 'none', riser: false, duck: 0.5, delayFeel: 'dotted',
-    routing: route([0.12, 0.03, 0], [0, 0, 0.5], [0.45, 0.12, 0.5], [0.5, 0.4, 0.2], [0.7, 0.5, 0.25]),
-    bass: { tones: ['sub'], lo: 'R...............', hi: ['R.........r.....', 'R......r......a.'], legato: 0.9, glide: true, sustain: true },
+    // 2-step at 130-140: kick on the one plus a dragged skip-kick, claps on 2 & 4 on the grid,
+    // hats / ghost snares / rims leaning late by their own amounts (GARAGE_GROOVE), shaker straight.
+    grid: 'futureGarage',
+    kit: { kick: 'deep', snare: 'tight', hat: 'closed', open: 'open', p: 'rim', q: 'shaker', clapTail: 0.75 },
+    swing: 0.14, humanize: 0.006, lateSnare: 0, form: 'song', fill: 'none', riser: false, duck: 0.5, delayFeel: 'dotted',
+    groove: GARAGE_GROOVE,
+    voices: GARAGE_VOICES,
+    routing: route([0.16, 0.04, 0], [0, 0, 0.5], [0.5, 0.14, 0.5], [0.5, 0.4, 0.2], [0.75, 0.5, 0.25]),
+    // Deep sub under a slowly filtered reese; the second note follows the skipped kick.
+    bass: { tones: ['sub'], lo: 'R...............', hi: ['R.........r.....', 'R......r..r...a.'], legato: 0.92, glide: true, sustain: true },
     chords: [
-      { mode: 'pad', min: 0, pad: 'dark', attack: 0.4, bright: 0.45 },
+      { mode: 'pad', min: 0, pad: 'dark', attack: 0.6, bright: 0.42 },
       { mode: 'stabs', min: 0.55, tones: ['rhodes', 'glass'], pattern: ['...x.....x......', '......x......x..'], dur: 2, gain: 0.6 },
     ],
     lead: {
-      tones: ['glass', 'sine', 'kalimba'],
+      tones: ['glass', 'sine', 'soft'],
       profile: { lo: 72, hi: 86, slots: [3, 6, 7, 10, 11, 14], count: [1, 3], durs: [2, 3], space: 0.65 },
     },
     vocal: {
-      profile: { lo: 60, hi: 79, slots: [0, 3, 6, 7, 10, 11, 14], count: [2, 4], durs: [2, 3, 5], leap: 0.35 },
-      stutter: 0.35, oohs: 0.7, vowels: [['oo', 'ee'], ['ah', 'oo'], ['eh', 'oo'], ['oh', 'ah']],
+      profile: { lo: 62, hi: 81, slots: [0, 3, 6, 7, 10, 11, 14], count: [2, 4], durs: [2, 3, 5], leap: 0.35 },
+      stutter: 0.35, oohs: 0.7, vowels: [['oo', 'ee'], ['ah', 'oo'], ['eh', 'oo'], ['oh', 'ah']], reverse: 0.55,
     },
   },
 

@@ -183,7 +183,7 @@ export const GENRES: Record<GenreId, GenreMeta> = {
   garage: {
     id: 'garage', name: 'Future Garage', shortName: 'Garage', postTitle: 'Night Duty Officer',
     tagline: 'Shuffled two-step, deep sub and ghostly voices through neon rain.',
-    defaultBpm: 130, bpmMin: 120, bpmMax: 138,
+    defaultBpm: 132, bpmMin: 124, bpmMax: 140,
     defaultWorld: 'rainCorridor', defaultTimeOfDay: 'midnight', defaultWeather: 'rain',
     defaultMix: { vocals: 0.72, melody: 0.55, chords: 0.68, bass: 0.72, drumsLevel: 0.7, chiptune: 0, rain: 0.38, ambienceMode: 'rain', vinyl: 0.4, warmth: 0.5, energy: 0.6, journey: 0.6, drumPattern: 'auto' },
   },

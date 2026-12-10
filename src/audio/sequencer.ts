@@ -385,6 +385,7 @@ export class Sequencer {
     const dyn = (0.82 + b.I.drums * 0.18) * (0.92 + Math.random() * 0.16);
     const jitter = Math.random() * style.humanize * 0.4;
     const cleared = b.fillBar && step >= 12;
+    const at = (key: LaneKey): number => grooveTime(style, key, time, step, six); // garage
 
     const lane = (key: LaneKey): number => {
       const ch = laneAt(grid[key], this.absBar + this.palette.variant, step);
@@ -394,36 +395,36 @@ export class Sequencer {
 
     const k = lane('k');
     if (k > 0 && !cleared) {
-      playKick(ctx, out, time, k * dyn, kit.kick);
-      this.bus.triggerSidechain(time, style.duck * k, six * 3);
+      playKick(ctx, out, at('k'), k * dyn, kit.kick);
+      this.bus.triggerSidechain(at('k'), style.duck * k, six * 3);
     }
     const s = lane('s');
-    if (s > 0 && !cleared) playSnare(ctx, out, wet, buffers, time + style.lateSnare + jitter, s * dyn, kit.snare);
+    if (s > 0 && !cleared) playSnare(ctx, out, wet, buffers, at('s') + style.lateSnare + jitter, s * dyn, kit.snare);
     const c = lane('c');
     if (c > 0 && !cleared) {
-      playClap(ctx, out, wet, buffers, time + jitter, c * dyn * 0.9, kit.clapTail);
+      playClap(ctx, out, wet, buffers, at('c') + jitter, c * dyn * 0.9, kit.clapTail);
       if (kit.snare === 'big' && c >= 1) playSnare(ctx, out, wet, buffers, time, 0.7 * dyn, 'big');
     }
     const h = lane('h');
     if (h > 0) {
       const pan = step % 4 === 2 ? 0.18 : -0.12;
       if (isRoll('h')) {
-        playHat(ctx, out, buffers, time, h * dyn, kit.hat, pan);
-        playHat(ctx, out, buffers, time + six / 2, h * dyn * 0.8, kit.hat, pan);
+        playHat(ctx, out, buffers, at('h'), h * dyn, kit.hat, pan);
+        playHat(ctx, out, buffers, at('h') + six / 2, h * dyn * 0.8, kit.hat, pan);
       } else {
-        playHat(ctx, out, buffers, time + jitter, h * dyn, kit.hat, pan);
+        playHat(ctx, out, buffers, at('h') + jitter, h * dyn, kit.hat, pan);
       }
     }
     const o = lane('o');
-    if (o > 0) playHat(ctx, out, buffers, time, o * dyn, kit.open, 0.22);
+    if (o > 0) playHat(ctx, out, buffers, at('o'), o * dyn, kit.open, 0.22);
     for (const key of ['p', 'q'] as const) {
       const v = lane(key);
       if (v <= 0) continue;
       const inst = kit[key];
       const pan = key === 'p' ? -0.25 : 0.3;
-      if (HAT_TYPES.includes(inst)) playHat(ctx, out, buffers, time + jitter, v * dyn, inst as HatType, pan);
-      else playPerc(ctx, inst === 'taiko' ? wet : out, time + jitter, v * dyn * (inst === 'taiko' ? 0.5 : 1), inst as PercType, pan);
-      if (inst === 'taiko') playPerc(ctx, out, time + jitter, v * dyn, 'taiko', 0);
+      if (HAT_TYPES.includes(inst)) playHat(ctx, out, buffers, at(key) + jitter, v * dyn, inst as HatType, pan);
+      else playPerc(ctx, inst === 'taiko' ? wet : out, at(key) + jitter, v * dyn * (inst === 'taiko' ? 0.5 : 1), inst as PercType, pan);
+      if (inst === 'taiko') playPerc(ctx, out, at(key) + jitter, v * dyn, 'taiko', 0);
     }
 
     if (b.fillBar && step >= 8) {
@@ -462,7 +463,9 @@ export class Sequencer {
     const tone: BassStyle = cfg.chiptune > 0.6 ? 'chip' : this.palette.bass;
     const vel = (ch === 'R' ? 1 : 0.8) * (0.72 + b.I.bass * 0.28);
     const glide = style.bass.glide && this.lastBass !== null && this.lastBass !== midi && this.rng.chance(0.5) ? this.lastBass : undefined;
-    playBass(ctx, mix.bass, midi, time, dur, vel, tone, glide);
+    const voice = tone === 'chip' ? undefined : style.voices?.bass; // garage
+    if (voice) voice(ctx, mix.bass, midi, grooveTime(style, 'k', time, this.step, six), dur, vel, glide); // garage
+    else playBass(ctx, mix.bass, midi, time, dur, vel, tone, glide);
     this.lastBass = midi;
   }
 
@@ -659,6 +662,8 @@ export class Sequencer {
       playChoir(ctx, mix.vocals, this.bank, buffers, top, human(), chordSec * 0.92, (0.55 + I * 0.35) * (v.choirGain ?? 1), from === 'ee' ? 'ah' : from, to === 'ee' ? 'oo' : to);
     }
 
+    if (v.reverse && step === 8 && b.chordBarsLeft === 1 && I >= 0.25) this.reverseSwell(this.nextTime, six); // garage
+
     const motif = b.section.motif === 'A' ? chapter.vocalA : chapter.vocalB;
     const notes = motif[b.barInPhrase] ?? [];
     let played = false;
@@ -675,6 +680,19 @@ export class Sequencer {
       this.audition.delete('vocals');
     }
   }
+
+  /** A reversed vocal ghost that swells over the last half bar and stops dead on the next chord. */ // garage
+  private reverseSwell(time: number, six: number): void { // garage
+    const { style, mix, buffers } = this; // garage
+    const b = this.barState; // garage
+    const rev = style.vocal.reverse ?? 0; // garage
+    if (!style.voices?.reverseChop || !this.rng.chance(rev * (b.section.type === 'breakdown' ? 1.4 : 1))) return; // garage
+    const top = b.nextChord.voicing; // garage
+    const midi = foldInto(top[this.rng.int(Math.max(0, top.length - 3), top.length - 1)], style.vocal.profile.lo, style.vocal.profile.hi); // garage
+    const end = time + six * 8; // step 8 is on the beat, so this is the next bar's downbeat // garage
+    const dur = Math.min(1.8, end - time); // garage
+    style.voices.reverseChop(this.ctx, mix.vocals, mix.wet.vocals, buffers, midi, end - dur, dur, 0.55 + b.I.vocals * 0.3, this.rng.pick(style.vocal.vowels), this.rng.range(-0.45, 0.45)); // garage
+  } // garage
 
   private chop(midi: number, time: number, durSteps: number, six: number, vel: number): void {
     const v = this.style.vocal;
@@ -761,3 +779,11 @@ export function playTone(
     }
   });
 }
+
+/** Drum-lane hit time with an optional per-lane groove (StyleSpec.groove); unchanged without one. */ // garage
+function grooveTime(style: StyleSpec, key: LaneKey, time: number, step: number, six: number): number { // garage
+  const g = style.groove?.[key]; // garage
+  if (!g) return time; // garage
+  const odd = step % 2 === 1; // garage
+  return time + (odd ? six * (g[0] - style.swing) : 0) + (step % 4 !== 0 ? six * g[1] : 0); // garage
+} // garage
