@@ -1970,3 +1970,4 @@ export function playDrone(ctx: Ctx, out: AudioNode, midi: number, time: number, 
 export const voiceGainNow = (): number => voiceGain; // piano
 /** Loudness trim of the enclosing withVoiceGain, for station voices kept in their own files. */ // tropical
 export const currentVoiceGain = (): number => voiceGain; // tropical
+export { Voice as StationVoice }; // chiptune

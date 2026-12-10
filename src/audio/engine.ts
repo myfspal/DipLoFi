@@ -65,7 +65,7 @@ export const STATION_MIX_DB: Record<GenreId, Record<MixLayer, number>> = {
   dub: { drums: -7.7, bass: -8.2, chords: 10.6, melody: 22.2, vocals: 1.5 },
   ambient: { drums: -1.2, bass: -10.6, chords: -9.1, melody: 4.7, vocals: -10 },
   zen: { drums: -2.6, bass: -6.1, chords: 0.8, melody: 15.5, vocals: -10.6 },
-  chiptune: { drums: 4.8, bass: -9.5, chords: -6.4, melody: 8.1, vocals: -4.7 },
+  chiptune: { drums: -10.6, bass: -10.7, chords: 7.3, melody: 8.2, vocals: -0.1 },
 };
 
 const SLIDER_OF: Record<MixLayer, 'drumsLevel' | 'bass' | 'chords' | 'melody' | 'vocals'> = {
