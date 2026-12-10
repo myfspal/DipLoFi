@@ -106,6 +106,7 @@ function bootstrap(): void {
   }
 
   // ---- Store → engines -----------------------------------------------------
+  let rcSprints = store.get().timer.completedSprints; // rainCorridor
   store.subscribe((state, changed) => {
     if (changed.has('config')) {
       audio.updateConfig(state.config);
@@ -113,6 +114,7 @@ function bootstrap(): void {
       if (changed.has('config.genre') || changed.has('config.seed')) describeStation();
     }
     if (changed.has('onCall')) renderer.setOnCall(state.onCall);
+    if (changed.has('quietHours')) renderer.setRainCorridorQuiet(state.quietHours.active); // rainCorridor
     if (changed.has('volume') || changed.has('muted')) audio.setVolume(state.volume, state.muted);
     if (changed.has('isPlaying')) {
       if (state.isPlaying) anchor?.play().catch(() => undefined);
@@ -124,6 +126,8 @@ function bootstrap(): void {
       const total = t.focusMinutes * 60;
       const focusRunning = t.running && t.mode === 'focus';
       renderer.setSprintProgress(focusRunning ? 1 - t.remainingSeconds / total : null);
+      if (t.completedSprints > rcSprints) renderer.rainCorridorSprintDone(); // rainCorridor
+      rcSprints = t.completedSprints; // rainCorridor
       audio.setSprintEndTime(focusRunning && t.handoverNote ? t.endsAt : null);
     }
   });
