@@ -106,6 +106,7 @@ function bootstrap(): void {
   }
 
   // ---- Store → engines -----------------------------------------------------
+  let cloudSeaSprints = store.get().timer.completedSprints; // cloudSea
   store.subscribe((state, changed) => {
     if (changed.has('config')) {
       audio.updateConfig(state.config);
@@ -124,6 +125,8 @@ function bootstrap(): void {
       const total = t.focusMinutes * 60;
       const focusRunning = t.running && t.mode === 'focus';
       renderer.setSprintProgress(focusRunning ? 1 - t.remainingSeconds / total : null);
+      if (t.completedSprints > cloudSeaSprints) renderer.cloudSeaSprintDone(); // cloudSea
+      cloudSeaSprints = t.completedSprints; // cloudSea
       audio.setSprintEndTime(focusRunning && t.handoverNote ? t.endsAt : null);
     }
   });

@@ -239,7 +239,6 @@ export class WorldRenderer {
    * Ignored while Living Sky (config.skyDrift) is on.
    */
   setSprintProgress(progress: number | null): void {
-    if (progress === null && this.sprintProgress !== null && this.sprintProgress > 0.97) this.cloudSeaSprintDoneMs = performance.now(); // cloudSea
     this.sprintProgress = progress === null ? null : Math.max(0, Math.min(1, progress));
   }
 
@@ -248,7 +247,9 @@ export class WorldRenderer {
     this.onCallTarget = on ? 1 : 0;
   }
 
-  /** Above the Weather: a 22-degree halo eases in for ~90 s after a focus sprint runs to its end. */ // cloudSea
+  /** Above the Weather: a focus sprint just ran to its end (not paused or stopped). */ // cloudSea
+  cloudSeaSprintDone(): void { this.cloudSeaSprintDoneMs = performance.now(); } // cloudSea
+  /** Above the Weather: a 22-degree halo eases in for ~90 s after a completed sprint. */ // cloudSea
   private cloudSeaHalo(): number { // cloudSea
     const s = (performance.now() - this.cloudSeaSprintDoneMs) / 1000; // cloudSea
     return s < 0 || s > 100 ? 0 : Math.min(1, s / 6) * Math.min(1, (100 - s) / 20); // cloudSea
