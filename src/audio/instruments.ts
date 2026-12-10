@@ -503,6 +503,7 @@ export class AmbienceBed {
     const bSrc = ctx.createBufferSource();
     bSrc.buffer = buffers.brown;
     bSrc.loop = true;
+    bSrc.loopEnd = buffers.brown.duration - 0.08; // the tail is already blended into the head
     bSrc.connect(brownLP);
     brownLP.connect(brownGain);
     brownGain.connect(bus.ambienceIn);
@@ -519,6 +520,7 @@ export class AmbienceBed {
     const cSrc = ctx.createBufferSource();
     cSrc.buffer = buffers.brown;
     cSrc.loop = true;
+    cSrc.loopEnd = buffers.brown.duration - 0.08;
     cSrc.playbackRate.value = 0.92;
     cSrc.connect(cabinHP);
     cabinHP.connect(cabinLP);
@@ -546,6 +548,7 @@ export class AmbienceBed {
     const hSrc = ctx.createBufferSource();
     hSrc.buffer = buffers.hearth;
     hSrc.loop = true;
+    hSrc.loopEnd = buffers.hearth.duration - 0.08;
     hSrc.connect(hearthLP);
     hearthLP.connect(hearthGain);
     hearthGain.connect(bus.ambienceIn);

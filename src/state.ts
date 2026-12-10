@@ -63,6 +63,22 @@ export interface LayerSeeds {
   melody?: string;
 }
 
+/** The seed each part is really composed from: its own when it has been frozen, otherwise the cable code. */
+export function effectiveSeeds(cfg: { seed: string; layerSeeds?: LayerSeeds }): Required<LayerSeeds> {
+  const ls = cfg.layerSeeds ?? {};
+  return { chords: ls.chords ?? cfg.seed, drums: ls.drums ?? cfg.seed, melody: ls.melody ?? cfg.seed };
+}
+
+/** True when two configs compose different music (as opposed to the same music mixed differently). */
+export function compositionChanged(
+  a: { seed: string; genre: GenreId; layerSeeds?: LayerSeeds },
+  b: { seed: string; genre: GenreId; layerSeeds?: LayerSeeds }
+): boolean {
+  const x = effectiveSeeds(a);
+  const y = effectiveSeeds(b);
+  return a.genre !== b.genre || x.chords !== y.chords || x.drums !== y.drums || x.melody !== y.melody;
+}
+
 export const TIMES_OF_DAY: TimeOfDayId[] = ['dawn', 'golden', 'twilight', 'midnight'];
 export const WEATHERS: WeatherId[] = ['clear', 'rain', 'mist', 'starlight'];
 export const AMBIENCE_MODES: AmbienceModeId[] = ['rain', 'brown', 'cabin', 'hearth'];
@@ -681,8 +697,10 @@ export class Store {
    */
   mutateVariation(): string {
     const cur = this.state.config;
-    const nextSeed = generateDiplomaticSeed();
     const { locks, layerSeeds } = cur;
+    // Everything frozen: there is nothing to reroll, so the cable code (and the music) stays put.
+    if (locks.chords && locks.drums && locks.melody) return cur.seed;
+    const nextSeed = generateDiplomaticSeed();
     const nextLayerSeeds: LayerSeeds = {};
     if (locks.chords) nextLayerSeeds.chords = layerSeeds.chords ?? cur.seed;
     if (locks.drums) nextLayerSeeds.drums = layerSeeds.drums ?? cur.seed;
@@ -695,12 +713,11 @@ export class Store {
     const cur = this.state.config;
     const nextLocked = !cur.locks[key];
     const locks: LayerLocks = { ...cur.locks, [key]: nextLocked };
+    // Freezing or releasing a part must not change what is playing. A part that was carried over
+    // from an earlier cable code keeps that seed when it is released; it is rerolled by the next Mutate.
     const layerSeeds: LayerSeeds = { ...cur.layerSeeds };
-    if (nextLocked) {
-      layerSeeds[key] = layerSeeds[key] ?? cur.seed;
-    } else {
-      delete layerSeeds[key];
-    }
+    if (nextLocked) layerSeeds[key] = layerSeeds[key] ?? cur.seed;
+    else if (layerSeeds[key] === cur.seed) delete layerSeeds[key]; // same as the cable code: nothing to carry
     this.updateConfig({ locks, layerSeeds }, true);
     return nextLocked;
   }

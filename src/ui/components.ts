@@ -121,6 +121,8 @@ export class DipLoFiUI {
   private lastFocus: HTMLElement | null = null;
   private drawerReturn: HTMLElement | null = null;
   private pinHintShown = false;
+  private quietGenre: GenreId | null = null;
+  private quietDimmed = false;
   private readonly baseTitle = document.title;
 
   constructor(
@@ -662,7 +664,7 @@ export class DipLoFiUI {
         const key = btn.dataset.lock as LockKey;
         const locked = this.store.toggleLock(key);
         const label = key === 'drums' ? 'Beat' : key === 'chords' ? 'Chords' : 'Melody';
-        this.showToast(locked ? `${label} locked — stays frozen on New Variation` : `${label} unlocked`);
+        this.showToast(locked ? `${label} locked — stays as it is when you mutate` : `${label} unlocked — changes on the next mutate`);
       });
     });
 
@@ -687,6 +689,11 @@ export class DipLoFiUI {
         if (key === 'rain' && v > 0.25 && this.store.get().config.ambienceMode === 'rain' && this.store.get().config.weather === 'clear') {
           patch.weather = 'rain';
         }
+        // Quiet hours drives these three; a hand on one of them means the listener has taken over.
+        if (this.store.get().quietHours.active && (key === 'energy' || key === 'drumsLevel' || key === 'vocals')) {
+          this.store.updateQuietHours({ active: false, startedAt: null, endsAt: null });
+          this.showToast('Quiet hours ended — the mixer is yours again');
+        }
         this.store.updateConfig(patch);
       });
     });
@@ -699,7 +706,7 @@ export class DipLoFiUI {
     $('btn-reset-mix').addEventListener('click', () => {
       const cfg = this.store.get().config;
       const meta = GENRES[cfg.genre];
-      this.store.updateConfig({ ...meta.defaultMix, bpm: meta.defaultBpm, locks: { chords: false, drums: false, melody: false }, layerSeeds: {} });
+      this.store.updateConfig({ ...meta.defaultMix, bpm: meta.defaultBpm });
       this.showToast(`${meta.name} restored to station defaults`);
     });
 
@@ -846,10 +853,12 @@ export class DipLoFiUI {
   newVariation(): void {
     const locks = this.store.get().config.locks;
     const lockedCount = (locks.chords ? 1 : 0) + (locks.drums ? 1 : 0) + (locks.melody ? 1 : 0);
-    const seed = this.store.mutateVariation();
     if (lockedCount === 3) {
       this.showToast('All 3 parts are locked — unlock one to mutate');
-    } else if (lockedCount > 0) {
+      return;
+    }
+    const seed = this.store.mutateVariation();
+    if (lockedCount > 0) {
       this.showToast(`Mutated unlocked parts (${seed})`);
     } else {
       this.showToast(`New variation: ${seed}`);
@@ -878,8 +887,11 @@ export class DipLoFiUI {
   toggleQuietHours(): void {
     const s = this.store.get();
     if (s.quietHours.active) {
+      // Cancelling puts back what the fade took away; finishing leaves the hush in place.
+      const q = s.quietHours;
       this.store.updateQuietHours({ active: false, startedAt: null, endsAt: null });
-      this.showToast('Quiet hours cancelled');
+      this.store.updateConfig({ energy: q.startEnergy, drumsLevel: q.startDrums, vocals: q.startVocals });
+      this.showToast('Quiet hours cancelled — mix restored');
       return;
     }
     const now = Date.now();
@@ -892,6 +904,8 @@ export class DipLoFiUI {
       startDrums: s.config.drumsLevel,
       startVocals: s.config.vocals,
     });
+    this.quietGenre = s.config.genre;
+    this.quietDimmed = false;
     this.showToast(`Quiet hours started — fading gently over ${s.quietHours.durationMinutes} min`, 4200);
   }
 
@@ -926,8 +940,15 @@ export class DipLoFiUI {
   }
 
   private tickQuietHours(): void {
-    const { quietHours, config } = this.store.get();
-    if (!quietHours.active || !quietHours.startedAt || !quietHours.endsAt) return;
+    const { config } = this.store.get();
+    const { active, startedAt, endsAt } = this.store.get().quietHours;
+    if (!active || !startedAt || !endsAt) return;
+    // A new station brings its own levels: carry on fading from those, not from the old station's.
+    if (config.genre !== this.quietGenre) {
+      this.quietGenre = config.genre;
+      this.store.updateQuietHours({ startEnergy: config.energy, startDrums: config.drumsLevel, startVocals: config.vocals });
+    }
+    const quietHours = { ...this.store.get().quietHours, startedAt, endsAt };
     const now = Date.now();
     const total = Math.max(1, quietHours.endsAt - quietHours.startedAt);
     const p = Math.max(0, Math.min(1, (now - quietHours.startedAt) / total));
@@ -938,7 +959,11 @@ export class DipLoFiUI {
     if (Math.abs(energy - config.energy) >= 0.01) patch.energy = energy;
     if (Math.abs(drumsLevel - config.drumsLevel) >= 0.01) patch.drumsLevel = drumsLevel;
     if (Math.abs(vocals - config.vocals) >= 0.01) patch.vocals = vocals;
-    if (p > 0.5 && config.timeOfDay !== 'midnight') patch.timeOfDay = 'midnight';
+    // Halfway through, the sky goes to midnight once; after that the listener's own choice stands.
+    if (p > 0.5 && !this.quietDimmed) {
+      this.quietDimmed = true;
+      if (config.timeOfDay !== 'midnight') patch.timeOfDay = 'midnight';
+    }
     if (Object.keys(patch).length > 0) this.store.updateConfig(patch, false);
 
     // Refresh remaining minutes text in UI

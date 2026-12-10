@@ -79,8 +79,13 @@ export const SECTION_ENERGY: Record<SectionType, number> = {
  * @param energy  0 = sparse and calm, 1 = dense and driving
  * @param progress 0..1 position inside the section (builds ramp up across it)
  */
+/** How strongly sections differ from the steady mix, from the Journey slider. */
+export function journeyContrast(journey: number): number {
+  return Math.min(1, 0.14 + journey * 1.15);
+}
+
 export function layerIntensities(type: SectionType, journey: number, energy: number, progress: number): Intensities {
-  const contrast = Math.min(1, 0.14 + journey * 1.15);
+  const contrast = journeyContrast(journey);
   const energyScale = 0.5 + energy * 0.62;
   const ramp = type === 'build' || type === 'build2' ? 0.84 + progress * 0.32 : type === 'outro' ? 1.08 - progress * 0.5 : 1;
   const out = {} as Intensities;
@@ -92,7 +97,7 @@ export function layerIntensities(type: SectionType, journey: number, energy: num
 }
 
 export function sectionEnergy(type: SectionType, journey: number, energy: number): number {
-  const contrast = Math.min(1, 0.14 + journey * 1.15);
+  const contrast = journeyContrast(journey);
   return Math.max(0, Math.min(1, (0.6 + (SECTION_ENERGY[type] - 0.6) * contrast) * (0.5 + energy * 0.62)));
 }
 

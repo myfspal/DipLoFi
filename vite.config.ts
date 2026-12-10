@@ -104,6 +104,9 @@ self.addEventListener('fetch', (event) => {
   if (request.mode === 'navigate') {
     // Network-first with a short timeout so online visitors always get new deploys immediately,
     // while offline or packet-dropping embassy links fall back cleanly to the cached page.
+    // The cached page is never overwritten from here: it was stored at install together with the
+    // exact files it loads, and a newer page saved next to older files would be blank offline.
+    // (Any address under the scope is a "navigate" too, e.g. the icon opened in a tab.)
     event.respondWith(
       new Promise((resolve) => {
         let settled = false;
@@ -113,10 +116,8 @@ self.addEventListener('fetch', (event) => {
         fetch(request, { cache: 'no-cache' })
           .then((response) => {
             clearTimeout(timer);
-            if (response.ok) {
-              const copy = response.clone();
-              caches.open(CACHE).then((cache) => cache.put(PAGE, copy));
-            }
+            // A server error (or a captive portal's 5xx) should not replace a page we already hold.
+            if (response.status >= 500) return fallback().then((hit) => finish(hit || response));
             finish(response);
           })
           .catch(() => {

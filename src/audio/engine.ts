@@ -1,3 +1,4 @@
+import { compositionChanged } from '../state';
 import type { DipLoFiConfig, GenreId } from '../state';
 import type { LayerName, SectionType } from './arrangement';
 import { AudioEffectsBus, createEffectsBus, LayerId } from './effects';
@@ -328,12 +329,7 @@ export class DipLoFiAudioEngine {
     const prev = this.config;
     this.config = { ...next };
     if (!this.sequencer) return;
-    const structural =
-      next.seed !== prev.seed ||
-      next.genre !== prev.genre ||
-      next.layerSeeds?.chords !== prev.layerSeeds?.chords ||
-      next.layerSeeds?.drums !== prev.layerSeeds?.drums ||
-      next.layerSeeds?.melody !== prev.layerSeeds?.melody;
+    const structural = compositionChanged(prev, next);
     if (structural) this.clearPendingUiTimers();
     this.sequencer.setConfig(next);
     if (!structural) {

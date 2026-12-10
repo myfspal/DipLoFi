@@ -1,9 +1,11 @@
+import { compositionChanged, effectiveSeeds } from '../state';
 import type { DipLoFiConfig, DrumPatternId } from '../state';
 import {
   approachNote,
   buildChapter,
   Chapter,
   Intensities,
+  journeyContrast,
   layerIntensities,
   LayerName,
   Section,
@@ -109,16 +111,6 @@ function laneAt(lane: Lane | undefined, bar: number, step: number): string {
   return s[step] ?? '.';
 }
 
-function seedsChanged(a: DipLoFiConfig, b: DipLoFiConfig): boolean {
-  return (
-    a.seed !== b.seed ||
-    a.genre !== b.genre ||
-    a.layerSeeds?.chords !== b.layerSeeds?.chords ||
-    a.layerSeeds?.drums !== b.layerSeeds?.drums ||
-    a.layerSeeds?.melody !== b.layerSeeds?.melody
-  );
-}
-
 export class Sequencer {
   nextTime = 0;
   energyNow = 0.5;
@@ -159,7 +151,7 @@ export class Sequencer {
   /** New station, cable code, or BPM update. */
   setConfig(next: DipLoFiConfig): void {
     const prev = this.cfg;
-    const structural = seedsChanged(prev, next);
+    const structural = compositionChanged(prev, next);
     const bpmChanged = next.bpm !== prev.bpm;
     this.cfg = { ...next };
     if (structural) {
@@ -189,12 +181,7 @@ export class Sequencer {
   }
 
   private loadChapter(): void {
-    const ls = this.cfg.layerSeeds ?? {};
-    const seeds = {
-      chords: ls.chords ?? this.cfg.seed,
-      drums: ls.drums ?? this.cfg.seed,
-      melody: ls.melody ?? this.cfg.seed,
-    };
+    const seeds = effectiveSeeds(this.cfg);
     const spec = { form: this.style.form, lead: this.style.lead.profile, vocal: this.style.vocal.profile };
     this.chapter = buildChapter(seeds, this.cfg.genre, this.chapterIndex, spec, this.cfg.bpm, this.cfg.journey);
     this.palette = {
@@ -244,7 +231,7 @@ export class Sequencer {
       isLastBar && nextSection ? nextProg.chords[0] : prog.chords[(chordIndex + 1) % prog.chords.length];
     const barSec = six * 16;
     const progress = barInSection / section.bars;
-    const contrast = Math.min(1, 0.12 + cfg.journey * 1.1);
+    const contrast = journeyContrast(cfg.journey);
 
     const I = layerIntensities(section.type, cfg.journey, cfg.energy, progress);
     // Handover Note: in the final ~28 seconds of a Focus Sprint, ease gently into a resolving outro cadence.

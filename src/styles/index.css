@@ -1374,6 +1374,13 @@ kbd {
   }
 }
 
+/* Very narrow phones: the phone's own volume keys do the job, so the mute button makes room for the station name. */
+@media (max-width: 370px) {
+  .dock-right #btn-mute {
+    display: none;
+  }
+}
+
 @media (max-width: 1100px) and (min-width: 781px) {
   .landing-genre-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));

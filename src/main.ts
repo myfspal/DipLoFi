@@ -194,24 +194,54 @@ function bootstrap(): void {
   if (import.meta.env.PROD && 'serviceWorker' in navigator) {
     window.addEventListener('load', () => {
       const hadController = !!navigator.serviceWorker.controller;
-      let reloaded = false;
-      navigator.serviceWorker.addEventListener('controllerchange', () => {
-        if (!hadController || reloaded) return;
-        if (!store.get().isPlaying) {
-          reloaded = true;
-          window.location.reload();
-        } else {
-          view.showToast('DipLoFi updated — refresh when ready', 6000);
-        }
-      });
+      const thisScript = import.meta.url;
+      const RELOADED_KEY = 'diplofi:reloaded-from';
+      let handled = false;
+      // The page is fetched network-first, so it is normally the current release already. It is
+      // stale only when it came from the offline copy while a newer release was waiting (a slow or
+      // dropped connection). The test: once a new worker has taken over, the old cache is gone,
+      // so a stale page's own script is in no cache at all.
+      const refreshIfStale = (): void => {
+        if (handled || !hadController || !('caches' in window)) return;
+        caches.match(thisScript, { ignoreVary: true }).then(
+          (hit) => {
+            if (hit || handled) return;
+            handled = true;
+            let alreadyTried = false;
+            try {
+              alreadyTried = window.sessionStorage.getItem(RELOADED_KEY) === thisScript;
+              window.sessionStorage.setItem(RELOADED_KEY, thisScript);
+            } catch {
+              /* storage blocked */
+            }
+            if (alreadyTried) return; // never reload twice for the same script: no loops
+            if (!store.get().isPlaying) window.location.reload();
+            else view.showToast('DipLoFi updated — refresh when ready', 6000);
+          },
+          () => undefined
+        );
+      };
+      // A worker that has just taken over is still clearing out the previous release's cache;
+      // the answer is only meaningful once it reports "activated".
+      const checkOnceActive = (): void => {
+        const worker = navigator.serviceWorker.controller;
+        if (!worker || worker.state === 'activated') return refreshIfStale();
+        worker.addEventListener('statechange', () => {
+          if (worker.state === 'activated') refreshIfStale();
+        });
+      };
+      navigator.serviceWorker.addEventListener('controllerchange', checkOnceActive);
       // BASE_URL is where the built files live; __DIPLOFI_PAGE__ is set only when the page's own address is not that folder.
       const opts: RegistrationOptions = __DIPLOFI_PAGE__
         ? { scope: __DIPLOFI_PAGE__, updateViaCache: 'none' }
         : { updateViaCache: 'none' };
       navigator.serviceWorker
         .register(`${import.meta.env.BASE_URL}sw.js`, opts)
-        .then((reg) => reg.update().catch(() => undefined))
-        .catch(() => undefined);
+        .then((reg) => reg.update())
+        .catch(() => undefined)
+        // A new worker can take over before this page has finished loading, in which case the
+        // event above was missed: look once more after the update check.
+        .then(checkOnceActive);
     });
   }
 }

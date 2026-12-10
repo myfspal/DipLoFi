@@ -152,13 +152,13 @@ const BY_GENRE: Record<GenreId, readonly string[]> = {
     'Visiting delegation: one pan flute, traveling light.',
   ],
   indie: [
-    'Sunset terrace. The reception starts after one more build.',
+    'The reception starts after one more build.',
     'A long build is just strategic patience you can dance to.',
     'The horizon has been tasked with getting closer.',
   ],
   stutter: [
     'The delegation speaks only in vowels. Progress is being made.',
-    'Summit cascade: the higher the peak, the better the drop.',
+    'Control officer cascade: the higher the peak, the better the drop.',
     'Interpretation is provided. The vowels need none.',
   ],
   synthwave: [
@@ -168,9 +168,9 @@ const BY_GENRE: Record<GenreId, readonly string[]> = {
     'Corridor clearance granted across Sector Four.',
   ],
   liquid: [
-    'Diplomatic courier: 170 BPM, hand-carried.',
+    'Country team prep: 170 BPM, agenda hand-carried.',
     'The pouch must arrive today. So must this draft.',
-    'Fast hands, calm head. Standard courier procedure.',
+    'Fast hands, calm head. Standard pre-brief procedure.',
   ],
   garage: [
     'Night duty officer’s log, 02:14. Rain. Nothing to report.',
