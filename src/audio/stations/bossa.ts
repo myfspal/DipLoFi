@@ -1,0 +1,240 @@
+import type { Intensities } from '../arrangement';
+import type { Mix } from '../effects';
+import { playHat, type NoiseBuffers } from '../instruments';
+import type { DipLoFiConfig } from '../../state';
+import type { SectionType } from '../arrangement';
+import type { ChordStep } from '../theory';
+import type { Tone } from '../styles';
+
+/**
+ * Bossa Nova station voices (procedural, no samples).
+ *
+ * Grid convention: the app's 16-step bar is counted here as sixteen EIGHTH notes, i.e. two bars of
+ * bossa in cut time. At the station's 60-82 "BPM" that is the genre's usual 120-164 feel, and the
+ * step pairs below are beats of that feel. Everything time-critical lives here so the shared drum
+ * grid only has to carry the soft kick ("surdo" figure).
+ *
+ *  - Guitar: thumb on 1 and 3 of each feel bar (root / fifth, alternating), fingers pinch a rootless
+ *    close voicing on a syncopated figure; a figure whose last pluck falls on the final eighths of
+ *    the bar anticipates the next chord, as players do.
+ *  - Percussion: cross-stick on the bossa timeline, a sixteenth-note shaker with its accent on the
+ *    "and", a brush circling on the snare head (one sweep per half note) and a hi-hat foot on 2 & 4
+ *    (soft from tier 3).
+ */
+
+/** What the sequencer hands a station's per-step hook. */
+export interface StationStep {
+  ctx: BaseAudioContext;
+  mix: Mix;
+  buffers: NoiseBuffers;
+  cfg: DipLoFiConfig;
+  time: number;
+  six: number;
+  step: number;
+  absBar: number;
+  chapterIndex: number;
+  variant: number;
+  I: Intensities;
+  tier: number;
+  chord: ChordStep;
+  nextChord: ChordStep;
+  section: SectionType;
+  barInSection: number;
+  tone: (tone: Tone, out: AudioNode, midi: number, time: number, dur: number, vel: number, pan?: number, damp?: boolean) => void;
+}
+
+/* ---------------------------------------------------------------------------
+ * Guitar: thumb + fingers
+ * ------------------------------------------------------------------------- */
+
+/** Finger figures over two feel bars (16 eighths). x = pluck, o = softer pluck. */
+const FINGERS: string[] = [
+  'x..x..x...x..x..', // on the timeline, last pluck pushes the next chord
+  'x.x..x...x.x..x.', // one, two, and-of-three / and-of-one, and-of-two, four
+  '..x..x.x..x..x..', // off the thumb entirely, floating
+  'x.o..x.o.x.o..x.', // busier peak figure
+];
+/** Sparse figures for intros, breakdowns and outros. */
+const FINGERS_SPARSE: string[] = ['x.....x.........', '..x.......x..x..'];
+
+const fold = (m: number, lo: number, hi: number): number => {
+  let n = m;
+  while (n < lo) n += 12;
+  while (n > hi) n -= 12;
+  return n;
+};
+
+/** Rootless close voicing in the guitar's middle strings (G3..C5), three or four notes. */
+function fingerVoicing(chord: ChordStep, four: boolean): number[] {
+  let notes = chord.voicing.filter((n) => chord.voicing.length < 4 || ((n % 12) + 12) % 12 !== chord.rootPc);
+  notes = Array.from(new Set(notes.map((n) => fold(n, 55, 72)))).sort((a, b) => a - b);
+  return notes.slice(-(four ? 4 : 3));
+}
+
+function thumbNote(chord: ChordStep, fifth: boolean): number {
+  const root = fold(chord.rootMidi, 40, 51);
+  if (!fifth) return root;
+  const hasFlat5 = chord.pcs.includes((chord.rootPc + 6) % 12) && !chord.pcs.includes((chord.rootPc + 7) % 12);
+  const up = root + (hasFlat5 ? 6 : 7);
+  return up > 52 ? up - 12 : up;
+}
+
+function guitar(s: StationStep): void {
+  const I = s.I.chords;
+  if (I <= 0.02) return;
+  const { step, six, mix } = s;
+  const gain = 0.66 + I * 0.34;
+  const quiet = s.section === 'intro' || s.section === 'outro' || s.section === 'breakdown';
+
+  // Thumb: half notes of the feel (steps 0, 4, 8, 12), root then fifth.
+  if (step % 4 === 0 && !(quiet && step % 8 !== 0 && I < 0.5)) {
+    const n = thumbNote(s.chord, step % 8 === 4);
+    // With the upright in, the thumb steps back ~3 dB so the two don't stack into one thick low line.
+    const under = s.I.bass >= 0.2 ? 0.7 : 1;
+    s.tone('nylon', mix.chords, n, s.time, six * 3.6, (step === 0 ? 0.78 : 0.66) * gain * under, -0.06, true);
+  }
+
+  // Fingers: one figure per four bars, chosen per chapter so a long session drifts between them.
+  const bank = quiet ? FINGERS_SPARSE : FINGERS;
+  const busy = I > 0.82 && !quiet;
+  const pick = (Math.floor(s.barInSection / 4) * 3 + s.chapterIndex + s.variant) % (busy ? bank.length : bank.length - (quiet ? 0 : 1));
+  const fig = bank[pick];
+  const ch = fig[step];
+  if (ch === '.' || ch === undefined) return;
+  let gap = 1;
+  while (step + gap < 16 && fig[step + gap] === '.') gap++;
+  // Plucks on the last three eighths push the next chord in early.
+  const target = step >= 13 ? s.nextChord : s.chord;
+  const notes = fingerVoicing(target, I > 0.45);
+  const vel = (ch === 'x' ? 0.56 : 0.4) * (step >= 13 ? 1.08 : 1) * gain;
+  const dur = Math.min(gap, 3) * six * 0.86;
+  const t0 = s.time + 0.004 + Math.random() * 0.006;
+  notes.forEach((n, i) => {
+    s.tone('nylon', mix.chords, n, t0 + i * 0.0035, dur, (vel * 1.5) / Math.sqrt(notes.length), 0.06 + (n - 62) * 0.012, true);
+  });
+}
+
+/* ---------------------------------------------------------------------------
+ * Percussion
+ * ------------------------------------------------------------------------- */
+
+/** Unplugs a note's node chain once its last source has ended. */
+function sinkFor(ctx: BaseAudioContext, out: AudioNode, pan: number): { to: AudioNode; done: (n: AudioScheduledSourceNode) => void } {
+  const p = ctx.createStereoPanner();
+  p.pan.value = pan;
+  p.connect(out);
+  const nodes: AudioNode[] = [p];
+  let pending = 0;
+  return {
+    to: p,
+    done: (n) => {
+      pending++;
+      n.onended = () => {
+        if (--pending > 0) return;
+        for (const x of nodes) x.disconnect();
+      };
+    },
+  };
+}
+
+/** Cross-stick: stick shoulder on the rim, a dry wooden "tock" with a short snare-shell ring. */
+function crossStick(ctx: BaseAudioContext, out: AudioNode, buffers: NoiseBuffers, time: number, level: number, pan: number): void {
+  if (level <= 0.01) return;
+  const sink = sinkFor(ctx, out, pan);
+  const click = ctx.createBufferSource();
+  click.buffer = buffers.white;
+  const bp = ctx.createBiquadFilter();
+  bp.type = 'bandpass';
+  bp.frequency.value = 2300;
+  bp.Q.value = 1.4;
+  const ca = ctx.createGain();
+  ca.gain.setValueAtTime(0.0001, time);
+  ca.gain.linearRampToValueAtTime(0.9 * level, time + 0.0015);
+  ca.gain.exponentialRampToValueAtTime(0.0001, time + 0.028);
+  click.connect(bp).connect(ca).connect(sink.to);
+  click.start(time, Math.random() * 1.5);
+  click.stop(time + 0.04);
+  sink.done(click);
+  // Two shell modes, slightly inharmonic, falling a hair in pitch as the stick lifts.
+  for (const [f, amt, dec] of [[480, 0.55, 0.075], [1270, 0.3, 0.04]] as const) {
+    const o = ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(f * 1.04, time);
+    o.frequency.exponentialRampToValueAtTime(f, time + 0.02);
+    const a = ctx.createGain();
+    a.gain.setValueAtTime(0.0001, time);
+    a.gain.linearRampToValueAtTime(amt * level, time + 0.001);
+    a.gain.exponentialRampToValueAtTime(0.0001, time + dec);
+    o.connect(a).connect(sink.to);
+    o.start(time);
+    o.stop(time + dec + 0.02);
+    sink.done(o);
+  }
+}
+
+/** Brush circling on the snare head: a soft swell of filtered noise with a tiny drag at the turn. */
+function brushSweep(ctx: BaseAudioContext, out: AudioNode, buffers: NoiseBuffers, time: number, dur: number, level: number, pan: number): void {
+  if (level <= 0.01) return;
+  const sink = sinkFor(ctx, out, pan);
+  const src = ctx.createBufferSource();
+  src.buffer = buffers.pink;
+  const hp = ctx.createBiquadFilter();
+  hp.type = 'highpass';
+  hp.frequency.value = 1800;
+  const bp = ctx.createBiquadFilter();
+  bp.type = 'bandpass';
+  bp.Q.value = 0.7;
+  bp.frequency.setValueAtTime(3200, time);
+  bp.frequency.linearRampToValueAtTime(5200, time + dur * 0.55);
+  bp.frequency.linearRampToValueAtTime(3600, time + dur);
+  const a = ctx.createGain();
+  a.gain.setValueAtTime(0.0001, time);
+  a.gain.linearRampToValueAtTime(0.55 * level, time + dur * 0.12);
+  a.gain.linearRampToValueAtTime(0.8 * level, time + dur * 0.55);
+  a.gain.linearRampToValueAtTime(0.0001, time + dur);
+  src.connect(hp).connect(bp).connect(a).connect(sink.to);
+  src.start(time, Math.random() * 3);
+  src.stop(time + dur + 0.02);
+  sink.done(src);
+}
+
+/** Bossa timeline (3-2) for the cross-stick; at peaks every other bar ends with a pickup (and-of-3, ghost on 4) into the next. */
+const CLAVE = ['x..x..x...x..x..', 'x..x..x...x..x..'];
+const CLAVE_PEAK = ['x..x..x...x..x..', 'x..x..x...x.x..o'];
+/** Shaker accents per beat of the feel: four sixteenths, the "and" leaning. */
+const SHAKE = [0.42, 0.2, 0.62, 0.3];
+
+function percussion(s: StationStep): void {
+  const { ctx, mix, buffers, step, six, time, tier } = s;
+  if (tier === 0 || s.cfg.drumPattern !== 'auto') return;
+  const out = mix.drums;
+  const dyn = (0.84 + s.I.drums * 0.16) * (0.93 + Math.random() * 0.14);
+  const peak = s.section === 'peak' || s.section === 'peak2';
+
+  // Brush sweep, one circle per half note of the feel (4 eighths), alternating direction.
+  if (step % 4 === 0) brushSweep(ctx, out, buffers, time, six * 4.05, 0.34 * dyn, step % 8 === 0 ? -0.18 : 0.08);
+
+  // Shaker: eighths when sparse, sixteenths of the feel from tier 3.
+  const sub = tier >= 3 ? 2 : 1;
+  for (let k = 0; k < sub; k++) {
+    const idx = (step % 2) * 2 + (sub === 2 ? k : 0);
+    const v = SHAKE[idx] * (tier === 1 ? 0.75 : 1) * dyn;
+    playHat(ctx, out, buffers, time + (k * six) / 2 + Math.random() * 0.004, v, 'shaker', 0.32);
+  }
+
+  // Cross-stick on the timeline.
+  if (tier >= 2) {
+    const lanes = peak ? CLAVE_PEAK : CLAVE;
+    const ch = lanes[(s.absBar + s.variant) % 2][step];
+    if (ch !== '.') crossStick(ctx, out, buffers, time + Math.random() * 0.004, (ch === 'x' ? 0.62 : 0.4) * dyn, -0.2);
+  }
+
+  // Hi-hat foot on 2 and 4 of the feel: barely there once the groove is in, fuller with the whole band.
+  if (tier >= 3 && step % 4 === 2) playHat(ctx, out, buffers, time, (tier >= 4 ? 0.32 : 0.2) * dyn, 'closed', 0.18);
+}
+
+/** The station's per-step hook (wired up through StyleSpec.stepHook). */
+export function bossaStep(s: StationStep): void {
+  percussion(s);
+  guitar(s);
+}

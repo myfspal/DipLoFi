@@ -2,6 +2,7 @@ import type { GenreId } from '../state';
 import type { FormId, MelodyProfile } from './arrangement';
 import type { BusRouting } from './effects';
 import type { BassStyle, HatType, KickKit, PadType, PercType, SnareKit, Vowel } from './instruments';
+import { bossaStep, type StationStep } from './stations/bossa'; // bossa
 
 /**
  * Station definitions. Each station is data: its own drum grid and kit, bass
@@ -28,7 +29,8 @@ export type DrumGrid = [Tier, Tier, Tier, Tier];
 export type GridId =
   | 'boombap' | 'fourOnFloor' | 'tropical' | 'stutterBreak' | 'halftime' | 'synth'
   | 'twoStep' | 'breakbeat' | 'bossa' | 'dub' | 'zen' | 'pulse' | 'rpg' | 'none'
-  | 'lofiBap'; // lofi
+  | 'lofiBap' // lofi
+  | 'bossaNova'; // bossa
 
 export const DRUM_GRIDS: Record<GridId, DrumGrid> = {
   boombap: [
@@ -119,6 +121,14 @@ export const DRUM_GRIDS: Record<GridId, DrumGrid> = {
     { k: ['X......x..x.....', 'X.....x...x..x..'], s: ['....X.......X...', '....X..-....X...'], h: 'x-o.x-o-x-o.x-o-', p: '.......-.......-' },
     { k: ['X......x..x.....', 'X..x...x..x..x..'], s: ['....X..-....X..-', '....X.......X.-.'], h: 'x-o-x-o-x-o-x-o-', o: '..............o.', p: '...-.......-....' },
   ], // lofi
+  // bossa: steps are eighths of a cut-time feel; only the feathered "surdo" kick lives here, the
+  // cross-stick, shaker, brushes and hat foot are played by the station hook (stations/bossa.ts).
+  bossaNova: [
+    {},
+    { k: 'o.......o.......' },
+    { k: 'x...o...x...o...' },
+    { k: 'x..-o..-x..-o..-' },
+  ],
 };
 
 export interface DrumKitSpec {
@@ -190,6 +200,8 @@ export interface StyleSpec {
   drone?: boolean;
   /** Phrase-level rubato depth (0 = metronomic). */ // piano
   rubato?: number; // piano
+  /** Station-owned voices scheduled every step, opt-in (only Bossa Nova uses it). */ // bossa
+  stepHook?: (s: StationStep) => void; // bossa
 }
 
 const route = (
@@ -363,23 +375,28 @@ export const STYLES: Record<GenreId, StyleSpec> = {
   },
 
   bossa: {
-    grid: 'bossa',
+    // Steps are eighths of a cut-time feel (see stations/bossa.ts): guitar, cross-stick, shaker and
+    // brushes come from the station hook; the grid only carries the feathered kick.
+    grid: 'bossaNova',
     kit: { kick: 'soft', snare: 'brush', hat: 'shaker', open: 'ride', p: 'rim', q: 'wood', clapTail: 0.1 },
-    swing: 0, humanize: 0.009, lateSnare: 0, form: 'song', fill: 'none', riser: false, duck: 0.1, delayFeel: 'quarter',
-    routing: route([0.1, 0, 0], [0.02, 0, 0], [0.24, 0.02, 0], [0.32, 0.12, 0], [0.45, 0.2, 0]),
-    bass: { tones: ['upright'], lo: 'R.......r.......', hi: 'R.....f.r.....f.', legato: 0.7 },
+    swing: 0, humanize: 0.008, lateSnare: 0, form: 'song', fill: 'none', riser: false, duck: 0, delayFeel: 'quarter',
+    routing: route([0.12, 0, 0], [0.02, 0, 0], [0.2, 0.02, 0], [0.32, 0.1, 0], [0.42, 0.16, 0]),
+    // Root on one, fifth on three ('v' = the chord's real fifth, so b5 under dim7/m7b5), each re-struck an eighth early (dotted quarter + eighth), and an
+    // approach note into the next chord.
+    bass: { tones: ['upright'], lo: 'R...v..rR...v...', hi: ['R..vv..rR..vv..a', 'R..vv..rR..rv..a'], legato: 0.92 },
     chords: [
-      { mode: 'comp', min: 0, tones: ['nylon'], pattern: ['x..x..x...x.x...', 'x.x...x..x..x...'], dur: 2.5 },
-      { mode: 'pad', min: 0.72, pad: 'strings', attack: 1, bright: 0.3, gain: 0.25 },
+      { mode: 'pad', min: 0.74, pad: 'strings', attack: 1.4, bright: 0.26, gain: 0.22 },
     ],
     lead: {
-      tones: ['flute', 'piano', 'vibes', 'whistle'],
-      profile: { lo: 69, hi: 86, slots: [0, 2, 3, 6, 8, 10, 11, 14, 5, 13], count: [3, 6], durs: [2, 3, 4, 5], leap: 0.2 },
+      tones: ['flute', 'flute', 'flute', 'vibes', 'piano'],
+      trim: { vibes: -1.8, piano: 1 },
+      profile: { lo: 69, hi: 86, slots: [0, 2, 3, 6, 8, 10, 11, 14, 5, 13, 15, 7], count: [3, 5], durs: [3, 4, 6, 8], leap: 0.18 },
     },
     vocal: {
-      profile: { lo: 60, hi: 74, slots: [0, 3, 6, 10, 12], count: [2, 3], durs: [2, 3], chordOnly: true },
-      stutter: 0, oohs: 0.62, vowels: [['ah', 'ah'], ['oo', 'ah'], ['ah', 'oo']], chopGain: 0.8,
+      profile: { lo: 60, hi: 74, slots: [0, 6, 10], count: [1, 2], durs: [4, 6, 8], chordOnly: true },
+      stutter: 0, oohs: 0.62, vowels: [['oo', 'ah'], ['ah', 'oo'], ['oh', 'oo']], chopGain: 0.8,
     },
+    stepHook: bossaStep,
   },
 
   dub: {
