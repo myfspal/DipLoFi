@@ -18,7 +18,8 @@ import type { Tone } from '../styles';
  *    close voicing on a syncopated figure; a figure whose last pluck falls on the final eighths of
  *    the bar anticipates the next chord, as players do.
  *  - Percussion: cross-stick on the bossa timeline, a sixteenth-note shaker with its accent on the
- *    "and", a brush circling on the snare head (one sweep per half note) and a hi-hat foot on 2 & 4.
+ *    "and", a brush circling on the snare head (one sweep per half note) and a hi-hat foot on 2 & 4
+ *    (soft from tier 3).
  */
 
 /** What the sequencer hands a station's per-step hook. */
@@ -88,7 +89,9 @@ function guitar(s: StationStep): void {
   // Thumb: half notes of the feel (steps 0, 4, 8, 12), root then fifth.
   if (step % 4 === 0 && !(quiet && step % 8 !== 0 && I < 0.5)) {
     const n = thumbNote(s.chord, step % 8 === 4);
-    s.tone('nylon', mix.chords, n, s.time, six * 3.6, (step === 0 ? 0.78 : 0.66) * gain, -0.06, true);
+    // With the upright in, the thumb steps back ~3 dB so the two don't stack into one thick low line.
+    const under = s.I.bass >= 0.2 ? 0.7 : 1;
+    s.tone('nylon', mix.chords, n, s.time, six * 3.6, (step === 0 ? 0.78 : 0.66) * gain * under, -0.06, true);
   }
 
   // Fingers: one figure per four bars, chosen per chapter so a long session drifts between them.
@@ -195,7 +198,7 @@ function brushSweep(ctx: BaseAudioContext, out: AudioNode, buffers: NoiseBuffers
   sink.done(src);
 }
 
-/** Bossa timeline (3-2) for the cross-stick, and a 2-3 answer used on alternate phrases at peaks. */
+/** Bossa timeline (3-2) for the cross-stick; at peaks every other bar ends with a pickup (and-of-3, ghost on 4) into the next. */
 const CLAVE = ['x..x..x...x..x..', 'x..x..x...x..x..'];
 const CLAVE_PEAK = ['x..x..x...x..x..', 'x..x..x...x.x..o'];
 /** Shaker accents per beat of the feel: four sixteenths, the "and" leaning. */
@@ -226,8 +229,8 @@ function percussion(s: StationStep): void {
     if (ch !== '.') crossStick(ctx, out, buffers, time + Math.random() * 0.004, (ch === 'x' ? 0.62 : 0.4) * dyn, -0.2);
   }
 
-  // Hi-hat foot on 2 and 4 of the feel once the band is all in.
-  if (tier >= 4 && step % 4 === 2) playHat(ctx, out, buffers, time, 0.32 * dyn, 'closed', 0.18);
+  // Hi-hat foot on 2 and 4 of the feel: barely there once the groove is in, fuller with the whole band.
+  if (tier >= 3 && step % 4 === 2) playHat(ctx, out, buffers, time, (tier >= 4 ? 0.32 : 0.2) * dyn, 'closed', 0.18);
 }
 
 /** The station's per-step hook (wired up through StyleSpec.stepHook). */

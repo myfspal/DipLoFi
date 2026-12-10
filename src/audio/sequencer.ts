@@ -469,6 +469,7 @@ export class Sequencer {
     else if (ch === 'f') midi = root + 7 > 47 ? root - 5 : root + 7;
     else if (ch === 'a') midi = approachNote(b.nextChord.rootMidi, root);
     else if (ch === 't') midi = root + (b.chord.minor ? 3 : 4);
+    else if (ch === 'v') { const d = b.chord.pcs.includes((b.chord.rootPc + 7) % 12) || !b.chord.pcs.includes((b.chord.rootPc + 6) % 12) ? 7 : 6; midi = root + d > 47 ? root + d - 12 : root + d; } // bossa: the chord's real fifth (b5 on dim/m7b5)
     let dur = gap * six * style.bass.legato;
     if (style.bass.sustain && gap + this.step >= 16) dur = Math.max(dur, gap * six + (b.chordBarsLeft - 1) * six * 16 * 0.98);
     const tone: BassStyle = cfg.chiptune > 0.6 ? 'chip' : this.palette.bass;

@@ -356,19 +356,19 @@ export const STYLES: Record<GenreId, StyleSpec> = {
     kit: { kick: 'soft', snare: 'brush', hat: 'shaker', open: 'ride', p: 'rim', q: 'wood', clapTail: 0.1 },
     swing: 0, humanize: 0.008, lateSnare: 0, form: 'song', fill: 'none', riser: false, duck: 0, delayFeel: 'quarter',
     routing: route([0.12, 0, 0], [0.02, 0, 0], [0.2, 0.02, 0], [0.32, 0.1, 0], [0.42, 0.16, 0]),
-    // Root on one, fifth on three, each re-struck an eighth early (dotted quarter + eighth), and an
+    // Root on one, fifth on three ('v' = the chord's real fifth, so b5 under dim7/m7b5), each re-struck an eighth early (dotted quarter + eighth), and an
     // approach note into the next chord.
-    bass: { tones: ['upright'], lo: 'R...f..rR...f...', hi: ['R..ff..rR..ff..a', 'R..ff..rR..rf..a'], legato: 0.92 },
+    bass: { tones: ['upright'], lo: 'R...v..rR...v...', hi: ['R..vv..rR..vv..a', 'R..vv..rR..rv..a'], legato: 0.92 },
     chords: [
       { mode: 'pad', min: 0.74, pad: 'strings', attack: 1.4, bright: 0.26, gain: 0.22 },
     ],
     lead: {
-      tones: ['flute', 'vibes', 'nylon', 'flute', 'piano'],
-      trim: { vibes: -1.8, nylon: 1, piano: 1 },
-      profile: { lo: 69, hi: 86, slots: [0, 2, 3, 6, 8, 10, 11, 14, 5, 13], count: [3, 5], durs: [2, 3, 4, 6], leap: 0.18 },
+      tones: ['flute', 'flute', 'flute', 'vibes', 'piano'],
+      trim: { vibes: -1.8, piano: 1 },
+      profile: { lo: 69, hi: 86, slots: [0, 2, 3, 6, 8, 10, 11, 14, 5, 13, 15, 7], count: [3, 5], durs: [3, 4, 6, 8], leap: 0.18 },
     },
     vocal: {
-      profile: { lo: 60, hi: 74, slots: [0, 3, 6, 10, 12], count: [2, 3], durs: [2, 3], chordOnly: true },
+      profile: { lo: 60, hi: 74, slots: [0, 6, 10], count: [1, 2], durs: [4, 6, 8], chordOnly: true },
       stutter: 0, oohs: 0.62, vowels: [['oo', 'ah'], ['ah', 'oo'], ['oh', 'oo']], chopGain: 0.8,
     },
     stepHook: bossaStep,
