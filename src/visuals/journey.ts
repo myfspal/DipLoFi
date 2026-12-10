@@ -249,8 +249,8 @@ export class Journey {
     };
   }
 
-  // -- Rain Corridor 2049 (Blade Runner Megacity) --------------------------
-  bladeRunner(pointerX: number, pointerY: number, sunAlt: number) {
+  // -- Rain Corridor (endless megacity canyon) --------------------------
+  rainCorridor(pointerX: number, pointerY: number, sunAlt: number) {
     const [zc, zf] = split(this.cityZ + this.off[0]);
     const swayX = Math.sin(this.cityZ * 0.14 + this.seedF[1] * 6.28) * 0.46;
     const altY = 4.6 + Math.sin(this.cityZ * 0.09 + this.seedF[2] * 6.28) * 0.68;
@@ -261,7 +261,7 @@ export class Journey {
       ro: [swayX, altY, 0],
       fw: [-swayX * 0.18 + pointerX * 0.16, 0.06 + pointerY * 0.08, 1.0],
       sun: [Math.sin(az) * Math.cos(sunAlt), Math.sin(sunAlt), Math.cos(az) * Math.cos(sunAlt)],
-      // neon hue bias, fog density, spinner traffic density, sign brightness
+      // neon hue bias, fog density, sky traffic density, sign brightness
       pA: [this.seedF[0], 0.85 + this.seedF[1] * 0.4, 0.68 + this.seedF[2] * 0.24, 0.95 + this.seedF[3] * 0.25],
     };
   }

@@ -1,8 +1,7 @@
 /**
  * WORLD 10 — 8-BIT WOODS (Procedural Pixel-Art RPG Forest)
  *
- * An endless, seed-driven 8-bit/16-bit scrolling RPG forest inspired by
- * Chrono Trigger (Guardia Forest), Zelda (Lost Woods), and Secret of Mana:
+ * An endless, seed-driven 8-bit/16-bit scrolling RPG forest:
  *  - Crisp quantized virtual pixel grid (~168px tall) with 4x4 Bayer ordered dithering
  *  - Dithered sky reacting to Dawn / Golden / Twilight / Midnight + pixel sun/moon & blocky clouds
  *  - Distant stepped pixel mountain peaks with occasional ancient ruined castle watchtowers

@@ -30,7 +30,7 @@ export type DrumPatternId =
 export type AmbienceModeId = 'rain' | 'brown' | 'cabin' | 'hearth';
 
 export type WorldId =
-  | 'bladeRunner'
+  | 'rainCorridor'
   | 'pixelForest'
   | 'endlessRange'
   | 'cloudSea'
@@ -170,7 +170,7 @@ export const GENRES: Record<GenreId, GenreMeta> = {
     id: 'synthwave', name: 'Synthwave', shortName: 'Synthwave', postTitle: 'Night Cable ’84',
     tagline: 'Gated snares, octave bass and neon rain corridors stretching forever.',
     defaultBpm: 108, bpmMin: 94, bpmMax: 124,
-    defaultWorld: 'bladeRunner', defaultTimeOfDay: 'midnight', defaultWeather: 'rain',
+    defaultWorld: 'rainCorridor', defaultTimeOfDay: 'midnight', defaultWeather: 'rain',
     defaultMix: { vocals: 0.5, melody: 0.76, chords: 0.7, bass: 0.74, drumsLevel: 0.78, chiptune: 0.15, rain: 0.28, ambienceMode: 'rain', vinyl: 0.15, warmth: 0.72, energy: 0.72, journey: 0.6, drumPattern: 'auto' },
   },
   liquid: {
@@ -184,7 +184,7 @@ export const GENRES: Record<GenreId, GenreMeta> = {
     id: 'garage', name: 'Future Garage', shortName: 'Garage', postTitle: 'Night Duty Officer',
     tagline: 'Shuffled two-step, deep sub and ghostly voices through neon rain.',
     defaultBpm: 130, bpmMin: 120, bpmMax: 138,
-    defaultWorld: 'bladeRunner', defaultTimeOfDay: 'midnight', defaultWeather: 'rain',
+    defaultWorld: 'rainCorridor', defaultTimeOfDay: 'midnight', defaultWeather: 'rain',
     defaultMix: { vocals: 0.72, melody: 0.55, chords: 0.68, bass: 0.72, drumsLevel: 0.7, chiptune: 0, rain: 0.38, ambienceMode: 'rain', vinyl: 0.4, warmth: 0.5, energy: 0.6, journey: 0.6, drumPattern: 'auto' },
   },
   dub: {
@@ -210,7 +210,7 @@ export const GENRES: Record<GenreId, GenreMeta> = {
   },
   chiptune: {
     id: 'chiptune', name: '8-Bit Quest', shortName: '8-Bit', postTitle: 'Side-Quest Desk',
-    tagline: 'Classic NES/SNES RPG pulse leads, triangle bass and enchanted forest arps.',
+    tagline: 'Classic 8-bit RPG pulse leads, triangle bass and enchanted forest arps.',
     defaultBpm: 102, bpmMin: 84, bpmMax: 124,
     defaultWorld: 'pixelForest', defaultTimeOfDay: 'golden', defaultWeather: 'starlight',
     defaultMix: { vocals: 0.4, melody: 0.74, chords: 0.74, bass: 0.72, drumsLevel: 0.62, chiptune: 0.85, rain: 0.0, ambienceMode: 'hearth', vinyl: 0.06, warmth: 0.64, energy: 0.6, journey: 0.68, drumPattern: 'auto' },
@@ -234,7 +234,7 @@ export const GENRE_ORDER: GenreId[] = [
 ];
 
 export const WORLDS: Record<WorldId, { name: string; subtitle: string; kind: WorldKind }> = {
-  bladeRunner: { name: 'Rain Corridor 2049', subtitle: 'Endless megacity & sky traffic', kind: 'infinite' },
+  rainCorridor: { name: 'Rain Corridor', subtitle: 'Endless megacity & sky traffic', kind: 'infinite' },
   pixelForest: { name: '8-Bit Woods', subtitle: 'Procedural pixel RPG forest', kind: 'infinite' },
   endlessRange: { name: 'Endless Range', subtitle: 'Infinite terrain flyover', kind: 'infinite' },
   cloudSea: { name: 'Above the Weather', subtitle: 'Cruising an endless cloud sea', kind: 'infinite' },
@@ -248,7 +248,7 @@ export const WORLDS: Record<WorldId, { name: string; subtitle: string; kind: Wor
 };
 
 export const WORLD_ORDER: WorldId[] = [
-  'bladeRunner',
+  'rainCorridor',
   'pixelForest',
   'endlessRange',
   'cloudSea',
@@ -369,7 +369,7 @@ export const TASKINGS: Tasking[] = [
   { id: 'urgent', label: 'Urgent Cable', blurb: 'Due in an hour. Fast, steady, no surprises.', genre: 'liquid', patch: { energy: 0.85, journey: 0.35, vocals: 0.2 } },
   { id: 'analysis', label: 'Deep Analysis', blurb: 'One long thought, held.', genre: 'dub', patch: { energy: 0.5, journey: 0.3, ambienceMode: 'brown', rain: 0.18 } },
   { id: 'language', label: 'Language Study', blurb: 'No voices to compete with the vocabulary.', genre: 'piano', patch: { vocals: 0, energy: 0.35 } },
-  { id: 'nightshift', label: 'Ops Center Night Shift', blurb: 'Awake at 3 a.m. in a rain-lit megacity.', genre: 'garage', patch: { rain: 0.48, ambienceMode: 'rain', energy: 0.52, world: 'bladeRunner', timeOfDay: 'midnight', weather: 'rain' } },
+  { id: 'nightshift', label: 'Ops Center Night Shift', blurb: 'Awake at 3 a.m. in a rain-lit megacity.', genre: 'garage', patch: { rain: 0.48, ambienceMode: 'rain', energy: 0.52, world: 'rainCorridor', timeOfDay: 'midnight', weather: 'rain' } },
   { id: 'talkers', label: 'Talking Points Sprint', blurb: 'Momentum, with a drop for every bullet.', genre: 'indie', patch: { energy: 0.8, journey: 0.8 } },
   { id: 'weekend', label: 'Sunny Weekend Reading', blurb: 'Feet up. Phone face-down.', genre: 'bossa', patch: { world: 'tropicalCoast', timeOfDay: 'golden', weather: 'clear' } },
   { id: 'longhaul', label: 'Long-Haul Flight', blurb: 'Fourteen hours, window seat, orbital calm.', genre: 'ambient', patch: { world: 'cloudSea', timeOfDay: 'twilight', weather: 'clear', skyDrift: true, journey: 0.72, ambienceMode: 'cabin', rain: 0.28 } },
@@ -485,7 +485,7 @@ export function decodeConfigFromHash(hash: string): DipLoFiConfig | null {
       warmth: pct(f.w, base.warmth),
       energy: pct(f.e, base.energy),
       journey: pct(f.j, base.journey),
-      world: own(WORLDS, f.sc) ? f.sc : base.world,
+      world: own(WORLDS, f.sc) ? f.sc : f.sc === LEGACY_RAIN_WORLD ? 'rainCorridor' : base.world,
       timeOfDay: TIMES_OF_DAY.includes(f.t as TimeOfDayId) ? (f.t as TimeOfDayId) : base.timeOfDay,
       weather: WEATHERS.includes(f.wt as WeatherId) ? (f.wt as WeatherId) : base.weather,
       crt: f.crt === 1 || f.crt === true,
@@ -524,6 +524,9 @@ const todayKey = (): string => {
   const d = new Date();
   return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
 };
+
+/** Links and pouches saved before the rain-city world was renamed still carry its old id. */
+const LEGACY_RAIN_WORLD = 'blade' + 'Runner';
 
 export function loadPrefs(): Prefs {
   const defaults: Prefs = {

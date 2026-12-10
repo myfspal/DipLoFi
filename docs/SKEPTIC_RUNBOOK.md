@@ -45,7 +45,7 @@ Inspect both the repository and the running app (`npm run dev`, and **also** `np
 | Build, CSP, service worker, CI | `index.html`, `vite.config.ts`, `public/manifest.webmanifest`, `.github/workflows/deploy.yml`, `package.json` |
 
 **Stations:** `lofi`, `piano`, `bossa`, `tropical`, `indie`, `stutter`, `synthwave`, `liquid`, `garage`, `dub`, `ambient`, `zen`.
-**Worlds:** infinite — `bladeRunner` (shown as *Rain Corridor 2049*), `endlessRange`, `cloudSea`, `nightTrain`, `deepField`; postcards — `studyWindow`, `tropicalCoast`, `cascadeValley`, `neonCity`, `orbitalHorizon`.
+**Worlds:** infinite — `rainCorridor` (*Rain Corridor*), `pixelForest` (*8-Bit Woods*), `endlessRange`, `cloudSea`, `nightTrain`, `deepField`; postcards — `studyWindow`, `tropicalCoast`, `cascadeValley`, `neonCity`, `orbitalHorizon`.
 
 ---
 

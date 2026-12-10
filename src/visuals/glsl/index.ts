@@ -1,4 +1,4 @@
-import { BLADE_RUNNER } from './bladeRunner';
+import { RAIN_CORRIDOR } from './rainCorridor';
 import { COMMON, MAIN } from './common';
 import { CLOUD_SEA } from './cloudSea';
 import { DEEP_FIELD } from './deepField';
@@ -18,6 +18,6 @@ export function buildFragmentShader(world: number): string {
   if (world === 6) return COMMON + CLOUD_SEA + MAIN('renderCloudSea');
   if (world === 7) return COMMON + NIGHT_TRAIN + MAIN('renderNightTrain');
   if (world === 8) return COMMON + DEEP_FIELD + MAIN('renderDeepField');
-  if (world === 9) return COMMON + BLADE_RUNNER + MAIN('renderBladeRunner');
+  if (world === 9) return COMMON + RAIN_CORRIDOR + MAIN('renderRainCorridor');
   return COMMON + PIXEL_FOREST + MAIN('renderPixelForest');
 }

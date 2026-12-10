@@ -855,7 +855,7 @@ export function playPad(
     brightness * (type === 'super' ? 5200 : type === 'spaceBrass' ? 2100 : type === 'chipPad' ? 1650 : 2600);
   filter.Q.value = type === 'brass' ? 2.2 : type === 'spaceBrass' ? 2.6 : type === 'chipPad' ? 1.1 : 0.9;
   if (type === 'brass' || type === 'spaceBrass') {
-    // CS-80 / Mass Effect haunting slow bloom: opens slowly into warm upper harmonics then sighs away.
+    // Haunting slow bloom: opens slowly into warm upper harmonics then sighs away.
     filter.frequency.setValueAtTime(Math.max(140, base * 0.22), time);
     filter.frequency.exponentialRampToValueAtTime(base * (type === 'spaceBrass' ? 1.65 : 1.5), time + Math.max(0.18, attack * 1.15));
     filter.frequency.exponentialRampToValueAtTime(Math.max(180, base * 0.45), time + duration + release * 0.5);
@@ -911,11 +911,11 @@ export function playPad(
 }
 
 /**
- * Slowed-down Mass Effect ("Vigil" / "Uncharted Worlds") analog pulse arpeggio:
+ * Slow, breathing analog pulse arpeggio:
  * warm slightly detuned saw+triangle through a velvety resonant low-pass sweep,
  * designed to bloom inside stereo dotted-eighth delay and hall reverb.
  */
-export function playVigilArp(
+export function playPulseArp(
   ctx: Ctx, out: AudioNode, midi: number, time: number, duration: number, velocity: number,
   brightness = 0.5, pan = 0
 ): void {
@@ -968,7 +968,7 @@ export function playVigilArp(
   }
 }
 
-/** Haunting lone CS-80 / Mass Effect cosmic brass melody voice with slow pitch bloom & resonant swell. */
+/** Haunting lone analog cosmic brass melody voice with slow pitch bloom & resonant swell. */
 export function playSpaceBrassLead(
   ctx: Ctx, out: AudioNode, bank: SampleBank, midi: number, time: number, duration: number,
   velocity: number, pan = 0
@@ -1016,7 +1016,7 @@ export function playSpaceBrassLead(
 
 const pulseWaveCache = new WeakMap<Ctx, Map<string, PeriodicWave>>();
 
-/** Alias-free NES/Game Boy variable duty-cycle pulse wave (e.g. 0.25 or 0.125), cached per context. */
+/** Alias-free 8-bit console style variable duty-cycle pulse wave (e.g. 0.25 or 0.125), cached per context. */
 function getPulseWave(ctx: Ctx, duty: number): PeriodicWave {
   let map = pulseWaveCache.get(ctx);
   if (!map) {
@@ -1039,8 +1039,8 @@ function getPulseWave(ctx: Ctx, duty: number): PeriodicWave {
 }
 
 /**
- * Classic 8-bit RPG shimmering arpeggio note (Chrono Trigger / Final Fantasy / Zelda town harp):
- * 25% NES duty pulse blended with a warm triangle harmonic through a gentle low-pass so it
+ * Classic 8-bit RPG shimmering arpeggio note:
+ * 25% duty pulse blended with a warm triangle harmonic through a gentle low-pass so it
  * stays cozy and non-fatiguing over multi-hour study sessions.
  */
 export function playRpgArp(
@@ -1093,7 +1093,7 @@ export function playRpgArp(
 }
 
 /**
- * Nostalgic 8-bit/16-bit RPG melody lead (Zelda forest flute / Chrono Trigger pulse voice):
+ * Nostalgic 8-bit/16-bit RPG melody lead:
  * 25% duty pulse paired with a subtle 12.5% shimmer and delayed retro vibrato, softly rounded
  * above ~3.2 kHz so it sings sweetly without harsh square buzz.
  */

@@ -1,11 +1,11 @@
 import { SKY3D } from './sky3d';
 
 /**
- * WORLD 9 — RAIN CORRIDOR 2049 (Infinite Blade Runner Megacity)
+ * WORLD 9 — RAIN CORRIDOR (infinite megacity canyon)
  *
  * Endless 3D aerial glide through towering brutalist high-rises, wet neon facades,
  * futuristic vertical holographic signage, volumetric searchlights, and multi-directional
- * flying vehicles ("spinners") moving forward, oncoming, cross-canyon, and ascending.
+ * flying vehicles moving forward, oncoming, cross-canyon, and ascending.
  *
  * Uses exact 2D Grid DDA traversal (Amanatides & Woo) + analytic 3D traffic planes,
  * so skyscraper edges and neon signs stay razor-sharp while running smoothly on
@@ -17,7 +17,7 @@ import { SKY3D } from './sky3d';
  *   u_pA = (neon hue bias, fog density, traffic density, sign intensity)
  */
 
-export const BLADE_RUNNER = `
+export const RAIN_CORRIDOR = `
 ${SKY3D}
 
 const float BR_TMAX = 46.0;
@@ -25,7 +25,7 @@ const float BR_TMAX = 46.0;
 // Deterministic futuristic neon sign color palette (cyan, warm amber, coral crimson, electric teal)
 vec3 neonPalette(float h) {
   float k = fract(h + u_pA.x);
-  if (k < 0.28) return vec3(0.18, 0.88, 0.96);   // blade runner cyan
+  if (k < 0.28) return vec3(0.18, 0.88, 0.96);   // neon cyan
   if (k < 0.56) return vec3(1.00, 0.58, 0.16);   // warm sodium / amber gold
   if (k < 0.80) return vec3(0.98, 0.24, 0.34);   // neon coral-crimson
   return vec3(0.32, 0.96, 0.72);                 // electric mint-teal
@@ -47,9 +47,9 @@ float holoGlyphs(vec2 uv, float seed) {
   return glyph * scan;
 }
 
-// Evaluate flying spinner vehicles in 3D along ray (occluded cleanly at maxT).
-// Covers: (1) oncoming & departing canyon traffic, (2) cross-canyon horizontal skyways, (3) ascending abyss spinners.
-vec3 evalSpinners(vec3 ro, vec3 rd, float maxT) {
+// Evaluate flying vehicles in 3D along ray (occluded cleanly at maxT).
+// Covers: (1) oncoming & departing canyon traffic, (2) cross-canyon horizontal skyways, (3) ascending abyss traffic.
+vec3 evalFlyers(vec3 ro, vec3 rd, float maxT) {
   vec3 acc = vec3(0.0);
   float density = u_pA.z;
 
@@ -151,7 +151,7 @@ vec3 evalSearchlights(vec2 sp, float hitT) {
   return beams;
 }
 
-vec3 renderBladeRunner(vec2 uv) {
+vec3 renderRainCorridor(vec2 uv) {
   float asp = u_resolution.x / u_resolution.y;
   vec2 sp = (uv - 0.5) * vec2(asp, 1.0);
   float focal = mix(0.84, 1.15, smoothstep(0.5, 1.4, asp));
@@ -164,7 +164,7 @@ vec3 renderBladeRunner(vec2 uv) {
 
   // Base smoggy cyberpunk sky dome
   vec3 col = skyDome(rd, false, 0.0) * 0.76;
-  // Distant glowing megacity haze band near the horizon (amber-teal 2049 smog)
+  // Distant glowing megacity haze band near the horizon (amber-teal smog)
   float horGlow = exp(-abs(rd.y + 0.03) * 6.5);
   vec3 smogCol = mix(vec3(0.10, 0.20, 0.28), mix(u_horizon, vec3(0.98, 0.44, 0.20), 0.55), 0.55);
   col += smogCol * horGlow * (0.55 + u_rain * 0.24);
@@ -317,8 +317,8 @@ vec3 renderBladeRunner(vec2 uv) {
     col = mix(bCol, fogCol, clamp(fogAmt, 0.0, 1.0));
   }
 
-  // Add multi-directional 3D flying spinners (occluded accurately by hitT!)
-  col += evalSpinners(ro, rd, hitT);
+  // Add multi-directional 3D flying traffic (occluded accurately by hitT!)
+  col += evalFlyers(ro, rd, hitT);
 
   // Add sweeping diagonal volumetric searchlights through the rain mist
   col += evalSearchlights(sp, hitT);

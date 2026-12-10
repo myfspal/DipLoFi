@@ -43,7 +43,7 @@ import {
   playSpaceBrassLead,
   playStab,
   playSynthPluck,
-  playVigilArp,
+  playPulseArp,
   playVocalChop,
   SampleBank,
   withVoiceGain,
@@ -477,8 +477,8 @@ export class Sequencer {
             });
           }
           break;
-        case 'vigil': {
-          // Slowed-down Mass Effect ("Vigil" / "Uncharted Worlds") breathing analog pulse arpeggio.
+        case 'pulseArp': {
+          // Slow, breathing analog pulse arpeggio.
           // Evolves slowly across bars & chapters with breathing pauses so 4-hour sessions stay fresh.
           if (ch === '.') break;
           if (b.section.type === 'breakdown' && b.barInSection % 2 === 1) break;
@@ -489,7 +489,7 @@ export class Sequencer {
           this.arpPos++;
           const vel = (VELOCITY[ch] ?? 0.75) * gain * (0.65 + 0.35 * breath);
           const pan = Math.sin(this.arpPos * 0.65) * 0.42;
-          playVigilArp(ctx, out, n, time, (layer.dur ?? 2.0) * six, vel, 0.25 + bright * 0.55 + breath * 0.25, pan);
+          playPulseArp(ctx, out, n, time, (layer.dur ?? 2.0) * six, vel, 0.25 + bright * 0.55 + breath * 0.25, pan);
           break;
         }
         case 'roll': {

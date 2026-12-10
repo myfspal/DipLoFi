@@ -120,7 +120,7 @@ export interface DrumKitSpec {
 }
 
 export interface ChordLayer {
-  mode: 'roll' | 'pad' | 'gated' | 'stabs' | 'arp' | 'comp' | 'broken' | 'dubstab' | 'vigil' | 'rpgArp';
+  mode: 'roll' | 'pad' | 'gated' | 'stabs' | 'arp' | 'comp' | 'broken' | 'dubstab' | 'pulseArp' | 'rpgArp';
   /** Chord-intensity window in which this layer plays. */
   min: number;
   max?: number;
@@ -290,9 +290,9 @@ export const STYLES: Record<GenreId, StyleSpec> = {
   },
 
   ambient: {
-    // Haunting, futuristic "slowed-down Mass Effect menu" space ambient:
-    // slow filter-swept analog pulse arpeggio (Vigil / Uncharted Worlds),
-    // slow-blooming CS-80 cosmic brass swells, deep sub drone, distant choir & glass shimmer.
+    // Haunting, futuristic space ambient:
+    // slow filter-swept analog pulse arpeggio,
+    // slow-blooming analog cosmic brass swells, deep sub drone, distant choir & glass shimmer.
     grid: 'pulse',
     kit: { kick: 'deep', snare: 'brush', hat: 'tick', open: 'ride', p: 'wood', q: 'taiko', clapTail: 0.65 },
     swing: 0, humanize: 0.015, lateSnare: 0, form: 'drift', fill: 'none', riser: true, duck: 0.18, delayFeel: 'dotted',
@@ -300,7 +300,7 @@ export const STYLES: Record<GenreId, StyleSpec> = {
     bass: { tones: ['sub', 'reese'], lo: 'R...............', hi: ['R...............', 'R.......f.......'], legato: 1, glide: true, sustain: true },
     chords: [
       { mode: 'pad', min: 0, pad: 'spaceBrass', attack: 2.8, bright: 0.48, gain: 0.78 },
-      { mode: 'vigil', min: 0.34, pattern: ['x.x.x.x.x.x.x.x.', 'x.x.x.x.x.x.x...'], order: 'updown', octave: 0, dur: 2.2, gain: 0.72 },
+      { mode: 'pulseArp', min: 0.34, pattern: ['x.x.x.x.x.x.x.x.', 'x.x.x.x.x.x.x...'], order: 'updown', octave: 0, dur: 2.2, gain: 0.72 },
       { mode: 'pad', min: 0.62, pad: 'dark', attack: 3.2, octave: -12, bright: 0.35, gain: 0.52 },
       { mode: 'pad', min: 0.85, pad: 'glass', attack: 2.4, octave: 12, bright: 0.55, gain: 0.32 },
     ],
@@ -442,7 +442,7 @@ export const STYLES: Record<GenreId, StyleSpec> = {
   },
 
   chiptune: {
-    // Classic 8-bit/16-bit RPG enchanted forest soundtrack (Zelda / Chrono Trigger / FF)
+    // Classic 8-bit/16-bit RPG enchanted forest soundtrack
     grid: 'rpg',
     kit: { kick: 'chip', snare: 'chip', hat: 'chip', open: 'open', p: 'wood', q: 'tomMid', clapTail: 0.2 },
     swing: 0.04, humanize: 0.002, lateSnare: 0, form: 'song', fill: 'toms', riser: false, duck: 0.14, delayFeel: 'dotted',
@@ -456,7 +456,7 @@ export const STYLES: Record<GenreId, StyleSpec> = {
     chords: [
       // Signature shimmering 8-bit RPG broken-chord forest arp
       { mode: 'rpgArp', min: 0, pattern: ['x.x.x.x.x.x.x.x.', 'x.x.x.xox.x.x.xo'], order: 'updown', dur: 1.5, gain: 0.84 },
-      // Warm SNES-era square/triangle strings pad blooming in groove & peaks
+      // Warm 16-bit-era square/triangle strings pad blooming in groove & peaks
       { mode: 'pad', min: 0.48, pad: 'chipPad', attack: 0.85, bright: 0.48, gain: 0.56 },
       // Sparkling upper-octave harp/bell counterpoint on high energy / peaks
       { mode: 'rpgArp', min: 0.78, pattern: 'o...x...o...x...', octave: 12, order: 'up', dur: 2.2, gain: 0.52 },

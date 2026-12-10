@@ -162,7 +162,7 @@ const BY_GENRE: Record<GenreId, readonly string[]> = {
     'Interpretation is provided. The vowels need none.',
   ],
   synthwave: [
-    'Night cable, 2049. Rain on neon glass, spinners overhead.',
+    'Night cable. Rain on neon glass, sky traffic overhead.',
     'Secure fax line to the future.',
     'The decade is over. The gated snare remains accredited.',
     'Corridor clearance granted across Sector Four.',

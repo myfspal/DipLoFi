@@ -162,7 +162,7 @@ const HARMONY: Record<GenreId, HarmonySpec> = {
     ],
   },
   ambient: {
-    // Haunting futuristic "Mass Effect menu" cosmic minor/Dorian harmonies
+    // Haunting, futuristic cosmic minor/Dorian harmonies
     scale: 'dorian', melodyScale: 'minor', keys: [2, 4, 5, 7, 9, 0], barsPerChord: 2,
     A: [
       [[0, 'min9'], [8, 'maj7'], [10, 'sus2'], [0, 'madd9']],
@@ -245,12 +245,12 @@ const HARMONY: Record<GenreId, HarmonySpec> = {
     ],
   },
   chiptune: {
-    // Classic 8-bit/16-bit RPG enchanted forest & overworld progressions (Zelda / Chrono Trigger / FF)
+    // Classic 8-bit/16-bit RPG enchanted forest & overworld progressions
     scale: 'dorian', melodyScale: 'minor', keys: [0, 2, 4, 5, 7, 9], barsPerChord: 1,
     A: [
       // Heroic enchanted woods: i - bVII - bVI - bVII
       [[0, 'madd9'], [10, 'add9'], [8, 'maj7'], [10, 'sus4']],
-      // Guardia Forest Dorian warmth: i9 - IV9 - bVI - Vsus4
+      // Forest Dorian warmth: i9 - IV9 - bVI - Vsus4
       [[0, 'min9'], [5, 'dom9'], [8, 'maj7'], [7, 'sus4']],
       // Nostalgic RPG village glade: i7 - III - bVII - IV
       [[0, 'min7'], [3, 'maj9'], [10, 'add9'], [5, 'maj7']],
