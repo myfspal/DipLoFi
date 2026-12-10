@@ -7,6 +7,7 @@ import { mixSky, skyAt, SkyState, TOD_INDEX } from './sky';
 
 const WORLD_INDEX: Record<WorldId, number> = {
   bladeRunner: 9,
+  pixelForest: 10,
   endlessRange: 5,
   cloudSea: 6,
   nightTrain: 7,
@@ -690,6 +691,11 @@ export class WorldRenderer {
       gl.uniform3fv(u.u_ro, j.ro);
       gl.uniform3fv(u.u_fw, j.fw);
       gl.uniform3fv(u.u_sun, j.sun);
+      gl.uniform4fv(u.u_pA, j.pA);
+    } else if (world === 10) {
+      const j = this.journey.pixelForest();
+      gl.uniform1iv(u.u_layerCell, j.layerCell);
+      gl.uniform1fv(u.u_layerFrac, j.layerFrac);
       gl.uniform4fv(u.u_pA, j.pA);
     }
 

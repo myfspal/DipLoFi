@@ -825,7 +825,7 @@ export function playMallet(
  * PADS, STABS, PLUCK SYNTH
  * ========================================================================= */
 
-export type PadType = 'juno' | 'glass' | 'dark' | 'strings' | 'brass' | 'super' | 'spaceBrass';
+export type PadType = 'juno' | 'glass' | 'dark' | 'strings' | 'brass' | 'super' | 'spaceBrass' | 'chipPad';
 
 export interface PadOptions {
   type?: PadType;
@@ -851,9 +851,9 @@ export function playPad(
   const filter = biquad(ctx);
   filter.type = 'lowpass';
   const base =
-    (type === 'dark' ? 240 : type === 'glass' ? 900 : type === 'spaceBrass' ? 320 : 420) +
-    brightness * (type === 'super' ? 5200 : type === 'spaceBrass' ? 2100 : 2600);
-  filter.Q.value = type === 'brass' ? 2.2 : type === 'spaceBrass' ? 2.6 : 0.9;
+    (type === 'dark' ? 240 : type === 'glass' ? 900 : type === 'spaceBrass' ? 320 : type === 'chipPad' ? 540 : 420) +
+    brightness * (type === 'super' ? 5200 : type === 'spaceBrass' ? 2100 : type === 'chipPad' ? 1650 : 2600);
+  filter.Q.value = type === 'brass' ? 2.2 : type === 'spaceBrass' ? 2.6 : type === 'chipPad' ? 1.1 : 0.9;
   if (type === 'brass' || type === 'spaceBrass') {
     // CS-80 / Mass Effect haunting slow bloom: opens slowly into warm upper harmonics then sighs away.
     filter.frequency.setValueAtTime(Math.max(140, base * 0.22), time);
@@ -889,7 +889,7 @@ export function playPad(
   amp.connect(dest);
 
   const kind: EnsembleKind =
-    type === 'super' || type === 'spaceBrass' ? 'saw3' : type === 'glass' ? 'tri2' : type === 'strings' ? 'sawsq' : 'saw2';
+    type === 'super' || type === 'spaceBrass' ? 'saw3' : type === 'glass' ? 'tri2' : type === 'strings' || type === 'chipPad' ? 'sawsq' : 'saw2';
   const stop = time + duration + release + 0.45;
   for (const midi of voicing) {
     const { buffer, rate } = bank.ensemble(kind, midi);
@@ -1012,6 +1012,154 @@ export function playSpaceBrassLead(
   src.stop(stop);
   vib.start(time);
   vib.stop(stop);
+}
+
+const pulseWaveCache = new WeakMap<Ctx, Map<string, PeriodicWave>>();
+
+/** Alias-free NES/Game Boy variable duty-cycle pulse wave (e.g. 0.25 or 0.125), cached per context. */
+function getPulseWave(ctx: Ctx, duty: number): PeriodicWave {
+  let map = pulseWaveCache.get(ctx);
+  if (!map) {
+    map = new Map();
+    pulseWaveCache.set(ctx, map);
+  }
+  const key = duty.toFixed(3);
+  let wave = map.get(key);
+  if (!wave) {
+    const N = 24;
+    const real = new Float32Array(N + 1);
+    const imag = new Float32Array(N + 1);
+    for (let n = 1; n <= N; n++) {
+      imag[n] = (2 / (n * Math.PI)) * Math.sin(n * Math.PI * duty);
+    }
+    wave = ctx.createPeriodicWave(real, imag, { disableNormalization: false });
+    map.set(key, wave);
+  }
+  return wave;
+}
+
+/**
+ * Classic 8-bit RPG shimmering arpeggio note (Chrono Trigger / Final Fantasy / Zelda town harp):
+ * 25% NES duty pulse blended with a warm triangle harmonic through a gentle low-pass so it
+ * stays cozy and non-fatiguing over multi-hour study sessions.
+ */
+export function playRpgArp(
+  ctx: Ctx, out: AudioNode, midi: number, time: number, duration: number, velocity: number,
+  brightness = 0.55, pan = 0
+): void {
+  const v = new Voice(ctx);
+  const freq = midiToFreq(midi);
+  const stop = time + duration + 0.18;
+
+  const pulse = v.src(ctx.createOscillator());
+  pulse.setPeriodicWave(getPulseWave(ctx, 0.25));
+  pulse.frequency.setValueAtTime(freq, time);
+
+  const tri = v.src(ctx.createOscillator());
+  tri.type = 'triangle';
+  tri.frequency.setValueAtTime(freq, time);
+  tri.detune.value = 3;
+
+  const pG = ctx.createGain();
+  pG.gain.value = 0.56;
+  const tG = ctx.createGain();
+  tG.gain.value = 0.44;
+
+  const lp = biquad(ctx);
+  lp.type = 'lowpass';
+  const fTop = 1400 + brightness * 2400;
+  lp.frequency.setValueAtTime(fTop, time);
+  lp.frequency.exponentialRampToValueAtTime(Math.max(520, fTop * 0.45), time + Math.max(0.08, duration));
+  lp.Q.value = 0.9;
+
+  const amp = ctx.createGain();
+  const peak = 0.25 * velocity;
+  amp.gain.setValueAtTime(0.0001, time);
+  amp.gain.linearRampToValueAtTime(peak, time + 0.005);
+  amp.gain.exponentialRampToValueAtTime(Math.max(0.0001, peak * 0.28), time + Math.max(0.07, duration * 0.72));
+  amp.gain.setTargetAtTime(0.0001, time + duration, 0.045);
+
+  pulse.connect(pG);
+  tri.connect(tG);
+  pG.connect(lp);
+  tG.connect(lp);
+  lp.connect(amp);
+  amp.connect(v.to(out, pan));
+
+  pulse.start(time);
+  tri.start(time);
+  pulse.stop(stop);
+  tri.stop(stop);
+}
+
+/**
+ * Nostalgic 8-bit/16-bit RPG melody lead (Zelda forest flute / Chrono Trigger pulse voice):
+ * 25% duty pulse paired with a subtle 12.5% shimmer and delayed retro vibrato, softly rounded
+ * above ~3.2 kHz so it sings sweetly without harsh square buzz.
+ */
+export function playRpgLead(
+  ctx: Ctx, out: AudioNode, midi: number, time: number, duration: number, velocity: number,
+  chip = 0.85, pan = 0, glideFrom?: number
+): void {
+  const v = new Voice(ctx);
+  const freq = midiToFreq(midi);
+  const startFreq = glideFrom !== undefined ? midiToFreq(glideFrom) : freq;
+  const stop = time + duration + 0.28;
+
+  const main = v.src(ctx.createOscillator());
+  main.setPeriodicWave(getPulseWave(ctx, chip > 0.5 ? 0.25 : 0.35));
+  main.frequency.setValueAtTime(startFreq, time);
+  if (startFreq !== freq) main.frequency.exponentialRampToValueAtTime(freq, time + 0.035);
+
+  const sub = v.src(ctx.createOscillator());
+  sub.type = 'triangle';
+  sub.frequency.setValueAtTime(startFreq, time);
+  if (startFreq !== freq) sub.frequency.exponentialRampToValueAtTime(freq, time + 0.035);
+  sub.detune.value = -4;
+
+  const mainG = ctx.createGain();
+  mainG.gain.value = 0.38 + chip * 0.32;
+  const subG = ctx.createGain();
+  subG.gain.value = 0.52 - chip * 0.22;
+
+  if (duration > 0.22) {
+    const vib = v.src(ctx.createOscillator());
+    vib.frequency.value = 5.8;
+    const vd = ctx.createGain();
+    vd.gain.setValueAtTime(0, time);
+    vd.gain.linearRampToValueAtTime(freq * 0.008, time + Math.min(0.28, duration * 0.55));
+    vib.connect(vd);
+    vd.connect(main.frequency);
+    vd.connect(sub.frequency);
+    vib.start(time);
+    vib.stop(stop);
+  }
+
+  const lp = biquad(ctx);
+  lp.type = 'lowpass';
+  const top = 1600 + chip * 1800;
+  lp.frequency.setValueAtTime(top, time);
+  lp.frequency.exponentialRampToValueAtTime(Math.max(680, top * 0.58), time + Math.max(0.12, duration));
+  lp.Q.value = 1.1;
+
+  const amp = ctx.createGain();
+  const peak = 0.29 * velocity;
+  amp.gain.setValueAtTime(0.0001, time);
+  amp.gain.linearRampToValueAtTime(peak, time + 0.006);
+  amp.gain.setTargetAtTime(peak * 0.68, time + 0.04, 0.11);
+  amp.gain.setTargetAtTime(0.0001, time + duration, 0.055);
+
+  main.connect(mainG);
+  sub.connect(subG);
+  mainG.connect(lp);
+  subG.connect(lp);
+  lp.connect(amp);
+  amp.connect(v.to(out, pan));
+
+  main.start(time);
+  sub.start(time);
+  main.stop(stop);
+  sub.stop(stop);
 }
 
 /** Dub-techno chord stab: the whole chord through a resonant band-pass with a short pluck envelope. */
@@ -1472,7 +1620,7 @@ export function playChoir(
  * DRUMS & PERCUSSION
  * ========================================================================= */
 
-export type KickKit = 'soft' | 'punch' | 'deep' | 'long' | 'dusty';
+export type KickKit = 'soft' | 'punch' | 'deep' | 'long' | 'dusty' | 'chip';
 
 export function playKick(ctx: Ctx, out: AudioNode, time: number, level: number, kit: KickKit = 'punch'): void {
   const v = new Voice(ctx);
@@ -1483,9 +1631,11 @@ export function playKick(ctx: Ctx, out: AudioNode, time: number, level: number, 
     deep: { f0: 110, f1: 42, sweep: 0.12, decay: 0.42, click: 0.12, knock: 0.25 },
     long: { f0: 140, f1: 40, sweep: 0.1, decay: 0.7, click: 0.3, knock: 0.3 },
     dusty: { f0: 135, f1: 55, sweep: 0.09, decay: 0.22, click: 0.2, knock: 0.5 },
+    chip: { f0: 195, f1: 44, sweep: 0.065, decay: 0.17, click: 0.38, knock: 0.45 },
   }[kit];
 
   const osc = v.src(ctx.createOscillator());
+  if (kit === 'chip') osc.type = 'triangle';
   osc.frequency.setValueAtTime(p.f0, time);
   osc.frequency.exponentialRampToValueAtTime(p.f1, time + p.sweep);
   const amp = ctx.createGain();
@@ -1525,7 +1675,7 @@ export function playKick(ctx: Ctx, out: AudioNode, time: number, level: number, 
   }
 }
 
-export type SnareKit = 'dusty' | 'crisp' | 'gated' | 'big' | 'brush' | 'tight';
+export type SnareKit = 'dusty' | 'crisp' | 'gated' | 'big' | 'brush' | 'tight' | 'chip';
 
 export function playSnare(
   ctx: Ctx, out: AudioNode, wet: AudioNode, buffers: NoiseBuffers, time: number, level: number, kit: SnareKit = 'crisp'
@@ -1539,6 +1689,7 @@ export function playSnare(
     big: { hp: 800, lp: 10000, decay: 0.26, body: 180, bodyAmt: 0.6, wet: 0.6 },
     brush: { hp: 1800, lp: 7000, decay: 0.2, body: 200, bodyAmt: 0.08, wet: 0.1 },
     tight: { hp: 1900, lp: 12000, decay: 0.1, body: 230, bodyAmt: 0.4, wet: 0.1 },
+    chip: { hp: 1400, lp: 6400, decay: 0.11, body: 260, bodyAmt: 0.48, wet: 0.12 },
   }[kit];
 
   const src = noiseSource(v, ctx, buffers.white, time, p.decay + 0.08);
@@ -1613,7 +1764,7 @@ export function playClap(
   w.connect(v.to(wet));
 }
 
-export type HatType = 'closed' | 'open' | 'shaker' | 'ride' | 'tick' | 'dusty';
+export type HatType = 'closed' | 'open' | 'shaker' | 'ride' | 'tick' | 'dusty' | 'chip';
 
 export function playHat(
   ctx: Ctx, out: AudioNode, buffers: NoiseBuffers, time: number, level: number, type: HatType = 'closed', pan = 0
@@ -1627,6 +1778,7 @@ export function playHat(
     ride: { hp: 5200, lp: 12000, attack: 0.002, decay: 0.42, gain: 0.16 },
     tick: { hp: 9500, lp: 18000, attack: 0.001, decay: 0.022, gain: 0.3 },
     dusty: { hp: 5200, lp: 8200, attack: 0.003, decay: 0.05, gain: 0.3 },
+    chip: { hp: 5600, lp: 10500, attack: 0.001, decay: 0.026, gain: 0.26 },
   }[type];
   const src = noiseSource(v, ctx, buffers.white, time, p.decay + 0.04);
   const hp = biquad(ctx);

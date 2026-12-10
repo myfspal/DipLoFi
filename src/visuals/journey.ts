@@ -1,4 +1,5 @@
 import { TRAIN_LAYERS } from './glsl/nightTrain';
+import { FOREST_LAYERS } from './glsl/pixelForest';
 
 /**
  * Journey state for the four infinite worlds.
@@ -121,6 +122,7 @@ export class Journey {
   private train = 0;
   private zoom = 0;
   private cityZ = 0;
+  private forestX = 0;
   private grid = 0;
   private morph = 0;
 
@@ -142,6 +144,7 @@ export class Journey {
       this.morph += push * 0.0016;
     } else if (world === 8) this.zoom += push * 0.022;
     else if (world === 9) this.cityZ += push * 0.58;
+    else if (world === 10) this.forestX += push * 0.26;
     else if (world === 3) this.grid = (this.grid + dt * motion * 1.85) % 1;
   }
 
@@ -153,6 +156,7 @@ export class Journey {
     this.morph += seconds * 0.0016;
     this.zoom += seconds * 0.022;
     this.cityZ += seconds * 0.58;
+    this.forestX += seconds * 0.26;
     this.grid = (this.grid + seconds * 1.85) % 1;
   }
 
@@ -259,6 +263,24 @@ export class Journey {
       sun: [Math.sin(az) * Math.cos(sunAlt), Math.sin(sunAlt), Math.cos(az) * Math.cos(sunAlt)],
       // neon hue bias, fog density, spinner traffic density, sign brightness
       pA: [this.seedF[0], 0.85 + this.seedF[1] * 0.4, 0.68 + this.seedF[2] * 0.24, 0.95 + this.seedF[3] * 0.25],
+    };
+  }
+
+  // -- 8-Bit Woods (Procedural Pixel-Art RPG Forest) -----------------------
+  pixelForest() {
+    const layerCell: number[] = [];
+    const layerFrac: number[] = [];
+    for (let i = 0; i < 8; i++) {
+      const L = FOREST_LAYERS[i];
+      const [c, f] = split(this.forestX * L.parallax * L.freq + this.off[4 + (i % 4)] + i * 3571);
+      layerCell.push(c);
+      layerFrac.push(f);
+    }
+    return {
+      layerCell,
+      layerFrac,
+      // autumn/golden foliage tint, celestial x, shrine density, mist strength
+      pA: [this.seedF[0], this.seedF[1], this.seedF[2], this.seedF[3]],
     };
   }
 }

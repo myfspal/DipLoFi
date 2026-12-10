@@ -3,12 +3,13 @@ import { COMMON, MAIN } from './common';
 import { CLOUD_SEA } from './cloudSea';
 import { DEEP_FIELD } from './deepField';
 import { NIGHT_TRAIN } from './nightTrain';
+import { PIXEL_FOREST } from './pixelForest';
 import { POSTCARD_FN, POSTCARDS } from './postcards';
 import { RANGE } from './range';
 
 export { BLIT_FRAGMENT, VERTEX_SHADER } from './common';
 
-export const WORLD_COUNT = 10;
+export const WORLD_COUNT = 11;
 
 /** Assembles the fragment shader for a single world (index as in WORLD_INDEX). */
 export function buildFragmentShader(world: number): string {
@@ -17,5 +18,6 @@ export function buildFragmentShader(world: number): string {
   if (world === 6) return COMMON + CLOUD_SEA + MAIN('renderCloudSea');
   if (world === 7) return COMMON + NIGHT_TRAIN + MAIN('renderNightTrain');
   if (world === 8) return COMMON + DEEP_FIELD + MAIN('renderDeepField');
-  return COMMON + BLADE_RUNNER + MAIN('renderBladeRunner');
+  if (world === 9) return COMMON + BLADE_RUNNER + MAIN('renderBladeRunner');
+  return COMMON + PIXEL_FOREST + MAIN('renderPixelForest');
 }

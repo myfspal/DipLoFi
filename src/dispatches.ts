@@ -194,6 +194,12 @@ const BY_GENRE: Record<GenreId, readonly string[]> = {
     'Strategic patience, in pentatonic.',
     'Nothing to report. This is the report.',
   ],
+  chiptune: [
+    'Side quest accepted: clear the inbox before dusk.',
+    'Save point reached. Tea restored to full HP.',
+    'You found a Legendary Drafting Cable (+5 Clarity).',
+    'A wild clearance comment appeared. You used Strategic Patience.',
+  ],
 };
 
 const BY_SECTION: Record<string, readonly string[]> = {

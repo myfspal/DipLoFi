@@ -13,7 +13,8 @@ export type GenreId =
   | 'garage'
   | 'dub'
   | 'ambient'
-  | 'zen';
+  | 'zen'
+  | 'chiptune';
 
 export type DrumPatternId =
   | 'auto'
@@ -30,6 +31,7 @@ export type AmbienceModeId = 'rain' | 'brown' | 'cabin' | 'hearth';
 
 export type WorldId =
   | 'bladeRunner'
+  | 'pixelForest'
   | 'endlessRange'
   | 'cloudSea'
   | 'nightTrain'
@@ -206,6 +208,13 @@ export const GENRES: Record<GenreId, GenreMeta> = {
     defaultWorld: 'cascadeValley', defaultTimeOfDay: 'dawn', defaultWeather: 'mist',
     defaultMix: { vocals: 0.3, melody: 0.7, chords: 0.7, bass: 0.45, drumsLevel: 0.5, chiptune: 0, rain: 0.2, ambienceMode: 'rain', vinyl: 0.05, warmth: 0.56, energy: 0.4, journey: 0.62, drumPattern: 'auto' },
   },
+  chiptune: {
+    id: 'chiptune', name: '8-Bit Quest', shortName: '8-Bit', postTitle: 'Side-Quest Desk',
+    tagline: 'Classic NES/SNES RPG pulse leads, triangle bass and enchanted forest arps.',
+    defaultBpm: 102, bpmMin: 84, bpmMax: 124,
+    defaultWorld: 'pixelForest', defaultTimeOfDay: 'golden', defaultWeather: 'starlight',
+    defaultMix: { vocals: 0.18, melody: 0.74, chords: 0.74, bass: 0.72, drumsLevel: 0.62, chiptune: 0.85, rain: 0.0, ambienceMode: 'hearth', vinyl: 0.06, warmth: 0.64, energy: 0.6, journey: 0.68, drumPattern: 'auto' },
+  },
 };
 
 export const GENRE_ORDER: GenreId[] = [
@@ -221,10 +230,12 @@ export const GENRE_ORDER: GenreId[] = [
   'dub',
   'ambient',
   'zen',
+  'chiptune',
 ];
 
 export const WORLDS: Record<WorldId, { name: string; subtitle: string; kind: WorldKind }> = {
   bladeRunner: { name: 'Rain Corridor 2049', subtitle: 'Endless megacity & sky traffic', kind: 'infinite' },
+  pixelForest: { name: '8-Bit Woods', subtitle: 'Procedural pixel RPG forest', kind: 'infinite' },
   endlessRange: { name: 'Endless Range', subtitle: 'Infinite terrain flyover', kind: 'infinite' },
   cloudSea: { name: 'Above the Weather', subtitle: 'Cruising an endless cloud sea', kind: 'infinite' },
   nightTrain: { name: 'Night Train', subtitle: 'Countryside rolling past forever', kind: 'infinite' },
@@ -238,6 +249,7 @@ export const WORLDS: Record<WorldId, { name: string; subtitle: string; kind: Wor
 
 export const WORLD_ORDER: WorldId[] = [
   'bladeRunner',
+  'pixelForest',
   'endlessRange',
   'cloudSea',
   'nightTrain',
@@ -332,7 +344,7 @@ export function buildDailyCableConfig(date = new Date()): { config: DipLoFiConfi
   const d = String(date.getUTCDate()).padStart(2, '0');
   const dayStr = `${y}-${m}-${d}`;
   const rng = new SeededRng(`DIPLOFI-DAILY:${dayStr}`);
-  const dailyGenres: GenreId[] = ['lofi', 'indie', 'stutter', 'ambient', 'synthwave', 'tropical', 'garage', 'bossa', 'liquid'];
+  const dailyGenres: GenreId[] = ['lofi', 'indie', 'stutter', 'ambient', 'synthwave', 'tropical', 'garage', 'bossa', 'liquid', 'chiptune'];
   const genre = rng.pick(dailyGenres);
   const seed = `DUTY-${m}${d}-${rng.int(100, 999)}`;
   const cfg = createDefaultConfig(genre, seed);
