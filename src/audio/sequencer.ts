@@ -51,7 +51,7 @@ import {
 import { SeededRng } from './prng';
 import { ChordLayer, DRUM_GRIDS, GridId, Lane, LaneKey, STYLES, StyleSpec, Tone } from './styles';
 import { ChordStep, foldInto, Progression } from './theory';
-import { houseArpNote, houseRoll, houseSweep, playHouseArp, playHousePad } from './stations/indie'; // indie
+import { houseArpNote, houseLift, houseRoll, houseSweep, houseTop, playHouseArp, playHousePad, playHouseTop } from './stations/indie'; // indie
 
 const HAT_TYPES: readonly string[] = ['closed', 'open', 'shaker', 'ride', 'tick', 'dusty', 'chip'];
 
@@ -427,6 +427,9 @@ export class Sequencer {
       if (inst === 'taiko') playPerc(ctx, out, time + jitter, v * dyn, 'taiko', 0);
     }
 
+    if (style.topHat && gridId === 'melodicHouse') { // indie
+      playHouseTop(ctx, out, buffers, time + jitter, houseTop(b.tier, step) * dyn, step % 2 ? 0.32 : -0.28);
+    }
     if (style.buildRoll) { // indie
       const roll = houseRoll(b.section.type, b.section.bars - b.barInSection, step);
       if (roll > 0) playSnare(ctx, out, wet, buffers, time, roll * dyn, kit.snare);
@@ -599,7 +602,8 @@ export class Sequencer {
         case 'housePad': // indie
           if (step === 0 && b.isChordStart) {
             const sweep = houseSweep(b.section.type, b.barInSection / b.section.bars, this.absBar, 0);
-            playHousePad(ctx, out, this.bank, voicing.map((n) => n + oct), time, chordSec * 0.98, gain, sweep * (0.7 + cfg.warmth * 0.5), layer.attack);
+            const lift = [b.barInSection, b.barInSection + b.chordBarsLeft].map((x) => houseLift(b.section.type, Math.min(1, x / b.section.bars)));
+            playHousePad(ctx, out, this.bank, voicing.map((n) => n + oct), time, chordSec * 0.98, gain, sweep * (0.7 + cfg.warmth * 0.5), layer.attack, lift[0], lift[1]);
           }
           break;
       }
@@ -631,6 +635,7 @@ export class Sequencer {
       if (note.step !== step) continue;
       const thin = b.phraseIndex % 2 === 1 && !peak ? 0.12 : 0;
       if (note.rank > I - thin) continue;
+      if (!peak && style.leadFocus && note.rank > I - style.leadFocus) continue; // indie
       let midi = note.midi;
       if (peak && (style.lead.peakOctave || b.section.type === 'peak2') && midi + 12 <= 93 && b.phraseIndex % 2 === 1) midi += 12;
       const vel = note.vel * (0.75 + I * 0.25) * (style.lead.gain ?? 1);

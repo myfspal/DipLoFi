@@ -1,5 +1,5 @@
 import type { SectionType } from '../arrangement';
-import type { SampleBank } from '../instruments';
+import type { NoiseBuffers, SampleBank } from '../instruments';
 import { midiToFreq } from '../theory';
 
 /**
@@ -59,15 +59,28 @@ function lowpass(ctx: Ctx, q: number): BiquadFilterNode {
 
 const SWEEP_BASE: Record<SectionType, [number, number]> = {
   // [value at section start, value at section end]
-  intro: [0.12, 0.3], grooveA: [0.32, 0.5], build: [0.4, 0.95], peak: [0.78, 0.86], breakdown: [0.08, 0.6],
-  grooveB: [0.42, 0.58], build2: [0.45, 1], peak2: [0.82, 0.92], outro: [0.5, 0.15],
+  intro: [0.12, 0.3], grooveA: [0.32, 0.5], build: [0.15, 0.97], peak: [0.95, 1], breakdown: [0.08, 0.6],
+  grooveB: [0.4, 0.56], build2: [0.2, 1], peak2: [0.97, 1], outro: [0.55, 0.15],
+};
+
+/** Depth of the 16-bar breath per section: none in builds, so the ramp alone carries them. */
+const BREATH: Record<SectionType, number> = {
+  intro: 0.2, grooveA: 0.28, build: 0, peak: 0.08, breakdown: 0.12, grooveB: 0.28, build2: 0, peak2: 0.06, outro: 0.2,
 };
 
 /** Where the arp/pad filters sit: follows the form, plus a slow 16-bar breath so long sections keep moving. */
 export function houseSweep(section: SectionType, progress: number, absBar: number, step: number): number {
   const [a, b] = SWEEP_BASE[section];
+  const build = section === 'build' || section === 'build2';
+  // Builds open on an accelerating curve, so the last bars before the drop do most of the work.
+  const p = build ? Math.pow(progress, 1.6) : progress;
   const lfo = 0.5 - 0.5 * Math.cos((2 * Math.PI * (absBar + step / 16)) / 16);
-  return Math.max(0, Math.min(1, a + (b - a) * progress + (lfo - 0.5) * 0.28));
+  return Math.max(0, Math.min(1, a + (b - a) * Math.min(1, p) + (lfo - 0.5) * BREATH[section]));
+}
+
+/** Pad high-pass over a build: lifts from 170 Hz to about 520 Hz so the drop lands with the low end back. */
+export function houseLift(section: SectionType, progress: number): number {
+  return section === 'build' || section === 'build2' ? 170 * Math.pow(2, Math.pow(progress, 1.5) * 1.6) : 170;
 }
 
 /* -------------------------------------------------------------------------
@@ -109,7 +122,7 @@ export function playHouseArp(
   sq.detune.value = 7;
   const sqG = ctx.createGain();
   sqG.gain.value = 0.3;
-  const cut = 260 * Math.pow(2, sweep * 4.4);
+  const cut = 220 * Math.pow(2, sweep * 5.2);
   const filter = lowpass(ctx, 4.5 + sweep * 3);
   filter.frequency.setValueAtTime(Math.min(16000, cut * 3.2), time);
   filter.frequency.exponentialRampToValueAtTime(cut, time + 0.11);
@@ -143,13 +156,13 @@ export function playHouseArp(
  */
 export function playHousePad(
   ctx: Ctx, out: AudioNode, bank: SampleBank, voicing: number[], time: number, duration: number, velocity: number,
-  sweep: number, attack = 1.4
+  sweep: number, attack = 1.4, hpFrom = 170, hpTo = 170
 ): void {
   const s = noteSink(ctx, out);
   const atk = Math.min(attack, duration * 0.5);
   const release = 1.1;
   const stop = time + duration + release + 0.4;
-  const cut = 420 * Math.pow(2, sweep * 2.6);
+  const cut = 460 * Math.pow(2, sweep * 2.9);
   const filter = lowpass(ctx, 1.6);
   filter.frequency.setValueAtTime(cut * 0.55, time);
   filter.frequency.exponentialRampToValueAtTime(cut, time + atk * 1.4);
@@ -161,7 +174,8 @@ export function playHousePad(
   depth.connect(filter.frequency);
   const hp = ctx.createBiquadFilter();
   hp.type = 'highpass';
-  hp.frequency.value = 170;
+  hp.frequency.setValueAtTime(hpFrom, time);
+  if (hpTo !== hpFrom) hp.frequency.linearRampToValueAtTime(hpTo, time + duration);
   const amp = ctx.createGain();
   const peak = (0.42 / Math.sqrt(Math.max(1, voicing.length))) * velocity;
   amp.gain.setValueAtTime(0.0001, time);
@@ -175,13 +189,15 @@ export function playHousePad(
     const src = ctx.createBufferSource();
     src.buffer = buffer;
     src.loop = true;
-    src.playbackRate.value = rate * (1 + (Math.random() - 0.5) * 0.004);
+    // Deterministic per-note drift and start phase (same cable code, same render).
+    const h = Math.abs(Math.sin(midi * 12.9898 + i * 78.233) * 43758.5453) % 1;
+    src.playbackRate.value = rate * (1 + (h - 0.5) * 0.004);
     const p = ctx.createStereoPanner();
     p.pan.value = (i % 2 === 0 ? -1 : 1) * (0.2 + 0.35 * (i / Math.max(1, voicing.length - 1)));
     src.connect(p);
     p.connect(filter);
     s.track(src);
-    src.start(time, Math.random() * buffer.duration);
+    src.start(time, ((h * 7.31) % 1) * buffer.duration);
     src.stop(stop);
   });
   s.track(lfo);
@@ -244,15 +260,48 @@ export function playRollingBass(
 /**
  * Velocity of the build roll at this step (0 = no hit). Over the last four bars
  * of a build: quarters, then eighths, then sixteenths, rising in level. The
- * second half of the final bar is left to the station's regular snare fill.
+ * regular snare fill doubles the last half bar.
  */
 export function houseRoll(section: SectionType, barsLeft: number, step: number): number {
   if (section !== 'build' && section !== 'build2') return 0;
   if (barsLeft > 4) return 0;
   const along = (4 - barsLeft + step / 16) / 4; // 0..1 across the roll
-  const vel = 0.16 + along * 0.38;
+  const vel = 0.1 + Math.pow(along, 1.4) * 0.8; // about 18 dB of crescendo
   if (barsLeft === 4) return step % 4 === 0 ? vel : 0;
   if (barsLeft === 3) return step % 2 === 0 ? vel : 0;
-  if (barsLeft === 2) return vel * (step % 2 === 0 ? 1 : 0.75);
-  return step < 8 ? vel * (step % 2 === 0 ? 1 : 0.8) : 0;
+  return vel * (step % 2 === 0 ? 1 : 0.8);
+}
+
+/* -------------------------------------------------------------------------
+ * Top hat: the 16th-note sizzle over the grid
+ * ----------------------------------------------------------------------- */
+
+/** Velocity of the top hat at this step in the groove drum tiers (2 to 4); 0 = rest. */
+export function houseTop(tier: number, step: number): number {
+  if (tier < 2 || step % 4 === 2) return 0; // the open hat owns the offbeat
+  const v = step % 4 === 0 ? 0.42 : step % 4 === 3 ? 0.7 : 0.55;
+  return v * (tier >= 4 ? 1 : tier === 3 ? 0.85 : 0.6);
+}
+
+/** Very short, very bright noise tick (above 7.5 kHz) that adds shimmer without weight. */
+export function playHouseTop(ctx: Ctx, out: AudioNode, buffers: NoiseBuffers, time: number, level: number, pan = 0): void {
+  if (level <= 0.01) return;
+  const s = noteSink(ctx, out, pan);
+  const src = ctx.createBufferSource();
+  src.buffer = buffers.white;
+  const hp = ctx.createBiquadFilter();
+  hp.type = 'highpass';
+  hp.frequency.value = 7500;
+  hp.Q.value = 0.9;
+  const amp = ctx.createGain();
+  amp.gain.setValueAtTime(0.0001, time);
+  amp.gain.linearRampToValueAtTime(0.75 * level, time + 0.001);
+  amp.gain.exponentialRampToValueAtTime(0.0001, time + 0.032);
+  src.connect(hp);
+  hp.connect(amp);
+  amp.connect(s.input);
+  s.track(src);
+  // Offset from the time itself, so a render is repeatable.
+  src.start(time, (time * 7.13) % Math.max(0.01, buffers.white.duration - 0.1));
+  src.stop(time + 0.05);
 }
