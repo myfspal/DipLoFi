@@ -2,6 +2,7 @@ import type { AudioEffectsBus } from './effects';
 import { midiToFreq } from './theory';
 import { playRollingBass } from './stations/indie'; // indie
 import { playNeonSnare } from './stations/synthwave'; // synthwave
+import { playLiquidAirPad, playLiquidBass, playLiquidSnare } from './stations/liquid'; // liquid
 
 /**
  * Every DipLoFi instrument: 100% synthesized, zero samples downloaded.
@@ -827,7 +828,8 @@ export function playMallet(
  * PADS, STABS, PLUCK SYNTH
  * ========================================================================= */
 
-export type PadType = 'juno' | 'glass' | 'dark' | 'strings' | 'brass' | 'super' | 'spaceBrass' | 'chipPad';
+export type PadType = 'juno' | 'glass' | 'dark' | 'strings' | 'brass' | 'super' | 'spaceBrass' | 'chipPad'
+  | 'liquidAir'; // liquid
 
 export interface PadOptions {
   type?: PadType;
@@ -844,6 +846,7 @@ export function playPad(
   ctx: Ctx, out: AudioNode, bank: SampleBank, voicing: number[], time: number, duration: number, velocity: number,
   opts: PadOptions = {}
 ): void {
+  if (opts.type === 'liquidAir') return playLiquidAirPad(ctx, out, bank, voicing, time, duration, velocity, opts.attack ?? 0.6, opts.brightness ?? 0.5, opts.release ?? 0.7); // liquid
   const v = new Voice(ctx);
   const type = opts.type ?? 'juno';
   const brightness = opts.brightness ?? 0.55;
@@ -1370,7 +1373,8 @@ export function playFlute(
 
 export type BassStyle = 'sub' | 'moog' | 'octave' | 'reese' | 'upright' | 'chip' | 'pluck'
   | 'feltBass' // piano
-  | 'rolling'; // indie
+  | 'rolling' // indie
+  | 'liquid'; // liquid
 
 /**
  * Every bass style carries energy at 2×–4× the fundamental on purpose: a pure
@@ -1382,6 +1386,7 @@ export function playBass(
   style: BassStyle, glideFrom?: number
 ): void {
   if (style === 'rolling') return playRollingBass(ctx, out, midi, time, duration, velocity); // indie
+  if (style === 'liquid') return playLiquidBass(ctx, out, midi, time, duration, velocity, glideFrom); // liquid
   const v = new Voice(ctx);
   const freq = midiToFreq(midi);
   const from = glideFrom !== undefined ? midiToFreq(glideFrom) : freq;
@@ -1686,12 +1691,14 @@ export function playKick(ctx: Ctx, out: AudioNode, time: number, level: number, 
 
 export type SnareKit = 'dusty' | 'crisp' | 'gated' | 'big' | 'brush' | 'tight' | 'chip'
   | 'lofiDusty' // lofi
-  | 'neonGate'; // synthwave
+  | 'neonGate' // synthwave
+  | 'liquid'; // liquid
 
 export function playSnare(
   ctx: Ctx, out: AudioNode, wet: AudioNode, buffers: NoiseBuffers, time: number, level: number, kit: SnareKit = 'crisp'
 ): void {
   if (kit === 'neonGate') return playNeonSnare(ctx, out, wet, buffers, time, level); // synthwave
+  if (kit === 'liquid') return playLiquidSnare(ctx, out, wet, buffers.white, time, level); // liquid
   const v = new Voice(ctx);
   if (level <= 0.01) return;
   const p = {

@@ -175,8 +175,8 @@ export const GENRES: Record<GenreId, GenreMeta> = {
   },
   liquid: {
     id: 'liquid', name: 'Liquid Drum & Bass', shortName: 'Liquid', postTitle: 'Country Team Prep',
-    tagline: '170 BPM breakbeats under soft keys — fast hands, calm head.',
-    defaultBpm: 170, bpmMin: 158, bpmMax: 178,
+    tagline: '174 BPM rolling breaks, warm sub and soulful keys — fast hands, calm head.',
+    defaultBpm: 174, bpmMin: 164, bpmMax: 178,
     defaultWorld: 'nightTrain', defaultTimeOfDay: 'twilight', defaultWeather: 'clear',
     defaultMix: { vocals: 0.5, melody: 0.66, chords: 0.72, bass: 0.72, drumsLevel: 0.74, chiptune: 0, rain: 0.0, ambienceMode: 'rain', vinyl: 0.08, warmth: 0.66, energy: 0.8, journey: 0.65, drumPattern: 'auto' },
   },

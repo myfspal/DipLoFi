@@ -5,6 +5,7 @@ import type { BassStyle, HatType, KickKit, PadType, PercType, SnareKit, Vowel } 
 import { bossaStep, type StationStep } from './stations/bossa'; // bossa
 import { playFutureChop, stutterStep } from './stations/stutter'; // stutter
 import { NEON_GRID } from './stations/synthwave'; // synthwave
+import { LIQUID_GRID } from './stations/liquid'; // liquid
 
 /**
  * Station definitions. Each station is data: its own drum grid and kit, bass
@@ -36,7 +37,8 @@ export type GridId =
   | 'bossaNova' // bossa
   | 'melodicHouse' // indie
   | 'futureHalf' // stutter
-  | 'neon'; // synthwave
+  | 'neon' // synthwave
+  | 'liquid'; // liquid
 
 export const DRUM_GRIDS: Record<GridId, DrumGrid> = {
   boombap: [
@@ -150,6 +152,7 @@ export const DRUM_GRIDS: Record<GridId, DrumGrid> = {
     { k: ['X.........o..x..', 'X......x..o.....'], c: '........X.......', s: '.......-......-.', h: ['x.x.x.xrx.x.x.xr', 'x.x.x.x.x.xrx...'], p: ['...o...........o', '...o............'], o: '......o.........' },
   ], // stutter
   neon: NEON_GRID, // synthwave
+  liquid: LIQUID_GRID, // liquid
 };
 
 export interface DrumKitSpec {
@@ -469,23 +472,26 @@ export const STYLES: Record<GenreId, StyleSpec> = {
   },
 
   liquid: {
-    grid: 'breakbeat',
-    kit: { kick: 'punch', snare: 'tight', hat: 'closed', open: 'ride', p: 'shaker', q: 'rim', clapTail: 0.3 },
-    swing: 0, humanize: 0.003, lateSnare: 0, form: 'song', fill: 'snare', riser: true, duck: 0.45, delayFeel: 'dotted',
-    routing: route([0.08, 0, 0], [0, 0, 0.4], [0.34, 0.1, 0.5], [0.36, 0.3, 0.2], [0.55, 0.4, 0.25]),
-    bass: { tones: ['reese'], lo: 'R...............', hi: ['R.....r...R.....', 'R.....r...R..f..'], legato: 0.95, sustain: true },
+    // Two-step break with ghosted snares and a rolling shaker, warm sub, lush keys and wide air.
+    grid: 'liquid',
+    kit: { kick: 'punch', snare: 'liquid', hat: 'closed', open: 'ride', p: 'shaker', q: 'tick', clapTail: 0.3 },
+    // 'house' form: at 174 BPM its sections fall on 16/32-bar phrases with long rolling drops.
+    swing: 0.05, humanize: 0.003, lateSnare: 0.002, form: 'house', fill: 'snare', riser: true, duck: 0.4, delayFeel: 'dotted',
+    routing: route([0.12, 0, 0], [0, 0, 0.4], [0.5, 0.18, 0.45], [0.44, 0.34, 0.2], [0.6, 0.42, 0.25]),
+    // Drops roll: octave lift and a fifth between the kick-locked roots, so the glides have intervals to slide across.
+    bass: { tones: ['liquid'], lo: 'R.........r.....', hi: ['R.........r..f..', 'R.....o...r..a..'], legato: 0.96, glide: true },
     chords: [
-      { mode: 'roll', min: 0, tones: ['rhodes', 'piano'], pattern: ['X.........o.....', '......o.........'] },
-      { mode: 'pad', min: 0.5, pad: 'juno', attack: 0.6, gain: 0.55 },
-      { mode: 'pad', min: 0.86, pad: 'strings', attack: 0.4, octave: 12, bright: 0.6, gain: 0.35 },
+      { mode: 'roll', min: 0, tones: ['rhodes', 'rhodes', 'piano'], pattern: ['X.........o.....', '......o...o.....'] },
+      { mode: 'pad', min: 0.3, pad: 'liquidAir', attack: 0.9, bright: 0.55, gain: 0.6 },
+      { mode: 'pad', min: 0.86, pad: 'strings', attack: 0.5, octave: 12, bright: 0.6, gain: 0.3 },
     ],
     lead: {
-      tones: ['piano', 'sine', 'vibes'], peakOctave: true,
-      profile: { lo: 69, hi: 86, slots: [0, 3, 6, 8, 11, 14, 4, 12], count: [2, 4], durs: [3, 4, 6], space: 0.5 },
+      tones: ['piano', 'vibes', 'bell', 'sine'], peakOctave: true,
+      profile: { lo: 69, hi: 86, slots: [0, 3, 6, 8, 10, 11, 14, 4, 12], count: [2, 4], durs: [2, 3, 4, 6], space: 0.5 },
     },
     vocal: {
       profile: { lo: 62, hi: 77, slots: [0, 3, 6, 8, 11, 12], count: [2, 3], durs: [2, 4, 6], chordOnly: true },
-      stutter: 0.3, oohs: 0.5, vowels: [['ah', 'oo'], ['oo', 'ah'], ['eh', 'oh']],
+      stutter: 0.25, oohs: 0.5, vowels: [['ah', 'oo'], ['oo', 'ah'], ['eh', 'oh']],
     },
   },
 
