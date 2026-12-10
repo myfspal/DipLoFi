@@ -29,10 +29,44 @@ const CSP = [
  *                            (the files still live under DIPLOFI_BASE). The service worker then needs the response
  *                            header "Service-Worker-Allowed: <DIPLOFI_PAGE>" on sw.js.
  *   DIPLOFI_NOINDEX=1        ask search engines not to list the page
+ *   DIPLOFI_URL=https://example.org/radio   the page's public address: adds a canonical link and share-card tags
+ *                            (og:/twitter:) with an absolute image URL. Without it only the title and description tags are added.
  */
 const BASE = process.env.DIPLOFI_BASE || './';
 const PAGE = process.env.DIPLOFI_PAGE || '';
 const NOINDEX = process.env.DIPLOFI_NOINDEX === '1';
+const SITE_URL = process.env.DIPLOFI_URL || '';
+
+const esc = (s: string) => s.replace(/&(?!amp;)/g, '&amp;').replace(/"/g, '&quot;');
+
+/** Share-card tags built from the page's own title and description, so the two never drift apart. */
+function shareTags(html: string): string {
+  const title = (html.match(/<title>([^<]*)<\/title>/) || [])[1] || 'DipLoFi';
+  const desc = (html.match(/name="description"\s+content="([^"]*)"/) || [])[1] || '';
+  const tags = [
+    `<meta property="og:type" content="website" />`,
+    `<meta property="og:site_name" content="DipLoFi" />`,
+    `<meta property="og:title" content="${title}" />`,
+    `<meta property="og:description" content="${esc(desc)}" />`,
+    `<meta name="twitter:card" content="summary_large_image" />`,
+    `<meta name="twitter:title" content="${title}" />`,
+    `<meta name="twitter:description" content="${esc(desc)}" />`,
+  ];
+  if (SITE_URL) {
+    const page = new URL(SITE_URL);
+    const image = new URL(BASE.startsWith('/') ? `${BASE}og-card.png` : 'og-card.png', page.href.endsWith('/') ? page : `${page.href}/`).href;
+    tags.push(
+      `<link rel="canonical" href="${page.href}" />`,
+      `<meta property="og:url" content="${page.href}" />`,
+      `<meta property="og:image" content="${image}" />`,
+      `<meta property="og:image:width" content="1200" />`,
+      `<meta property="og:image:height" content="630" />`,
+      `<meta property="og:image:alt" content="DipLoFi: a station list over a rain-lit night city" />`,
+      `<meta name="twitter:image" content="${image}" />`,
+    );
+  }
+  return tags.map((t) => `    ${t}\n`).join('');
+}
 
 function contentSecurityPolicy(): Plugin {
   return {
@@ -40,7 +74,7 @@ function contentSecurityPolicy(): Plugin {
     apply: 'build',
     transformIndexHtml(html) {
       const robots = NOINDEX ? '\n    <meta name="robots" content="noindex, nofollow, noarchive" />' : '';
-      return html.replace('<meta charset="UTF-8" />', `<meta charset="UTF-8" />\n    <meta http-equiv="Content-Security-Policy" content="${CSP}" />${robots}`);
+      return html.replace('<meta charset="UTF-8" />', `<meta charset="UTF-8" />\n    <meta http-equiv="Content-Security-Policy" content="${CSP}" />${robots}`).replace('</head>', `${shareTags(html)}  </head>`);
     },
   };
 }
