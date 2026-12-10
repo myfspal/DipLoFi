@@ -725,7 +725,7 @@ export class Sequencer {
 
   private feltBar() { // piano
     const b = this.barState; // piano
-    return { chord: b.chord, isChordStart: b.isChordStart, chordBarsLeft: b.chordBarsLeft, barInPhrase: b.barInPhrase, phraseBars: this.chapter.phraseBars, barInSection: b.barInSection, sectionBars: b.section.bars, sectionType: b.section.type }; // piano
+    return { chord: b.chord, isChordStart: b.isChordStart, chordBarsLeft: b.chordBarsLeft, barInPhrase: b.barInPhrase, phraseBars: this.chapter.phraseBars, barInSection: b.barInSection, sectionBars: b.section.bars, sectionType: b.section.type, phraseKey: this.chapterIndex * 4096 + b.section.startBar * 8 + b.phraseIndex }; // piano
   } // piano
 
   private tone(tone: Tone, out: AudioNode, midi: number, time: number, dur: number, velocity: number, pan = 0, damp = false): void {

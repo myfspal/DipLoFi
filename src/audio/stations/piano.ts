@@ -26,8 +26,14 @@ type Ctx = BaseAudioContext;
 interface FeltState {
   notes: Map<number, AudioBuffer>;
   pedalNoise?: AudioBuffer;
-  /** Time at which the sustain pedal next lifts (dampers fall). */
+  click?: AudioBuffer;
+  /**
+   * Latest time the pedal can still be down: a ceiling for notes that the pedal holds. The real
+   * lift happens at the next chord change (`pedalChange`), wherever rubato puts it.
+   */
   pedalUp: number;
+  /** Notes the pedal is holding: damped when it next changes. */
+  held: { start: number; gain: AudioParam; stop: number }[];
   /** Lowest left-hand note of the previous chord, for voice-leading the bass line. */
   lastLow: number;
 }
@@ -37,7 +43,7 @@ const STATE = new WeakMap<Ctx, FeltState>();
 function state(ctx: Ctx): FeltState {
   let s = STATE.get(ctx);
   if (!s) {
-    s = { notes: new Map(), pedalUp: -1, lastLow: -1 };
+    s = { notes: new Map(), pedalUp: -1, lastLow: -1, held: [] };
     STATE.set(ctx, s);
   }
   return s;
@@ -84,7 +90,9 @@ function renderFelt(ctx: Ctx, midi: number): AudioBuffer {
   for (let k = 1; k <= count; k++) {
     const fk = k * f0 * Math.sqrt(1 + B * k * k);
     const strike = 0.3 + 0.7 * Math.abs(Math.sin((Math.PI * k) / 7.5));
-    const amp = (Math.pow(k, -1.05) * Math.exp(-(k - 1) / rolloff) * strike);
+    // The soundboard barely radiates the lowest fundamentals: bottom-octave notes speak through partials 2-5.
+    const weakFund = k === 1 ? 0.35 + 0.65 * Math.max(0, Math.min(1, (midi - 24) / 18)) : 1;
+    const amp = Math.pow(k, -1.05) * Math.exp(-(k - 1) / rolloff) * strike * weakFund;
     const tauK = tauAfter / (1 + 0.45 * (k - 1));
     // Prompt sound (fast decay) plus the aftersound, split over three detuned strings for the slow beating.
     addPartial(fk, amp * 0.45, tauK * 0.2, 0);
@@ -142,7 +150,29 @@ function renderPedal(ctx: Ctx): AudioBuffer {
     bp += 0.5 * (lp - bp);
     const swish = (lp - bp) * Math.min(1, t / 0.02) * Math.exp(-t / 0.07);
     const knock = Math.sin(2 * Math.PI * 72 * t) * Math.exp(-t / 0.03) * Math.min(1, t / 0.002);
-    out[i] = 0.55 * swish + 0.45 * knock;
+    // The felt of the dampers brushing the strings: a faint, airy whisper above the swish.
+    const whisper = (white - lp) * Math.min(1, t / 0.03) * Math.exp(-t / 0.09);
+    out[i] = 0.55 * swish + 0.45 * knock + 0.16 * whisper;
+  }
+  return buffer;
+}
+
+/** Key-down mechanics heard on a close mic: a short, bright tick of the key and hammer flange (unfiltered by the felt). */
+function renderClick(ctx: Ctx): AudioBuffer {
+  const sr = ctx.sampleRate;
+  const len = Math.floor(sr * 0.012);
+  const buffer = ctx.createBuffer(1, len, sr);
+  const out = buffer.getChannelData(0);
+  let seed = 90127;
+  let a = 0;
+  let b = 0;
+  for (let i = 0; i < len; i++) {
+    seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+    const white = (seed / 0x7fffffff) * 2 - 1;
+    a += 0.55 * (white - a); // low-pass near 5 kHz
+    b += 0.2 * (a - b); // minus a low-pass near 1.5 kHz: a 2-5 kHz band
+    const t = i / sr;
+    out[i] = (a - b) * Math.min(1, t / 0.0008) * Math.exp(-t / 0.0028);
   }
   return buffer;
 }
@@ -157,6 +187,12 @@ function feltBuffer(ctx: Ctx, midi: number): { buffer: AudioBuffer; rate: number
   }
   return { buffer, rate: Math.pow(2, (midi - base) / 12) };
 }
+
+/** The left hand's root for a chord: F2..E3, low enough to be the bottom of the piano, high enough to stay clear. */
+const lhRoot = (rootMidi: number): number => {
+  const r = rootMidi < 36 ? rootMidi + 12 : rootMidi;
+  return r < 41 ? r + 12 : r;
+};
 
 /* -------------------------------------------------------------------------
  * Voices
@@ -173,8 +209,9 @@ const pitchPan = (midi: number): number => Math.max(-0.6, Math.min(0.6, (midi - 
  */
 export function playFelt(
   ctx: Ctx, out: AudioNode, wet: AudioNode | null, midi: number, time: number, dur: number,
-  velocity: number, pan = pitchPan(midi), halo = 0
+  velocity: number, pan = pitchPan(midi), halo = 0, pedalled = false
 ): void {
+  const s = state(ctx);
   const { buffer, rate } = feltBuffer(ctx, midi);
   const vel = Math.max(0.05, Math.min(1.2, velocity));
   const src = ctx.createBufferSource();
@@ -183,7 +220,7 @@ export function playFelt(
   const lp = ctx.createBiquadFilter();
   lp.type = 'lowpass';
   // Harder touch drives the felt into the string: brighter as well as louder.
-  lp.frequency.value = 1100 + vel * vel * 4200;
+  lp.frequency.value = 1400 + vel * vel * 4200;
   lp.Q.value = 0.5;
   const amp = ctx.createGain();
   const level = 0.62 * (0.2 + vel * 0.8) * voiceGainNow();
@@ -195,6 +232,16 @@ export function playFelt(
   p.pan.value = pan;
   src.connect(lp);
   lp.connect(amp);
+  if (!s.click) s.click = renderClick(ctx);
+  const click = ctx.createBufferSource();
+  click.buffer = s.click;
+  click.playbackRate.value = 0.8 + Math.random() * 0.4;
+  const cg = ctx.createGain();
+  cg.gain.value = 0.14 + vel * 0.12;
+  click.connect(cg);
+  cg.connect(amp);
+  click.onended = () => cg.disconnect();
+  click.start(time);
   amp.connect(p);
   p.connect(out);
   let send: GainNode | null = null;
@@ -205,12 +252,28 @@ export function playFelt(
     send.connect(wet);
   }
   const stop = Math.min(time + ringFor, end + 0.9);
+  if (pedalled && end < stop) s.held.push({ start: time, gain: amp.gain, stop });
   src.onended = () => {
     p.disconnect();
     send?.disconnect();
   };
   src.start(time);
   src.stop(stop);
+}
+
+/**
+ * The pedal changes at `time` (a new chord): it comes up just after the new chord sounds, so
+ * every note it was holding is damped then, however long rubato made the bar. Notes struck with
+ * the new chord itself are caught by the pedal going back down.
+ */
+function pedalChange(ctx: Ctx, time: number): void {
+  const s = state(ctx);
+  const keep: FeltState['held'] = [];
+  for (const h of s.held) {
+    if (h.start >= time - 0.03) keep.push(h);
+    else if (h.stop > time + 0.06) h.gain.setTargetAtTime(0, time + 0.06, 0.15);
+  }
+  s.held = keep;
 }
 
 function playPedal(ctx: Ctx, out: AudioNode, time: number, level: number): void {
@@ -233,14 +296,17 @@ export function playFeltTone(
 ): void {
   const s = state(ctx);
   const held = s.pedalUp > time ? Math.max(dur, Math.min(s.pedalUp - time, dur * 2.5)) : dur;
-  playFelt(ctx, out, null, midi, time, held, velocity * 0.9, pitchPan(midi) * 0.7 + pan * 0.3);
+  playFelt(ctx, out, null, midi, time, held, velocity * 0.9, pitchPan(midi) * 0.7 + pan * 0.3, 0, held > dur);
 }
 
-/** The bass layer: the low octave of the left hand, struck at the chord change and held by the pedal. */
+/**
+ * The bass layer: the octave below the left hand's root (29..40), struck at the chord change and
+ * held by the pedal until the next change. It runs before the left hand moves the pedal, so it
+ * holds for its own length plus the rubato allowance (40%) and lets `pedalChange` damp it on time.
+ */
 export function playFeltBass(ctx: Ctx, out: AudioNode, midi: number, time: number, dur: number, velocity: number): void {
-  const s = state(ctx);
-  const held = s.pedalUp > time ? Math.max(dur, s.pedalUp - time) : dur;
-  playFelt(ctx, out, null, midi, time + 0.012, held, 0.75 * velocity, -0.4);
+  const low = lhRoot(midi) - 12;
+  playFelt(ctx, out, null, low, time + 0.012, dur * 1.4, 0.75 * velocity, -0.4, 0, true);
 }
 
 /* -------------------------------------------------------------------------
@@ -264,6 +330,8 @@ export interface FeltBar {
   barInSection: number;
   sectionBars: number;
   sectionType: string;
+  /** Identifies the phrase (chapter, section, phrase number), so its rubato can vary but stays consistent within it. */
+  phraseKey: number;
 }
 
 function nearestPc(pcs: number[], target: number, below = false): number {
@@ -296,7 +364,7 @@ function spread(chord: ChordStep, low: number): number[] {
 /**
  * One 16th of the left hand. Called from the sequencer for chord layers of mode 'felt'.
  * `intensity` is the chords layer intensity; `bassOn` says whether the bass layer is
- * playing the low octave this bar (then the left hand starts an octave higher).
+ * playing the low octave this bar (if not, the left hand leans a little more on its root).
  */
 export function feltLeftHand(
   ctx: Ctx, out: AudioNode, wet: AudioNode, step: number, time: number, six: number, b: FeltBar,
@@ -308,14 +376,15 @@ export function feltLeftHand(
   if (step === 0 && b.isChordStart) {
     // Legato pedalling: lift just after the next chord sounds, so changes overlap without blurring.
     if (s.pedalUp > time - 0.2) playPedal(ctx, out, time + 0.035, 0.05 + intensity * 0.03);
-    s.pedalUp = time + chordSec + 0.06;
+    pedalChange(ctx, time);
+    // Ceiling only: rubato can stretch the chord by up to ~5 sixteenths; the next change damps for real.
+    s.pedalUp = time + chordSec + six * 6 + 0.06;
   }
   if (step % 2 === 1) return;
 
   // Bass line: the root, but low enough to sound like the bottom of a piano (C2..B2).
-  const root = b.chord.rootMidi < 36 ? b.chord.rootMidi + 12 : b.chord.rootMidi;
-  const low = bassOn ? root + 12 : root;
-  const notes = spread(b.chord, low);
+  // The bass layer plays the octave below this root; the spread is folded so it stays under the melody.
+  const notes = spread(b.chord, lhRoot(b.chord.rootMidi)).map((n) => (n > 67 ? n - 12 : n));
   const lastBar = b.barInSection === b.sectionBars - 1;
   const phraseEnd = b.barInPhrase === b.phraseBars - 1;
   // A phrase-long hairpin: swell toward the middle of the phrase, settle at its end.
@@ -326,8 +395,9 @@ export function feltLeftHand(
   const held = (t: number): number => Math.max(six * 2, s.pedalUp - t);
   const play = (idx: number, accent: number): void => {
     const n = notes[idx];
+    if (idx === 0 && !bassOn) accent *= 1.15;
     const t = time + (Math.random() * 0.012);
-    playFelt(ctx, out, wet, n, t, held(t), touch(accent), pitchPan(n), 0.18);
+    playFelt(ctx, out, wet, n, t, held(t), touch(accent), pitchPan(n), 0.18, true);
   };
 
   // Section ends and quiet sections: an open chord, rolled, left to ring.
@@ -355,7 +425,7 @@ export function feltLeftHand(
     const upper = b.chord.voicing.slice(-3).map((m) => (m < 60 ? m + 12 : m));
     upper.forEach((m, i) => {
       const t = time + 0.03 + i * 0.028 + Math.random() * 0.01;
-      playFelt(ctx, out, wet, m, t, held(t), touch(0.3), pitchPan(m), 0.18);
+      playFelt(ctx, out, wet, m, t, held(t), touch(0.3), pitchPan(m), 0.18, true);
     });
   }
 }
@@ -373,11 +443,15 @@ export function feltRubato(b: FeltBar, step: number, depth: number): number {
   const steps = b.phraseBars * 16;
   const at = b.barInPhrase * 16 + step;
   const sectionEnd = b.barInSection === b.sectionBars - 1;
-  const ritSteps = 8;
-  const ritAmount = sectionEnd ? 0.75 : 0.32;
+  // Every phrase breathes a little differently: deeper or shallower settling, a longer or a
+  // shorter final slowing, and now and then no lean on the downbeat at all.
+  const h1 = keyDetune(b.phraseKey * 3 + 101) * 0.5 + 0.5;
+  const h2 = keyDetune(b.phraseKey * 5 + 211) * 0.5 + 0.5;
+  const ritSteps = Math.min(steps >> 2, h2 < 0.35 ? 6 : h2 > 0.75 ? 12 : 8);
+  const ritAmount = (sectionEnd ? 0.75 : 0.32) * (0.6 + 0.7 * h1);
   // Extra time spent: a tenuto on the downbeat, and a ritardando that grows quadratically.
   const ritTotal = ritAmount * (ritSteps + 1) * (2 * ritSteps + 1) / (6 * ritSteps);
-  const tenuto = 0.18;
+  const tenuto = h2 < 0.2 ? 0 : 0.18 * (0.6 + 0.7 * h2);
   const push = (ritTotal + tenuto) / (steps - ritSteps - 1);
   let m: number;
   if (at === 0) m = 1 + tenuto;
