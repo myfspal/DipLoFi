@@ -5,6 +5,7 @@ import { DeepFieldSpotter } from './deepFieldSpotter'; // deepField
 import { Journey } from './journey';
 import { PfTraveller } from './pfTraveller'; // pixelForest
 import { NightTrainStop } from './nightTrainStop'; // nightTrain
+import { CloudSeaStory } from './cloudSeaStory'; // cloudSea
 import { createNoiseData, NOISE_SIZE } from './noiseTexture';
 import { mixSky, skyAt, SkyState, TOD_INDEX } from './sky';
 import { RainCorridorState } from './rainCorridorState'; // rainCorridor
@@ -77,6 +78,9 @@ const UNIFORM_NAMES = [
   'u_ntStop', // nightTrain
   'u_ntStop2', // nightTrain
   'u_dfA', // deepField
+  'u_csA', // cloudSea
+  'u_csB', // cloudSea
+  'u_csC', // cloudSea
 ] as const;
 
 type UniformMap = Record<string, WebGLUniformLocation | null>;
@@ -164,6 +168,7 @@ export class WorldRenderer {
   private ntStop = new NightTrainStop(); // nightTrain: the train calls at a halt when a focus sprint completes
   private onCallTarget = 0;
   private cloudSeaSprintDoneMs = -1e9; // cloudSea: when the last focus sprint ran to its end
+  private csStory = new CloudSeaStory(); // cloudSea: chapters of a long flight, driven by time on this world
   private onCall = 0;
   private rcSessionSec = 0; // rainCorridor: real seconds since load (session details)
   private rcDoneSec = -1e9; // rainCorridor: session second the last focus sprint finished
@@ -469,6 +474,7 @@ export class WorldRenderer {
   private programFor(world: number): WorldProgram | null {
     const gl = this.gl;
     if (!gl || this.contextLost) return null;
+    if (world === 6 && this.csStory.need) { const p = this.csStory.program(gl, VERTEX_SHADER, () => buildFragmentShader(6), UNIFORM_NAMES); if (p) return p; } // cloudSea: a chapter's build of the program
     if (this.programs.has(world)) return this.programs.get(world) ?? null;
     const program = this.link(gl, VERTEX_SHADER, buildFragmentShader(world), `world ${world}`);
     let entry: WorldProgram | null = null;
@@ -485,6 +491,7 @@ export class WorldRenderer {
     e.preventDefault(); // required, or the browser never restores the context
     this.contextLost = true;
     this.programs.clear();
+    this.csStory.drop(); // cloudSea
     this.blit = null;
     this.fadeAlpha = 0;
   };
@@ -697,6 +704,7 @@ export class WorldRenderer {
     this.sky = mixSky(this.sky, this.targetSky(), k);
     this.onCall += (this.onCallTarget - this.onCall) * k;
     this.rcSessionSec += dt; // rainCorridor
+    if (this.activeWorld === 6) this.csStory.update(_now, this.journey.cloudSeaZ, this.reducedMotion, this.config.seed, this.journey.seedF[1], this.config.lowPower); // cloudSea
     this.rcQuiet += (this.rcQuietTarget - this.rcQuiet) * k * 0.1; // rainCorridor
     this.rcState.tick(dt, { weather: this.config.weather, lowPower: this.config.lowPower, reducedMotion: this.reducedMotion, journey: this.config.journey, aspect: this.worldCanvas.width / Math.max(1, this.worldCanvas.height) }); // rainCorridor
 
@@ -779,6 +787,9 @@ export class WorldRenderer {
       gl.uniform3fv(u.u_sun, j.sun);
       gl.uniform4fv(u.u_pA, j.pA);
       gl.uniform4f(u.u_pB, this.config.lowPower ? 1 : 0, ['clear', 'rain', 'mist', 'starlight'].indexOf(this.config.weather), this.cloudSeaHalo(), calm); // cloudSea
+      gl.uniform4fv(u.u_csA, this.csStory.a); // cloudSea
+      gl.uniform4fv(u.u_csB, this.csStory.b); // cloudSea
+      gl.uniform4fv(u.u_csC, this.csStory.c); // cloudSea
     } else if (world === 7) {
       const j = this.journey.nightTrain();
       gl.uniform1iv(u.u_layerCell, j.layerCell);

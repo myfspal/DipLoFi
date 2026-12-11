@@ -12,9 +12,19 @@ import { SKY3D } from './sky3d';
  *   u_cell.xy + u_frac.xy = (lateral lane, forward travel)
  * Rare sights (balloon, airliner, the Upper Air Consulate) are hashed per 64
  * cells flown (~5 min), so they are found, not scheduled.
+ *
+ * Chapters of a long flight (see cloudSeaStory.ts) reshape the same deck and
+ * peaks from noise already fetched there; no extra march or texture loop. Each
+ * kind's code is only in its own build of this program (CS_STORY = kind, plus
+ * CS_LOW for Low Power), which the renderer swaps in (compiled ahead, off
+ * screen) for the minutes that chapter is on its way:
+ *   u_csA = (chapter start z, end z in cells ahead, lateral shift, global weight)
+ *   u_csB = (kind 1 sea / 2 front / 3 range, variant, variant, light change)
+ *   u_csC = (far-horizon dawn, dawn hue, haze crossing the front, variant)
  */
 
-const deck = (name: string, octaves: number): string => `
+// ch: this copy of the deck carries the chapter's reshaping (a chapter build only)
+const deck = (name: string, octaves: number, ch: boolean): string => `
 float ${name}(vec2 x, float foot, int nOct) {
   // large-scale structure at 1/4 and 1/16 scale (exact integer cell split)
   ivec2 c4 = u_cell.xy >> 2;
@@ -42,21 +52,13 @@ float ${name}(vec2 x, float foot, int nOct) {
     q = OCT * q;
     o = octCell(o);
   }
-  return 0.5 * big + a * (0.42 + 0.5 * big) * u_pA.w + tower * (0.9 + a * 1.1);
+  ${ch ? 'return csDeck(x, 0.5 * big + a * (0.42 + 0.5 * big) * u_pA.w + tower * (0.9 + a * 1.1), big, huge, a, tower);' : 'return 0.5 * big + a * (0.42 + 0.5 * big) * u_pA.w + tower * (0.9 + a * 1.1);'}
 }
 `;
 
-export const CLOUD_SEA = `
-${SKY3D}
-const float C_TMAX = 46.0;
-float gTower;     // tower strength (storms build taller towers)
-vec3 gLm;         // landmark summit: local xz, w = height (0 = none)
-
-${deck('deckM', 3)}
-${deck('deckH', 6)}
-
 // Sparse peaks standing proud of the overcast (only for some cable codes)
-float peakAt(vec2 x) {
+const peak = (name: string): string => `
+float ${name}(vec2 x) {
   if (u_pA.y < 0.5) return -1.0;
   ivec2 c4 = u_cell.xy >> 2;
   vec2 P = (x + vec2(u_cell.xy & 3)) * 0.25;
@@ -76,7 +78,115 @@ float peakAt(vec2 x) {
   }
   return a * a * 2.6 * mask - 0.1;
 }
+`;
 
+export const CLOUD_SEA = `
+${SKY3D}
+const float C_TMAX = 46.0;
+float gTower;     // tower strength (storms build taller towers)
+vec3 gLm;         // landmark summit: local xz, w = height (0 = none)
+// A chapter build defines CS_STORY as its kind (1 sea, 2 front, 3 range, 4 far
+// dawn), and CS_LOW for Low Power; the plain build has none of this code.
+#ifndef CS_STORY
+#define CS_STORY 0
+#endif
+#if CS_STORY > 0
+uniform vec4 u_csA;
+uniform vec4 u_csB;
+uniform vec4 u_csC;
+#endif
+#if CS_STORY > 0 && CS_STORY < 4
+// How much of the chapter lies at z cells ahead (ramps over 16 cells)
+float csW(float z) {
+  return max(smoothstep(0.0, 16.0, min(z - u_csA.x, u_csA.y + 16.0 - z)), u_csA.w);
+}
+#endif
+#if CS_STORY == 1
+float gHole;      // how open the deck is at the last deck sample
+const float CS_SEA = -3.0;  // the sea, far below the deck
+// Sea: the deck thins and breaks into soft, shallow gaps (seen through when
+// shaded). In Low Power the deck keeps its shape and the gaps are only seen
+// through, so the march is the usual one.
+float csDeck(vec2 x, float h, float big, float huge, float a, float tower) {
+  float w = csW(x.y - u_frac.y);
+  float thr = mix(-0.2, u_csB.z, w);
+  gHole = smoothstep(thr, thr - 0.22, big * 0.6 + huge * 0.4 + 0.05 * a);
+#ifdef CS_LOW
+  return h;
+#else
+  h *= 1.0 - 0.4 * w;
+  return mix(h, min(h, 0.12), gHole);
+#endif
+}
+#endif
+#if CS_STORY == 2 || CS_STORY == 3
+// the tallest a front's wall or a range's massif stands: about the plain peaks'
+// height, so the march's ceiling hardly moves
+#ifdef CS_LOW
+const float CS_TOP = 2.9;
+#else
+const float CS_TOP = 3.3;
+#endif
+// eases tall tops under CS_TOP instead of cutting them flat
+float csCap(float h) { float e = max(h - CS_TOP + 0.6, 0.0); return h - e + e / (1.0 + e / 0.6); }
+#endif
+#if CS_STORY == 2
+// Front: a wall of towers crossing the track at a shallow angle (a lower saddle
+// where we fly through), then running alongside; anchored where it began
+float csDeck(vec2 x, float h, float big, float huge, float a, float tower) {
+  float lx = x.x - u_frac.x;
+  float dw = lx + u_csA.z - u_csB.y * clamp((x.y - u_frac.y - u_csA.x - 30.0) / 14.0, -1.0, 1.0);
+  float wall = csW(x.y - u_frac.y) * u_csB.z * (0.9 + 0.4 * big) / (1.0 + dw * dw * 0.16) * (1.0 - 0.8 / (1.0 + lx * lx * 0.25));
+  return max(h, csCap(h + max(wall - tower, 0.0) * (0.9 + a * 1.1)));
+}
+#elif CS_STORY == 3
+float gMs;        // > 0 where the massif stands proud of the deck at the last sample (shaded as rock)
+// Range: a massif raised from the deck's own noise crowds in along a ridge line
+// to one side (or both), standing taller than the towers, which settle around it
+// (Low Power: a little lower, smoother, the towers left as they are)
+float csDeck(vec2 x, float h, float big, float huge, float a, float tower) {
+  float lx = x.x - u_frac.x;
+  gMs = -1.0;
+#ifdef CS_LOW
+  const float IN = 4.0;   // Low Power: the massif keeps a little further off
+#else
+  const float IN = 3.0;
+#endif
+  if (abs(lx) < IN) return h;   // the track itself stays clear: most march steps end here
+  float xc = lx + u_csA.z;
+  float dr = abs(xc) - 7.5;
+  float m = csW(x.y - u_frac.y) * smoothstep(IN, IN + 4.5, abs(lx)) * clamp(1.0 + u_csB.y * xc * 0.25, 0.0, 1.0)
+    * max(smoothstep(0.4, 0.64, huge * 0.6 + big * 0.4), (0.5 + 0.5 * huge) / (1.0 + dr * dr * 0.1));
+  float ms = m * u_csB.z * (1.1 + 1.4 * (1.0 - abs(2.0 * big - 1.0)) + 0.9 * a) - 0.3;
+#ifdef CS_LOW
+  ms *= 0.85;
+#else
+  // towers settle around the massif (only there: a lower deck everywhere would
+  // let every ray run further)
+  h -= 0.7 * min(m * 2.5, 1.0) * tower * (0.9 + a * 1.1);
+  if (m > 0.0) {   // crags: one ridged octave finer than the deck's broad swell
+    float n = 1.0 - abs(2.0 * noiset((x + vec2(u_cell.xy & 3)) * 0.5, (u_cell.xy >> 2) * 2 + ivec2(140, 9)) - 1.0);
+    ms += m * u_csB.z * 1.1 * n * n - 0.2 * m;
+  }
+#endif
+  gMs = ms - h;
+  return max(h, csCap(ms));
+}
+#endif
+
+#if CS_STORY > 0 && CS_STORY < 4
+${deck('deckH', 6, true)}
+#else
+${deck('deckH', 6, false)}
+#endif
+#if CS_STORY == 2 || CS_STORY == 3 || (CS_STORY == 1 && !defined(CS_LOW))
+${deck('deckM', 3, true)}
+${deck('deckS', 3, false)}
+#else
+${deck('deckM', 3, false)}
+#define deckS deckM
+#endif
+${peak('peakAt')}
 // The Upper Air Consulate's summit (local coords), flat-topped at gLm.z for the
 // hut; analytic (lopsided, broad spurs), so its flanks stay clean at any range.
 float lmAt(vec2 p) {
@@ -92,12 +202,46 @@ float lmAt(vec2 p) {
 
 float rockAt(vec2 q) { return max(peakAt(q), lmAt(q - u_frac.xy)); }
 float seaM(vec2 p) { return max(deckM(p + u_frac.xy, 0.0, 3), rockAt(p + u_frac.xy)); }
-float seaS(vec2 p) { return max(deckM(p + u_frac.xy, 0.0, 3), peakAt(p + u_frac.xy)); }
+float seaS(vec2 p) { return max(deckS(p + u_frac.xy, 0.0, 3), peakAt(p + u_frac.xy)); }
 
 vec3 gFog;        // haze colour along this pixel's ray
 vec3 seaFog(vec3 col, float t, float dens) {
   return mix(col, gFog, 1.0 - exp(-t * 0.03 * dens));
 }
+
+#if CS_STORY == 1
+// Sea chapter: the sea and a coast far below, seen through a break in the deck
+// (an analytic plane: no march; two noise reads, only for pixels in a break)
+vec3 csSeaBelow(vec3 ro, vec3 rd, float dens, float sunPow, float focal) {
+  float ts = (CS_SEA - ro.y) / rd.y;
+  vec3 s = ro + rd * ts;
+  // signed distance to the coast (> 0 land), anchored where the chapter began:
+  // headlands and bays from a few waves along the chapter (no texture reads)
+  float zc = s.z - u_csA.x;
+  float cs = sign(u_csB.y) * (s.x + u_csA.z - u_csB.y - u_csC.w * zc) + 2.2 * sin(zc * 0.13 + u_csB.y) + 1.2 * sin(zc * 0.29 + s.x * 0.2);
+  float foot = ts * 4.0 / (focal * u_resolution.y);
+  float land = smoothstep(-foot, foot, cs);
+  vec3 amb = mix(u_skyMid, u_skyTop, 0.4) * (0.3 + u_sky.z * 0.6);
+  vec3 lsun = u_sunCol * sunPow * max(u_sun.y + 0.1, 0.0);
+  // water: deep blue with a little sky, the sun's (or moon's) glitter path; green land
+  vec2 lq = (s.xz + u_frac.xy) * 6.0;
+  float lh = hashI2(u_cell.xy * 6 + ivec2(floor(lq)));
+  float sg = max(dot(reflect(rd, vec3(0.0, 1.0, 0.0)), u_sun), 0.0);
+  float gn = noiset(lq * 0.5, u_cell.xy * 3 + ivec2(5, 71));   // broken glitter up close, even further off
+  vec3 sea = vec3(0.03, 0.09, 0.16) * (0.3 + u_sky.z * 1.2) + u_skyTop * 0.06
+    + u_sunCol * sunPow * pow(sg, 40.0) * mix(0.6, 0.2 + 2.2 * gn * gn, smoothstep(0.1, 0.03, foot));
+  vec3 g = mix(sea, mix(vec3(0.11, 0.16, 0.09), vec3(0.24, 0.23, 0.16), smoothstep(0.5, 4.0, cs)) * (amb + lsun), land);
+  // surf along the shore; a few harbour lights after dark
+  g = mix(g, amb * 1.4 + lsun, smoothstep(0.3 + foot, 0.0, abs(cs + 0.18)) * 0.75 * (1.0 - land));
+  vec2 lo = fract(lq) - 0.35 - 0.3 * fract(vec2(lh * 7.31, lh * 13.17));
+  float lr = max(0.08, foot * 2.5);
+  g += vec3(3.0, 2.0, 1.1) * max(1.0 - dot(lo, lo) / (lr * lr), 0.0) * min(1.0, 0.02 / (lr * lr)) * step(0.8, lh)
+    * land * smoothstep(1.0, 0.2, cs) * smoothstep(0.3, 1.0, u_sky.x);
+  // the cooler, clearer air under the deck (dark after dark, so the lights show)
+  float night = smoothstep(0.3, 1.0, u_sky.x);
+  return mix(g, mix(gFog, u_skyMid, 0.45) * (1.0 - 0.6 * night), (1.0 - exp(-ts * 0.011 * dens)) * (1.0 - 0.35 * night));
+}
+#endif
 
 // Signed distance to a convex quad (negative inside), for the wing silhouette
 float quadSd(vec2 p, vec2 a, vec2 b, vec2 c, vec2 d) {
@@ -127,6 +271,9 @@ vec3 renderCloudSea(vec2 uv) {
   float storm = wx == 1 ? 1.0 : 0.0;
   float mist = wx == 2 ? 1.0 : 0.0;
   float dens = (1.0 + u_rain * 0.7) * (1.0 + 0.6 * mist + 0.25 * storm) * (wx == 3 ? 0.8 : 1.0);
+#if CS_STORY == 2
+  dens *= 1.0 + 0.8 * u_csC.z;   // haze crossing a front
+#endif
   gTower = u_pA.x * (1.0 + 0.35 * storm);
 
   vec3 ro = u_ro;
@@ -139,6 +286,14 @@ vec3 renderCloudSea(vec2 uv) {
   vec3 rd = normalize(fw * focal + rt * sp.x + up * sp.y);
   float sd = max(dot(rd, u_sun), 0.0);
   gFog = mix(u_horizon, u_skyMid * 1.15, 0.3) + u_sunCol * (pow(sd, 6.0) * 0.45 + pow(sd, 30.0) * 0.35) * mix(1.0, 0.3, u_sky.w);
+#if CS_STORY == 4
+  // a long flight's far-horizon dawn: a faint warm band low ahead, any time of day
+  vec3 dawnC = mix(vec3(1.0, 0.5, 0.45), vec3(1.0, 0.75, 0.4), u_csC.y) * u_csC.x * mix(0.14, 0.5, u_sky.x)
+    * exp(-abs(rd.y + 0.01) * 11.0) * smoothstep(-0.2, 0.95, rd.z);
+  gFog += dawnC;
+#elif CS_STORY == 1
+  gHole = 0.0;
+#endif
 
   // --- rare sights: this 64-cell stretch until it is behind us, then the next ---
   gLm = vec3(0.0);
@@ -166,6 +321,9 @@ vec3 renderCloudSea(vec2 uv) {
   }
 
   float maxH = max(0.55 + 0.76 * u_pA.w + 1.81 * gTower, max(u_pA.y > 0.5 ? 3.2 : 0.0, gLm.z));
+#if CS_STORY == 2 || CS_STORY == 3
+  maxH = max(maxH, CS_TOP);   // a front's wall, a range's massif
+#endif
 
   float t = 0.05;
   float hit = -1.0;
@@ -211,6 +369,9 @@ vec3 renderCloudSea(vec2 uv) {
   vec3 col;
   float moon = u_sky.w;
   float sunPow = mix(1.6, 0.6, moon) * smoothstep(-0.07, 0.04, u_sun.y);
+#if CS_STORY == 2
+  sunPow *= 1.0 - 0.3 * max(u_csB.w, 0.0) - 0.1 * min(u_csB.w, 0.0);   // the light under a front
+#endif
   float calm = u_pB.w;
   // rain after dark: a distant storm cell glows dimly inside the towers
   float bolt = 0.0;
@@ -221,6 +382,9 @@ vec3 renderCloudSea(vec2 uv) {
     bolt = step(hashI(int(win) * 13 + 1), 0.5) * smoothstep(0.0, 0.3, tt) * exp(-max(tt - 0.3, 0.0) * 1.4);
   }
   // the cell drifts past with the flight: one per 32-cell stretch, either side
+#if CS_STORY == 1
+  float seaA = 0.0;   // sea chapter: how far this pixel sees through a break in the deck
+#endif
   int n32 = (u_cell.y >> 5) + 1;
   vec2 cellP = vec2(hashI(n32) < 0.5 ? -6.0 : 7.0, float(n32 * 32 - u_cell.y) - u_frac.y + 8.0);
   if (hit > 0.0) {
@@ -242,6 +406,9 @@ vec3 renderCloudSea(vec2 uv) {
     float dk = dkv.x;
     float pk = pkv.x;
     bool rock = pk > dk;
+#if CS_STORY == 3
+    if (!rock && gMs > 0.0) { rock = true; pk = dk; pkv = dkv.xyz; }   // the massif, raised from the deck
+#endif
 
     // soft shadow (the consulate summit casts none: smaller shader, same look)
     float sh = 1.0;
@@ -259,8 +426,15 @@ vec3 renderCloudSea(vec2 uv) {
     if (rock) {
       vec3 n = normalize(vec3(pk - pkv.y, e, pk - pkv.z));
       float dif = clamp(dot(n, u_sun), 0.0, 1.0) * sh;
+#if CS_STORY == 3
+      // range chapter on some codes: an ice field, snow far down the flanks, a cold blue cast
+      float iceK = u_csC.w * csW(p.z);
+      float snow = smoothstep(0.42, 0.75, n.y + (pk - dk) * 0.25 + 0.3 * iceK);
+      vec3 alb = mix(vec3(0.2, 0.2, 0.24), mix(vec3(0.93, 0.95, 1.0), vec3(0.8, 0.9, 1.0), iceK), snow);
+#else
       float snow = smoothstep(0.42, 0.75, n.y + (pk - dk) * 0.25);
       vec3 alb = mix(vec3(0.2, 0.2, 0.24), vec3(0.93, 0.95, 1.0), snow);
+#endif
       vec3 lin = u_sunCol * dif * sunPow * 1.5 + mix(u_skyMid, u_skyTop, 0.4) * (0.5 + 0.5 * n.y) * (0.45 + u_sky.z * 0.8);
       col = alb * lin;
     } else {
@@ -271,6 +445,9 @@ vec3 renderCloudSea(vec2 uv) {
       float crest = clamp((dk - dkv.w) * 4.0 + 0.5, 0.0, 1.0);
       float crease = mix(0.66, 1.06, crest);
       vec3 ambient = mix(u_skyTop * 1.35, u_skyMid * 1.3, 0.6) * (0.62 + u_sky.z * 0.7) * (1.0 - 0.14 * storm);
+#if CS_STORY == 2
+      ambient *= 1.0 - vec3(0.12, 0.08, 0.0) * max(u_csB.w, 0.0);   // cooler under a front
+#endif
       vec3 sunLit = mix(u_sunCol, vec3(1.0), 0.3) * sunPow * 1.25;
       col = (ambient + sunLit * wrap * mix(0.4, 1.0, sh)) * crease;
       // afterglow: the horizon under the sun lights the deck even after sunset
@@ -298,6 +475,10 @@ vec3 renderCloudSea(vec2 uv) {
         col += vec3(1.0, 0.62, 0.3) * metro * thin * (0.04 + 3.0 * streets) * smoothstep(0.3, 1.0, u_sky.x)
           * (0.8 + 0.3 * u_intensity) * (wx == 3 ? 1.15 : 1.0);
       }
+#if CS_STORY == 1
+      // sea chapter: through the breaks, the sea and a coast far below
+      seaA = smoothstep(0.3, 0.85, gHole) * smoothstep(0.02, 0.16, -rd.y);
+#endif
     }
     col = seaFog(col, hit, dens);
     // the storm cell, lit from inside (a soft glow through the haze)
@@ -307,12 +488,18 @@ vec3 renderCloudSea(vec2 uv) {
     }
     // mist: a low veil lying in the hollows of the deck
     col = mix(col, mix(u_horizon, u_skyMid * 1.2, 0.45) * (0.85 + 0.3 * u_sky.z), mist * 0.3 * (1.0 - smoothstep(0.2, 1.4, p.y)));
+#if CS_STORY == 1
+    if (seaA > 0.0) col = mix(col, csSeaBelow(ro, rd, dens * (1.0 + mist), sunPow, focal), seaA);
+#endif
   } else {
     col = skyDome(rd, true, 0.0);
     float ci = cirrus(rd) * u_pA.z;
     vec3 ciCol = mix(u_skyMid * 1.2 + u_horizon * 0.3, u_sunCol, 0.3 + 0.6 * pow(sd, 5.0)) * (0.55 + u_sky.z * 0.7);
     col = mix(col, ciCol, ci * 0.55);
     col = mix(col, mix(u_horizon, u_skyMid * 1.15, 0.3), exp(-max(rd.y, 0.0) * 30.0 / (1.0 + mist)) * 0.55);
+#if CS_STORY == 4
+    col += dawnC * 0.8;
+#endif
     if (bolt > 0.0) col += vec3(0.5, 0.55, 0.8) * bolt * 0.12 * exp(-max(rd.y, 0.0) * 25.0) * smoothstep(0.75, 0.97, dot(normalize(rd.xz), normalize(cellP)));
   }
   float tHit = hit > 0.0 ? hit : 1e5;
