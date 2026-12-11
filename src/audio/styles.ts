@@ -13,7 +13,7 @@ import type { NoiseBuffers, SampleBank } from './instruments'; // ambient
 import type { ChordStep } from './theory'; // ambient
 import { AMBIENT_HOOKS } from './stations/ambient'; // ambient
 import { CHIP_GRID, CHIP_VOICES } from './stations/chiptune'; // chiptune
-import { jazzStep, type ComboStep } from './stations/jazz'; // jazz
+import { jazzChapterTempo, jazzStep, type ComboStep } from './stations/jazz'; // jazz
 import { DOWNTEMPO_HOOKS, DOWNTEMPO_VOICES, NOIR_GRID, playNoirVoice } from './stations/downtempo'; // downtempo
 
 /**
@@ -275,6 +275,8 @@ export interface StyleSpec {
   garden?: boolean; // zen
   /** Station plays the whole band itself, every layer, at swung positions (src/audio/stations/jazz.ts). */ // jazz
   combo?: (s: ComboStep) => void; // jazz
+  /** Tempo factor per chapter (1 = the slider's tempo); Café Jazz plays some chapters as ballads. */ // jazz
+  chapterTempo?: (seeds: { chords: string; drums: string; melody: string }, chapter: number) => number; // jazz
 }
 
 /** What a station hook sees at the start of every bar. */
@@ -680,20 +682,23 @@ export const STYLES: Record<GenreId, StyleSpec> = {
   },
 
   jazz: {
-    // A vibraphone quartet in a reception room. Everything is played by the combo hook (stations/jazz.ts):
-    // ride-cymbal swing, walking upright, rootless piano comping, vibes heads and solos. The stock
-    // grid, bass lanes, chord layers and motifs below only matter for a picked drum pattern.
+    // A small café band in a reception room. Everything is played by the combo hook (stations/jazz.ts):
+    // brushes on a coated snare, a walking upright, rootless piano or archtop-guitar comping, and a
+    // line-up that rotates per chapter (tenor sax, muted trumpet, clarinet, flute, guitar, piano,
+    // vibraphone); some chapters are ballads. The stock grid, bass lanes, chord layers and motifs
+    // below only matter for a picked drum pattern.
     grid: 'none',
     kit: { kick: 'soft', snare: 'brush', hat: 'closed', open: 'ride', p: 'rim', q: 'wood', clapTail: 0.1 },
     swing: 0.24, humanize: 0.008, lateSnare: 0, form: 'song', fill: 'none', riser: false, duck: 0, delayFeel: 'triplet',
-    // A small room: a little reverb on everything, no echoes, nothing pumps.
-    routing: route([0.12, 0, 0], [0.03, 0, 0], [0.16, 0, 0], [0.2, 0.02, 0], [0.3, 0.04, 0]),
+    // A small room (the station adds its own early reflections): a little reverb, no echoes, nothing pumps.
+    routing: route([0.1, 0, 0], [0.03, 0, 0], [0.14, 0, 0], [0.17, 0, 0], [0.3, 0.04, 0]),
     bass: { tones: ['upright'], lo: 'R...............', hi: 'R...R...R...R...', legato: 0.9 },
     chords: [],
     lead: { tones: ['vibes'], profile: { lo: 62, hi: 84, slots: [0, 8], count: [0, 0], durs: [4] } },
     vocal: { profile: { lo: 55, hi: 72, slots: [0, 8], count: [0, 0], durs: [4], chordOnly: true }, stutter: 0, oohs: 2, vowels: [['oo', 'oh']] },
     station: { ownSectionFx: true },
     combo: jazzStep,
+    chapterTempo: jazzChapterTempo,
   },
   downtempo: {
     // Slow trip-hop under suspense (src/audio/stations/downtempo.ts): a heavy, almost straight break

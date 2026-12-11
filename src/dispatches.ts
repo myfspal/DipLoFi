@@ -323,13 +323,13 @@ const BY_GENRE: Record<GenreId, readonly string[]> = {
   ],
   jazz: [
     'National Day reception, 19:00. The quartet in the corner has been accredited.',
-    'The vibraphone is working the room. It has already met everyone.',
+    'The tenor saxophone is working the room. It has already met everyone.',
     'The bass is walking. Protocol says you may remain seated.',
     'Trading fours: the drummer has the floor for four bars, then yields graciously.',
     'The bridge changes key. The conversation does not.',
-    'The ride cymbal keeps time so the Ambassador does not have to.',
+    'The brushes keep time so the Ambassador does not have to.',
     'A two-five-one: the most reliable resolution in the building.',
-    'Canapé update: the vibraphone took the last one.',
+    'Canapé update: the trumpet player took the last one.',
   ],
   downtempo: [
     'Wheels down in ninety minutes. The bassline remains calm.',

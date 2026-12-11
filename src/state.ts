@@ -219,8 +219,8 @@ export const GENRES: Record<GenreId, GenreMeta> = {
   },
   jazz: {
     id: 'jazz', name: 'Café Jazz', shortName: 'Jazz', postTitle: 'National Day Reception',
-    tagline: 'Walking bass, a ride cymbal that swings, and a vibraphone working the room.',
-    defaultBpm: 126, bpmMin: 112, bpmMax: 150,
+    tagline: 'Brushes on the snare, a walking bass, and a different soloist working the room each set.',
+    defaultBpm: 100, bpmMin: 84, bpmMax: 116,
     defaultWorld: 'studyWindow', defaultTimeOfDay: 'twilight', defaultWeather: 'clear',
     defaultMix: { vocals: 0.0, melody: 0.7, chords: 0.66, bass: 0.72, drumsLevel: 0.62, chiptune: 0, rain: 0.12, ambienceMode: 'hearth', vinyl: 0.06, warmth: 0.58, energy: 0.5, journey: 0.55, drumPattern: 'auto' },
   },

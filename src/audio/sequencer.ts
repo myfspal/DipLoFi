@@ -172,6 +172,8 @@ export class Sequencer {
   private boostUntil: Record<LayerName, number> = { drums: -1, bass: -1, chords: -1, melody: -1, vocals: -1 };
   private audition = new Set<LayerName>();
   private comboMem: Record<string, unknown> = {}; // jazz
+  /** Chapter tempo factor (StyleSpec.chapterTempo); 1 for every other station. */ // jazz
+  private tempoScale = 1; // jazz
 
   constructor(
     private readonly ctx: BaseAudioContext,
@@ -223,7 +225,8 @@ export class Sequencer {
   private loadChapter(): void {
     const seeds = effectiveSeeds(this.cfg);
     const spec = { form: this.style.form, lead: this.style.lead.profile, vocal: this.style.vocal.profile };
-    this.chapter = buildChapter(seeds, this.cfg.genre, this.chapterIndex, spec, this.cfg.bpm, this.cfg.journey);
+    this.tempoScale = this.style.chapterTempo ? this.style.chapterTempo(seeds, this.chapterIndex) : 1; // jazz
+    this.chapter = buildChapter(seeds, this.cfg.genre, this.chapterIndex, spec, this.cfg.bpm * this.tempoScale, this.cfg.journey);
     this.palette = {
       lead: this.chapter.melodyRng.pick(this.style.lead.tones),
       bass: this.chapter.rng.pick(this.style.bass.tones),
@@ -234,7 +237,7 @@ export class Sequencer {
   }
 
   scheduleNext(): void {
-    const six = 60 / this.cfg.bpm / 4;
+    const six = 60 / (this.cfg.bpm * this.tempoScale) / 4;
     if (this.step === 0) this.beginBar(this.nextTime, six);
     this.scheduleStep(this.nextTime, six);
     this.nextTime += six;
