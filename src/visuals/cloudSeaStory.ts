@@ -27,9 +27,10 @@ import { hashSeed } from './journey';
  *
  * Session time counts only while this world is on screen and the tab visible.
  *
- * The chapter code lives in a second build of the world's program (CS_STORY),
+ * Each kind's code lives in its own build of the world's program (CS_STORY =
+ * kind, CS_LOW in Low Power, where chapters are pared down to cost little),
  * compiled a couple of minutes before it is needed (in the background where
- * the browser allows) and used only while a chapter is on: between chapters
+ * the browser allows) and used only while that chapter is on: between chapters
  * the flight runs the plain program, at exactly its usual cost.
  */
 
@@ -83,20 +84,25 @@ export class CloudSeaStory {
   private z0 = 0;
   private glob = 0;
   private lastMs = -1;
-  /** The chapter build of the program is wanted now (a chapter is on or close). */
+  /** A chapter build of the program is wanted now (a chapter is on or close). */
   need = false;
-  private prog: CloudSeaStoryProgram | null = null;
+  private want = 0; // build key wanted: kind, + 8 in Low Power
+  private progs = new Map<number, CloudSeaStoryProgram>();
   private building: WebGLProgram | null = null;
+  private buildKey = 0;
   private failed = false;
 
   /**
-   * The chapter build of the world's program while it is wanted, else null (the
-   * plain one is used). Starts the compile on the first call and returns null
-   * until it has finished, without waiting on it where the browser can say.
+   * The chapter's build of the world's program while it is wanted, else null
+   * (the plain one is used). Starts its compile and returns null until it has
+   * finished, without waiting on it where the browser can say. After a Low
+   * Power switch mid-chapter the other build carries on until the new one is in.
    */
   program(gl: WebGL2RenderingContext, vsSrc: string, fsSrc: () => string, names: readonly string[]): CloudSeaStoryProgram | null {
     if (!this.need || this.failed) return null;
-    if (this.prog) return this.prog;
+    const ready = this.progs.get(this.want);
+    if (ready) return ready;
+    const other = this.progs.get(this.want ^ 8) ?? null;
     if (!this.building) {
       const prog = gl.createProgram();
       const vs = gl.createShader(gl.VERTEX_SHADER);
@@ -106,8 +112,9 @@ export class CloudSeaStory {
         return null;
       }
       gl.shaderSource(vs, vsSrc);
-      // the same program with the chapter code switched on
-      gl.shaderSource(fs, fsSrc().replace(/^(#version[^\n]*\n)/, '$1#define CS_STORY\n'));
+      // the same program with one chapter kind's code switched on
+      const defs = `#define CS_STORY ${this.want & 7}\n${this.want & 8 ? '#define CS_LOW\n' : ''}`;
+      gl.shaderSource(fs, fsSrc().replace(/^(#version[^\n]*\n)/, `$1${defs}`));
       gl.compileShader(vs);
       gl.compileShader(fs);
       gl.attachShader(prog, vs);
@@ -117,10 +124,11 @@ export class CloudSeaStory {
       gl.deleteShader(vs);
       gl.deleteShader(fs);
       this.building = prog;
-      return null;
+      this.buildKey = this.want;
+      return other;
     }
     const ext = gl.getExtension('KHR_parallel_shader_compile') as { COMPLETION_STATUS_KHR: number } | null;
-    if (ext && !gl.getProgramParameter(this.building, ext.COMPLETION_STATUS_KHR)) return null;
+    if (ext && !gl.getProgramParameter(this.building, ext.COMPLETION_STATUS_KHR)) return other;
     const prog = this.building;
     this.building = null;
     if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
@@ -133,13 +141,13 @@ export class CloudSeaStory {
     }
     const uniforms: Record<string, WebGLUniformLocation | null> = {};
     for (const n of names) uniforms[n] = gl.getUniformLocation(prog, n);
-    this.prog = { program: prog, uniforms };
-    return null; // in use from the next frame
+    this.progs.set(this.buildKey, { program: prog, uniforms });
+    return other; // the new build is in use from the next frame
   }
 
-  /** The GL context was lost: the chapter build is rebuilt when next wanted. */
+  /** The GL context was lost: chapter builds are rebuilt when next wanted. */
   drop(): void {
-    this.prog = null;
+    this.progs.clear();
     this.building = null;
     this.failed = false;
   }
@@ -181,7 +189,7 @@ export class CloudSeaStory {
   }
 
   /** Once per frame while the flight is on screen. */
-  update(nowMs: number, cloudZ: number, reduced: boolean, seed: string, seedF1: number): void {
+  update(nowMs: number, cloudZ: number, reduced: boolean, seed: string, seedF1: number, lowPower = false): void {
     const dt = this.lastMs < 0 ? 0 : Math.min(0.5, Math.max(0, (nowMs - this.lastMs) / 1000));
     this.lastMs = nowMs;
     this.sessionSec += dt;
@@ -197,9 +205,10 @@ export class CloudSeaStory {
     if (this.act < 0) {
       let ch = this.chapter(this.idx);
       while (this.sessionSec > ch.start + ch.dur) ch = this.chapter(++this.idx); // only after a jump in time
+      this.want = ch.kind + (lowPower ? 8 : 0);
       this.need = !this.failed && this.sessionSec > ch.start - PREP;
-      // a chapter begins once its program is ready (it was started PREP seconds ahead)
-      if (this.sessionSec >= ch.start && this.prog) {
+      // a chapter begins once its build is ready (it was started PREP seconds ahead)
+      if (this.sessionSec >= ch.start && this.progs.has(this.want)) {
         this.act = this.sessionSec;
         this.z0 = cloudZ;
         this.zS = cloudZ + LEAD;
@@ -211,6 +220,7 @@ export class CloudSeaStory {
     this.c.fill(0);
     if (this.act < 0) return;
     this.need = true;
+    this.want = this.chapter(this.idx).kind + (lowPower ? 8 : 0);
 
     const ch = this.chapter(this.idx);
     const t = this.sessionSec - this.act;
