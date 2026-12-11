@@ -926,6 +926,9 @@ export function jazzStep(s: ComboStep): void {
         : sec === 'peak2' ? (choruses >= 2 && chorus === choruses - 1 ? 'head' : 'trade')
           : 'solo';
   if (lead === 'trade' && (!auto || s.tier === 0)) lead = 'solo';
+  // A 32-bar tune is not stated twice by the same voice: the piano plays the first chorus of the
+  // head (in two, over its own left hand), and the vibraphone takes the tune when the band starts walking.
+  const pianoHead = sec === 'intro' && !blues;
   const drumBreak = lead === 'trade' && Math.floor(barInChorus / 4) % 2 === 1;
 
   const rng = (part: string): SeededRng => new SeededRng(`${part}:jazz:${s.chapterIndex}:${s.absBar}`);
@@ -1056,7 +1059,7 @@ export function jazzStep(s: ComboStep): void {
   if (I.chords > 0.02 && !drumBreak) {
     const out = mix.chords;
     const soloing = lead === 'comp';
-    const ic = soloing ? Math.min(I.chords, 0.35) : I.chords;
+    const ic = soloing || pianoHead ? Math.min(I.chords, 0.35) : I.chords;
     const bank = ic < 0.42 ? COMP_SPARSE : ic < 0.72 || rC.chance(0.5) ? COMP_MED : COMP_BUSY;
     let idx = rC.int(0, bank.length - 1);
     if (idx === b.lastComp && rC.chance(0.7)) idx = (idx + 1) % bank.length;
@@ -1070,7 +1073,7 @@ export function jazzStep(s: ComboStep): void {
     for (const [slot, len] of comp) {
       const anticip = len < 0 || (slot === 3 && !!s.chord.half);
       const chord = len < 0 ? s.nextChord : anticip ? (s.chord.half as ChordStep) : chordAt(Math.floor(slot / 2));
-      const voicing = ic < 0.3 ? chord.voicing.slice(0, 3) : chord.voicing;
+      const voicing = ic < 0.3 || pianoHead ? chord.voicing.slice(0, 3) : chord.voicing;
       const dur = (len < 0 ? 1.1 : len) * beat;
       const tt = at(slot / 2) + 0.008 + human(6);
       const v = (vel0 + (slot % 2 ? 0.05 : 0)) * (0.92 + rC.next() * 0.16);
@@ -1082,6 +1085,11 @@ export function jazzStep(s: ComboStep): void {
       // The piano's solo: a right-hand line over its own sparse left hand.
       const line = improviseBar(rM, b.piano, infoAt, I.chords * 0.85, 62, 82);
       for (const n of line) playKeys(ctx, out, n.midi, at(n.at) + 0.006 + human(5), n.dur * beat * 0.95, clamp(n.vel * 0.95, 0.3, 0.95), 0.12);
+    } else if (pianoHead) {
+      // The tune in the right hand, a little behind the beat, the way a pianist sings it.
+      for (const n of headFor(s, b)[barInChorus] ?? []) {
+        playKeys(ctx, out, n.midi, at(n.at) + 0.012 + human(6), n.dur * beat * 0.95, clamp(n.vel * 0.9, 0.3, 0.9), 0.12);
+      }
     }
   } else {
     b.pianoTied = false;
@@ -1092,7 +1100,13 @@ export function jazzStep(s: ComboStep): void {
     const out = mix.melody;
     const lvl = 0.72 + 0.28 * I.melody;
     const pan = 0.18;
-    if (lead === 'head') {
+    if (pianoHead) {
+      // The vibraphone waits for the walking chorus; it only answers the piano's last A with soft chords.
+      if (barInChorus >= 24 && barInChorus % 2 === 0) {
+        const notes = s.chord.voicing.map((n) => (n < 62 ? n + 12 : n)).sort((x, y) => x - y).slice(-3);
+        notes.forEach((n, i) => playVibe(ctx, out, n, at(0) + 0.012 + i * 0.02, beat * 3.4, 0.3 * lvl, pan + (i - 1) * 0.12, b.motor, 0.3));
+      }
+    } else if (lead === 'head') {
       const head = headFor(s, b)[barInChorus] ?? [];
       const soft = sec === 'outro' ? 0.85 : 1;
       head.forEach((n, i) => {
