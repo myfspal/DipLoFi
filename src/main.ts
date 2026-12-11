@@ -66,6 +66,7 @@ function bootstrap(): void {
       else if ((type === 'build' || type === 'peak' || type === 'peak2' || type === 'breakdown') && Math.random() < 0.6) {
         patch.dispatchLine = pickDispatch({ genre, section: type === 'peak2' ? 'peak' : type });
       }
+      renderer.setRainCorridorSection(type); // rainCorridor: the arrangement drifts the city between districts
       store.updateUI(patch);
     },
     onInterrupted: () => {
@@ -124,6 +125,7 @@ function bootstrap(): void {
     }
     if (changed.has('onCall')) renderer.setOnCall(state.onCall);
     if (changed.has('quietHours')) renderer.setRainCorridorQuiet(state.quietHours.active); // rainCorridor
+    if (changed.has('isPlaying') || changed.has('muted')) renderer.setRainCorridorPlaying(state.isPlaying && !state.muted); // rainCorridor
     if (changed.has('volume') || changed.has('muted')) audio.setVolume(state.volume, state.muted);
     if (changed.has('isPlaying')) {
       if (state.isPlaying) anchor?.play().catch(() => undefined);
