@@ -13,6 +13,7 @@ import type { NoiseBuffers, SampleBank } from './instruments'; // ambient
 import type { ChordStep } from './theory'; // ambient
 import { AMBIENT_HOOKS } from './stations/ambient'; // ambient
 import { CHIP_GRID, CHIP_VOICES } from './stations/chiptune'; // chiptune
+import { DOWNTEMPO_HOOKS, DOWNTEMPO_VOICES, NOIR_GRID, playNoirVoice } from './stations/downtempo'; // downtempo
 
 /**
  * Station definitions. Each station is data: its own drum grid and kit, bass
@@ -30,7 +31,8 @@ export type Tone =
   | 'panflute' | 'islandSax' // tropical
   | 'neonSaw' | 'neonBrass' // synthwave
   | 'zenShaku' | 'zenKoto' // zen
-  | 'chipPulse12' | 'chipPulse25' | 'chipPulse50'; // chiptune
+  | 'chipPulse12' | 'chipPulse25' | 'chipPulse50' // chiptune
+  | 'noirTwang'; // downtempo
 
 /** A 16-step lane, or two alternating bars. X=accent x=normal o=soft -=ghost r=roll .=rest */
 export type Lane = string | [string, string];
@@ -48,7 +50,8 @@ export type GridId =
   | 'futureHalf' // stutter
   | 'neon' // synthwave
   | 'liquid' // liquid
-  | 'chipQuest'; // chiptune
+  | 'chipQuest' // chiptune
+  | 'noirBreak'; // downtempo
 
 export const DRUM_GRIDS: Record<GridId, DrumGrid> = {
   boombap: [
@@ -164,6 +167,7 @@ export const DRUM_GRIDS: Record<GridId, DrumGrid> = {
   neon: NEON_GRID, // synthwave
   liquid: LIQUID_GRID, // liquid
   chipQuest: CHIP_GRID, // chiptune
+  noirBreak: NOIR_GRID, // downtempo
 };
 
 export interface DrumKitSpec {
@@ -184,7 +188,8 @@ export interface ChordLayer {
     | 'future' // stutter
     | 'neonPad' // synthwave
     | 'dubEcho' // dub
-    | 'chip'; // chiptune
+    | 'chip' // chiptune
+    | 'noir'; // downtempo
   /** Chord-intensity window in which this layer plays. */
   min: number;
   max?: number;
@@ -199,6 +204,8 @@ export interface ChordLayer {
   order?: 'up' | 'updown';
   /** mode 'chip': a broken-chord arpeggio, or the whole chord cycled every frame on one channel. */ // chiptune
   chip?: 'arp' | 'frame'; // chiptune
+  /** mode 'noir': the string section, its stabs, or the celesta figure (pattern digits count chord tones from the top). */ // downtempo
+  noir?: 'strings' | 'stabs' | 'celesta'; // downtempo
 }
 
 export interface StyleSpec {
@@ -667,5 +674,34 @@ export const STYLES: Record<GenreId, StyleSpec> = {
       stutter: 0, oohs: 2, vowels: [['oo', 'ah']], chopGain: 1,
     },
     chip: CHIP_VOICES,
+  },
+
+  downtempo: {
+    // Slow trip-hop under suspense (src/audio/stations/downtempo.ts): a heavy, almost straight break
+    // with half-time bars and drops, a sliding mono sub, a dark string section with tremolo in the
+    // builds and stabs at the peaks, a celesta figure, a spring-drenched twang lead (a theremin in
+    // the breakdowns) and one low, breathy voice. Only the Auto pattern plays the station's own kit.
+    grid: 'noirBreak',
+    kit: { kick: 'deep', snare: 'big', hat: 'closed', open: 'open', p: 'rim', q: 'shaker', clapTail: 0.2 },
+    swing: 0.06, humanize: 0.006, lateSnare: 0.008, form: 'scene', fill: 'snare', riser: false, duck: 0.3, delayFeel: 'quarter',
+    voices: DOWNTEMPO_VOICES,
+    routing: route([0.1, 0, 0], [0, 0, 0.3], [0.42, 0.06, 0.22], [0.26, 0.2, 0.1], [0.7, 0.26, 0.12]),
+    // One long note per chord; at the peaks the second bar slides up to the fifth and back.
+    bass: { tones: ['sub'], lo: 'R...............', hi: ['R...............', 'R.......f.......'], legato: 1, glide: true, sustain: true },
+    chords: [
+      { mode: 'noir', noir: 'strings', min: 0, attack: 1.8, bright: 0.42, gain: 0.85 },
+      { mode: 'noir', noir: 'celesta', min: 0.5, pattern: ['3.....2.....1...', '......2...3.....'], gain: 0.7 },
+      { mode: 'noir', noir: 'stabs', min: 0.72, pattern: ['X.........x.....', 'X.....x.........'], gain: 0.7 },
+    ],
+    lead: {
+      tones: ['noirTwang'],
+      profile: { lo: 60, hi: 77, slots: [0, 3, 6, 8, 10, 11, 14], weights: [4, 2, 2, 3, 2, 1, 1], count: [2, 3], durs: [3, 4, 6, 8], space: 0.6, leap: 0.3 },
+    },
+    vocal: {
+      profile: { lo: 55, hi: 67, slots: [0, 8], weights: [4, 1], count: [1, 1], durs: [12, 16], chordOnly: true, space: 0.75 },
+      stutter: 0, oohs: 2, vowels: [['oo', 'ah'], ['ah', 'oo'], ['oh', 'oo']], chopGain: 1,
+      voice: playNoirVoice,
+    },
+    station: DOWNTEMPO_HOOKS,
   },
 };

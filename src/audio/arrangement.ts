@@ -35,7 +35,8 @@ export interface Section {
   motif: 'A' | 'B';
 }
 
-export type FormId = 'song' | 'house' | 'drift';
+export type FormId = 'song' | 'house' | 'drift'
+  | 'scene'; // downtempo
 
 /** Section lengths in seconds at Journey = 0.5; they are rounded to whole phrases. */
 const FORMS: Record<FormId, Array<[SectionType, number]>> = {
@@ -49,6 +50,11 @@ const FORMS: Record<FormId, Array<[SectionType, number]>> = {
   ],
   drift: [
     ['intro', 32], ['grooveA', 44], ['peak', 52], ['breakdown', 36], ['grooveB', 44], ['peak2', 52], ['outro', 28],
+  ],
+  // downtempo: a slow-burning scene. A long strings-and-sub intro, short tense builds, long peaks.
+  scene: [
+    ['intro', 36], ['grooveA', 40], ['build', 14], ['peak', 40], ['breakdown', 24],
+    ['grooveB', 32], ['build2', 12], ['peak2', 44], ['outro', 20],
   ],
 };
 

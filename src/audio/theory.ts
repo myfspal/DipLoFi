@@ -15,7 +15,8 @@ export type ChordQuality =
   | 'maj' | 'maj7' | 'maj9' | 'six9' | 'add9' | 'lyd'
   | 'sus2' | 'sus4' | 'sus7' | 'open5' | 'quartal'
   | 'dom7' | 'dom9' | 'dom13' | 'dom7b9'
-  | 'min' | 'min7' | 'min9' | 'min11' | 'madd9' | 'min6' | 'm7b5' | 'dim7';
+  | 'min' | 'min7' | 'min9' | 'min11' | 'madd9' | 'min6' | 'm7b5' | 'dim7'
+  | 'mMaj7'; // downtempo
 
 const CHORD_INTERVALS: Record<ChordQuality, number[]> = {
   maj: [0, 4, 7],
@@ -41,6 +42,7 @@ const CHORD_INTERVALS: Record<ChordQuality, number[]> = {
   min6: [0, 3, 7, 9],
   m7b5: [0, 3, 6, 10],
   dim7: [0, 3, 6, 9],
+  mMaj7: [0, 3, 7, 11], // downtempo
 };
 
 const QUALITY_LABELS: Record<ChordQuality, string> = {
@@ -48,6 +50,7 @@ const QUALITY_LABELS: Record<ChordQuality, string> = {
   sus2: 'sus2', sus4: 'sus4', sus7: '9sus', open5: '5', quartal: 'sus4(7)',
   dom7: '7', dom9: '9', dom13: '13', dom7b9: '7♭9',
   min: 'm', min7: 'm7', min9: 'm9', min11: 'm11', madd9: 'm(add9)', min6: 'm6', m7b5: 'm7♭5', dim7: '°7',
+  mMaj7: 'm(maj7)', // downtempo
 };
 
 export interface ChordStep {
@@ -294,6 +297,23 @@ const HARMONY: Record<GenreId, HarmonySpec> = {
       [[10, 'maj'], [5, 'maj'], [3, 'add9'], [7, 'sus4']],
       [[2, 'min7'], [5, 'maj'], [10, 'maj'], [0, 'sus2']],
       [[3, 'maj'], [10, 'maj'], [5, 'maj'], [5, 'sus4']],
+    ],
+  },
+  downtempo: {
+    // Minor-key suspense, two bars a chord, triads and plain sevenths only: the descending line
+    // cliché (i, i(maj7), i7, i6), i-bVI-bVII, the phrygian flat-two, i-iv against the minor-major
+    // seventh, the descending i-bVII-bVI-V and a harmonic-minor V7b9 turn home.
+    scale: 'minor', melodyScale: 'minor', keys: [0, 2, 4, 5, 7, 9, 10], barsPerChord: 2,
+    A: [
+      [[0, 'min'], [0, 'mMaj7'], [0, 'min7'], [0, 'min6']],
+      [[0, 'min'], [8, 'maj7'], [10, 'maj'], [0, 'mMaj7']],
+      [[0, 'min'], [1, 'maj'], [0, 'min'], [1, 'maj7']],
+      [[0, 'min'], [5, 'min'], [0, 'mMaj7'], [5, 'min6']],
+    ],
+    B: [
+      [[8, 'maj7'], [7, 'dom7b9'], [0, 'min'], [0, 'mMaj7']],
+      [[5, 'min'], [1, 'maj7'], [0, 'min'], [7, 'sus4']],
+      [[0, 'min7'], [10, 'maj'], [8, 'maj'], [7, 'dom7']],
     ],
   },
 };
