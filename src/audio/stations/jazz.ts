@@ -2,30 +2,37 @@ import type { Intensities, SectionType } from '../arrangement';
 import type { Mix } from '../effects';
 import { playVocalChop, StationVoice as Voice, type NoiseBuffers, type SampleBank } from '../instruments';
 import { SeededRng } from '../prng';
+import { playGrand, prewarmGrandIdle } from '../grandPiano';
 import { midiToFreq, type ChordStep, type Progression } from '../theory';
 import type { DipLoFiConfig } from '../../state';
 import { isBlues, jazzInfo, type JazzChordInfo } from './jazzChart';
 
 /**
- * Café Jazz: a vibraphone quartet in the corner of a reception room (procedural, no samples).
+ * Café Jazz: a small band in the corner of a reception room, early evening (procedural, no samples).
  *
  * The station plays every part itself (StyleSpec.combo): the stock drum grid, bass lanes, chord
  * layers and motifs stay silent. Each bar is planned on its downbeat and scheduled at real
  * swing-eighth positions, because jazz swings the eighth note against a triplet, which the app's
  * straight 16-step grid cannot express.
  *
- *  - Drums: ride cymbal "spang-a-lang" (quarters, with the skip note on the swung "and" of 2 and 4)
- *    as the time-keeper, hi-hat foot on 2 and 4, soft snare comping drops, a feathered bass drum,
- *    triplet fills at phrase ends. Brushes (stirring sweeps plus the ride pattern tapped on the
- *    snare) in the intro, breakdown and outro. In the last peak the band trades fours with the drums.
- *  - Bass: a walking upright in quarter notes (chord tones on the strong beats, chromatic, scale or
- *    dominant approach notes into each new chord), and a two-feel in half notes for the quiet sections.
- *  - Piano: rootless 3-7-9-13 voicings in short Charleston and anticipation rhythms, never a pad.
- *    It takes the solo in the breakdown.
- *  - Vibraphone: a bar-modal voice with resonator bloom and a motor tremolo locked to one running
- *    motor. It states each tune's head, then improvises target-note lines with bebop enclosures,
- *    phrased in breaths.
- *  - Voices: if the Voices slider is raised, a soft wordless "oo" doubles the head an octave down.
+ *  - Drums are brushes: a continuous circular swish on a coated snare head (one circle every two
+ *    beats, swelling into 2 and 4, alternating direction), a brush pat on 2 and 4 with the ride
+ *    rhythm tapped lightly around it, a feathered bass drum and a soft hi-hat foot. A brushed ride
+ *    swell is only a colour at the loudest peak. The drummer trades fours with brushes and mallets.
+ *  - Bass: a walking upright with a woody finger pluck and body, slides into some notes, and a
+ *    two-feel for the quiet sections and the ballads.
+ *  - The line-up rotates per chapter (and per cable code): a breathy tenor saxophone, a muted
+ *    trumpet, a clarinet, a flute, an archtop guitar (melody in octaves), the piano, or the
+ *    vibraphone takes the tune; the piano or the archtop guitar comps (rootless voicings, or the
+ *    guitar's four-to-the-bar shells); a second soloist takes the quiet chorus. Four voices at most,
+ *    five when the Voices slider adds a wordless "oo".
+ *  - Some chapters are ballads: about three quarters of the tempo, the bass in two, slow sweeps.
+ *  - Everything sits in a small warm room (a few early reflections) before the shared reverb.
+ *
+ * Tones are additive or noise-excited and rendered once per audio context: a stiff-string piano
+ * with detuned unisons and a two-stage decay, a plucked upright with body modes, a flatwound archtop,
+ * winds from shaped harmonic spectra with breath, scoops and delayed vibrato. No raw oscillator
+ * waveform is heard directly.
  */
 
 /** What the sequencer hands the station's combo hook on every 16th (only the downbeat is used). */
@@ -66,9 +73,26 @@ export interface ComboStep {
 const pc = (m: number): number => ((m % 12) + 12) % 12;
 const clamp = (x: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, x));
 
-/** Swung eighth: where the "and" falls inside the beat. Near a triplet at medium tempo, flatter when fast. */
+/** Swung eighth: where the "and" falls inside the beat. A triplet at ballad tempo, a little flatter as it moves. */
 export function swingFraction(bpm: number): number {
-  return clamp(0.675 - (bpm - 112) * 0.0014, 0.6, 0.675);
+  return clamp(0.665 - (bpm - 84) * 0.0009, 0.625, 0.667);
+}
+
+/** Ballads: chapter 0 never, then about one chapter in three, never two in a row. */
+function balladChapter(seed: string, chapter: number): boolean {
+  let prev = false;
+  for (let c = 1; c <= chapter; c++) {
+    const now: boolean = !prev && new SeededRng(`${seed}:jazz:ballad:${c}`).chance(0.32);
+    if (c === chapter) return now;
+    prev = now;
+  }
+  return false;
+}
+
+/** Tempo factor for a chapter (StyleSpec.chapterTempo): ballads play at roughly three quarters of the tempo. */
+export function jazzChapterTempo(seeds: { chords: string }, chapter: number): number {
+  if (!balladChapter(seeds.chords, chapter)) return 1;
+  return new SeededRng(`${seeds.chords}:jazz:ballad:tempo:${chapter}`).range(0.72, 0.8);
 }
 
 /** Fallback reading for a chord that did not come from the jazz book. */
@@ -101,8 +125,11 @@ function ladder(pcs: number[], lo: number, hi: number): number[] {
   return out;
 }
 
+/** Small random spread around 1, for touch. */
+const jitter = (amount: number): number => 1 + (Math.random() - 0.5) * 2 * amount;
+
 /* =========================================================================
- * Rendered sources (one cache per audio context)
+ * Offline rendering helpers (one cache per audio context)
  * ========================================================================= */
 
 const CACHES = new WeakMap<BaseAudioContext, Map<string, AudioBuffer>>();
@@ -121,9 +148,18 @@ function cached(ctx: BaseAudioContext, key: string, make: () => AudioBuffer): Au
   return b;
 }
 
+/** Deterministic white noise in [-1, 1), so a cached tone renders the same every time. */
+function noiseGen(seed: number): () => number {
+  let s = (seed >>> 0) || 1;
+  return () => {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+    return s / 2147483648 - 1;
+  };
+}
+
 /** Adds an exponentially decaying sine (a resonator rotated sample by sample, no Math.sin per sample). */
-function addMode(out: Float32Array, sr: number, freq: number, amp: number, tau: number, phase = 0): void {
-  if (freq >= sr * 0.45 || amp === 0) return;
+function addMode(out: Float32Array, sr: number, freq: number, amp: number, tau: number, phase = 0, from = 0): void {
+  if (freq >= sr * 0.45 || freq <= 0 || amp === 0) return;
   const w = (2 * Math.PI * freq) / sr;
   const r = Math.exp(-1 / (tau * sr));
   const cr = Math.cos(w) * r;
@@ -131,8 +167,8 @@ function addMode(out: Float32Array, sr: number, freq: number, amp: number, tau: 
   // A random starting phase keeps dozens of modes from all peaking together on the first sample.
   let re = amp * Math.sin(phase);
   let im = amp * Math.cos(phase);
-  const n = Math.min(out.length, Math.ceil(tau * sr * 7));
-  for (let i = 0; i < n; i++) {
+  const n = Math.min(out.length, from + Math.ceil(tau * sr * 7));
+  for (let i = from; i < n; i++) {
     const nre = re * cr - im * sn;
     im = re * sn + im * cr;
     re = nre;
@@ -140,121 +176,531 @@ function addMode(out: Float32Array, sr: number, freq: number, amp: number, tau: 
   }
 }
 
-function normalise(out: Float32Array, to: number): void {
-  let peak = 0;
-  for (let i = 0; i < out.length; i++) peak = Math.max(peak, Math.abs(out[i]));
-  if (peak > 0) for (let i = 0; i < out.length; i++) out[i] *= to / peak;
+/** A second-order (RBJ) filter run over a buffer in place. */
+function filterInPlace(x: Float32Array, sr: number, type: 'lp' | 'hp' | 'bp' | 'peak', f: number, q: number, gainDb = 0): void {
+  const w0 = (2 * Math.PI * Math.min(f, sr * 0.45)) / sr;
+  const cw = Math.cos(w0);
+  const alpha = Math.sin(w0) / (2 * q);
+  let b0: number, b1: number, b2: number, a0: number, a1: number, a2: number;
+  if (type === 'lp') [b0, b1, b2, a0, a1, a2] = [(1 - cw) / 2, 1 - cw, (1 - cw) / 2, 1 + alpha, -2 * cw, 1 - alpha];
+  else if (type === 'hp') [b0, b1, b2, a0, a1, a2] = [(1 + cw) / 2, -(1 + cw), (1 + cw) / 2, 1 + alpha, -2 * cw, 1 - alpha];
+  else if (type === 'bp') [b0, b1, b2, a0, a1, a2] = [alpha, 0, -alpha, 1 + alpha, -2 * cw, 1 - alpha];
+  else {
+    const A = Math.pow(10, gainDb / 40);
+    [b0, b1, b2, a0, a1, a2] = [1 + alpha * A, -2 * cw, 1 - alpha * A, 1 + alpha / A, -2 * cw, 1 - alpha / A];
+  }
+  b0 /= a0; b1 /= a0; b2 /= a0; a1 /= a0; a2 /= a0;
+  let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+  for (let i = 0; i < x.length; i++) {
+    const x0 = x[i];
+    const y0 = b0 * x0 + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+    x2 = x1; x1 = x0; y2 = y1; y1 = y0;
+    x[i] = y0;
+  }
 }
 
-/** Ride cymbal: dozens of inharmonic modes centred in the upper mids, a stick "ping" and a slow wash. */
-function rideBuffer(ctx: BaseAudioContext, variant: number): AudioBuffer {
-  return cached(ctx, `ride:${variant}`, () => {
+function peakOf(out: Float32Array, upTo = out.length): number {
+  let peak = 1e-9;
+  for (let i = 0; i < Math.min(upTo, out.length); i++) peak = Math.max(peak, Math.abs(out[i]));
+  return peak;
+}
+
+function scale(out: Float32Array, k: number): void {
+  for (let i = 0; i < out.length; i++) out[i] *= k;
+}
+
+/** Raised-cosine fade-in over the first `sec` seconds and a linear fade-out over the last `tail`. */
+function edges(out: Float32Array, sr: number, sec: number, tail = 0.05): void {
+  const a = Math.max(1, Math.floor(sr * sec));
+  for (let i = 0; i < Math.min(a, out.length); i++) out[i] *= 0.5 - 0.5 * Math.cos((Math.PI * i) / a);
+  const z = Math.floor(sr * tail);
+  for (let i = Math.max(0, out.length - z); i < out.length; i++) out[i] *= (out.length - i) / z;
+}
+
+/* =========================================================================
+ * The room: a few early reflections per layer, so the band shares one small space
+ * ========================================================================= */
+
+const ROOMS = new WeakMap<AudioNode, AudioNode>();
+
+/** Input for `out` that passes the note through dry and adds a warm, short set of reflections. */
+function room(ctx: BaseAudioContext, out: AudioNode, amount: number): AudioNode {
+  let input = ROOMS.get(out);
+  if (input) return input;
+  const inGain = ctx.createGain();
+  inGain.connect(out);
+  const hp = ctx.createBiquadFilter();
+  hp.type = 'highpass';
+  hp.frequency.value = 170;
+  const lp = ctx.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.frequency.value = 3600;
+  lp.Q.value = 0.5;
+  inGain.connect(hp);
+  hp.connect(lp);
+  // Walls, ceiling and the piano lid of a reception room: 7 to 31 ms, alternating sides.
+  const taps: Array<[number, number, number]> = [[0.0071, 0.32, -0.55], [0.0113, 0.26, 0.6], [0.0167, 0.22, -0.3], [0.0229, 0.17, 0.45], [0.0311, 0.12, -0.6]];
+  for (const [t, g, p] of taps) {
+    const d = ctx.createDelay(0.05);
+    d.delayTime.value = t;
+    const gn = ctx.createGain();
+    gn.gain.value = g * amount;
+    const pan = ctx.createStereoPanner();
+    pan.pan.value = p;
+    lp.connect(d);
+    d.connect(gn);
+    gn.connect(pan);
+    pan.connect(out);
+  }
+  ROOMS.set(out, inGain);
+  input = inGain;
+  return input;
+}
+
+/* =========================================================================
+ * Brushes, drums and cymbals
+ * ========================================================================= */
+
+/**
+ * Wire brush on a coated snare head: hundreds of wires scraping a rough surface. A dense crackle of
+ * tiny scrapes (not smooth hiss), band-limited to the head's "shh", with a faint snare-wire sizzle
+ * and the head itself murmuring underneath.
+ */
+function swishBuffer(ctx: BaseAudioContext): AudioBuffer {
+  return cached(ctx, 'swish', () => {
+    const sr = ctx.sampleRate;
+    const len = Math.floor(sr * 6);
+    const buffer = ctx.createBuffer(1, len, sr);
+    const out = buffer.getChannelData(0);
+    const rnd = noiseGen(7741);
+    let slow = 0;
+    let scr = 0;
+    for (let i = 0; i < len; i++) {
+      const w = rnd();
+      // Bristle density wanders slowly (the brush is never pressed evenly).
+      slow += 0.0009 * (rnd() - slow);
+      const dens = 0.55 + 2.2 * Math.abs(slow);
+      // Scrapes: sparse impulses of random size, each ringing for a fraction of a millisecond.
+      if (Math.random() < 0.09 * dens) scr += (rnd() * 0.5 + (rnd() > 0 ? 0.5 : -0.5)) * 1.4;
+      scr *= 0.82;
+      out[i] = w * 0.35 * dens + scr;
+    }
+    const wires = new Float32Array(out);
+    filterInPlace(out, sr, 'hp', 520, 0.6);
+    filterInPlace(out, sr, 'hp', 650, 0.7);
+    filterInPlace(out, sr, 'lp', 4300, 0.6);
+    filterInPlace(out, sr, 'lp', 5600, 0.7);
+    filterInPlace(out, sr, 'peak', 2300, 0.9, 3.5);
+    // Snare wires answer the head with a faint, buzzy sizzle; the head murmurs in its low modes.
+    const head = new Float32Array(wires);
+    filterInPlace(wires, sr, 'bp', 3400, 2.2);
+    filterInPlace(wires, sr, 'bp', 3400, 2.2);
+    filterInPlace(head, sr, 'bp', 205, 4);
+    let rms = 0;
+    for (let i = 0; i < len; i++) {
+      out[i] += wires[i] * 0.55 + head[i] * 0.35;
+      rms += out[i] * out[i];
+    }
+    rms = Math.sqrt(rms / len);
+    scale(out, 0.22 / rms);
+    edges(out, sr, 0.02, 0.05);
+    return buffer;
+  });
+}
+
+/** Brush slapped onto the head ("pat"): a grainy burst, the head's thud and the wires behind it. */
+function patBuffer(ctx: BaseAudioContext, variant: number): AudioBuffer {
+  return cached(ctx, `pat:${variant}`, () => {
+    const sr = ctx.sampleRate;
+    const len = Math.floor(sr * 0.4);
+    const buffer = ctx.createBuffer(1, len, sr);
+    const out = buffer.getChannelData(0);
+    const rnd = noiseGen(311 + variant * 977);
+    const burst = new Float32Array(len);
+    const wires = new Float32Array(len);
+    let scr = 0;
+    for (let i = 0; i < len; i++) {
+      const t = i / sr;
+      // Wires land over a few milliseconds, not all at once.
+      const env = Math.min(1, t / 0.003) * (0.75 * Math.exp(-t / 0.022) + 0.25 * Math.exp(-t / 0.085));
+      if (Math.random() < 0.25) scr += rnd() * 1.2;
+      scr *= 0.7;
+      burst[i] = (rnd() * 0.6 + scr) * env;
+      wires[i] = rnd() * Math.min(1, t / 0.004) * Math.exp(-t / 0.07);
+    }
+    filterInPlace(burst, sr, 'hp', 380, 0.6);
+    filterInPlace(burst, sr, 'lp', 4600, 0.6);
+    filterInPlace(burst, sr, 'peak', 1900, 1, 3);
+    filterInPlace(wires, sr, 'bp', 3200 + variant * 180, 1.4);
+    for (let i = 0; i < len; i++) out[i] = burst[i] + wires[i] * 0.45;
+    // The head: a few soft, damped modes of a coated 14-inch snare.
+    const tune = 1 + variant * 0.025;
+    addMode(out, sr, 182 * tune, 0.28, 0.07, 0.4);
+    addMode(out, sr, 292 * tune, 0.16, 0.05, 1.3);
+    addMode(out, sr, 405 * tune, 0.08, 0.035, 2.2);
+    edges(out, sr, 0.0012, 0.08);
+    scale(out, 0.9 / peakOf(out));
+    return buffer;
+  });
+}
+
+/** An 18-inch bass drum with a felt beater: a round low "doom" and the beater's soft thud. */
+function kickBuffer(ctx: BaseAudioContext): AudioBuffer {
+  return cached(ctx, 'kick', () => {
+    const sr = ctx.sampleRate;
+    const len = Math.floor(sr * 0.7);
+    const buffer = ctx.createBuffer(1, len, sr);
+    const out = buffer.getChannelData(0);
+    let ph = 0;
+    for (let i = 0; i < len; i++) {
+      const t = i / sr;
+      // The head is struck slightly sharp and settles.
+      const f = 57 * (1 + 0.18 * Math.exp(-t / 0.025));
+      ph += (2 * Math.PI * f) / sr;
+      out[i] = Math.sin(ph) * Math.exp(-t / 0.22);
+    }
+    addMode(out, sr, 96, 0.3, 0.1, 0.5);
+    addMode(out, sr, 141, 0.15, 0.07, 1.1);
+    const rnd = noiseGen(55);
+    const felt = new Float32Array(Math.floor(sr * 0.03));
+    for (let i = 0; i < felt.length; i++) felt[i] = rnd() * Math.exp(-i / (sr * 0.006));
+    filterInPlace(felt, sr, 'lp', 700, 0.7);
+    for (let i = 0; i < felt.length; i++) out[i] += felt[i] * 1.6;
+    edges(out, sr, 0.003, 0.1);
+    scale(out, 0.9 / peakOf(out));
+    return buffer;
+  });
+}
+
+/** Hi-hat closed with the foot: two thin cymbals meeting, a soft "chick". */
+function hatBuffer(ctx: BaseAudioContext): AudioBuffer {
+  return cached(ctx, 'hatfoot', () => {
+    const sr = ctx.sampleRate;
+    const len = Math.floor(sr * 0.16);
+    const buffer = ctx.createBuffer(1, len, sr);
+    const out = buffer.getChannelData(0);
+    const rng = new SeededRng('jazz:hatfoot');
+    for (let k = 0; k < 24; k++) addMode(out, sr, 1900 * Math.pow(3.6, rng.next()), (rng.chance(0.5) ? 1 : -1) * 0.05, 0.018 + rng.next() * 0.03, rng.next() * 6.28);
+    const rnd = noiseGen(919);
+    const chick = new Float32Array(len);
+    for (let i = 0; i < len; i++) chick[i] = rnd() * Math.min(1, i / (sr * 0.004)) * Math.exp(-i / (sr * 0.02));
+    filterInPlace(chick, sr, 'bp', 1300, 0.9);
+    for (let i = 0; i < len; i++) out[i] += chick[i] * 1.2;
+    filterInPlace(out, sr, 'lp', 6200, 0.6);
+    edges(out, sr, 0.002, 0.04);
+    scale(out, 0.9 / peakOf(out));
+    return buffer;
+  });
+}
+
+/** A small tom played with a brush (or a soft mallet in the drummer's fours). */
+function tomBuffer(ctx: BaseAudioContext, high: boolean): AudioBuffer {
+  return cached(ctx, `tom:${high}`, () => {
+    const sr = ctx.sampleRate;
+    const len = Math.floor(sr * 0.7);
+    const buffer = ctx.createBuffer(1, len, sr);
+    const out = buffer.getChannelData(0);
+    const f = high ? 168 : 118;
+    let ph = 0;
+    for (let i = 0; i < len; i++) {
+      const t = i / sr;
+      ph += (2 * Math.PI * f * (1 + 0.08 * Math.exp(-t / 0.04))) / sr;
+      out[i] = Math.sin(ph) * Math.exp(-t / (high ? 0.2 : 0.26));
+    }
+    addMode(out, sr, f * 1.59, 0.25, 0.09, 0.7);
+    addMode(out, sr, f * 2.14, 0.12, 0.06, 1.9);
+    const rnd = noiseGen(high ? 31 : 37);
+    const hit = new Float32Array(Math.floor(sr * 0.05));
+    for (let i = 0; i < hit.length; i++) hit[i] = rnd() * Math.exp(-i / (sr * 0.01));
+    filterInPlace(hit, sr, 'bp', 1400, 0.8);
+    for (let i = 0; i < hit.length; i++) out[i] += hit[i] * 0.5;
+    edges(out, sr, 0.002, 0.1);
+    scale(out, 0.9 / peakOf(out));
+    return buffer;
+  });
+}
+
+/** Ride cymbal stroked with a brush: inharmonic modes in the upper mids, no stick ping, a slow wash. */
+function rideBuffer(ctx: BaseAudioContext): AudioBuffer {
+  return cached(ctx, 'ride', () => {
     const sr = ctx.sampleRate;
     const len = Math.floor(sr * 2.6);
     const buffer = ctx.createBuffer(1, len, sr);
     const out = buffer.getChannelData(0);
-    const rng = new SeededRng(`jazz:ride:${variant}`);
-    for (let k = 0; k < 180; k++) {
-      const f = 420 * Math.pow(9500 / 420, rng.next());
-      const centre = Math.log(f / 3200);
-      const amp = Math.exp(-(centre * centre) / 1.1) * (0.4 + rng.next() * 0.6) * (rng.chance(0.5) ? 1 : -1);
-      const tau = clamp(1.5 * Math.pow(1000 / f, 0.5), 0.16, 1.7) * (0.7 + rng.next() * 0.6);
-      addMode(out, sr, f, amp * 0.065, tau, rng.next() * 6.283);
+    const rng = new SeededRng('jazz:ride:brushed');
+    for (let k = 0; k < 140; k++) {
+      const f = 380 * Math.pow(7000 / 380, rng.next());
+      const centre = Math.log(f / 2400);
+      const amp = Math.exp(-(centre * centre) / 1.0) * (0.4 + rng.next() * 0.6) * (rng.chance(0.5) ? 1 : -1);
+      const tau = clamp(1.4 * Math.pow(1000 / f, 0.5), 0.2, 1.6) * (0.7 + rng.next() * 0.6);
+      addMode(out, sr, f, amp * 0.06, tau, rng.next() * 6.283);
     }
-    // The "ping": a few strong, slightly lower modes that give the stick its pitch.
-    for (const [f, a, tau] of [[612, 0.22, 0.5], [1480, 0.26, 0.42], [2630, 0.2, 0.3], [3910, 0.12, 0.2]] as const) {
-      addMode(out, sr, f * (1 + variant * 0.013), a, tau, rng.next() * 6.283);
-    }
-    // Stick tip: a short, soft click, then a slow wash of filtered noise.
-    let lp = 0;
-    let lp2 = 0;
-    for (let i = 0; i < len; i++) {
-      const t = i / sr;
-      const w = rng.next() * 2 - 1;
-      lp += 0.5 * (w - lp);
-      lp2 += 0.08 * (lp - lp2);
-      // Band-limited hiss (roughly 1-8 kHz) for the wash, and a rounded tip click.
-      const click = t < 0.005 ? Math.sin((Math.PI * t) / 0.005) * 0.3 : 0;
-      out[i] += (lp - lp2) * (0.06 * Math.exp(-t / 0.7) + click);
-    }
-    // Soft start so the stick never cracks.
-    const fade = Math.floor(sr * 0.0015);
-    for (let i = 0; i < fade; i++) out[i] *= i / fade;
-    normalise(out, 0.9);
+    filterInPlace(out, sr, 'lp', 5200, 0.6);
+    edges(out, sr, 0.012, 0.3);
+    scale(out, 0.9 / peakOf(out));
     return buffer;
   });
 }
 
-/** Upright bass: a plucked string with a finger thump, one buffer per note. */
+function play(ctx: BaseAudioContext, v: Voice, buf: AudioBuffer, time: number, rate = 1): AudioBufferSourceNode {
+  const src = v.src(ctx.createBufferSource());
+  src.buffer = buf;
+  src.playbackRate.value = rate;
+  src.start(time);
+  src.stop(time + buf.duration / rate);
+  return src;
+}
+
+/** One-shot drum sound from a cached buffer. */
+function hit(ctx: BaseAudioContext, out: AudioNode, buf: AudioBuffer, time: number, level: number, pan = 0, rate = 1, bright = 0): void {
+  if (level <= 0.004) return;
+  const v = new Voice(ctx);
+  const src = play(ctx, v, buf, time, rate * jitter(0.012));
+  const amp = ctx.createGain();
+  amp.gain.value = level;
+  if (bright > 0) {
+    // Harder strokes open up a little; soft ones stay dark.
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 2200 + bright * 3600;
+    lp.Q.value = 0.5;
+    src.connect(lp).connect(amp);
+  } else src.connect(amp);
+  amp.connect(v.to(out, pan));
+}
+
+/**
+ * The left hand's circles for one bar: legato swish with a slow swell into 2 and 4 and a lighter
+ * scrape on the swung "and", sweeping across the head and back. `swirlBeats` is how many beats one
+ * circle takes (2 at medium tempo, 4 in a ballad).
+ */
+function brushSwish(
+  ctx: BaseAudioContext, out: AudioNode, t0: number, beat: number, at: (b: number) => number, level: number,
+  swirlBeats: number, flip: boolean
+): void {
+  if (level <= 0.004) return;
+  const v = new Voice(ctx);
+  const buf = swishBuffer(ctx);
+  const dur = beat * 4 + 0.12;
+  const src = v.src(ctx.createBufferSource());
+  src.buffer = buf;
+  src.playbackRate.value = jitter(0.02);
+  src.start(t0, Math.random() * (buf.duration - dur - 0.1));
+  src.stop(t0 + dur);
+  // Key points in beats: quietest just after the beat, a small lift at the swung "and", strongest
+  // into the next pat. A ballad circle takes a whole bar and pushes only into 2 and 4 softly.
+  const pts: Array<[number, number]> = [];
+  if (swirlBeats >= 4) {
+    for (const c of [0, 2]) pts.push([c, 0.4], [c + 0.9, 0.95], [c + 1.25, 0.55], [c + 1.6, 0.68]);
+    pts.push([4, 0.4]);
+  } else {
+    for (let c = 0; c < 4; c += 2) {
+      const lift = 0.94 + Math.random() * 0.12;
+      pts.push([c, 0.3], [c + 0.5, 0.52], [c + 0.93, lift], [c + 1.16, 0.4], [c + 1.5, 0.56], [c + 1.85, 0.38]);
+    }
+    pts.push([4, 0.3]);
+  }
+  const keys = pts.map(([b, val]) => [at(b) - t0, val] as [number, number]);
+  const rate = 150;
+  const n = Math.max(4, Math.ceil(dur * rate));
+  const env = new Float32Array(n);
+  const tone = new Float32Array(n);
+  const pan = new Float32Array(n);
+  let k = 0;
+  for (let i = 0; i < n; i++) {
+    const t = i / rate;
+    while (k < keys.length - 2 && t > keys[k + 1][0]) k++;
+    const [ta, va] = keys[k];
+    const [tb, vb] = keys[k + 1];
+    const x = clamp((t - ta) / Math.max(1e-3, tb - ta), 0, 1);
+    let e = va + (vb - va) * (0.5 - 0.5 * Math.cos(Math.PI * x));
+    // Bar edges: brief crossfade with the neighbouring bars' circles.
+    e *= Math.min(1, t / 0.05) * Math.min(1, Math.max(0, dur - t) / 0.1);
+    env[i] = Math.max(0.0001, e * level);
+    // The stroke away from the player is brighter than the return.
+    tone[i] = 2300 + 1700 * e;
+    const cyc = (t / (beat * swirlBeats)) % 1;
+    const sweep = Math.sin(2 * Math.PI * cyc);
+    pan[i] = (flip ? -1 : 1) * 0.22 * sweep;
+  }
+  const lp = ctx.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.Q.value = 0.6;
+  lp.frequency.setValueCurveAtTime(tone, t0, dur);
+  const amp = ctx.createGain();
+  amp.gain.setValueCurveAtTime(env, t0, dur);
+  const p = ctx.createStereoPanner();
+  p.pan.setValueCurveAtTime(pan, t0, dur);
+  src.connect(lp).connect(amp).connect(p).connect(v.to(out));
+}
+
+/** A single long sweep (end of a phrase, a fill, the last chord). */
+function sweepOnce(ctx: BaseAudioContext, out: AudioNode, time: number, dur: number, level: number, pan: number): void {
+  if (level <= 0.004) return;
+  const v = new Voice(ctx);
+  const buf = swishBuffer(ctx);
+  const src = v.src(ctx.createBufferSource());
+  src.buffer = buf;
+  src.start(time, Math.random() * (buf.duration - dur - 0.2));
+  src.stop(time + dur + 0.05);
+  const amp = ctx.createGain();
+  amp.gain.setValueAtTime(0.0001, time);
+  amp.gain.linearRampToValueAtTime(level, time + dur * 0.6);
+  amp.gain.linearRampToValueAtTime(0.0001, time + dur);
+  const lp = ctx.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.frequency.setValueAtTime(2400, time);
+  lp.frequency.linearRampToValueAtTime(4000, time + dur * 0.6);
+  src.connect(lp).connect(amp).connect(v.to(out, pan));
+}
+
+/* =========================================================================
+ * Upright bass
+ * ========================================================================= */
+
+/** A gut-and-steel upright plucked with the side of the finger: round fundamental, woody body, soft thump. */
 function bassBuffer(ctx: BaseAudioContext, midi: number): AudioBuffer {
   return cached(ctx, `bass:${midi}`, () => {
     const sr = ctx.sampleRate;
     const f0 = midiToFreq(midi);
-    const len = Math.floor(sr * 2.4);
+    const len = Math.floor(sr * 2.2);
     const buffer = ctx.createBuffer(1, len, sr);
     const out = buffer.getChannelData(0);
-    const tau0 = 1.05 * Math.pow(55 / f0, 0.25);
-    const pluckAt = 0.21;
-    for (let k = 1; k <= 18 && k * f0 < 3600; k++) {
-      const amp = (Math.abs(Math.sin(Math.PI * k * pluckAt)) / Math.pow(k, 1.05)) * (k === 1 ? 1.15 : 1);
-      const fk = k * f0 * Math.sqrt(1 + 0.00025 * k * k);
-      addMode(out, sr, fk, amp, tau0 / (1 + 0.55 * (k - 1)), k === 1 ? 0 : k * 2.39);
+    const tau0 = 0.95 * Math.pow(55 / f0, 0.2);
+    const pluckAt = 0.23;
+    for (let k = 1; k <= 14 && k * f0 < 2400; k++) {
+      const amp = (Math.abs(Math.sin(Math.PI * k * pluckAt)) / Math.pow(k, 1.0)) * (k === 1 ? 1.1 : 1);
+      const fk = k * f0 * Math.sqrt(1 + 0.0002 * k * k);
+      const tau = tau0 / (1 + 0.7 * (k - 1));
+      addMode(out, sr, fk, amp * 0.8, tau, k === 1 ? 0 : k * 2.39);
+      // The first moment of the pluck is brighter than the note it leaves behind.
+      if (k >= 2) addMode(out, sr, fk, amp * 0.35, tau * 0.14, k * 1.3);
     }
-    // Finger on the string: a dull thump and a little string noise, gone in 30 ms.
-    let lp = 0;
-    let lp2 = 0;
-    const thump = Math.floor(sr * 0.03);
-    for (let i = 0; i < thump; i++) {
-      const w = Math.random() * 2 - 1;
-      lp += 0.05 * (w - lp);
-      lp2 += 0.3 * (w - lp2);
-      const e = Math.sin((Math.PI * i) / thump) * (1 - i / thump);
-      out[i] += lp * 2.2 * e + lp2 * 0.07 * e;
+    // The body: the plate and air resonances of the instrument, knocked by every pluck.
+    for (const [bf, ba, bt] of [[98, 0.1, 0.13], [142, 0.08, 0.1], [215, 0.06, 0.07], [300, 0.04, 0.05], [420, 0.025, 0.04]] as const) {
+      addMode(out, sr, bf, ba, bt, bf * 0.01);
     }
-    for (let i = 0, f = Math.floor(sr * 0.002); i < f; i++) out[i] *= i / f;
-    normalise(out, 0.9);
+    // The finger: a dull thump and a whisper of skin on the string.
+    const rnd = noiseGen(midi * 131);
+    const thump = new Float32Array(Math.floor(sr * 0.04));
+    for (let i = 0; i < thump.length; i++) thump[i] = rnd() * Math.sin((Math.PI * i) / thump.length) * (1 - i / thump.length);
+    const skin = new Float32Array(thump);
+    filterInPlace(thump, sr, 'lp', 260, 0.7);
+    filterInPlace(skin, sr, 'bp', 1100, 0.8);
+    for (let i = 0; i < thump.length; i++) out[i] += thump[i] * 2.4 + skin[i] * 0.05;
+    edges(out, sr, 0.0025, 0.1);
+    scale(out, 0.9 / peakOf(out, Math.floor(sr * 0.3)));
     return buffer;
   });
 }
 
-/** Club grand: a brighter hammer than the felt piano, two strings per note on the low partials. */
-function pianoBuffer(ctx: BaseAudioContext, midi: number): { buffer: AudioBuffer; rate: number } {
-  const base = Math.round(midi / 2) * 2;
-  const buffer = cached(ctx, `piano:${base}`, () => {
+function playBass(ctx: BaseAudioContext, out: AudioNode, midi: number, time: number, dur: number, vel: number, slide = 0): void {
+  const v = new Voice(ctx);
+  const buf = bassBuffer(ctx, midi);
+  const src = v.src(ctx.createBufferSource());
+  src.buffer = buf;
+  // The string is stretched by the pluck and settles a few cents down; a slide comes from below.
+  if (slide > 0) {
+    src.playbackRate.setValueAtTime(Math.pow(2, -slide / 1200), time);
+    src.playbackRate.setTargetAtTime(1, time + 0.012, 0.03);
+  } else {
+    src.playbackRate.setValueAtTime(1.006, time);
+    src.playbackRate.setTargetAtTime(1, time, 0.02);
+  }
+  const lp = ctx.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.frequency.value = 750 + vel * 1000;
+  lp.Q.value = 0.55;
+  const amp = ctx.createGain();
+  const lvl = 0.62 * vel * jitter(0.06);
+  amp.gain.setValueAtTime(lvl, time);
+  // The finger stays on the string until the next note, then lifts off.
+  amp.gain.setTargetAtTime(0.0001, time + dur, 0.05);
+  src.connect(lp).connect(amp).connect(v.to(out));
+  src.start(time);
+  src.stop(time + Math.min(dur + 0.35, buf.duration - 0.01));
+}
+
+/* =========================================================================
+ * Piano: the shared acoustic grand (src/audio/grandPiano.ts)
+ * ========================================================================= */
+
+/** One piano key. `dur` is how long the key is held; `pedal` lifts the dampers (ballads). */
+function playKeys(ctx: BaseAudioContext, out: AudioNode, midi: number, time: number, dur: number, vel: number, pan: number, pedal = false, gain = 1): void {
+  playGrand(ctx, out, midi, time, dur, vel, { pan, pedal, bright: 0.42, gain });
+}
+
+/* =========================================================================
+ * Archtop guitar: flatwound strings, a carved top, played with a pick
+ * ========================================================================= */
+
+function guitarBuffer(ctx: BaseAudioContext, midi: number): AudioBuffer {
+  return cached(ctx, `gtr:${midi}`, () => {
     const sr = ctx.sampleRate;
-    const f0 = midiToFreq(base);
-    const len = Math.floor(sr * clamp(2.6 * Math.pow(220 / f0, 0.3), 1.4, 3));
+    const f0 = midiToFreq(midi);
+    const len = Math.floor(sr * clamp(2.2 * Math.pow(196 / f0, 0.3), 1.2, 2.6));
     const buf = ctx.createBuffer(1, len, sr);
     const out = buf.getChannelData(0);
-    const tau0 = clamp(1.9 * Math.pow(220 / f0, 0.45), 0.6, 2.6);
-    const count = Math.max(4, Math.min(16, Math.floor(6500 / f0)));
-    for (let k = 1; k <= count; k++) {
-      const fk = k * f0 * Math.sqrt(1 + 0.0004 * k * k);
-      const amp = (1 / Math.pow(k, 1.1)) * Math.exp(-k / 11) * (0.4 + 0.6 * Math.abs(Math.sin((Math.PI * k) / 7)));
-      const tau = tau0 / (1 + 0.35 * (k - 1));
-      addMode(out, sr, fk, amp * 0.55, tau * 0.3, k * 2.39);
-      addMode(out, sr, fk * (k <= 6 ? 1.0007 : 1), amp * 0.45, tau, k * 1.71);
+    // Picked well up the neck (warm), flatwound strings: the overtones fall away almost at once.
+    const pickAt = 0.27;
+    const tau0 = clamp(1.6 * Math.pow(196 / f0, 0.35), 0.7, 2.2);
+    for (let k = 1; k <= 18 && k * f0 < 4200; k++) {
+      const fk = k * f0 * Math.sqrt(1 + 0.00006 * k * k);
+      const amp = (0.15 + Math.abs(Math.sin(Math.PI * k * pickAt))) / Math.pow(k, 1.05);
+      const tau = tau0 / (1 + 0.85 * Math.pow(k - 1, 1.2));
+      addMode(out, sr, fk, amp, tau, k * 2.7);
     }
-    let lp = 0;
-    const thump = Math.floor(sr * 0.015);
-    for (let i = 0; i < thump; i++) {
-      lp += 0.12 * (Math.random() * 2 - 1 - lp);
-      out[i] += lp * 0.35 * Math.sin((Math.PI * i) / thump);
-    }
-    for (let i = 0, f = Math.floor(sr * 0.0015); i < f; i++) out[i] *= i / f;
-    normalise(out, 0.9);
+    // The carved top and the box: a woody low "honk" knocked by every pick stroke.
+    for (const [bf, ba, bt] of [[108, 0.08, 0.08], [205, 0.07, 0.06], [395, 0.05, 0.05], [740, 0.04, 0.03]] as const) addMode(out, sr, bf, ba, bt, bf * 0.02);
+    // The pick leaving the string: a soft tick, rounded off.
+    const rnd = noiseGen(midi * 23);
+    const tick = new Float32Array(Math.floor(sr * 0.008));
+    for (let i = 0; i < tick.length; i++) tick[i] = rnd() * Math.exp(-i / (sr * 0.0015));
+    filterInPlace(tick, sr, 'bp', 1800, 0.9);
+    for (let i = 0; i < tick.length; i++) out[i] += tick[i] * 0.18;
+    // A floating neck pickup into a warm amplifier: no top end to speak of, a little mid bloom.
+    filterInPlace(out, sr, 'lp', 3800, 0.6);
+    filterInPlace(out, sr, 'peak', 700, 0.8, 2.5);
+    edges(out, sr, 0.0015, 0.15);
+    scale(out, 0.9 / peakOf(out, Math.floor(sr * 0.2)));
     return buf;
   });
-  return { buffer, rate: Math.pow(2, (midi - base) / 12) };
 }
+
+function playGuitar(ctx: BaseAudioContext, out: AudioNode, midi: number, time: number, dur: number, vel: number, pan: number, octave = false, gain = 1): void {
+  const v = new Voice(ctx);
+  const lvl = 0.5 * (0.25 + 0.75 * clamp(vel, 0, 1)) * gain;
+  const lp = ctx.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.frequency.value = 1800 + vel * 2600;
+  lp.Q.value = 0.5;
+  const amp = ctx.createGain();
+  amp.gain.setValueAtTime(lvl, time);
+  amp.gain.setTargetAtTime(0.0001, time + Math.max(0.05, dur), 0.035);
+  for (const m of octave ? [midi, midi - 12] : [midi]) {
+    const buf = guitarBuffer(ctx, m);
+    const src = v.src(ctx.createBufferSource());
+    src.buffer = buf;
+    src.connect(lp);
+    // In octaves the thumb takes the low note a hair before the finger.
+    const t = m === midi ? time : time - 0.004;
+    src.start(Math.max(0, t));
+    src.stop(Math.min(time + dur + 0.3, t + buf.duration));
+  }
+  lp.connect(amp).connect(v.to(out, pan));
+}
+
+/* =========================================================================
+ * Vibraphone
+ * ========================================================================= */
 
 /**
  * Vibraphone bar: the fundamental (swelling for a few ms as the resonator tube speaks), the bar's
  * second mode tuned to four times it, and a faint third mode near ten times; a soft cord-mallet tap.
  */
-function vibeBuffer(ctx: BaseAudioContext, midi: number, hard: number): { buffer: AudioBuffer; rate: number } {
+function vibeBuffer(ctx: BaseAudioContext, midi: number): { buffer: AudioBuffer; rate: number } {
   const base = Math.round(midi / 2) * 2;
-  const buffer = cached(ctx, `vibe:${base}:${hard}`, () => {
+  const buffer = cached(ctx, `vibe:${base}`, () => {
     const sr = ctx.sampleRate;
     const f = midiToFreq(base);
     const tau1 = clamp(2.6 * Math.pow(262 / f, 0.4), 1.2, 3.6);
@@ -262,216 +708,19 @@ function vibeBuffer(ctx: BaseAudioContext, midi: number, hard: number): { buffer
     const buf = ctx.createBuffer(1, len, sr);
     const out = buf.getChannelData(0);
     addMode(out, sr, f, 1, tau1);
-    // The resonator takes a moment to speak: subtract a fast-decaying copy of the fundamental.
     addMode(out, sr, f, -0.4, 0.018);
-    addMode(out, sr, f * 3.99, 0.1 + 0.16 * hard, clamp(0.5 * Math.pow(262 / f, 0.3), 0.15, 0.7));
-    addMode(out, sr, f * 9.92, 0.02 + 0.05 * hard, 0.06);
-    let lp = 0;
-    const tap = Math.floor(sr * 0.008);
-    for (let i = 0; i < tap; i++) {
-      lp += (0.08 + 0.12 * hard) * (Math.random() * 2 - 1 - lp);
-      out[i] += lp * (0.2 + 0.25 * hard) * Math.sin((Math.PI * i) / tap);
-    }
-    normalise(out, 0.9);
+    addMode(out, sr, f * 3.99, 0.1, clamp(0.5 * Math.pow(262 / f, 0.3), 0.15, 0.7));
+    addMode(out, sr, f * 9.92, 0.015, 0.05);
+    const rnd = noiseGen(base);
+    const tap = new Float32Array(Math.floor(sr * 0.008));
+    for (let i = 0; i < tap.length; i++) tap[i] = rnd() * Math.sin((Math.PI * i) / tap.length);
+    filterInPlace(tap, sr, 'lp', 1800, 0.6);
+    for (let i = 0; i < tap.length; i++) out[i] += tap[i] * 0.4;
+    edges(out, sr, 0.0008, 0.2);
+    scale(out, 0.9 / peakOf(out));
     return buf;
   });
   return { buffer, rate: Math.pow(2, (midi - base) / 12) };
-}
-
-/* =========================================================================
- * Voices
- * ========================================================================= */
-
-function noise(v: Voice, ctx: BaseAudioContext, buf: AudioBuffer, time: number, seconds: number): AudioBufferSourceNode {
-  const src = v.src(ctx.createBufferSource());
-  src.buffer = buf;
-  src.start(time, Math.random() * Math.max(0, buf.duration - seconds - 0.05));
-  src.stop(time + seconds + 0.03);
-  return src;
-}
-
-function filt(ctx: BaseAudioContext, type: BiquadFilterType, f: number, q = 0.7): BiquadFilterNode {
-  const b = ctx.createBiquadFilter();
-  b.type = type;
-  b.frequency.value = f;
-  b.Q.value = q;
-  return b;
-}
-
-/** Ride cymbal hit. `bell` leans on the ping for accents. */
-function ride(ctx: BaseAudioContext, out: AudioNode, time: number, level: number, variant: number, bell = 0): void {
-  if (level <= 0.005) return;
-  const v = new Voice(ctx);
-  const src = v.src(ctx.createBufferSource());
-  src.buffer = rideBuffer(ctx, variant);
-  src.playbackRate.value = 1 + (Math.random() - 0.5) * 0.004;
-  const lp = filt(ctx, 'lowpass', 6200 + level * 2600 + bell * 1500, 0.5);
-  const hp = filt(ctx, 'highpass', 380, 0.5);
-  const amp = ctx.createGain();
-  amp.gain.setValueAtTime(0.0001, time);
-  amp.gain.linearRampToValueAtTime(0.3 * level, time + 0.0015);
-  amp.gain.setTargetAtTime(0.13 * level, time + 0.02, 0.05);
-  amp.gain.setTargetAtTime(0.0001, time + 1.1, 0.35);
-  src.connect(hp).connect(lp).connect(amp).connect(v.to(out, 0.28));
-  src.start(time);
-  src.stop(time + 2.3);
-}
-
-/** Hi-hat closed with the foot: two cymbals meeting, a soft "chick". */
-function hatFoot(ctx: BaseAudioContext, out: AudioNode, buffers: NoiseBuffers, time: number, level: number): void {
-  if (level <= 0.005) return;
-  const v = new Voice(ctx);
-  const src = noise(v, ctx, buffers.white, time, 0.09);
-  const bp = filt(ctx, 'bandpass', 1500, 0.9);
-  const hp = filt(ctx, 'highpass', 650, 0.5);
-  const amp = ctx.createGain();
-  amp.gain.setValueAtTime(0.0001, time);
-  amp.gain.linearRampToValueAtTime(0.42 * level, time + 0.004);
-  amp.gain.exponentialRampToValueAtTime(0.0001, time + 0.07);
-  src.connect(hp).connect(bp).connect(amp).connect(v.to(out, -0.22));
-}
-
-/** Brush stirring on the snare head: one circle per beat. */
-function brushSweep(ctx: BaseAudioContext, out: AudioNode, buffers: NoiseBuffers, time: number, dur: number, level: number, pan: number): void {
-  if (level <= 0.005) return;
-  const v = new Voice(ctx);
-  const src = noise(v, ctx, buffers.pink, time, dur + 0.05);
-  const hp = filt(ctx, 'highpass', 1100, 0.5);
-  const bp = ctx.createBiquadFilter();
-  bp.type = 'bandpass';
-  bp.Q.value = 0.55;
-  bp.frequency.setValueAtTime(2400, time);
-  bp.frequency.linearRampToValueAtTime(4200, time + dur * 0.5);
-  bp.frequency.linearRampToValueAtTime(2700, time + dur);
-  const amp = ctx.createGain();
-  amp.gain.setValueAtTime(0.0001, time);
-  amp.gain.linearRampToValueAtTime(0.5 * level, time + dur * 0.35);
-  amp.gain.linearRampToValueAtTime(0.28 * level, time + dur * 0.8);
-  amp.gain.linearRampToValueAtTime(0.0001, time + dur);
-  src.connect(hp).connect(bp).connect(amp).connect(v.to(out, pan));
-}
-
-/** Brush tapped on the snare: a soft, papery slap. */
-function brushTap(ctx: BaseAudioContext, out: AudioNode, buffers: NoiseBuffers, time: number, level: number): void {
-  if (level <= 0.005) return;
-  const v = new Voice(ctx);
-  const src = noise(v, ctx, buffers.white, time, 0.16);
-  const hp = filt(ctx, 'highpass', 1300, 0.5);
-  const lp = filt(ctx, 'lowpass', 6500, 0.5);
-  const amp = ctx.createGain();
-  amp.gain.setValueAtTime(0.0001, time);
-  amp.gain.linearRampToValueAtTime(0.5 * level, time + 0.004);
-  amp.gain.exponentialRampToValueAtTime(0.0001, time + 0.13);
-  src.connect(hp).connect(lp).connect(amp).connect(v.to(out, 0.05));
-}
-
-/** Snare with sticks, played softly: loose wires and a high-tuned head. */
-function snare(ctx: BaseAudioContext, out: AudioNode, wet: AudioNode, buffers: NoiseBuffers, time: number, level: number): void {
-  if (level <= 0.005) return;
-  const v = new Voice(ctx);
-  const src = noise(v, ctx, buffers.white, time, 0.22);
-  const hp = filt(ctx, 'highpass', 1000, 0.5);
-  const lp = filt(ctx, 'lowpass', 6800, 0.5);
-  const amp = ctx.createGain();
-  amp.gain.setValueAtTime(0.0001, time);
-  amp.gain.linearRampToValueAtTime(0.42 * level, time + 0.0025);
-  amp.gain.exponentialRampToValueAtTime(0.0001, time + 0.19);
-  src.connect(hp).connect(lp).connect(amp);
-  amp.connect(v.to(out, 0.04));
-  const w = ctx.createGain();
-  w.gain.value = 0.25;
-  amp.connect(w).connect(v.to(wet));
-  const body = v.src(ctx.createOscillator());
-  body.type = 'triangle';
-  body.frequency.setValueAtTime(285, time);
-  body.frequency.exponentialRampToValueAtTime(235, time + 0.06);
-  const ba = ctx.createGain();
-  ba.gain.setValueAtTime(0.0001, time);
-  ba.gain.linearRampToValueAtTime(0.22 * level, time + 0.002);
-  ba.gain.exponentialRampToValueAtTime(0.0001, time + 0.1);
-  body.connect(ba).connect(v.to(out, 0.04));
-  body.start(time);
-  body.stop(time + 0.12);
-}
-
-/** An 18-inch bass drum, open and round: feathered almost to nothing, or a soft "bomb". */
-function kick(ctx: BaseAudioContext, out: AudioNode, time: number, level: number): void {
-  if (level <= 0.005) return;
-  const v = new Voice(ctx);
-  const o = v.src(ctx.createOscillator());
-  o.type = 'sine';
-  o.frequency.setValueAtTime(92, time);
-  o.frequency.exponentialRampToValueAtTime(60, time + 0.05);
-  const amp = ctx.createGain();
-  amp.gain.setValueAtTime(0.0001, time);
-  amp.gain.linearRampToValueAtTime(0.55 * level, time + 0.006);
-  amp.gain.exponentialRampToValueAtTime(0.0001, time + 0.42);
-  // A little second harmonic so laptop speakers hear the drum, not just feel it.
-  const o2 = v.src(ctx.createOscillator());
-  o2.type = 'sine';
-  o2.frequency.setValueAtTime(176, time);
-  o2.frequency.exponentialRampToValueAtTime(124, time + 0.05);
-  const a2 = ctx.createGain();
-  a2.gain.setValueAtTime(0.0001, time);
-  a2.gain.linearRampToValueAtTime(0.22 * level, time + 0.004);
-  a2.gain.exponentialRampToValueAtTime(0.0001, time + 0.16);
-  const dest = v.to(out);
-  o.connect(amp).connect(dest);
-  o2.connect(a2).connect(dest);
-  o.start(time);
-  o.stop(time + 0.45);
-  o2.start(time);
-  o2.stop(time + 0.18);
-}
-
-/** Small jazz toms, tuned high and left ringing. */
-function tom(ctx: BaseAudioContext, out: AudioNode, time: number, level: number, high: boolean): void {
-  if (level <= 0.005) return;
-  const v = new Voice(ctx);
-  const f = high ? 205 : 138;
-  const o = v.src(ctx.createOscillator());
-  o.type = 'sine';
-  o.frequency.setValueAtTime(f * 1.18, time);
-  o.frequency.exponentialRampToValueAtTime(f, time + 0.06);
-  const amp = ctx.createGain();
-  amp.gain.setValueAtTime(0.0001, time);
-  amp.gain.linearRampToValueAtTime(0.62 * level, time + 0.004);
-  amp.gain.exponentialRampToValueAtTime(0.0001, time + (high ? 0.32 : 0.42));
-  o.connect(amp).connect(v.to(out, high ? -0.15 : 0.25));
-  o.start(time);
-  o.stop(time + 0.45);
-}
-
-function playBass(ctx: BaseAudioContext, out: AudioNode, midi: number, time: number, dur: number, vel: number): void {
-  const v = new Voice(ctx);
-  const src = v.src(ctx.createBufferSource());
-  src.buffer = bassBuffer(ctx, midi);
-  // The string is stretched by the pluck and settles a few cents down.
-  src.playbackRate.setValueAtTime(1.008, time);
-  src.playbackRate.exponentialRampToValueAtTime(1, time + 0.05);
-  const lp = filt(ctx, 'lowpass', 650 + vel * 1500, 0.6);
-  const amp = ctx.createGain();
-  amp.gain.setValueAtTime(0.0001, time);
-  amp.gain.linearRampToValueAtTime(0.62 * vel, time + 0.005);
-  amp.gain.setTargetAtTime(0.0001, time + dur, 0.045);
-  src.connect(lp).connect(amp).connect(v.to(out));
-  src.start(time);
-  src.stop(time + Math.min(dur + 0.3, 2.35));
-}
-
-function playKeys(ctx: BaseAudioContext, out: AudioNode, midi: number, time: number, dur: number, vel: number, pan: number): void {
-  const v = new Voice(ctx);
-  const { buffer, rate } = pianoBuffer(ctx, midi);
-  const src = v.src(ctx.createBufferSource());
-  src.buffer = buffer;
-  src.playbackRate.value = rate;
-  const lp = filt(ctx, 'lowpass', 1500 + vel * vel * 4200, 0.4);
-  const amp = ctx.createGain();
-  amp.gain.setValueAtTime(0.5 * (0.3 + 0.7 * vel), time);
-  amp.gain.setTargetAtTime(0.0001, time + dur, 0.07);
-  src.connect(lp).connect(amp).connect(v.to(out, pan));
-  src.start(time);
-  src.stop(Math.min(time + dur + 0.45, time + buffer.duration / rate - 0.01));
 }
 
 /** Motor speed (Hz) and depth for a chapter; the vibraphone's discs all turn on one shaft. */
@@ -479,19 +728,21 @@ interface Motor { rate: number; depth: number; }
 
 function playVibe(
   ctx: BaseAudioContext, out: AudioNode, midi: number, time: number, dur: number, vel: number, pan: number,
-  motor: Motor, ring = 0.12
+  motor: Motor, ring = 0.12, gain = 1
 ): void {
   const v = new Voice(ctx);
-  const hard = vel > 0.78 ? 1 : 0;
-  const { buffer, rate } = vibeBuffer(ctx, midi, hard);
+  const { buffer, rate } = vibeBuffer(ctx, midi);
   const src = v.src(ctx.createBufferSource());
   src.buffer = buffer;
   src.playbackRate.value = rate;
-  const lp = filt(ctx, 'lowpass', 2600 + vel * 3800, 0.5);
+  const lp = ctx.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.frequency.value = 2200 + vel * 2600;
+  lp.Q.value = 0.5;
   const amp = ctx.createGain();
   // The damper pad comes down `ring` seconds after the next note is due, so lines stay legato.
   const end = Math.min(time + dur + ring, time + buffer.duration / rate - 0.02);
-  amp.gain.setValueAtTime(0.34 * vel, time);
+  amp.gain.setValueAtTime(0.34 * vel * gain, time);
   amp.gain.setTargetAtTime(0.0001, end, 0.06);
   const trem = ctx.createGain();
   const len = Math.max(0.05, end + 0.3 - time);
@@ -508,8 +759,247 @@ function playVibe(
 }
 
 /* =========================================================================
- * The band's memory
+ * Winds: tenor saxophone, muted trumpet, clarinet, flute
  * ========================================================================= */
+
+type Wind = 'tenor' | 'trumpet' | 'clarinet' | 'flute';
+
+interface WindSpec {
+  /** Breath noise: band centre (Hz), Q, level while sustaining, extra puff at an attack. */
+  breathHz: number; breathQ: number; breath: number; puff: number;
+  /** Attack time at the start of a breath and for a tongued note (s). */
+  attack: number; tongue: number;
+  /** Brightness: low-pass cutoff at rest and how far loudness opens it (Hz). */
+  dark: number; open: number;
+  /** Scoop into a phrase (cents below), vibrato depth (cents) and rate (Hz). */
+  scoop: number; vib: number; vibRate: number;
+  /** Level trim, so every horn sits alike at the same velocity. */
+  gain: number;
+}
+
+const WIND: Record<Wind, WindSpec> = {
+  // A breathy subtone tenor: dark, lots of air, scoops, a slow wide vibrato on long notes.
+  tenor: { breathHz: 1700, breathQ: 0.55, breath: 0.16, puff: 0.32, attack: 0.05, tongue: 0.022, dark: 750, open: 2000, scoop: 55, vib: 16, vibRate: 5.0, gain: 0.27 },
+  // Harmon mute without the stem: close, focused, almost no vibrato.
+  trumpet: { breathHz: 2600, breathQ: 0.9, breath: 0.05, puff: 0.14, attack: 0.03, tongue: 0.014, dark: 1400, open: 1900, scoop: 30, vib: 7, vibRate: 5.6, gain: 0.225 },
+  // Low and middle register clarinet: woody, hollow, straight tone.
+  clarinet: { breathHz: 1500, breathQ: 0.7, breath: 0.06, puff: 0.14, attack: 0.035, tongue: 0.02, dark: 1000, open: 1900, scoop: 0, vib: 3, vibRate: 5.2, gain: 0.43 },
+  // Concert flute in its low and middle register: breathy, a gentle vibrato on everything held.
+  flute: { breathHz: 2400, breathQ: 0.6, breath: 0.2, puff: 0.3, attack: 0.05, tongue: 0.025, dark: 1500, open: 2200, scoop: 0, vib: 12, vibRate: 5.3, gain: 0.45 },
+};
+
+const bell = (f: number, fc: number, oct: number, g: number): number => 1 + (g - 1) * Math.exp(-Math.pow(Math.log2(f / fc) / oct, 2));
+const lowShelf = (f: number, fc: number, n: number): number => 1 / (1 + Math.pow(f / fc, n));
+const highPass = (f: number, fc: number, n: number): number => Math.pow(f / fc, n) / (1 + Math.pow(f / fc, n));
+
+/** Harmonic amplitude of each instrument: the reed or lips (source) shaped by the bore, bell or mute. */
+function windPartial(inst: Wind, k: number, f0: number): number {
+  const f = k * f0;
+  switch (inst) {
+    case 'tenor':
+      return Math.pow(k, -0.6) * (k === 1 ? 1.2 : 1) * bell(f, 520, 0.8, 2.1) * bell(f, 1500, 0.6, 1.5) * bell(f, 2600, 0.5, 1.2) * lowShelf(f, 2300, 3);
+    case 'trumpet':
+      return Math.pow(k, -0.4) * (0.3 + 0.7 * highPass(f, 900, 2)) * bell(f, 1650, 0.5, 2.0) * lowShelf(f, 3000, 4);
+    case 'clarinet': {
+      const odd = k % 2 === 1;
+      const evenLvl = f < 1600 ? 0.1 : 0.5;
+      return (odd ? Math.pow(k, -0.85) : evenLvl * Math.pow(k, -0.9)) * bell(f, 1400, 0.6, 1.35) * lowShelf(f, 2500, 3);
+    }
+    case 'flute':
+      return (k === 1 ? 1 : 0.5 * Math.pow(k, -1.6)) * lowShelf(f, 2800, 3) * (k === 2 ? 1.3 : 1);
+  }
+}
+
+const WAVES = new WeakMap<BaseAudioContext, Map<string, PeriodicWave>>();
+
+/** The instrument's spectrum at one pitch, baked into a wave (formants stay put across the range). */
+function windWave(ctx: BaseAudioContext, inst: Wind, midi: number): PeriodicWave {
+  let m = WAVES.get(ctx);
+  if (!m) {
+    m = new Map();
+    WAVES.set(ctx, m);
+  }
+  const key = `${inst}:${midi}`;
+  let w = m.get(key);
+  if (!w) {
+    const f0 = midiToFreq(midi);
+    const K = Math.max(2, Math.min(48, Math.floor(7000 / f0)));
+    const real = new Float32Array(K + 1);
+    const imag = new Float32Array(K + 1);
+    let power = 0;
+    for (let k = 1; k <= K; k++) {
+      const a = windPartial(inst, k, f0);
+      // Fixed, spread phases: a reed's waveform is not a pulse train.
+      const ph = k * k * 0.73;
+      real[k] = a * Math.cos(ph);
+      imag[k] = a * Math.sin(ph);
+      power += (a * a) / 2;
+    }
+    const norm = 0.5 / Math.sqrt(power);
+    for (let k = 1; k <= K; k++) {
+      real[k] *= norm;
+      imag[k] *= norm;
+    }
+    w = ctx.createPeriodicWave(real, imag, { disableNormalization: true });
+    m.set(key, w);
+  }
+  return w;
+}
+
+interface WindNote { t: number; end: number; midi: number; vel: number; tongued: boolean; }
+
+/**
+ * One breath of a wind player: a group of notes, slurred or tongued, from one source. The pitch
+ * moves under one continuous tone (no re-attack on a slur), the breath noise puffs on each attack,
+ * loudness opens the tone, long notes take a delayed vibrato, and the first note scoops in.
+ */
+function playWindGroup(
+  ctx: BaseAudioContext, out: AudioNode, breath: AudioBuffer, inst: Wind, notes: WindNote[], pan: number, ballad: boolean,
+  cont = false
+): void {
+  if (!notes.length) return;
+  const spec = WIND[inst];
+  const v = new Voice(ctx);
+  const start = notes[0].t;
+  const last = notes[notes.length - 1];
+  const release = ballad ? 0.16 : 0.09;
+  const end = last.end + release;
+  const sorted = notes.map((n) => n.midi).sort((a, b) => a - b);
+  const osc = v.src(ctx.createOscillator());
+  osc.setPeriodicWave(windWave(ctx, inst, sorted[Math.floor(sorted.length / 2)]));
+  osc.frequency.setValueAtTime(midiToFreq(notes[0].midi), start);
+  notes.forEach((n, i) => {
+    if (i === 0) return;
+    const f = midiToFreq(n.midi);
+    // A slur glides over a few milliseconds; the tongue masks a clean change.
+    if (n.tongued) osc.frequency.setValueAtTime(f, n.t);
+    else osc.frequency.setTargetAtTime(f, n.t - 0.012, 0.01);
+  });
+
+  const rate = 200;
+  const len = end - start + 0.02;
+  const N = Math.max(4, Math.ceil(len * rate));
+  const amp = new Float32Array(N);
+  const air = new Float32Array(N);
+  const cut = new Float32Array(N);
+  const det = new Float32Array(N);
+  const drift = Math.random() * 6.28;
+  // Turbulence in the air column: a little random flutter in loudness and pitch (smoothed noise).
+  let sh = 0;
+  let jt = 0;
+  let k = 0;
+  for (let i = 0; i < N; i++) {
+    const t = start + i / rate;
+    while (k < notes.length - 1 && t >= notes[k + 1].t) k++;
+    const n = notes[k];
+    const since = t - n.t;
+    const fromStart = t - start;
+    const lvl = n.vel;
+    // Attack: a breath starts softer and slower than a tongued note inside a line.
+    // (A line carried over the bar line is re-tongued, not a new breath.)
+    const att = k === 0 ? (cont ? spec.tongue : spec.attack) : n.tongued ? spec.tongue : 0;
+    let e: number;
+    if (att > 0) {
+      const dip = k === 0 ? 0 : 0.35;
+      const x = clamp(since / att, 0, 1);
+      e = lvl * (dip + (1 - dip) * (0.5 - 0.5 * Math.cos(Math.PI * x)));
+      if (k > 0 && since < 0) e = lvl;
+    } else e = lvl;
+    // Long notes: a gentle swell then easing off, the way a player shapes a held note.
+    const held = n.end - n.t;
+    if (held > 0.45 && since > 0) {
+      const x = since / held;
+      e *= 0.93 + 0.12 * Math.sin(Math.PI * Math.min(1, x * 1.1)) - (x > 0.7 ? (x - 0.7) * 0.35 : 0);
+    }
+    // Breath support wavers a little.
+    sh += 0.35 * (Math.random() * 2 - 1 - sh);
+    jt += 0.2 * (Math.random() * 2 - 1 - jt);
+    e *= 1 + 0.025 * Math.sin(2 * Math.PI * 3.1 * fromStart + drift) + 0.015 * Math.sin(2 * Math.PI * 7.3 * fromStart) + 0.05 * sh;
+    // Release: the air stops.
+    if (t > last.end) e *= Math.exp(-(t - last.end) / (release * 0.35));
+    if (fromStart < 0.004) e *= fromStart / 0.004;
+    amp[i] = Math.max(0, e) * spec.gain;
+    const puff = att > 0 ? spec.puff * Math.exp(-Math.max(0, since) / 0.035) * (k === 0 && !cont ? 1 : 0.6) : 0;
+    air[i] = Math.max(0, (spec.breath + puff) * Math.max(e, 0.05) * spec.gain);
+    // Loudness opens the tone; the first few ms of an attack are darker still.
+    cut[i] = spec.dark + spec.open * Math.min(1.2, e) * (att > 0 ? clamp(0.55 + since / 0.06, 0.55, 1) : 1);
+    // Pitch: a scoop into the breath's first note, a delayed vibrato on long notes, a slow drift.
+    let c = 2.5 * Math.sin(2 * Math.PI * 0.7 * fromStart + drift) + 4 * jt;
+    if (k === 0 && !cont && spec.scoop > 0) c -= spec.scoop * Math.exp(-Math.max(0, since) / 0.045);
+    if (held > 0.4 && since > 0.2) {
+      const ramp = clamp((since - 0.2) / 0.35, 0, 1);
+      c += spec.vib * (ballad ? 1.15 : 1) * ramp * Math.sin(2 * Math.PI * spec.vibRate * (since - 0.2));
+    }
+    det[i] = c;
+  }
+  osc.detune.setValueCurveAtTime(det, start, len);
+  const toneGain = ctx.createGain();
+  toneGain.gain.setValueCurveAtTime(amp, start, len);
+  const lp = ctx.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.Q.value = 0.5;
+  lp.frequency.setValueCurveAtTime(cut, start, len);
+  osc.connect(toneGain).connect(lp);
+
+  const noise = v.src(ctx.createBufferSource());
+  noise.buffer = breath;
+  const bp = ctx.createBiquadFilter();
+  bp.type = 'bandpass';
+  bp.frequency.value = inst === 'flute' ? clamp(midiToFreq(notes[0].midi) * 3, 1800, 3600) : spec.breathHz;
+  bp.Q.value = spec.breathQ;
+  const airGain = ctx.createGain();
+  airGain.gain.setValueCurveAtTime(air, start, len);
+  noise.connect(bp).connect(airGain).connect(lp);
+  lp.connect(v.to(out, pan));
+  osc.start(start);
+  osc.stop(start + len);
+  noise.start(start, Math.random() * Math.max(0, breath.duration - len - 0.1));
+  noise.stop(start + len);
+}
+
+/* =========================================================================
+ * The band's memory and line-ups
+ * ========================================================================= */
+
+type Lead = Wind | 'guitar' | 'piano' | 'vibes';
+
+interface LineUp {
+  /** States the tune and takes the main solos. */
+  lead: Lead;
+  /** Comps behind everyone. */
+  comp: 'piano' | 'guitar';
+  /** Takes the quiet chorus (breakdown) and the second groove. */
+  second: Lead;
+  /** Suits a ballad. */
+  ballad: boolean;
+}
+
+const LINEUPS: LineUp[] = [
+  { lead: 'tenor', comp: 'piano', second: 'piano', ballad: true },
+  { lead: 'tenor', comp: 'guitar', second: 'guitar', ballad: false },
+  { lead: 'trumpet', comp: 'piano', second: 'piano', ballad: true },
+  { lead: 'trumpet', comp: 'guitar', second: 'tenor', ballad: false },
+  { lead: 'clarinet', comp: 'guitar', second: 'guitar', ballad: true },
+  { lead: 'clarinet', comp: 'piano', second: 'piano', ballad: false },
+  { lead: 'flute', comp: 'piano', second: 'vibes', ballad: true },
+  { lead: 'guitar', comp: 'piano', second: 'piano', ballad: true },
+  { lead: 'vibes', comp: 'piano', second: 'piano', ballad: false },
+  { lead: 'piano', comp: 'piano', second: 'piano', ballad: true },
+];
+
+/** Range (MIDI) for improvised lines, and the octave the head is played in. */
+const RANGE: Record<Lead, { lo: number; hi: number; head: number }> = {
+  tenor: { lo: 50, hi: 74, head: -12 },
+  trumpet: { lo: 60, hi: 81, head: 0 },
+  clarinet: { lo: 57, hi: 82, head: 0 },
+  flute: { lo: 65, hi: 88, head: 0 },
+  guitar: { lo: 57, hi: 79, head: 0 },
+  piano: { lo: 62, hi: 84, head: 0 },
+  vibes: { lo: 60, hi: 86, head: 0 },
+};
+
+/** Loudness trims so every lead sits at the same level in the melody layer. */
+const LEAD_GAIN: Record<Lead, number> = { tenor: 1, trumpet: 1, clarinet: 1, flute: 1, guitar: 1.14, piano: 2.5, vibes: 1.5 };
 
 interface LineState {
   last: number;
@@ -523,14 +1013,19 @@ interface HeadNote { at: number; dur: number; midi: number; vel: number; }
 
 interface Band {
   chapter: number;
+  ballad: boolean;
+  lineup: LineUp;
+  lastLead: Lead | null;
   motor: Motor;
-  rideVariant: number;
   bassLast: number;
-  vibes: LineState;
-  piano: LineState;
+  lead: LineState;
+  second: LineState;
   pianoTied: boolean;
   lastComp: number;
   accentNext: boolean;
+  swirlFlip: boolean;
+  /** When the last wind phrase stopped (s), so a line can carry over the bar line. */
+  windEnd: number;
   heads: Map<string, HeadNote[][]>;
 }
 
@@ -538,21 +1033,43 @@ function band(s: ComboStep): Band {
   let b = s.mem.jazz as Band | undefined;
   if (!b) {
     b = {
-      chapter: -1, motor: { rate: 4.6, depth: 0.3 }, rideVariant: 0, bassLast: 38,
-      vibes: { last: 72, dir: 1, phraseLeft: 0, restLeft: 2, next: null },
-      piano: { last: 70, dir: 1, phraseLeft: 0, restLeft: 2, next: null },
-      pianoTied: false, lastComp: -1, accentNext: false, heads: new Map(),
+      chapter: -1, ballad: false, lineup: LINEUPS[0], lastLead: null, motor: { rate: 4.6, depth: 0.3 }, bassLast: 38,
+      lead: { last: 70, dir: 1, phraseLeft: 0, restLeft: 2, next: null },
+      second: { last: 70, dir: 1, phraseLeft: 0, restLeft: 2, next: null },
+      pianoTied: false, lastComp: -1, accentNext: false, swirlFlip: false, windEnd: -1, heads: new Map(),
     };
     s.mem.jazz = b;
+    // The piano's comping and solo range, rendered in idle moments on a live context.
+    const keys: number[] = [];
+    for (let m = 48; m <= 86; m += 2) keys.push(m);
+    prewarmGrandIdle(s.ctx, keys);
   }
   if (b.chapter !== s.chapterIndex) {
     b.chapter = s.chapterIndex;
-    const r = new SeededRng(`${s.seeds.melody}:jazz:motor:${s.chapterIndex}`);
-    b.motor = { rate: r.range(3.6, 5.4), depth: r.range(0.22, 0.36) };
-    b.rideVariant = new SeededRng(`${s.seeds.drums}:jazz:ride:${s.chapterIndex}`).int(0, 1);
+    // A ballad is whatever the sequencer slowed down (StyleSpec.chapterTempo), so the band and the clock agree.
+    b.ballad = s.six * 16 > (240 / s.cfg.bpm) * 1.12;
+    const r = new SeededRng(`${s.seeds.melody}:jazz:lineup:${s.chapterIndex}`);
+    // A new chapter is a new line-up, or at least a new voice on the tune; ballads pick from the gentler ones.
+    let pool = LINEUPS.filter((l) => (!b!.ballad || l.ballad) && l.lead !== b!.lastLead);
+    const forced = s.mem.forceLead as Lead | undefined; // lets an audit pin one lead instrument
+    if (forced) pool = LINEUPS.filter((l) => l.lead === forced);
+    b.lineup = r.pick(pool.length ? pool : LINEUPS);
+    b.lastLead = b.lineup.lead;
+    const m = new SeededRng(`${s.seeds.melody}:jazz:motor:${s.chapterIndex}`);
+    b.motor = { rate: m.range(3.6, 5.2), depth: m.range(0.18, 0.3) };
     b.heads.clear();
+    const rl = RANGE[b.lineup.lead];
+    b.lead = { last: Math.round((rl.lo + rl.hi) / 2), dir: 1, phraseLeft: 0, restLeft: 2, next: null };
+    const r2 = RANGE[b.lineup.second];
+    b.second = { last: Math.round((r2.lo + r2.hi) / 2), dir: 1, phraseLeft: 0, restLeft: 2, next: null };
   }
   return b;
+}
+
+/** The line-up of the current chapter (for an audit or the UI). */
+export function jazzLineup(mem: Record<string, unknown>): { lead: string; comp: string; second: string; ballad: boolean } | null {
+  const b = mem.jazz as Band | undefined;
+  return b ? { lead: b.lineup.lead, comp: b.lineup.comp, second: b.lineup.second, ballad: b.ballad } : null;
 }
 
 /* =========================================================================
@@ -574,6 +1091,14 @@ const HEAD_CELLS: Array<Array<[number, number]>> = [
   [[1, 1], [2, 1], [3, 1], [4, 1], [5, 2], [8, 1], [9, 1], [10, 3], [14, 2]],
   [[0, 2], [3, 1], [4, 1], [5, 1], [6, 1], [7, 3], [11, 1], [12, 4]],
   [[2, 1], [3, 1], [4, 1], [5, 1], [6, 2], [9, 1], [10, 1], [11, 5]],
+];
+/** Ballad heads: long notes, a few pickups, room to breathe. */
+const BALLAD_CELLS: Array<Array<[number, number]>> = [
+  [[0, 6], [6, 1], [7, 1], [8, 8]],
+  [[0, 3], [3, 1], [4, 4], [10, 2], [12, 4]],
+  [[1, 1], [2, 6], [8, 2], [10, 6]],
+  [[0, 4], [4, 2], [6, 2], [8, 7]],
+  [[0, 2], [2, 2], [4, 8], [14, 2]],
 ];
 /** Cadence cells: a long note to close a section. */
 const CADENCE_CELLS: Array<Array<[number, number]>> = [
@@ -612,20 +1137,23 @@ function fitPhrase(p: Phrase, chords: ChordStep[], bar: number, out: HeadNote[][
     const strong = slot % 2 === 0 || len >= 3;
     if (strong) cur = nearestIn(info.targets, cur, HEAD_LO, HEAD_HI);
     cur = clamp(cur, HEAD_LO, HEAD_HI);
-    out[b].push({ at: (slot % 8) / 2, dur: len / 2, midi: cur, vel: slot % 2 === 1 ? 0.82 : 0.74 });
+    // Accents on the off-beat eighths, a little lift on the long notes: never two notes quite alike.
+    const vel = (slot % 2 === 1 ? 0.8 : 0.72) + (len >= 4 ? 0.04 : 0) + ((i * 7) % 5) * 0.012;
+    out[b].push({ at: (slot % 8) / 2, dur: len / 2, midi: cur, vel });
   });
 }
 
 /** The head for bank A (bank B plays it transposed). */
-function composeHead(prog: Progression, seed: string, chapter: number): HeadNote[][] {
+function composeHead(prog: Progression, seed: string, chapter: number, ballad: boolean): HeadNote[][] {
   const rng = new SeededRng(`${seed}:jazz:head:${chapter}`);
   const chords = prog.chords;
   const out: HeadNote[][] = chords.map(() => []);
   const anchor = rng.int(70, 77);
+  const cells = ballad ? BALLAD_CELLS : HEAD_CELLS;
   if (isBlues(prog)) {
     // A riff stated three ways: over I, again over IV, then an answer over the ii-V and a closing figure.
-    const riff = makePhrase(rng, HEAD_CELLS, anchor);
-    const answer = makePhrase(rng, HEAD_CELLS, anchor + rng.int(-2, 3));
+    const riff = makePhrase(rng, cells, anchor);
+    const answer = makePhrase(rng, cells, anchor + rng.int(-2, 3));
     fitPhrase(riff, chords, 0, out);
     if (rng.chance(0.5)) fitPhrase(riff, chords, 2, out);
     fitPhrase(riff, chords, 4, out);
@@ -634,11 +1162,11 @@ function composeHead(prog: Progression, seed: string, chapter: number): HeadNote
     return out;
   }
   // AABA: statement, sequence a step higher, variation, cadence; the bridge gets its own idea.
-  const a1 = makePhrase(rng, HEAD_CELLS, anchor);
+  const a1 = makePhrase(rng, cells, anchor);
   const a2 = { ...a1, anchor: anchor + rng.pick([2, 3, -2]) };
-  const a3 = makePhrase(rng, HEAD_CELLS, anchor + 1);
+  const a3 = makePhrase(rng, cells, anchor + 1);
   const cad = makePhrase(rng, CADENCE_CELLS, anchor - 1);
-  const bridge = makePhrase(rng, HEAD_CELLS, anchor + rng.pick([-3, 4]));
+  const bridge = makePhrase(rng, cells, anchor + rng.pick([-3, 4]));
   const bridgeCad = makePhrase(rng, CADENCE_CELLS, anchor + 2);
   for (const start of [0, 8, 24]) {
     fitPhrase(a1, chords, start, out);
@@ -648,7 +1176,7 @@ function composeHead(prog: Progression, seed: string, chapter: number): HeadNote
   }
   fitPhrase(bridge, chords, 16, out);
   fitPhrase({ ...bridge, anchor: bridge.anchor + 2 }, chords, 18, out);
-  fitPhrase(makePhrase(rng, HEAD_CELLS, bridge.anchor - 1), chords, 20, out);
+  fitPhrase(makePhrase(rng, cells, bridge.anchor - 1), chords, 20, out);
   fitPhrase(bridgeCad, chords, 22, out);
   return out;
 }
@@ -657,7 +1185,7 @@ function headFor(s: ComboStep, b: Band): HeadNote[][] {
   const key = `${s.chartBank}`;
   let head = b.heads.get(key);
   if (!head) {
-    const base = composeHead(s.progA, s.seeds.melody, s.chapterIndex);
+    const base = composeHead(s.progA, s.seeds.melody, s.chapterIndex, b.ballad);
     if (s.chartBank === 'A') head = base;
     else {
       let shift = pc(s.progB.rootKey - s.progA.rootKey);
@@ -691,6 +1219,7 @@ function improviseBar(
   // Positions are in beats; a half beat is the swung "and" once scheduled.
   const notes: LineNote[] = [];
   const I = clamp(intensity, 0, 1);
+  st.last = clamp(st.last, lo, hi);
   const pickTarget = (info: JazzChordInfo, from: number): number => {
     if (from >= hi - 3) st.dir = -1;
     else if (from <= lo + 3) st.dir = 1;
@@ -722,7 +1251,7 @@ function improviseBar(
     st.next = null;
     const lastBeat = st.phraseLeft === 1;
     const arc = (target - (lo + hi) / 2) / 24;
-    const base = 0.6 + 0.22 * I + arc * 0.15;
+    const base = (0.6 + 0.22 * I + arc * 0.15) * (0.94 + rng.next() * 0.12);
     if (lastBeat) {
       // End of a breath: a long chord tone, or a short accented "bop" on the "and".
       if (rng.chance(0.35)) notes.push({ at: beat + 0.5, dur: 0.4, midi: target, vel: base + 0.12 });
@@ -737,7 +1266,7 @@ function improviseBar(
     const next = pickTarget(nextInfo, target);
     const r = rng.next();
     const pTrip = 0.03 + 0.1 * I;
-    const pPair = 0.3 + 0.5 * I;
+    const pPair = 0.25 + 0.5 * I;
     if (r < pTrip) {
       // Enclosure: the target, then the scale note above the next target and the half step below it.
       const above = nearestIn(nextInfo.scale, next + 2, next + 1, next + 2);
@@ -755,9 +1284,9 @@ function improviseBar(
       else if (q < 0.75) app = next + (next > target ? -1 : 1);
       else app = nearestIn(info.scale, next + (next > target ? 2 : -2), lo, hi, next);
       if (app === target) app = next - 1;
-      const ghost = rng.chance(0.1);
+      const ghost = rng.chance(0.12);
       notes.push({ at: beat, dur: 0.62, midi: target, vel: base });
-      notes.push({ at: beat + 0.5, dur: 0.45, midi: clamp(app, lo, hi), vel: (base + 0.06) * (ghost ? 0.6 : 1) });
+      notes.push({ at: beat + 0.5, dur: 0.45, midi: clamp(app, lo, hi), vel: (base + 0.05) * (ghost ? 0.6 : 1) });
       st.next = next;
       st.last = app;
     } else if (rng.chance(0.15)) {
@@ -779,11 +1308,13 @@ function improviseBar(
 const BASS_LO = 31;
 const BASS_HI = 50;
 
-/** One bar of quarter notes (or a two-feel), as [beat, midi, length in beats, velocity]. */
+/** One bar of quarter notes (or a two-feel), as [beat, midi, length in beats, velocity, slide cents]. */
+type BassNote = [number, number, number, number, number];
+
 function bassBar(
   rng: SeededRng, b: Band, chord: ChordStep, next: ChordStep, walking: boolean, extraSkip: boolean
-): Array<[number, number, number, number]> {
-  const notes: Array<[number, number, number, number]> = [];
+): BassNote[] {
+  const notes: BassNote[] = [];
   const c1 = chord;
   const c2 = chord.half;
   const near = (pcs: number[], from: number, dir = 0, same = false): number => {
@@ -811,27 +1342,29 @@ function bassBar(
     const ok = opts.map((m, i) => (m >= BASS_LO && m <= BASS_HI && m !== from ? weights[i] / (1 + Math.abs(m - from) / 6) : 0));
     return rng.weighted(opts, ok.some((w) => w > 0) ? ok : [1, 0, 0, 0]);
   };
+  // A slide into a note from a half step below, now and then (more on the roots after a leap).
+  const slideInto = (to: number, from: number): number => (Math.abs(to - from) >= 5 && rng.chance(0.22) ? 100 : rng.chance(0.05) ? 60 : 0);
   const i1 = infoOf(c1);
   let last = b.bassLast;
   const r1 = rootNear(c1, last);
   if (!walking) {
     // Two-feel: root on one, the fifth (or the next chord) on three, a swung pickup now and then.
     const third = c2 ? rootNear(c2, r1) : near([i1.tones[2] ?? i1.tones[0]], r1);
-    notes.push([0, r1, 1.9, 0.95]);
-    notes.push([2, third, rng.chance(0.35) ? 1.4 : 1.9, 0.85]);
-    if (notes[1][2] < 1.5) notes.push([3.5, approach(rootNear(next, third), third), 0.4, 0.62]);
+    notes.push([0, r1, 1.9, 0.95, slideInto(r1, last)]);
+    notes.push([2, third, rng.chance(0.35) ? 1.4 : 1.9, 0.85, 0]);
+    if (notes[1][2] < 1.5) notes.push([3.5, approach(rootNear(next, third), third), 0.4, 0.62, 0]);
     b.bassLast = third;
     return notes;
   }
-  notes.push([0, r1, 0.94, 0.95]);
+  notes.push([0, r1, 0.96, 0.95, slideInto(r1, last)]);
   last = r1;
   const nextRoot = rootNear(next, last);
   if (c2) {
     const r2 = rootNear(c2, last);
     const mid = rng.chance(0.55) ? approach(r2, last) : near(i1.tones.slice(1), last, r2 > last ? 1 : -1);
-    notes.push([1, mid, 0.94, 0.86]);
-    notes.push([2, r2, 0.94, 0.92]);
-    notes.push([3, approach(rootNear(next, r2), r2), 0.94, 0.86]);
+    notes.push([1, mid, 0.96, 0.84, 0]);
+    notes.push([2, r2, 0.96, 0.92, 0]);
+    notes.push([3, approach(rootNear(next, r2), r2), 0.96, 0.85, 0]);
     b.bassLast = notes[3][1];
   } else {
     // Walk up or down through the chord, then approach the next root.
@@ -841,22 +1374,22 @@ function bassBar(
     const target = rootNear(next, n3);
     let n4 = approach(target, n3);
     if (n4 === n3) n4 = target + 1;
-    notes.push([1, n2, 0.94, 0.84]);
-    notes.push([2, n3, 0.94, 0.9]);
-    notes.push([3, n4, 0.94, 0.86]);
+    notes.push([1, n2, 0.96, 0.82, 0]);
+    notes.push([2, n3, 0.96, 0.9, slideInto(n3, n2)]);
+    notes.push([3, n4, 0.96, 0.85, 0]);
     b.bassLast = n4;
   }
   if (extraSkip && rng.chance(0.3)) {
     // A skip: a ghosted triplet note just before a beat, the way the right hand "drops" the string.
     const beat = rng.pick([1, 3]);
     const target = notes.find((n) => n[0] === beat);
-    if (target) notes.push([beat - 1 / 3, target[1], 0.3, 0.45]);
+    if (target) notes.push([beat - 1 / 3, target[1], 0.3, 0.42, 0]);
   }
   return notes;
 }
 
 /* =========================================================================
- * Piano comping
+ * Comping
  * ========================================================================= */
 
 /** Hits per bar: [eighth slot 0..7, length in beats]; a length of -1 anticipates the next bar's chord. */
@@ -877,13 +1410,28 @@ const COMP_BUSY: Comp[] = [
   [[0, 0.3], [2, 0.3], [5, 0.3], [7, -1]],
   [[1, 0.3], [2, 0.3], [4, 0.4], [7, -1]],
 ];
+/** Ballad comping: whole and half-bar chords, sometimes rolled. */
+const COMP_BALLAD: Comp[] = [[[0, 3.6]], [[0, 1.8], [4, 1.8]], [[1, 3]], [[0, 2.5], [6, 1]]];
+
+/** A guitarist's shell voicing: root on a low string, the seventh (or sixth) and the third above. */
+function guitarShell(chord: ChordStep): number[] {
+  const info = infoOf(chord);
+  // Root on the fifth or sixth string (G2-F#3), clear of most of the walking bass.
+  let root = 43 + pc(chord.rootPc - 7);
+  if (root > 54) root -= 12;
+  const seventh = info.tones[3] ?? info.tones[2];
+  const third = info.tones[1];
+  const s = root + pc(seventh - chord.rootPc);
+  const t = root + 12 + pc(third - chord.rootPc);
+  return [root, s < root + 7 ? s + 12 : s, t];
+}
 
 /* =========================================================================
  * Drums: triplet cells for the drummer's fours
  * ========================================================================= */
 
-/** Three triplet partials per beat. S snare, s ghost, H/L toms, K bass drum, C ride accent. */
-const SOLO_CELLS = ['S..', 'S.s', 's.S', 'SsS', 'K.S', 'S.H', 'H.L', 'L..', '.sS', 'S.K', 'HHL', 'sss', 'K..', 'C..'];
+/** Three triplet partials per beat. S brush slap, s ghost tap, W short sweep, H/L toms, K bass drum, C brushed ride. */
+const SOLO_CELLS = ['S..', 'S.s', 's.S', 'SsS', 'K.S', 'S.H', 'H.L', 'L..', '.sS', 'S.K', 'HHL', 'sss', 'K..', 'W..', 'W.S', 'C..'];
 const SOLO_BUILD = ['SsS', 'HHL', 'SSS', 'S.L', 'sSS', 'LLK'];
 
 /* =========================================================================
@@ -894,10 +1442,11 @@ const SOLO_BUILD = ['SsS', 'HHL', 'SSS', 'S.L', 'sSS', 'LLK'];
 export function jazzStep(s: ComboStep): void {
   if (s.step !== 0) return;
   const b = band(s);
-  const { ctx, mix, buffers, cfg, I } = s;
+  const { ctx, mix, buffers, I } = s;
   const beat = s.six * 4;
-  const sw = swingFraction(cfg.bpm);
-  const t0 = s.time;
+  const bpm = 60 / beat;
+  const sw = swingFraction(bpm);
+  const t0 = Math.max(s.time, 0.004);
   const at = (beats: number): number => {
     const whole = Math.floor(beats + 1e-6);
     const frac = beats - whole;
@@ -908,6 +1457,8 @@ export function jazzStep(s: ComboStep): void {
   const chordAt = (bt: number): ChordStep => (bt >= 4 ? s.nextChord : bt >= 2 && s.chord.half ? s.chord.half : s.chord);
   const infoAt = (bt: number): JazzChordInfo => infoOf(chordAt(bt));
 
+  const { lead: leadInst, comp: compInst, second: secondInst } = b.lineup;
+  const ballad = b.ballad;
   const bars = s.phraseBars;
   const blues = bars === 12;
   const barInChorus = s.barInPhrase;
@@ -915,28 +1466,84 @@ export function jazzStep(s: ComboStep): void {
   const chorus = Math.floor(s.barInSection / bars);
   const sec = s.section;
   const quiet = sec === 'intro' || sec === 'breakdown' || sec === 'outro';
-  const auto = cfg.drumPattern === 'auto';
+  const auto = s.cfg.drumPattern === 'auto';
   const lastBarOfSection = s.barInSection === s.sectionBars - 1;
   const ending = sec === 'outro' && lastBarOfSection;
   const phraseEnd = blues ? barInChorus % 4 === 3 : barInChorus % 8 === 7;
 
-  let lead: 'head' | 'solo' | 'trade' | 'comp' =
+  let role: 'head' | 'solo' | 'trade' | 'second' =
     sec === 'intro' || sec === 'grooveA' || sec === 'outro' ? 'head'
-      : sec === 'breakdown' ? 'comp'
+      : sec === 'breakdown' || sec === 'grooveB' ? 'second'
         : sec === 'peak2' ? (choruses >= 2 && chorus === choruses - 1 ? 'head' : 'trade')
           : 'solo';
-  if (lead === 'trade' && (!auto || s.tier === 0)) lead = 'solo';
+  if (role === 'trade' && (!auto || s.tier === 0 || ballad)) role = 'solo';
   // A 32-bar tune is not stated twice by the same voice: the piano plays the first chorus of the
-  // head (in two, over its own left hand), and the vibraphone takes the tune when the band starts walking.
-  const pianoHead = sec === 'intro' && !blues;
-  const drumBreak = lead === 'trade' && Math.floor(barInChorus / 4) % 2 === 1;
+  // head (in two, over its own left hand) and the lead takes the tune when the band starts walking.
+  const introHead = sec === 'intro' && !blues && leadInst !== compInst;
+  const pianoHead = introHead && compInst === 'piano';
+  // The archtop states the tune in octaves instead of comping.
+  const guitarHead = introHead && compInst === 'guitar';
+  const drumBreak = role === 'trade' && Math.floor(barInChorus / 4) % 2 === 1;
+  const soloist: Lead = role === 'second' ? secondInst : leadInst;
 
   const rng = (part: string): SeededRng => new SeededRng(`${part}:jazz:${s.chapterIndex}:${s.absBar}`);
   const rD = rng(s.seeds.drums);
   const rB = rng(`${s.seeds.chords}:bass`);
   const rC = rng(`${s.seeds.chords}:comp`);
   const rM = rng(s.seeds.melody);
-  const human = (ms: number): number => (Math.random() - 0.5) * ms * 0.002;
+  // Never before the bar's own start, so a note can't land in the past at the very first downbeat.
+  const human = (ms: number): number => Math.max(-0.003, (Math.random() - 0.5) * ms * 0.002);
+
+  const drumsOut = room(ctx, mix.drums, 0.9);
+  const chordsOut = room(ctx, mix.chords, 0.8);
+  const melodyOut = room(ctx, mix.melody, 0.7);
+  const leadPan = 0.16;
+  const compPan = compInst === 'guitar' ? -0.3 : -0.08;
+
+  /** A line (head or solo) on any lead instrument; returns nothing, schedules everything. */
+  const playLine = (inst: Lead, notes: LineNote[], level: number, pan: number, head: boolean, out: AudioNode = melodyOut): void => {
+    const g = level * LEAD_GAIN[inst];
+    const oct = head ? RANGE[inst].head : 0;
+    // Soloists sit a little behind the beat; the bass and brushes stay on top of it.
+    const lay = ballad ? 0.02 : 0.012;
+    if (inst === 'tenor' || inst === 'trumpet' || inst === 'clarinet' || inst === 'flute') {
+      const sorted = [...notes].sort((x, y) => x.at - y.at);
+      let group: WindNote[] = [];
+      const flush = (): void => {
+        if (group.length) {
+          const cont = Math.abs(group[0].t - b.windEnd) < 0.12;
+          playWindGroup(ctx, out, buffers.pink, inst, group, pan, ballad, cont);
+          b.windEnd = group[group.length - 1].end;
+        }
+        group = [];
+      };
+      const barEnd = at(4) + lay;
+      sorted.forEach((n, i) => {
+        const t = at(n.at) + lay + human(8);
+        const nextAt = sorted[i + 1] ? at(sorted[i + 1].at) + lay : Infinity;
+        let end = t + n.dur * beat * 0.97;
+        // A line is legato up to the next note; a long gap is a breath. A note that runs into the bar
+        // line is held to it, so the next bar can carry the line on.
+        const legato = nextAt - end < 0.09;
+        if (legato) end = nextAt;
+        else if (nextAt === Infinity && Math.abs(barEnd - end) < 0.09) end = barEnd;
+        const offbeat = Math.abs((n.at % 1) - 0.5) < 0.01;
+        const prev = group[group.length - 1];
+        const tongued = !prev || offbeat || prev.midi === n.midi + oct || Math.random() < 0.25;
+        group.push({ t, end: Math.max(t + 0.06, end), midi: n.midi + oct, vel: clamp(n.vel * g * jitter(0.05), 0.08, 1.2), tongued });
+        if (!legato) flush();
+      });
+      flush();
+      return;
+    }
+    for (const n of notes) {
+      const t = at(n.at) + lay + human(8);
+      const v = clamp(n.vel * jitter(0.06), 0.15, 1);
+      if (inst === 'guitar') playGuitar(ctx, out, n.midi + oct, t, n.dur * beat * 0.92, v * level, pan, head, LEAD_GAIN.guitar);
+      else if (inst === 'piano') playKeys(ctx, out, n.midi + oct, t, n.dur * beat * 0.92, clamp(v * 0.92 * level, 0.2, 0.95), pan, ballad, LEAD_GAIN.piano);
+      else playVibe(ctx, out, n.midi + oct, t, n.dur * beat, clamp(v * level, 0.2, 1), pan, b.motor, n.dur >= 1 ? 0.3 : 0.06, LEAD_GAIN.vibes);
+    }
+  };
 
   /* ---------------- Ending: one held chord ---------------- */
   if (ending) {
@@ -946,96 +1553,98 @@ export function jazzStep(s: ComboStep): void {
     let bottom = 48 + ((key + shape[0]) % 12);
     if (bottom < 52) bottom += 12;
     const voicing = shape.map((iv) => bottom + iv - shape[0]);
-    if (I.chords > 0.02) voicing.forEach((n, i) => playKeys(ctx, mix.chords, n, t0 + 0.01 + i * 0.012, beat * 3.6, 0.5, (n - 62) * 0.02));
+    if (I.chords > 0.02) {
+      if (compInst === 'piano') voicing.forEach((n, i) => playKeys(ctx, chordsOut, n, t0 + 0.01 + i * 0.03, beat * 3.6, 0.42 - i * 0.02, (n - 62) * 0.02, true));
+      else voicing.forEach((n, i) => playGuitar(ctx, chordsOut, n - 12, t0 + i * 0.045, beat * 3.6, 0.5, compPan));
+    }
     if (I.bass > 0.02) {
       let root = 36 + key;
       if (root > 43) root -= 12;
       playBass(ctx, mix.bass, root, t0, beat * 3.8, 0.9);
     }
     if (I.melody > 0.02) {
-      const top = voicing.map((n) => n + 12);
-      top.forEach((n, i) => playVibe(ctx, mix.melody, n, t0 + i * beat / 6, beat * 3.6 - i * beat / 6, 0.55 - i * 0.04, (i - 1.5) * 0.15, b.motor, 0.4));
+      const top = voicing[voicing.length - 1] + RANGE[leadInst].head;
+      if (leadInst === 'vibes') voicing.map((n) => n + 12).forEach((n, i) => playVibe(ctx, melodyOut, n, t0 + i * beat / 6, beat * 3.6 - i * beat / 6, 0.5 - i * 0.04, (i - 1.5) * 0.15, b.motor, 0.4, LEAD_GAIN.vibes));
+      else playLine(leadInst, [{ at: 0, dur: 3.6, midi: clamp(top, RANGE[leadInst].lo, RANGE[leadInst].hi + 4), vel: 0.62 }], 1, leadPan, false);
     }
     if (auto && s.tier > 0) {
-      ride(ctx, mix.drums, t0, 0.7, b.rideVariant, 1);
-      kick(ctx, mix.drums, t0, 0.3);
+      sweepOnce(ctx, drumsOut, t0, beat * 3, 0.32, 0.1);
+      hit(ctx, drumsOut, kickBuffer(ctx), t0, 0.2);
+      if (!ballad) hit(ctx, drumsOut, rideBuffer(ctx), t0 + 0.01, 0.16, 0.3);
     }
     b.pianoTied = false;
     return;
   }
 
-  /* ---------------- Drums ---------------- */
+  /* ---------------- Drums: brushes ---------------- */
   if (auto && s.tier > 0) {
-    const out = mix.drums;
-    const dyn = (0.86 + I.drums * 0.14) * (0.94 + Math.random() * 0.12);
+    const out = drumsOut;
+    const dyn = (0.82 + I.drums * 0.18) * jitter(0.05);
     const tier = s.tier;
-    const brushes = quiet || I.drums < 0.45;
-    const fill = !drumBreak && tier >= 2 && (lastBarOfSection ? !quiet : phraseEnd && rD.chance(0.5));
+    const fill = !drumBreak && tier >= 2 && (lastBarOfSection ? !quiet : phraseEnd && rD.chance(0.45));
+    const pat = (time: number, level: number, pan = 0.04): void => hit(ctx, out, patBuffer(ctx, rD.int(0, 3)), time, level, pan, 1, Math.min(1, level * 1.6));
+    const kick = (time: number, level: number): void => hit(ctx, out, kickBuffer(ctx), time, level, 0, 1);
+    const hat = (time: number, level: number): void => hit(ctx, out, hatBuffer(ctx), time, level, -0.25);
     if (drumBreak) {
-      // Trading fours: four bars of drums alone, built from triplet cells, rising to the band's return.
+      // Trading fours: four bars of brushes and mallets alone, built from triplet cells, rising to the band's return.
       const barOf4 = barInChorus % 4;
+      brushSwish(ctx, out, t0, beat, at, 0.32 * dyn, 2, b.swirlFlip);
       for (let bt = 0; bt < 4; bt++) {
-        const cell = barOf4 === 3 && bt >= 2 ? rD.pick(SOLO_BUILD) : barOf4 === 0 && bt === 0 ? rD.pick(['C..', 'K.S', 'S..']) : rD.pick(SOLO_CELLS);
-        const lift = 0.78 + barOf4 * 0.06 + bt * 0.015;
+        const cell = barOf4 === 3 && bt >= 2 ? rD.pick(SOLO_BUILD) : barOf4 === 0 && bt === 0 ? rD.pick(['C..', 'K.S', 'S..', 'W..']) : rD.pick(SOLO_CELLS);
+        const lift = 0.8 + barOf4 * 0.05 + bt * 0.015;
         for (let k = 0; k < 3; k++) {
           const ch = cell[k];
           const tt = at(bt + k / 3) + human(6);
-          const v = lift * dyn;
-          if (ch === 'S') snare(ctx, out, mix.wet.drums, buffers, tt, 0.62 * v);
-          else if (ch === 's') snare(ctx, out, mix.wet.drums, buffers, tt, 0.24 * v);
-          else if (ch === 'H') tom(ctx, out, tt, 0.62 * v, true);
-          else if (ch === 'L') tom(ctx, out, tt, 0.62 * v, false);
-          else if (ch === 'K') kick(ctx, out, tt, 0.34 * v);
-          else if (ch === 'C') ride(ctx, out, tt, 0.62 * v, b.rideVariant, 1);
+          const v = lift * dyn * jitter(0.08);
+          if (ch === 'S') pat(tt, 0.62 * v);
+          else if (ch === 's') pat(tt, 0.24 * v);
+          else if (ch === 'W') sweepOnce(ctx, out, tt, beat * 0.66, 0.5 * v, rD.chance(0.5) ? 0.2 : -0.2);
+          else if (ch === 'H') hit(ctx, out, tomBuffer(ctx, true), tt, 0.5 * v, -0.15);
+          else if (ch === 'L') hit(ctx, out, tomBuffer(ctx, false), tt, 0.55 * v, 0.25);
+          else if (ch === 'K') kick(tt, 0.4 * v);
+          else if (ch === 'C') hit(ctx, out, rideBuffer(ctx), tt, 0.22 * v, 0.3);
         }
-        if (bt % 2 === 1) hatFoot(ctx, out, buffers, at(bt), 0.4 * dyn);
+        if (bt % 2 === 1) hat(at(bt), 0.3 * dyn);
       }
       b.accentNext = barOf4 === 3;
-    } else if (brushes) {
-      // Brushes: the left hand stirs a circle each beat, the right taps the ride pattern on the head.
-      for (let bt = 0; bt < 4; bt++) {
-        brushSweep(ctx, out, buffers, at(bt), beat * 0.98, 0.3 * dyn, bt % 2 ? 0.12 : -0.12);
-        brushTap(ctx, out, buffers, at(bt) + human(5), (bt % 2 ? 0.4 : 0.2) * dyn);
-        if (bt % 2 === 1) {
-          if (rD.chance(0.85)) brushTap(ctx, out, buffers, at(bt + 0.5) + human(5), 0.24 * dyn);
-          hatFoot(ctx, out, buffers, at(bt), 0.3 * dyn);
-        }
-      }
-      if (phraseEnd && rD.chance(0.5)) {
-        brushTap(ctx, out, buffers, at(3 + 1 / 3), 0.28 * dyn);
-        brushTap(ctx, out, buffers, at(3 + 2 / 3), 0.34 * dyn);
-      }
     } else {
-      // Sticks: the ride's spang-a-lang, hi-hat foot on 2 and 4, a feathered bass drum, comping drops.
-      const accent = b.accentNext || (s.barInSection === 0 && (sec === 'peak' || sec === 'peak2' || sec === 'build') && tier >= 3);
+      // Left hand: the circles. Ballads take a whole bar for one circle.
+      const swirl = (quiet ? 0.36 : 0.42 + 0.06 * (tier - 2)) * dyn * (ballad ? 0.8 : 1);
+      brushSwish(ctx, out, t0, beat, at, swirl, ballad ? 4 : 2, b.swirlFlip);
+      b.swirlFlip = !b.swirlFlip;
+      // Right hand: a slap on 2 and 4, the ride rhythm tapped lightly around it.
+      const accent = b.accentNext;
       b.accentNext = false;
-      const rideBase = tier >= 4 ? 0.8 : tier >= 3 ? 0.72 : 0.62;
+      const patLvl = (quiet ? 0.26 : ballad ? 0.3 : 0.36 + 0.04 * (tier - 2)) * dyn;
       for (let bt = 0; bt < 4; bt++) {
         if (fill && bt === 3) continue;
-        const v = (bt % 2 ? 0.95 : 0.8) * rideBase * dyn * (accent && bt === 0 ? 1.25 : 1);
-        ride(ctx, out, at(bt) - 0.003 + human(4), v, b.rideVariant, accent && bt === 0 ? 1 : 0);
-        const skip = bt % 2 === 1 ? rD.chance(0.9) : rD.chance(0.05);
-        if (skip && !(fill && bt === 2)) ride(ctx, out, at(bt + 0.5) - 0.003 + human(4), 0.62 * rideBase * dyn, b.rideVariant);
-        if (bt % 2 === 1) hatFoot(ctx, out, buffers, at(bt) + human(3), 0.46 * dyn);
-        kick(ctx, out, at(bt) + human(4), 0.045 * dyn);
+        if (bt % 2 === 1) pat(at(bt) + human(4), patLvl * jitter(0.08));
+        else if (!ballad && tier >= 2) pat(at(bt) + human(5), patLvl * (accent && bt === 0 ? 0.9 : 0.32) * jitter(0.12), -0.05);
+        // The skip note of the ride rhythm, on the swung "and" of 2 and 4.
+        if (!ballad && bt % 2 === 1 && tier >= 2 && !(fill && bt >= 2) && rD.chance(0.7)) pat(at(bt + 0.5) + human(5), patLvl * 0.28 * jitter(0.15), 0.08);
+        // Feathered bass drum: felt more than heard.
+        kick(at(bt) + human(4), (ballad ? (bt % 2 ? 0 : 0.06) : 0.075) * dyn * jitter(0.15));
+        if (bt % 2 === 1) hat(at(bt) + human(3), (quiet ? 0.16 : 0.24) * dyn * jitter(0.1));
       }
-      if (accent) kick(ctx, out, at(0), 0.24 * dyn);
-      const drops = tier >= 4 ? 2 + (rD.chance(0.4) ? 1 : 0) : tier >= 3 ? 1 + (rD.chance(0.4) ? 1 : 0) : rD.chance(0.35) ? 1 : 0;
+      if (accent) kick(at(0), 0.26 * dyn);
+      // A soft comment from the snare hand now and then (more in the peaks).
+      const drops = tier >= 4 ? 1 + (rD.chance(0.35) ? 1 : 0) : tier >= 3 ? (rD.chance(0.6) ? 1 : 0) : 0;
       for (let k = 0; k < drops; k++) {
-        const pos = rD.weighted([1.5, 3.5, 2, 0.5, 2.5, 1 + 2 / 3, 3 + 1 / 3], [3, 3, 1.5, 1.5, 2, 1, 1]);
+        const pos = rD.weighted([1.5, 2.5, 3 + 2 / 3, 0.5, 2 + 2 / 3], [3, 2, 1.5, 1.5, 1]);
         if (fill && pos >= 3) continue;
-        snare(ctx, out, mix.wet.drums, buffers, at(pos) + human(5), (0.2 + rD.next() * 0.16) * dyn);
-        if (rD.chance(0.2)) snare(ctx, out, mix.wet.drums, buffers, at(pos + 0.5 > 3.9 ? pos : Math.floor(pos) + 1), 0.18 * dyn);
+        pat(at(pos) + human(5), patLvl * (0.45 + rD.next() * 0.25), rD.chance(0.5) ? 0.1 : -0.02);
       }
-      if (tier >= 3 && rD.chance(0.12) && !fill) kick(ctx, out, at(3.5), 0.2 * dyn);
+      // A brushed ride swell: colour at the top of a chorus in the loudest peak only.
+      if (tier >= 4 && !ballad && barInChorus === 0 && (sec === 'peak' || sec === 'peak2')) hit(ctx, out, rideBuffer(ctx), at(0), 0.2 * dyn, 0.3);
       if (fill) {
-        // A triplet on beat four into the next phrase, snare or snare-to-toms.
-        const toms = rD.chance(0.4);
-        const lv = [0.28, 0.36, 0.44];
+        // Into the next phrase: a sweep that swells into a triplet of slaps (or slap-to-toms).
+        sweepOnce(ctx, out, at(3), beat * 0.8, 0.4 * dyn, -0.1);
+        const toms = rD.chance(0.3);
+        const lv = [0.32, 0.4, 0.5];
         for (let k = 0; k < 3; k++) {
           const tt = at(3 + k / 3) + human(4);
-          if (toms && k > 0) tom(ctx, out, tt, lv[k] * dyn, k === 1);
-          else snare(ctx, out, mix.wet.drums, buffers, tt, lv[k] * dyn);
+          if (toms && k > 0) hit(ctx, out, tomBuffer(ctx, k === 1), tt, lv[k] * dyn, k === 1 ? -0.15 : 0.25);
+          else pat(tt, lv[k] * dyn);
         }
         b.accentNext = true;
       }
@@ -1045,97 +1654,117 @@ export function jazzStep(s: ComboStep): void {
   /* ---------------- Bass ---------------- */
   const introWait = sec === 'intro' && chorus === 0 && barInChorus < (blues ? 4 : 8);
   if (I.bass > 0.02 && !drumBreak && !introWait) {
-    const walking = !quiet && I.bass >= 0.25;
-    const notes = bassBar(rB, b, s.chord, s.nextChord, walking, s.tier >= 3);
-    const vel = 0.78 + I.bass * 0.22;
-    for (const [bt, midi, len, v] of notes) {
-      playBass(ctx, mix.bass, midi, at(bt) + human(4), len * beat, v * vel);
+    // Ballads stay in two except at the peaks; medium tunes walk once the band is in.
+    const walking = ballad ? (sec === 'peak' || sec === 'peak2') && I.bass >= 0.5 : !quiet && I.bass >= 0.25;
+    const notes = bassBar(rB, b, s.chord, s.nextChord, walking, s.tier >= 3 && !ballad);
+    const vel = 0.8 + I.bass * 0.2;
+    for (const [bt, midi, len, v, slide] of notes) {
+      playBass(ctx, mix.bass, midi, at(bt) + human(4), len * beat, v * vel * jitter(0.05), slide);
     }
   } else if (drumBreak) {
     b.bassLast = clamp(b.bassLast, BASS_LO, BASS_HI);
   }
 
-  /* ---------------- Piano ---------------- */
-  if (I.chords > 0.02 && !drumBreak) {
-    const out = mix.chords;
-    const soloing = lead === 'comp';
-    const ic = soloing || pianoHead ? Math.min(I.chords, 0.35) : I.chords;
-    const bank = ic < 0.42 ? COMP_SPARSE : ic < 0.72 || rC.chance(0.5) ? COMP_MED : COMP_BUSY;
-    let idx = rC.int(0, bank.length - 1);
-    if (idx === b.lastComp && rC.chance(0.7)) idx = (idx + 1) % bank.length;
-    b.lastComp = idx;
-    let comp: Comp = bank[idx].map(([sl, d]) => [sl, d] as [number, number]);
-    if (b.pianoTied) comp = comp.filter(([sl]) => sl > 1);
-    // A bar with two chords needs a hit on (or pushing) the second one.
-    if (s.chord.half && !comp.some(([sl]) => sl >= 3 && sl <= 6)) comp.push([4, 0.6]);
-    const tiedOver = comp.some(([, d]) => d < 0);
-    const vel0 = (0.4 + 0.22 * ic) * (lead === 'solo' || lead === 'trade' ? 0.9 : 1);
-    for (const [slot, len] of comp) {
-      const anticip = len < 0 || (slot === 3 && !!s.chord.half);
-      const chord = len < 0 ? s.nextChord : anticip ? (s.chord.half as ChordStep) : chordAt(Math.floor(slot / 2));
-      const voicing = ic < 0.3 || pianoHead ? chord.voicing.slice(0, 3) : chord.voicing;
-      const dur = (len < 0 ? 1.1 : len) * beat;
-      const tt = at(slot / 2) + 0.008 + human(6);
-      const v = (vel0 + (slot % 2 ? 0.05 : 0)) * (0.92 + rC.next() * 0.16);
-      voicing.forEach((n, i) => playKeys(ctx, out, n, tt + i * 0.005, dur, v, (n - 60) * 0.025 - 0.1));
-    }
-    b.pianoTied = tiedOver;
-
-    if (soloing) {
-      // The piano's solo: a right-hand line over its own sparse left hand.
-      const line = improviseBar(rM, b.piano, infoAt, I.chords * 0.85, 62, 82);
-      for (const n of line) playKeys(ctx, out, n.midi, at(n.at) + 0.006 + human(5), n.dur * beat * 0.95, clamp(n.vel * 0.95, 0.3, 0.95), 0.12);
-    } else if (pianoHead) {
-      // The tune in the right hand, a little behind the beat, the way a pianist sings it.
-      for (const n of headFor(s, b)[barInChorus] ?? []) {
-        playKeys(ctx, out, n.midi, at(n.at) + 0.012 + human(6), n.dur * beat * 0.95, clamp(n.vel * 0.9, 0.3, 0.9), 0.12);
+  /* ---------------- Comping ---------------- */
+  const pianoSolo = (role === 'second' && secondInst === 'piano') || (leadInst === 'piano' && role !== 'second');
+  if (I.chords > 0.02 && !drumBreak && !guitarHead) {
+    const ic = pianoHead || (pianoSolo && compInst === 'piano') ? Math.min(I.chords, 0.35) : I.chords;
+    const behindSolo = role === 'solo' || role === 'trade' || role === 'second';
+    if (compInst === 'guitar' && !ballad && !quiet && s.tier >= 2 && I.chords >= 0.42) {
+      // Four to the bar: a short shell on every beat, a little heavier on 2 and 4, the strum just ahead of the bass.
+      for (let bt = 0; bt < 4; bt++) {
+        const chord = chordAt(bt);
+        const shell = guitarShell(chord);
+        const v = (bt % 2 ? 0.52 : 0.44) * (0.85 + 0.2 * ic) * jitter(0.07) * (behindSolo ? 0.92 : 1);
+        const tt = at(bt) - 0.004 + human(5);
+        shell.forEach((n, i) => playGuitar(ctx, chordsOut, n, tt + i * 0.009, beat * (bt % 2 ? 0.5 : 0.62), v * (i === 0 ? 0.7 : 1) * jitter(0.06), compPan));
       }
+      b.pianoTied = false;
+    } else {
+      const bank = ballad ? COMP_BALLAD : ic < 0.42 ? COMP_SPARSE : ic < 0.72 || rC.chance(0.5) ? COMP_MED : COMP_BUSY;
+      let idx = rC.int(0, bank.length - 1);
+      if (idx === b.lastComp && rC.chance(0.7)) idx = (idx + 1) % bank.length;
+      b.lastComp = idx;
+      let comp: Comp = bank[idx].map(([sl, d]) => [sl, d] as [number, number]);
+      if (b.pianoTied) comp = comp.filter(([sl]) => sl > 1);
+      // A bar with two chords needs a hit on (or pushing) the second one.
+      if (s.chord.half && !comp.some(([sl]) => sl >= 3 && sl <= 6)) comp.push([4, ballad ? 1.8 : 0.6]);
+      if (ballad && s.chord.half) comp = comp.map(([sl, d]) => [sl, sl < 4 ? Math.min(d, 1.8) : d] as [number, number]);
+      const tiedOver = comp.some(([, d]) => d < 0);
+      const vel0 = (0.36 + 0.2 * ic) * (behindSolo ? 0.9 : 1) * (ballad ? 0.9 : 1);
+      for (const [slot, len] of comp) {
+        const anticip = len < 0 || (slot === 3 && !!s.chord.half);
+        const chord = len < 0 ? s.nextChord : anticip ? (s.chord.half as ChordStep) : chordAt(Math.floor(slot / 2));
+        const dur = (len < 0 ? 1.1 : len) * beat;
+        const tt = at(slot / 2) + 0.008 + human(6);
+        const v = (vel0 + (slot % 2 ? 0.04 : 0)) * jitter(0.08);
+        if (compInst === 'piano') {
+          const voicing = ic < 0.3 || pianoHead ? chord.voicing.slice(0, 3) : chord.voicing;
+          // A pianist's hand: notes a few ms apart (rolled slowly in a ballad), the top voice sung out.
+          const roll = ballad && rC.chance(0.5) ? 0.035 : 0.006;
+          const up = rC.chance(0.75);
+          voicing.forEach((n, i) => {
+            const order = up ? i : voicing.length - 1 - i;
+            const top = i === voicing.length - 1 ? 1.08 : i === 0 ? 0.95 : 0.9;
+            playKeys(ctx, chordsOut, n, tt + order * roll * jitter(0.3), dur, clamp(v * top * jitter(0.07), 0.1, 0.9), (n - 60) * 0.025 + compPan, ballad);
+          });
+        } else {
+          const voicing = chord.voicing.map((n) => (n > 67 ? n - 12 : n));
+          voicing.forEach((n, i) => playGuitar(ctx, chordsOut, n, tt + i * (ballad ? 0.03 : 0.011), dur, v * 1.15 * jitter(0.07), compPan));
+        }
+      }
+      b.pianoTied = tiedOver;
     }
   } else {
     b.pianoTied = false;
   }
 
-  /* ---------------- Vibraphone ---------------- */
+  /* ---------------- Lead lines ---------------- */
   if (I.melody > 0.02 && !drumBreak) {
-    const out = mix.melody;
-    const lvl = 0.72 + 0.28 * I.melody;
-    const pan = 0.18;
-    if (pianoHead) {
-      // The vibraphone waits for the walking chorus; it only answers the piano's last A with soft chords.
-      if (barInChorus >= 24 && barInChorus % 2 === 0) {
+    const lvl = 0.78 + 0.22 * I.melody;
+    const soloOn = soloist;
+    const r = RANGE[soloOn];
+    if (introHead) {
+      // The comping instrument states the tune; the lead waits (the vibraphone answers the last A with soft chords).
+      const head = (headFor(s, b)[barInChorus] ?? []).map((n) => ({ ...n, vel: n.vel * 0.88 }));
+      playLine(compInst, head, lvl, compInst === 'piano' ? 0.1 : compPan, true);
+      if (leadInst === 'vibes' && barInChorus >= 24 && barInChorus % 2 === 0) {
         const notes = s.chord.voicing.map((n) => (n < 62 ? n + 12 : n)).sort((x, y) => x - y).slice(-3);
-        notes.forEach((n, i) => playVibe(ctx, out, n, at(0) + 0.012 + i * 0.02, beat * 3.4, 0.3 * lvl, pan + (i - 1) * 0.12, b.motor, 0.3));
+        notes.forEach((n, i) => playVibe(ctx, melodyOut, n, at(0) + 0.012 + i * 0.02, beat * 3.4, 0.28 * lvl, leadPan + (i - 1) * 0.12, b.motor, 0.3, LEAD_GAIN.vibes));
       }
-    } else if (lead === 'head') {
+    } else if (role === 'head') {
       const head = headFor(s, b)[barInChorus] ?? [];
-      const soft = sec === 'outro' ? 0.85 : 1;
-      head.forEach((n, i) => {
-        const ring = i === head.length - 1 || n.dur >= 1.5 ? 0.35 : 0.1;
-        playVibe(ctx, out, n.midi, at(n.at) + human(5), n.dur * beat, clamp(n.vel * lvl * soft, 0.2, 1), pan, b.motor, ring);
-        if (I.vocals > 0.02) {
+      const soft = sec === 'outro' ? 0.88 : sec === 'intro' ? 0.92 : 1;
+      playLine(leadInst, head.map((n) => ({ ...n, vel: n.vel * soft })), lvl, leadPan, true);
+      if (I.vocals > 0.02) {
+        head.forEach((n) => {
           playVocalChop(ctx, mix.vocals, s.bank, buffers, n.midi - 12, at(n.at) + 0.02, Math.max(0.18, n.dur * beat * 0.92), clamp(n.vel * (0.5 + 0.4 * I.vocals), 0.2, 0.9), {
             from: 'oo', to: n.dur >= 1 ? 'oh' : 'oo', stutter: 1, scoop: 0.12, pan: -0.2,
           });
-        }
-      });
-    } else if (lead === 'comp') {
-      // Four mallets, softly, behind the piano solo.
-      if (barInChorus % 2 === 0 || s.chord.half) {
+        });
+      }
+    } else {
+      // Solos. In a ballad the line keeps to longer notes; trading fours pushes a little harder.
+      const st = role === 'second' ? b.second : b.lead;
+      const base = role === 'trade' ? Math.min(1, I.melody + 0.15) : I.melody;
+      const intensity = ballad ? base * 0.45 : role === 'second' ? base * 0.85 : base;
+      const line = improviseBar(rM, st, infoAt, intensity, r.lo, r.hi);
+      const pan = role === 'second' && soloOn !== 'piano' ? -0.14 : soloOn === 'piano' ? 0.08 : leadPan;
+      playLine(soloOn, line, lvl * (role === 'second' ? 0.95 : 1), pan, false);
+      // The vibraphone comps softly when it is not the soloist in its own chapter.
+      if (role === 'second' && leadInst === 'vibes' && (barInChorus % 2 === 0 || s.chord.half)) {
         const chord = s.chord.half && barInChorus % 2 === 1 ? s.chord.half : s.chord;
         const start = s.chord.half && barInChorus % 2 === 1 ? 2 : 0;
         const notes = chord.voicing.map((n) => (n < 60 ? n + 12 : n)).sort((x, y) => x - y).slice(-3);
-        notes.forEach((n, i) => playVibe(ctx, out, n, at(start) + 0.012 + i * 0.018, beat * (start ? 1.8 : 3.4), 0.36 * lvl, pan + (i - 1) * 0.12, b.motor, 0.3));
-      }
-    } else {
-      const intensity = lead === 'trade' ? Math.min(1, I.melody + 0.15) : I.melody;
-      const line = improviseBar(rM, b.vibes, infoAt, intensity, 60, 86);
-      for (const n of line) {
-        playVibe(ctx, out, n.midi, at(n.at) + human(5), n.dur * beat, clamp(n.vel * lvl, 0.2, 1), pan, b.motor, n.dur >= 1 ? 0.3 : 0.06);
+        notes.forEach((n, i) => playVibe(ctx, melodyOut, n, at(start) + 0.012 + i * 0.018, beat * (start ? 1.8 : 3.4), 0.3 * lvl, leadPan + (i - 1) * 0.12, b.motor, 0.3, LEAD_GAIN.vibes));
       }
     }
   } else if (drumBreak) {
     // While the drums play, the soloist breathes and picks up where the line can restart.
-    b.vibes.phraseLeft = 0;
-    b.vibes.restLeft = 0;
+    b.lead.phraseLeft = 0;
+    b.lead.restLeft = 0;
   }
 }
+
+/** The station's instruments one by one, for the audio audit scripts (scripts/). */
+export const jazzVoices = { playKeys, playGuitar, playBass, playVibe, playWindGroup, brushSwish, hit, patBuffer, kickBuffer, hatBuffer };
