@@ -19,6 +19,9 @@
  * --leads solos the melody (default sliders) once per lead instrument a station can pick, so the
  * instruments of one station can be matched to each other (StyleSpec.lead.trim).
  * A new chapter may pick a different lead, and the melody must not jump in level.
+ *
+ * AUDIT_CONFIG='{"pianoVoice":"grand"}' renders every station with these config fields set
+ * (e.g. the Felt Piano station on its grand). Unset: the station defaults, as before.
  */
 const { chromium } = require('playwright');
 
@@ -42,6 +45,8 @@ const CAL_SEEDS = process.env.AUDIT_SEED
   : (process.env.AUDIT_SEEDS || 'GENEVA-BRIEFING-042,LAGOS-ANNEX-317,OSLO-DEMARCHE-908').split(',');
 /** --check fails when a layer soloed at 100 % is further than this from its target (dB, mean of the seeds). */
 const CHECK_TOLERANCE_DB = Number(process.env.AUDIT_TOLERANCE_DB) || 3;
+/** Extra config fields for every render (AUDIT_CONFIG, JSON). */
+const EXTRA = process.env.AUDIT_CONFIG ? JSON.parse(process.env.AUDIT_CONFIG) : {};
 
 (async () => {
   const browser = await chromium.launch();
@@ -53,7 +58,7 @@ const CHECK_TOLERANCE_DB = Number(process.env.AUDIT_TOLERANCE_DB) || 3;
   await page.route('**/__audit__', (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>audit</title>' }));
   await page.goto(URL + '__audit__');
 
-  const result = await page.evaluate(async ({ SECONDS, ONLY, CALIBRATE, LEADS, CHECK, SEED, CAL_SEEDS }) => {
+  const result = await page.evaluate(async ({ SECONDS, ONLY, CALIBRATE, LEADS, CHECK, SEED, CAL_SEEDS, EXTRA }) => {
     const S = await import('/src/state.ts');
     const E = await import('/src/audio/effects.ts');
     const I = await import('/src/audio/instruments.ts');
@@ -64,7 +69,7 @@ const CHECK_TOLERANCE_DB = Number(process.env.AUDIT_TOLERANCE_DB) || 3;
     const db = (x) => 20 * Math.log10(x + 1e-9);
 
     async function render(genre, patch, solo, seconds, seed = SEED, forceLead = null) {
-      const cfg = { ...S.createDefaultConfig(genre, seed), ...patch };
+      const cfg = { ...S.createDefaultConfig(genre, seed), ...EXTRA, ...patch };
       const ctx = new OfflineAudioContext(2, Math.floor(sr * seconds), sr);
       const bus = E.createEffectsBus(ctx);
       const buffers = I.createNoiseBuffers(ctx);
@@ -251,7 +256,7 @@ const CHECK_TOLERANCE_DB = Number(process.env.AUDIT_TOLERANCE_DB) || 3;
       console.log('rendered ' + genre + ' in ' + out[genre].renderMs + ' ms');
     }
     return out;
-  }, { SECONDS, ONLY, CALIBRATE, LEADS, CHECK, SEED: SEED_NAME, CAL_SEEDS });
+  }, { SECONDS, ONLY, CALIBRATE, LEADS, CHECK, SEED: SEED_NAME, CAL_SEEDS, EXTRA });
 
   const pad = (s, n) => String(s).padEnd(n);
   if (LEADS) {

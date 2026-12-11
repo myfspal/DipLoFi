@@ -12,7 +12,11 @@
  *  - rubato: the phrase breathes, settling at its end and leaning on its first downbeat.
  *
  * Buffers are rendered once per three semitones and per audio context, then repitched.
+ *
+ * "Piano: Grand" (config.pianoVoice) plays the same music on the shared concert grand
+ * (src/audio/grandPiano.ts) instead: see the Grand section at the end of this file.
  */
+import { grandCached, grandPan, playGrand, prewarmGrand } from '../grandPiano';
 import { voiceGainNow } from '../instruments';
 import { midiToFreq } from '../theory';
 import type { ChordStep } from '../theory';
@@ -294,6 +298,7 @@ function playPedal(ctx: Ctx, out: AudioNode, time: number, level: number): void 
 export function playFeltTone(
   ctx: Ctx, out: AudioNode, midi: number, time: number, dur: number, velocity: number, pan: number
 ): void {
+  if (grandOn(ctx)) return grandTone(ctx, out, midi, time, dur, velocity);
   const s = state(ctx);
   const held = s.pedalUp > time ? Math.max(dur, Math.min(s.pedalUp - time, dur * 2.5)) : dur;
   playFelt(ctx, out, null, midi, time, held, velocity * 0.9, pitchPan(midi) * 0.7 + pan * 0.3, 0, held > dur);
@@ -305,6 +310,7 @@ export function playFeltTone(
  * holds for its own length plus the rubato allowance (40%) and lets `pedalChange` damp it on time.
  */
 export function playFeltBass(ctx: Ctx, out: AudioNode, midi: number, time: number, dur: number, velocity: number): void {
+  if (grandOn(ctx)) return grandBass(ctx, out, lhRoot(midi) - 12, time + 0.012, dur * 1.4, 0.75 * velocity);
   const low = lhRoot(midi) - 12;
   playFelt(ctx, out, null, low, time + 0.012, dur * 1.4, 0.75 * velocity, -0.4, 0, true);
 }
@@ -371,9 +377,13 @@ export function feltLeftHand(
   intensity: number, gain: number, bassOn: boolean, figure: number
 ): void {
   const s = state(ctx);
+  const grand = grandOn(ctx);
+  const strike = grand ? grandLeftHand : playFelt;
   const barSec = six * 16;
   const chordSec = b.chordBarsLeft * barSec;
-  if (step === 0 && b.isChordStart) {
+  // On the grand the pedal itself changes in `pianoBar`; only its sound belongs to the left hand.
+  if (grand && step === 0 && b.isChordStart) grandPedalSound(ctx, out, time + 0.035, 0.03 + intensity * 0.02);
+  if (!grand && step === 0 && b.isChordStart) {
     // Legato pedalling: lift just after the next chord sounds, so changes overlap without blurring.
     if (s.pedalUp > time - 0.2) playPedal(ctx, out, time + 0.035, 0.05 + intensity * 0.03);
     pedalChange(ctx, time);
@@ -392,12 +402,12 @@ export function feltLeftHand(
   const hairpin = 0.84 + 0.22 * Math.sin(Math.PI * pos);
   const touch = (accent: number): number =>
     accent * gain * hairpin * (0.9 + Math.random() * 0.16) * (0.78 + intensity * 0.3);
-  const held = (t: number): number => Math.max(six * 2, s.pedalUp - t);
+  const held = (t: number): number => Math.max(six * 2, (grand ? grandPedalUp(ctx) : s.pedalUp) - t);
   const play = (idx: number, accent: number): void => {
     const n = notes[idx];
     if (idx === 0 && !bassOn) accent *= 1.15;
     const t = time + (Math.random() * 0.012);
-    playFelt(ctx, out, wet, n, t, held(t), touch(accent), pitchPan(n), 0.18, true);
+    strike(ctx, out, wet, n, t, held(t), touch(accent), pitchPan(n), 0.18, true);
   };
 
   // Section ends and quiet sections: an open chord, rolled, left to ring.
@@ -425,7 +435,7 @@ export function feltLeftHand(
     const upper = b.chord.voicing.slice(-3).map((m) => (m < 60 ? m + 12 : m));
     upper.forEach((m, i) => {
       const t = time + 0.03 + i * 0.028 + Math.random() * 0.01;
-      playFelt(ctx, out, wet, m, t, held(t), touch(0.3), pitchPan(m), 0.18, true);
+      strike(ctx, out, wet, m, t, held(t), touch(0.3), pitchPan(m), 0.18, true);
     });
   }
 }
@@ -460,4 +470,324 @@ export function feltRubato(b: FeltBar, step: number, depth: number): number {
     m = 1 + ritAmount * (k / ritSteps) * (k / ritSteps);
   } else m = 1 - push;
   return 1 + (m - 1) * depth;
+}
+
+/* -------------------------------------------------------------------------
+ * Grand: "Piano: Grand" plays the same music on the shared concert grand
+ * ----------------------------------------------------------------------- */
+
+/*
+ * Same composition, harmony, rubato, left hand, bass octave and melody as the felt upright; the
+ * voice is the concert grand (src/audio/grandPiano.ts). Dropped with the felt: the close-mic key
+ * tick, the woody key-bed thud and the knock of the pedal trapwork. Kept: the room the left hand
+ * rings into (a little less of it, since the grand's buffers carry their own sympathetic halo).
+ *
+ * The sustain pedal is real: one pedal for the whole keyboard, lifted and pressed again at every
+ * chord change (`pianoBar`), just after the new chord sounds. Every note struck while it is down
+ * is held through one gain node per layer (a "pedal group"); lifting the pedal damps that group,
+ * so the harmony is clean at each change instead of one long blur. Every note uses the grand's
+ * pedal-down buffers (open dampers, sympathetic resonance).
+ *
+ * Switching mid-piece happens at the next bar line, once the keys that bar needs are rendered;
+ * the rest of the range is rendered in idle moments (the bass keys take ~60-90 ms each).
+ */
+
+export type PianoVoice = 'felt' | 'grand';
+
+/** Output trims per layer (linear) so the grand lands at the felt's loudness, measured with the audit. */
+const GRAND_GAIN = { bass: 2.34, chords: 2.09, melody: 2.79 };
+/** Keyboard stereo spread (bass left, treble right), 0..1: modest, a piano heard from the room. */
+const GRAND_SPREAD = 0.42;
+/** Left-hand send into the room (the felt sends 0.18). */
+const GRAND_ROOM = 0.12;
+/** Keys the station can reach: the bass octave (29-40) to the melody's peak octave (93). */
+const GRAND_LO = 30;
+const GRAND_HI = 94;
+/** Melody and right-hand register, rendered first: cheap keys that any bar may need. */
+const GRAND_TOP_LO = 60;
+/**
+ * Keys that are ever struck hard enough for the grand's hard hammer layer: the bass octave and the
+ * melody. The tenor left hand stays soft (renders measured over three cable codes at two energies),
+ * so its hard layer is not rendered ahead (a stray one renders on first use, ~50 ms).
+ */
+const hardKey = (m: number): boolean => m <= 40 || m >= 66;
+
+interface PedalGroup { gain: GainNode; send: GainNode | null }
+
+interface GrandState {
+  /** What the listener picked, and what is playing (it follows at a bar line). */
+  want: PianoVoice;
+  now: PianoVoice;
+  /** Latest time the pedal can still be down (a ceiling; the real lift is at the next chord). */
+  pedalUp: number;
+  /** Notes held by the pedal, one group per output layer. */
+  groups: Map<AudioNode, PedalGroup>;
+  /** Keys still to render ([midi, hard hammer]); always pedal-down buffers. */
+  queue: Array<[number, boolean]>;
+  busy: boolean;
+  /** A live context renders ahead in idle time; an offline one (the audit) renders on first use. */
+  live: boolean;
+  pedalNoise?: AudioBuffer;
+}
+
+const GRAND = new WeakMap<Ctx, GrandState>();
+
+function grandState(ctx: Ctx): GrandState {
+  let g = GRAND.get(ctx);
+  if (!g) {
+    const live = typeof window !== 'undefined' && typeof AudioContext !== 'undefined' && ctx instanceof AudioContext;
+    g = { want: 'felt', now: 'felt', pedalUp: -1, groups: new Map(), queue: [], busy: false, live };
+    GRAND.set(ctx, g);
+  }
+  return g;
+}
+
+function grandOn(ctx: Ctx): boolean {
+  return GRAND.get(ctx)?.now === 'grand';
+}
+
+function grandPedalUp(ctx: Ctx): number {
+  return grandState(ctx).pedalUp;
+}
+
+/** The pedal group for `out`: notes struck while the pedal is down ring through it until it lifts. */
+function pedalGroup(ctx: Ctx, g: GrandState, out: AudioNode, wet: AudioNode | null, room: number): AudioNode {
+  let grp = g.groups.get(out);
+  if (!grp) {
+    const gain = ctx.createGain();
+    gain.connect(out);
+    let send: GainNode | null = null;
+    if (wet && room > 0) {
+      send = ctx.createGain();
+      send.gain.value = room;
+      gain.connect(send);
+      send.connect(wet);
+    }
+    grp = { gain, send };
+    g.groups.set(out, grp);
+  }
+  return grp.gain;
+}
+
+/** Lifts the pedal at `time`: just after the new chord sounds, the dampers fall on everything it held. */
+function grandPedalChange(ctx: Ctx, g: GrandState, time: number): void {
+  for (const grp of g.groups.values()) {
+    grp.gain.gain.setTargetAtTime(0, time + 0.06, 0.09);
+    if (g.live) {
+      window.setTimeout(() => {
+        grp.gain.disconnect();
+        grp.send?.disconnect();
+      }, Math.max(0, time + 2 - ctx.currentTime) * 1000);
+    }
+  }
+  g.groups.clear();
+}
+
+/** One key on the grand, held by the pedal. Brightness follows touch (and the grand's own velocity filter). */
+function grandNote(
+  ctx: Ctx, out: AudioNode, wet: AudioNode | null, room: number, midi: number, time: number, dur: number,
+  velocity: number, gain: number, bright: number
+): void {
+  const g = grandState(ctx);
+  const vel = Math.max(0.05, Math.min(1, velocity));
+  const pedal = g.pedalUp > time;
+  const dest = pedal ? pedalGroup(ctx, g, out, wet, room) : out;
+  playGrand(ctx, dest, midi, time, pedal ? Math.max(dur, g.pedalUp - time) : dur, vel, {
+    pedal, gain, bright: Math.min(1, bright + vel * 0.3), pan: grandPan(midi, GRAND_SPREAD),
+    // Held notes are stopped by the pedal group, so their own damper brush would land on silence.
+    damperNoise: pedal ? 0 : 0.5,
+  });
+}
+
+/** Left hand (same arguments as `playFelt`; the grand places each key by its position on the keyboard). */
+function grandLeftHand(
+  ctx: Ctx, out: AudioNode, wet: AudioNode | null, midi: number, time: number, dur: number,
+  velocity: number, _pan?: number, _halo?: number, _pedalled?: boolean
+): void {
+  grandNote(ctx, out, wet, GRAND_ROOM, midi, time, dur, velocity, GRAND_GAIN.chords, 0.28);
+}
+
+function grandTone(ctx: Ctx, out: AudioNode, midi: number, time: number, dur: number, velocity: number): void {
+  grandNote(ctx, out, null, 0, midi, time, dur, velocity * 0.9, GRAND_GAIN.melody, 0.36);
+}
+
+function grandBass(ctx: Ctx, out: AudioNode, midi: number, time: number, dur: number, velocity: number): void {
+  grandNote(ctx, out, null, 0, midi, time, dur, velocity, GRAND_GAIN.bass, 0.26);
+}
+
+/** The dampers settling back on the strings when the pedal comes up: a soft brush of felt, no knock. */
+function renderGrandPedal(ctx: Ctx): AudioBuffer {
+  const sr = ctx.sampleRate;
+  const len = Math.floor(sr * 0.22);
+  const buffer = ctx.createBuffer(1, len, sr);
+  const out = buffer.getChannelData(0);
+  let seed = 5150;
+  let lp = 0;
+  let bp = 0;
+  for (let i = 0; i < len; i++) {
+    seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+    const white = (seed / 0x7fffffff) * 2 - 1;
+    const t = i / sr;
+    lp += 0.18 * (white - lp);
+    bp += 0.45 * (lp - bp);
+    out[i] = (lp - bp) * Math.min(1, t / 0.015) * Math.exp(-t / 0.05) + 0.25 * lp * Math.min(1, t / 0.01) * Math.exp(-t / 0.03);
+  }
+  return buffer;
+}
+
+function grandPedalSound(ctx: Ctx, out: AudioNode, time: number, level: number): void {
+  const g = grandState(ctx);
+  if (!g.pedalNoise) g.pedalNoise = renderGrandPedal(ctx);
+  const src = ctx.createBufferSource();
+  src.buffer = g.pedalNoise;
+  src.playbackRate.value = 0.9 + Math.random() * 0.2;
+  const gain = ctx.createGain();
+  gain.gain.value = level * voiceGainNow();
+  src.connect(gain);
+  gain.connect(out);
+  src.onended = () => gain.disconnect();
+  src.start(time);
+}
+
+/* ---- Rendering ahead ---------------------------------------------------- */
+
+/** The keys a chord asks of the bass octave and the left hand (the right hand's register is rendered first). */
+function chordKeys(chord: ChordStep): number[] {
+  const low = lhRoot(chord.rootMidi);
+  return [low - 12, ...spread(chord, low).map((n) => (n > 67 ? n - 12 : n))];
+}
+
+/** The key's soft layer, and its hard layer where that is ever used, are rendered. */
+const keyCached = (ctx: Ctx, m: number): boolean => grandCached(ctx, m, false, true) && (!hardKey(m) || grandCached(ctx, m, true, true));
+
+/** True once a bar on this chord can be played on the grand without rendering anything in the scheduler. */
+function grandReady(ctx: Ctx, g: GrandState, chord: ChordStep): boolean {
+  if (!g.live) return true;
+  for (let m = GRAND_TOP_LO; m <= GRAND_HI; m += 2) if (!keyCached(ctx, m)) return false;
+  return chordKeys(chord).every((m) => keyCached(ctx, m));
+}
+
+/** Everything the station can play that is not rendered yet: the right hand's register first, then the bass and tenor. */
+function fillQueue(ctx: Ctx, g: GrandState): void {
+  g.queue.length = 0;
+  const add = (m: number, hard: boolean): void => {
+    if ((!hard || hardKey(m)) && !grandCached(ctx, m, hard, true)) g.queue.push([m, hard]);
+  };
+  for (let m = GRAND_TOP_LO; m <= GRAND_HI; m += 2) {
+    add(m, false);
+    add(m, true);
+  }
+  for (const hard of [false, true]) for (let m = GRAND_LO; m < GRAND_TOP_LO; m += 2) add(m, hard);
+}
+
+/** The piano playing right now on this context (it follows the listener's choice at a bar line). */
+export function pianoVoiceNow(ctx: Ctx): PianoVoice {
+  return GRAND.get(ctx)?.now ?? 'felt';
+}
+
+/** True while the grand's keys are still being rendered in the background on this context. */
+export function grandRendering(ctx: Ctx): boolean {
+  const g = GRAND.get(ctx);
+  return !!g && g.queue.length > 0;
+}
+
+/** Renders queued keys in idle moments, a few milliseconds' worth (at least one key) per moment. */
+function runQueue(ctx: Ctx, g: GrandState): void {
+  if (g.busy || !g.live) return;
+  g.busy = true;
+  type Deadline = { timeRemaining(): number; didTimeout?: boolean };
+  type Idle = (cb: (d: Deadline) => void, o?: { timeout: number }) => number;
+  const idle = (window as Window & { requestIdleCallback?: Idle }).requestIdleCallback;
+  const next = (): void => {
+    if (idle) idle(work, { timeout: 120 });
+    else window.setTimeout(() => work(null), 20);
+  };
+  const work = (deadline: Deadline | null): void => {
+    const t0 = performance.now();
+    for (;;) {
+      const job = g.queue.shift();
+      if (!job) {
+        g.busy = false;
+        return;
+      }
+      if (grandCached(ctx, job[0], job[1], true)) continue;
+      prewarmGrand(ctx, [job[0]], { hard: [job[1]], pedal: true });
+      // About a dozen milliseconds per moment (always at least one key), less when the frame needs the time back.
+      if (performance.now() - t0 > 12 || (deadline && !deadline.didTimeout && deadline.timeRemaining() < 4)) break;
+    }
+    next();
+  };
+  next();
+}
+
+/**
+ * The listener's choice of piano, from the sequencer. With `firstChord` (a new piece is starting,
+ * nothing is playing yet) it takes effect at once, and the first chord's keys are rendered right
+ * away; without it (a change mid-piece) it waits for the next bar line (see `pianoBar`).
+ */
+export function pianoVoice(ctx: Ctx, voice: PianoVoice, firstChord: ChordStep | null): void {
+  const g = grandState(ctx);
+  g.want = voice;
+  if (firstChord) {
+    g.now = voice;
+    g.groups.clear();
+    g.pedalUp = -1;
+  }
+  if (voice === 'felt') {
+    g.queue.length = 0;
+    return;
+  }
+  if (!g.live) return;
+  if (firstChord) {
+    // Before the clock starts: the first bar's bass and left-hand keys, so the opening is the grand.
+    for (const m of chordKeys(firstChord)) prewarmGrand(ctx, [m], { pedal: true, hard: hardKey(m) ? [false, true] : [false] });
+  }
+  fillQueue(ctx, g);
+  runQueue(ctx, g);
+}
+
+/** Another station is on: the grand stops rendering ahead (it starts again when this station comes back). */
+export function pianoAway(ctx: Ctx): void {
+  const g = GRAND.get(ctx);
+  if (g) g.queue.length = 0;
+}
+
+export interface PianoBar {
+  isChordStart: boolean;
+  chordBarsLeft: number;
+  chord: ChordStep;
+  nextChord: ChordStep;
+}
+
+/**
+ * Every bar line of the Felt Piano station, before any of its notes: keeps the grand's pedal (it
+ * comes up at each chord change) and hands over between the pianos when the listener switched.
+ */
+export function pianoBar(ctx: Ctx, time: number, six: number, b: PianoBar): void {
+  const g = grandState(ctx);
+  if (b.isChordStart) g.pedalUp = time + b.chordBarsLeft * six * 16 + six * 6 + 0.06;
+  if (g.want === g.now) {
+    if (g.now === 'grand' && b.isChordStart) grandPedalChange(ctx, g, time);
+    return;
+  }
+  if (g.want === 'felt') {
+    // Back to the upright: the grand's pedal comes up, and the upright's pedal is down for the rest of the chord.
+    grandPedalChange(ctx, g, time);
+    state(ctx).pedalUp = g.pedalUp;
+    g.now = 'felt';
+    return;
+  }
+  if (grandReady(ctx, g, b.chord)) {
+    // The upright's pedal comes up as the grand takes over.
+    pedalChange(ctx, time);
+    grandPedalChange(ctx, g, time);
+    g.now = 'grand';
+    return;
+  }
+  // Not rendered yet: this chord's and the next chord's keys jump the queue.
+  const urgent = [...chordKeys(b.chord), ...chordKeys(b.nextChord)]
+    .flatMap((m): Array<[number, boolean]> => (hardKey(m) ? [[m, false], [m, true]] : [[m, false]]))
+    .filter(([m, hard]) => !grandCached(ctx, m, hard, true));
+  g.queue.unshift(...urgent);
+  runQueue(ctx, g);
 }

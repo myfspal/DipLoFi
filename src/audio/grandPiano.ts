@@ -215,6 +215,12 @@ function grandBuffer(ctx: Ctx, midi: number, hard: boolean, pedal: boolean): { b
   return { buffer, rate: Math.pow(2, (midi - base) / 12) };
 }
 
+/** True when this key's buffer (hammer layer, pedal state) has been rendered on this context already. Read-only. */
+export function grandCached(ctx: Ctx, midi: number, hard: boolean, pedal: boolean): boolean {
+  const base = clamp(Math.round(clamp(Math.round(midi), 21, 108) / 2) * 2, 22, 108);
+  return !!CACHE.get(ctx)?.notes.has(`${base}:${hard ? 1 : 0}:${pedal ? 1 : 0}`);
+}
+
 /** Renders the buffers for these keys now (e.g. while a station is quiet), so the first notes cost nothing. */
 export function prewarmGrand(ctx: Ctx, midis: number[], opts: { hard?: boolean[]; pedal?: boolean } = {}): void {
   for (const m of midis) for (const h of opts.hard ?? [false, true]) grandBuffer(ctx, m, h, !!opts.pedal);

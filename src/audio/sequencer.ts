@@ -52,7 +52,7 @@ import { SeededRng } from './prng';
 import { ChordLayer, DRUM_GRIDS, GridId, Lane, LaneKey, STYLES, StyleSpec, Tone } from './styles';
 import { ChordStep, foldInto, Progression } from './theory';
 import { lofiKeysStep } from './stations/lofi'; // lofi
-import { feltLeftHand, feltRubato, playFeltBass, playFeltTone } from './stations/piano'; // piano
+import { feltLeftHand, feltRubato, pianoAway, pianoBar, pianoVoice, playFeltBass, playFeltTone } from './stations/piano'; // piano
 import { playIslandSax, playPanFlute } from './stations/tropical'; // tropical
 import { houseArpNote, houseLift, houseRoll, houseSweep, houseTop, playHouseArp, playHousePad, playHouseTop } from './stations/indie'; // indie
 import { futureChordStep } from './stations/stutter'; // stutter
@@ -203,6 +203,7 @@ export class Sequencer {
       // Keep dotted-eighth / quarter echoes tightly locked when the listener drags Tempo.
       this.bus.setDelayTimeForBpm(next.bpm, this.style.delayFeel);
     }
+    if (!structural && next.genre === 'piano' && next.pianoVoice !== prev.pianoVoice) pianoVoice(this.ctx, next.pianoVoice, null); // piano
   }
 
   touch(layer: LayerName): void {
@@ -220,6 +221,12 @@ export class Sequencer {
     this.loadChapter();
     this.bus.setRouting(this.style.routing);
     this.bus.setDelayTimeForBpm(this.cfg.bpm, this.style.delayFeel);
+    if (this.cfg.genre === 'piano') { // piano
+      const first = this.chapter.sections[0]; // piano
+      pianoVoice(this.ctx, this.cfg.pianoVoice ?? 'felt', (first.bank === 'A' ? this.chapter.progA : this.chapter.progB).chords[0]); // piano
+      // The grand renders its opening keys right here; a piece that starts mid-play starts after that, not late. // piano
+      if (this.cfg.pianoVoice === 'grand' && this.nextTime > 0 && this.nextTime < this.ctx.currentTime + 0.05) this.nextTime = this.ctx.currentTime + 0.05; // piano
+    } else pianoAway(this.ctx); // piano
   }
 
   private loadChapter(): void {
@@ -325,6 +332,7 @@ export class Sequencer {
 
     this.sectionNow = section.type;
     this.energyNow = sectionEnergy(section.type, cfg.journey, cfg.energy);
+    if (cfg.genre === 'piano') pianoBar(this.ctx, time, six, this.barState); // piano
 
     // ---- Section boundary: filter moves, impacts, lifts --------------------
     if (barInSection === 0) {

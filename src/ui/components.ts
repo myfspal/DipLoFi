@@ -16,6 +16,7 @@ import {
   GENRES,
   GenreId,
   LockKey,
+  PianoVoiceId,
   sanitizeSeed,
   Store,
   TASKINGS,
@@ -343,6 +344,20 @@ export class DipLoFiUI {
           <div class="drawer-body">
             <!-- SOUND -->
             <div id="panel-sound" class="control-section" role="tabpanel" aria-labelledby="tab-sound">
+              <div class="control-section" id="piano-voice-section" hidden>
+                <h2 class="section-heading" id="lbl-piano-voice">Piano</h2>
+                <div class="option-grid-2" role="group" aria-labelledby="lbl-piano-voice">
+                  <button type="button" class="choice-btn" data-piano-voice="felt">
+                    <strong>Felt</strong>
+                    <span class="choice-sub">Muted upright, close and soft</span>
+                  </button>
+                  <button type="button" class="choice-btn" data-piano-voice="grand">
+                    <strong>Grand</strong>
+                    <span class="choice-sub">Concert piano, sustain pedal</span>
+                  </button>
+                </div>
+              </div>
+
               <div class="control-section">
                 <h2 class="section-heading">Shape</h2>
                 ${SHAPE_SLIDERS.map(sliderRow).join('')}
@@ -722,6 +737,16 @@ export class DipLoFiUI {
         if (cur.rain < 0.15) patch.rain = 0.36;
         this.store.updateConfig(patch);
         this.showToast(`Atmosphere: ${AMBIENCE_META[mode].sliderLabel}`);
+      });
+    });
+
+    // Felt Piano station: which piano plays
+    this.root.querySelectorAll<HTMLButtonElement>('[data-piano-voice]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const voice = btn.dataset.pianoVoice as PianoVoiceId;
+        if (this.store.get().config.pianoVoice === voice) return;
+        this.store.updateConfig({ pianoVoice: voice });
+        this.showToast(voice === 'grand' ? 'Piano: Grand. The concert piano takes over in a bar or two.' : 'Piano: Felt. Back to the muted upright.');
       });
     });
 
@@ -1233,6 +1258,8 @@ export class DipLoFiUI {
       });
     };
     mark('[data-ambience]', 'ambience', config.ambienceMode);
+    $('piano-voice-section').hidden = config.genre !== 'piano';
+    mark('[data-piano-voice]', 'pianoVoice', config.pianoVoice);
     mark('[data-world]', 'world', config.world);
     renderFieldLog(config.world, config.seed); // deepField
     mark('[data-tod]', 'tod', config.timeOfDay);

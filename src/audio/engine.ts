@@ -4,6 +4,7 @@ import type { LayerName, SectionType } from './arrangement';
 import { AudioEffectsBus, createEffectsBus, LayerId } from './effects';
 import { AmbienceBed, createNoiseBuffers, NoiseBuffers, playMallet, SampleBank } from './instruments';
 import { Sequencer } from './sequencer';
+import { grandRendering } from './stations/piano'; // piano
 
 /**
  * Live engine: owns the AudioContext, the lookahead clock and the mixer, and
@@ -84,6 +85,10 @@ export function applyMixer(bus: AudioEffectsBus, cfg: DipLoFiConfig): void {
   bus.setWarmth(cfg.warmth);
   bus.setTapeGrit(cfg.vinyl);
 }
+
+/** Felt Piano station playing (or about to play) its grand: its keys are being rendered in the background. */ // piano
+const grandPianoWanted = (cfg: DipLoFiConfig): boolean => cfg.genre === 'piano' && cfg.pianoVoice === 'grand'; // piano
+const GRAND_BRACE_MS = 10000; // piano
 
 const SLIDER_LAYERS: Array<[keyof DipLoFiConfig, LayerName]> = [
   ['vocals', 'vocals'],
@@ -314,6 +319,7 @@ export class DipLoFiAudioEngine {
     this.sequencer.nextTime = ctx.currentTime + 0.08;
     this.applyRealtimeParams();
     this.startClock();
+    if (grandPianoWanted(this.config) && grandRendering(ctx)) this.brace(GRAND_BRACE_MS); // piano
   }
 
   pause(): void {
@@ -348,6 +354,8 @@ export class DipLoFiAudioEngine {
     const structural = compositionChanged(prev, next);
     if (structural) this.clearPendingUiTimers();
     this.sequencer.setConfig(next);
+    // piano: the grand's keys are rendered in idle moments for a few seconds; schedule well ahead meanwhile.
+    if (grandPianoWanted(next) && this.ctx && grandRendering(this.ctx)) this.brace(GRAND_BRACE_MS); // piano
     if (!structural) {
       for (const [key, layer] of SLIDER_LAYERS) {
         if ((next[key] as number) > (prev[key] as number) + 0.02) this.sequencer.touch(layer);

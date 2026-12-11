@@ -53,6 +53,9 @@ export type WeatherId = 'clear' | 'rain' | 'mist' | 'starlight';
 
 export type DrawerTab = 'sound' | 'backdrop' | 'timer';
 
+/** Felt Piano station's instrument: the felt-muted upright (default) or the concert grand. */
+export type PianoVoiceId = 'felt' | 'grand';
+
 export type LockKey = 'chords' | 'drums' | 'melody';
 
 export interface LayerLocks {
@@ -316,6 +319,8 @@ export interface DipLoFiConfig {
   crt: boolean;
   lowPower: boolean;
   skyDrift: boolean;
+  /** Felt Piano station only: which piano plays. A listener preference, kept across stations. */
+  pianoVoice: PianoVoiceId;
 }
 
 export const BPM_MIN = 48;
@@ -349,6 +354,7 @@ export function createDefaultConfig(genre: GenreId = 'lofi', seed = generateDipl
     crt: false,
     lowPower: false,
     skyDrift: false,
+    pianoVoice: 'felt',
   };
 }
 
@@ -439,6 +445,8 @@ export function encodeConfigToHash(cfg: DipLoFiConfig): string {
     crt: cfg.crt ? 1 : 0,
     sd: cfg.skyDrift ? 1 : 0,
   };
+  // Only written when it differs from the default, so Felt links stay exactly as they were.
+  if (cfg.pianoVoice === 'grand') compact.pv = 'grand';
   if (cfg.layerSeeds.chords || cfg.layerSeeds.drums || cfg.layerSeeds.melody) {
     compact.ls = cfg.layerSeeds;
   }
@@ -515,6 +523,8 @@ export function decodeConfigFromHash(hash: string): DipLoFiConfig | null {
       weather: WEATHERS.includes(f.wt as WeatherId) ? (f.wt as WeatherId) : base.weather,
       crt: f.crt === 1 || f.crt === true,
       skyDrift: f.sd === 1 || f.sd === true,
+      // Links from before the option existed carry no `pv`: they open as Felt.
+      pianoVoice: f.pv === 'grand' ? 'grand' : 'felt',
     };
   } catch {
     return null;
@@ -821,6 +831,7 @@ export class Store {
     const next = createDefaultConfig(genre, preserveSeed ? cur.seed : generateDiplomaticSeed());
     next.lowPower = cur.lowPower;
     next.skyDrift = cur.skyDrift;
+    next.pianoVoice = cur.pianoVoice;
     if (!this.state.followStation) {
       next.world = cur.world;
       next.timeOfDay = cur.timeOfDay;
@@ -836,6 +847,7 @@ export class Store {
     const cur = this.state.config;
     const next = { ...createDefaultConfig(tasking.genre), ...tasking.patch };
     next.lowPower = cur.lowPower;
+    next.pianoVoice = cur.pianoVoice;
     this.state = { ...this.state, onCall: tasking.id === ON_CALL_TASKING, dispatchLine: pickDispatch({ genre: tasking.genre }) };
     this.updateConfig(next, true);
     this.emit(['dispatchLine', 'onCall']);
@@ -845,6 +857,7 @@ export class Store {
     const cur = this.state.config;
     const { config, label } = buildDailyCableConfig();
     config.lowPower = cur.lowPower;
+    config.pianoVoice = cur.pianoVoice;
     this.state = { ...this.state, onCall: false, dispatchLine: `Selected by today’s Duty Officer (${label}) — same broadcast across all posts today.` };
     this.updateConfig(config, true);
     this.emit(['dispatchLine', 'onCall']);
