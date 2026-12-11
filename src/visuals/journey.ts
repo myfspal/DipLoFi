@@ -212,7 +212,7 @@ export class Journey {
       cell: [lc, zc, 0, 0],
       frac: [lf, zf, 0, 0],
       ro: [0, 2.0, 0],
-      fw: [0.18 + pointerX * 0.12, -0.09 + pointerY * 0.05, 1.0], // looking a little to the right, out of a right-hand window
+      fw: [pointerX * 0.12, -0.09 + pointerY * 0.05, 1.0],
       sun: [Math.sin(az) * Math.cos(alt), Math.sin(alt), Math.cos(az) * Math.cos(alt)],
       // tower strength, peaks on/off, cirrus amount, billow scale
       pA: [0.55 + this.seedF[0] * 0.75, this.seedF[2] > 0.42 ? 1 : 0, 0.25 + this.seedF[3] * 0.75, 0.85 + this.seedF[2] * 0.4],
