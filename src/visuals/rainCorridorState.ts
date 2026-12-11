@@ -72,6 +72,8 @@ export class RainCorridorState {
 
   private readonly lens = new RainCorridorLens();
   private readonly lensDrops: LensDrop[] = [];
+  private lensWanted = false;
+  private lensWarm = false;
 
   /** The arrangement moved to a new section (or null for none). */
   setSection(type: string | null): void {
@@ -107,6 +109,7 @@ export class RainCorridorState {
     const mist = o.weather === 'mist';
     const allowed = !o.lowPower && (o.weather === 'rain' || mist);
     const spawning = allowed && !o.reducedMotion;
+    this.lensWanted = spawning;
     // sparse: usually two or three, never more than four settled at once (three on a phone)
     const cap = mist ? 2 : o.aspect < 0.8 ? 3 : 4;
     const half = o.aspect / 2;
@@ -228,6 +231,14 @@ export class RainCorridorState {
         trailAlpha: sliding ? d.vis * strength * Math.exp(-d.trailAge / 9) * Math.min(1, d.trailAge / 1.5) : 0,
         phase: d.phase,
       });
+    }
+    if (list.length === 0) {
+      // nothing on the lens yet: link the lens program now, while the scene is still loading in
+      if (this.lensWanted && !this.lensWarm) {
+        this.lens.warm(gl, h);
+        this.lensWarm = true;
+      }
+      return;
     }
     this.lens.draw(gl, w, h, list);
   }

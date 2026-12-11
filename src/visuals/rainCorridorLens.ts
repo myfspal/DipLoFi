@@ -167,6 +167,12 @@ export class RainCorridorLens {
     gl.activeTexture(gl.TEXTURE0);
   }
 
+  /** Build the program and atlas ahead of the first drop, so the one-time link lands on the
+   *  scene's own load (already a hitch) rather than mid-flight when a drop appears. */
+  warm(gl: WebGL2RenderingContext, h: number): void {
+    if (!this.failed && h >= 8) this.ensure(gl, h);
+  }
+
   /** Program and atlas, made on first use and again after a lost context or a resize. */
   private ensure(gl: WebGL2RenderingContext, h: number): boolean {
     if (!this.prog || !gl.isProgram(this.prog.program)) {
