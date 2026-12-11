@@ -230,6 +230,22 @@ const GENERAL: readonly string[] = [
   'CLO newsletter item: this playlist is open to all mission personnel.',
   'The diplomatic pouch closes at 14:00. Finish the memo.',
   'Post report, housing section: quiet neighborhood, warm acoustics.',
+
+  // myFSpal, the toolkit next door (myfspal.com)
+  'myBidPal compared every chord on the bid list. This one ranked first, and the family agreed.',
+  'myStuff inventory: one pair of headphones. Declared value: priceless. Hand-carry.',
+  'The PCS Planner added a task: finish this paragraph. Due date: now.',
+  'The Salary Calculator cannot put a number on an uninterrupted hour. It tried.',
+  'Post Visualizer reports zero hardship differential at this desk.',
+  'TQSA does not cover temporary quarters for your attention span. Settle in.',
+  'The Pay Scale has no step for “finished the memo early.” It should.',
+  'School Finder located an excellent school of thought: deep work.',
+  'The comp time calculator has never once counted time spent rearranging browser tabs.',
+  'The Pay and Funding Watch is keeping an eye on Congress. You keep an eye on the cursor.',
+  'Bidding season survival kit: myBidPal in one tab, this station in the other.',
+  'myStuff, packout notes: the good mug travels in the suitcase, not the sea freight.',
+  'Somewhere, a PCS Planner checklist just got one item shorter. Be like that checklist.',
+  'myFSpal does the allowance math. You do the paragraph.',
 ];
 
 const BY_GENRE: Record<GenreId, readonly string[]> = {
@@ -540,6 +556,11 @@ const WIRE_DECK: readonly string[] = [
   'Motor pool dispatch: your ride to flow state is waiting at the main gate.',
   'CLO newsletter item: this playlist is open to all mission personnel.',
   'The diplomatic pouch closes at 14:00. Finish the memo.',
+  'myBidPal compared every chord on the bid list. This one ranked first, and the family agreed.',
+  'The PCS Planner added a task: finish this paragraph. Due date: now.',
+  'Post Visualizer reports zero hardship differential at this desk.',
+  'School Finder located an excellent school of thought: deep work.',
+  'myFSpal does the allowance math. You do the paragraph.',
 ];
 
 /** The scrolling wire on the welcome screen: the welcome lines plus a handful from WIRE_DECK. */
