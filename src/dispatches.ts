@@ -331,6 +331,16 @@ const BY_GENRE: Record<GenreId, readonly string[]> = {
     'A two-five-one: the most reliable resolution in the building.',
     'Canapé update: the vibraphone took the last one.',
   ],
+  downtempo: [
+    'Wheels down in ninety minutes. The bassline remains calm.',
+    'Unannounced visit confirmed. The strings are keeping their cool.',
+    'Site survey complete. The kick drum has been briefed.',
+    'Schedule update: everything has moved. The groove has not.',
+    'Name cards straightened. Water poured. Name cards straightened again.',
+    'The control officer is smiling. That is how you know.',
+    'Arrival time revised again. The theremin saw that coming.',
+    'Motorcade route rehearsed twice. So was the snare.',
+  ],
 };
 
 const BY_SECTION: Record<string, readonly string[]> = {

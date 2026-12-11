@@ -15,7 +15,8 @@ export type GenreId =
   | 'ambient'
   | 'zen'
   | 'chiptune'
-  | 'jazz';
+  | 'jazz'
+  | 'downtempo';
 
 export type DrumPatternId =
   | 'auto'
@@ -223,6 +224,13 @@ export const GENRES: Record<GenreId, GenreMeta> = {
     defaultWorld: 'studyWindow', defaultTimeOfDay: 'twilight', defaultWeather: 'clear',
     defaultMix: { vocals: 0.0, melody: 0.7, chords: 0.66, bass: 0.72, drumsLevel: 0.62, chiptune: 0, rain: 0.12, ambienceMode: 'hearth', vinyl: 0.06, warmth: 0.58, energy: 0.5, journey: 0.55, drumPattern: 'auto' },
   },
+  downtempo: {
+    id: 'downtempo', name: 'Downtempo', shortName: 'Downtempo', postTitle: 'Surprise CODEL',
+    tagline: 'Heavy slow breaks, a gliding sub and strings with something to hide.',
+    defaultBpm: 90, bpmMin: 84, bpmMax: 98,
+    defaultWorld: 'nightTrain', defaultTimeOfDay: 'midnight', defaultWeather: 'mist',
+    defaultMix: { vocals: 0.42, melody: 0.64, chords: 0.72, bass: 0.74, drumsLevel: 0.74, chiptune: 0, rain: 0.12, ambienceMode: 'brown', vinyl: 0.08, warmth: 0.55, energy: 0.5, journey: 0.6, drumPattern: 'auto' },
+  },
 };
 
 export const GENRE_ORDER: GenreId[] = [
@@ -240,6 +248,7 @@ export const GENRE_ORDER: GenreId[] = [
   'zen',
   'chiptune',
   'jazz',
+  'downtempo',
 ];
 
 export const WORLDS: Record<WorldId, { name: string; subtitle: string; kind: WorldKind }> = {
@@ -389,6 +398,7 @@ export const TASKINGS: Tasking[] = [
   { id: 'visaline', label: 'Visa Line Patience', blurb: 'The queue is long. You are calm.', genre: 'lofi', patch: { energy: 0.42, journey: 0.3, ambienceMode: 'rain', rain: 0.3 } },
   { id: 'decompress', label: 'Post-Briefing Decompression', blurb: 'The meeting is over. Breathe out.', genre: 'zen', patch: { energy: 0.3, world: 'cascadeValley', timeOfDay: 'dawn', weather: 'mist', ambienceMode: 'hearth', rain: 0.25 } },
   { id: 'reception', label: 'National Day Reception', blurb: 'Canapés, small talk, a quartet in the corner.', genre: 'jazz', patch: { energy: 0.45, world: 'studyWindow', timeOfDay: 'twilight', weather: 'clear', ambienceMode: 'hearth', rain: 0.1 } },
+  { id: 'codel', label: 'Surprise CODEL', blurb: 'Wheels down in ninety minutes. Nobody panic.', genre: 'downtempo', patch: { energy: 0.58, journey: 0.5, world: 'studyWindow', timeOfDay: 'twilight', weather: 'rain', ambienceMode: 'rain', rain: 0.22 } },
 ];
 
 /* ---------------------------------------------------------------------------

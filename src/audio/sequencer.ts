@@ -60,6 +60,7 @@ import { playNeonLead, playNeonPad, playNeonToms, setNeonSixteenth } from './sta
 import { dubEchoStep } from './stations/dub'; // dub
 import { gardenStep, playMokugyo, playZenBass, playZenKoto, playZenShaku } from './stations/zen'; // zen
 import { playChipLead } from './stations/chiptune'; // chiptune
+import { noirChordStep, playNoirLead } from './stations/downtempo'; // downtempo
 
 const HAT_TYPES: readonly string[] = ['closed', 'open', 'shaker', 'ride', 'tick', 'dusty', 'chip'];
 
@@ -85,6 +86,7 @@ export const TONE_TRIM: Record<Tone, number> = {
   neonSaw: 1.5, neonBrass: 1.5, // synthwave
   zenShaku: 0.78, zenKoto: 1.86, // zen
   chipPulse12: 1, chipPulse25: 1, chipPulse50: 1, // chiptune
+  noirTwang: 1, // downtempo
 };
 
 /** Handover Note: how long before a sprint's end the layers thin out, and how long they take to return. */
@@ -721,6 +723,9 @@ export class Sequencer {
         case 'dubEcho': // dub
           dubEchoStep(ctx, out, this.mix.wet.chords, this.buffers, time, { rootPc: b.chord.rootPc, pcs: b.chord.pcs, step, absBar: this.absBar, seed: this.chapter.key * 13 + this.palette.variant, gain: layer.gain ?? 1, I, energy: this.energyNow, six }); // dub
           break; // dub
+        case 'noir': // downtempo
+          noirChordStep({ ctx, out, bank: this.bank, layer, ch, step, time, six, voicing, rootMidi: b.chord.rootMidi, bar: this.absBar, isChordStart: b.isChordStart, chordSec, section: b.section.type, gain, bright, human }); // downtempo
+          break; // downtempo
       }
     });
   }
@@ -975,6 +980,9 @@ export function playTone(
       case 'chipPulse50': // chiptune
         playChipLead(ctx, out, midi, time, dur, vel, tone === 'chipPulse12' ? 0.125 : tone === 'chipPulse25' ? 0.25 : 0.5, chiptune, pan); // chiptune
         break; // chiptune
+      case 'noirTwang': // downtempo
+        playNoirLead(ctx, out, midi, time, dur, vel, pan); // downtempo
+        break; // downtempo
       default:
         playLead(ctx, out, midi, time, dur, vel, tone, chiptune, pan);
     }
