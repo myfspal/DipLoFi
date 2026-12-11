@@ -54,21 +54,21 @@ type MixLayer = 'drums' | 'bass' | 'chords' | 'melody' | 'vocals';
  * at 100 % and reports how far it lands from the target loudness.
  */
 export const STATION_MIX_DB: Record<GenreId, Record<MixLayer, number>> = {
-  lofi: { drums: -1.1, bass: -11.9, chords: -0.1, melody: 3.7, vocals: -15 },
-  piano: { drums: 6.1, bass: 2.6, chords: 0.7, melody: 5.1, vocals: -8.2 },
-  bossa: { drums: 8.5, bass: -6.9, chords: 1.4, melody: 6.9, vocals: -10.1 },
-  tropical: { drums: 0, bass: -5.8, chords: -2.9, melody: 14.6, vocals: -6.9 },
-  indie: { drums: -5.6, bass: -8.7, chords: -1.8, melody: 13.8, vocals: -10.1 },
-  stutter: { drums: -0.6, bass: -10.6, chords: -7, melody: 12.4, vocals: -7 },
-  synthwave: { drums: -7.4, bass: -10.4, chords: -7.3, melody: 8.3, vocals: -9.5 },
-  liquid: { drums: -1.5, bass: -10.6, chords: -6.9, melody: 7, vocals: -10.4 },
-  garage: { drums: -5.8, bass: -14.3, chords: -12.4, melody: 6.8, vocals: -13.3 },
-  dub: { drums: -7.7, bass: -8.2, chords: 10.6, melody: 22.2, vocals: 1.5 },
-  ambient: { drums: -1.2, bass: -10.6, chords: -9.1, melody: 4.7, vocals: -10 },
-  zen: { drums: -2.6, bass: -6.1, chords: 0.8, melody: 15.5, vocals: -10.6 },
-  chiptune: { drums: -10.6, bass: -10.7, chords: 7.3, melody: 8.2, vocals: -0.1 },
-  jazz: { drums: 3.1, bass: -2.8, chords: 3.3, melody: -1.4, vocals: -4.4 },
-  downtempo: { drums: -14.7, bass: -8.1, chords: -10.3, melody: 12.7, vocals: -4.5 },
+  lofi: { drums: 0.2, bass: -11.5, chords: 3.3, melody: 1.0, vocals: -15.6 },
+  piano: { drums: -6.2, bass: 3.0, chords: 2.9, melody: 4.3, vocals: -8.4 },
+  bossa: { drums: -0.6, bass: -9.5, chords: 4.0, melody: 8.5, vocals: -11.3 },
+  tropical: { drums: -10.3, bass: -6.3, chords: -2.8, melody: 7.5, vocals: -6.8 },
+  indie: { drums: -5.0, bass: -8.3, chords: -1.2, melody: 12.9, vocals: -10.7 },
+  stutter: { drums: 1.3, bass: -12.8, chords: -6.1, melody: 13.2, vocals: -4.2 },
+  synthwave: { drums: -7.3, bass: -10.5, chords: -7.2, melody: 8.8, vocals: -8.4 },
+  liquid: { drums: -2.2, bass: -10.5, chords: -6.6, melody: 5.6, vocals: -12.0 },
+  garage: { drums: -5.5, bass: -14.3, chords: -12.1, melody: 6.4, vocals: -10.9 },
+  dub: { drums: -7.6, bass: -7.6, chords: 11.3, melody: 22.7, vocals: -1.6 },
+  ambient: { drums: -1.7, bass: -10.2, chords: -8.6, melody: 5.1, vocals: -9.9 },
+  zen: { drums: -1.0, bass: -6.4, chords: 10.3, melody: 16.8, vocals: -8.0 },
+  chiptune: { drums: -10.5, bass: -10.8, chords: 7.4, melody: 8.9, vocals: 1.0 },
+  jazz: { drums: 4.0, bass: -1.4, chords: 4.3, melody: 1.4, vocals: -4.4 },
+  downtempo: { drums: -14.2, bass: -8.4, chords: -9.8, melody: 12.2, vocals: -3.8 },
 };
 
 const SLIDER_OF: Record<MixLayer, 'drumsLevel' | 'bass' | 'chords' | 'melody' | 'vocals'> = {
@@ -340,6 +340,10 @@ export class DipLoFiAudioEngine {
 
   get playing(): boolean {
     return this.isPlaying;
+  }
+
+  getEffectiveBpm(): number {
+    return this.sequencer ? this.sequencer.effectiveBpm : this.config.bpm;
   }
 
   setSprintEndTime(endsAt: number | null): void {

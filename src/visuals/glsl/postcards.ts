@@ -11,69 +11,195 @@ export const POSTCARD_FN = ['renderStudyWindow', 'renderTropicalCoast', 'renderC
 
 export const POSTCARDS: string[] = [
   `
+// Tiny procedural raindrop streaks on the windowpane (lean single-pass, Low-Power friendly).
+float windowRain(vec2 p, float t, float scale, float speed) {
+  vec2 g = p * vec2(scale, scale * 0.26);
+  vec2 id = floor(g);
+  float rnd = hash21(id);
+  float drift = fract(t * speed * (0.45 + 0.55 * rnd) + rnd * 17.3);
+  vec2 f = fract(g);
+  float xOff = 0.5 + 0.28 * sin(rnd * 23.1 + (f.y + drift) * 6.0);
+  // Head droplet moving slowly downward
+  float headY = 1.0 - drift;
+  vec2 dHead = vec2((f.x - xOff) * 1.15, (f.y - headY) * 3.8);
+  float drop = smoothstep(0.24, 0.05, length(dHead)) * step(0.42, rnd);
+  // Faint moisture trail behind the falling droplet
+  float behind = step(headY, f.y) * smoothstep(headY + 0.55, headY, f.y);
+  float trail = smoothstep(0.085, 0.015, abs(f.x - xOff)) * behind * 0.42 * step(0.42, rnd);
+  return max(drop, trail);
+}
+
 vec3 renderStudyWindow(vec2 uv) {
   float t = u_time;
   vec3 skyTop = u_skyTop, skyMid = u_skyMid, horizon = u_horizon, accent = u_accent, sunCol = u_sunCol;
   float asp = u_resolution.x / u_resolution.y;
   float aw = asp / 1.7778;              // 1.0 on a 16:9 screen
-  float ax = (uv.x - 0.5) * aw + 0.5;   // aspect-stable horizontal coordinate (== uv.x at 16:9)
-  float hor = 0.34 + u_pointer.y * 0.02;
-  vec3 col = mix(horizon, skyMid, smoothstep(hor - 0.05, hor + 0.32, uv.y));
-  col = mix(col, skyTop, smoothstep(hor + 0.22, 0.98, uv.y));
+  float ax = (uv.x - 0.5) * aw + 0.5;   // aspect-stable horizontal coordinate
+  float night = u_sky.x;
+  float damp = clamp(u_rain, 0.0, 1.0);
+  float hor = 0.34 + u_pointer.y * 0.018;
 
-  // Soft night clouds
-  float cl = fbm(vec2(ax * 2.6 + t * 0.015, uv.y * 3.4));
-  col += (horizon * 0.22 + vec3(0.04, 0.06, 0.09)) * smoothstep(0.45, 0.85, cl) * smoothstep(hor, 0.85, uv.y) * 0.45;
+  // Atmospheric twilight / evening sky gradient
+  vec3 col = mix(horizon, skyMid, smoothstep(hor - 0.05, hor + 0.30, uv.y));
+  col = mix(col, skyTop, smoothstep(hor + 0.20, 0.98, uv.y));
 
-  // Soft moonlight / distant sun halo
-  vec2 moonPos = vec2(0.74 + u_pointer.x * 0.02, 0.74);
-  float md = length((uv - moonPos) * vec2(u_resolution.x / u_resolution.y, 1.0));
-  col += sunCol * exp(-md * 7.5) * (0.42 + u_energy * 0.18);
-  col += sunCol * smoothstep(0.055, 0.048, md) * 0.65;
+  // Quiet starlight when night deepens
+  if (night > 0.05 && uv.y > hor + 0.08) {
+    float stars = starField(uv * vec2(asp, 1.0), 42.0, t * 0.65);
+    col += vec3(0.95, 0.93, 0.88) * stars * smoothstep(hor + 0.10, 0.86, uv.y) * night * 0.55;
+  }
 
-  // Far capital skyline silhouette
-  float bxFar = floor((ax + u_pointer.x * 0.015 + 0.2) * 34.0);
-  float bhFar = hor + 0.05 + hash11(bxFar * 1.7) * 0.17;
-  if (uv.y < bhFar && uv.y > hor - 0.02) {
-    vec3 bCol = mix(skyTop, skyMid, 0.35) * 0.72;
-    // Soft lit windows
-    vec2 wCell = fract(vec2((ax + u_pointer.x * 0.015 + 0.2) * 34.0, uv.y * 46.0));
-    float wId = hash21(vec2(bxFar, floor(uv.y * 46.0)));
-    if (wId > 0.72 && wCell.x > 0.26 && wCell.x < 0.74 && wCell.y > 0.28 && wCell.y < 0.72) {
-      float flicker = 0.85 + 0.15 * sin(t * 0.5 + wId * 20.0);
-      bCol += mix(accent, vec3(1.0, 0.84, 0.54), 0.65) * 0.55 * flicker;
+  // Two-layer drifting evening cloud bank
+  float cl1 = fbm(vec2(ax * 2.1 + t * 0.011, uv.y * 3.6));
+  float cl2 = fbm(vec2(ax * 3.8 - t * 0.007 + 4.1, uv.y * 5.2 + 1.3));
+  float clMask = smoothstep(0.46, 0.84, cl1 * 0.65 + cl2 * 0.35) * smoothstep(hor + 0.01, 0.86, uv.y);
+  vec3 cloudTint = mix(horizon * 0.32 + vec3(0.05, 0.06, 0.09), sunCol * 0.38, 0.35 * (1.0 - night));
+  col += cloudTint * clMask * 0.42;
+
+  // Serene moon / dusk sun glow (calm arrangement warmth, never bass-pumping)
+  vec2 moonPos = vec2(0.74 + u_pointer.x * 0.016, 0.74 + u_sky.y * 0.04);
+  float md = length((uv - moonPos) * vec2(asp, 1.0));
+  col += sunCol * exp(-md * 6.8) * (0.34 + u_intensity * 0.14);
+  float disc = smoothstep(0.048, 0.043, md);
+  col = mix(col, sunCol * 1.08, disc * 0.72);
+
+  // ---- Layer 1: Distant capital skyline (spires, domes & misty roofs) ----
+  float farX = (ax + u_pointer.x * 0.012 + 0.18) * 30.0;
+  float bxFar = floor(farX);
+  float fxFar = fract(farX);
+  float rFar = hash11(bxFar * 1.73 + 3.1);
+  float bhFar = hor + 0.045 + rFar * 0.145;
+  // Occasional embassy dome or cathedral spire on distant skyline
+  float domeFar = step(0.84, rFar) * sqrt(max(0.0, 1.0 - pow((fxFar - 0.5) * 2.5, 2.0))) * 0.036;
+  float spireFar = step(0.73, rFar) * step(rFar, 0.80) * max(0.0, 1.0 - abs(fxFar - 0.5) * 7.5) * 0.058;
+  float farTop = bhFar + domeFar + spireFar;
+  if (uv.y < farTop && uv.y > hor - 0.04) {
+    float haze = smoothstep(hor - 0.01, farTop + 0.05, uv.y);
+    vec3 bCol = mix(mix(horizon, skyMid, 0.48) * 0.62, mix(skyTop, skyMid, 0.32) * 0.64, haze);
+    // Tiny distant amber office/apartment lights
+    vec2 wCell = fract(vec2(farX * 2.0, uv.y * 54.0));
+    float wId = hash21(vec2(floor(farX * 2.0), floor(uv.y * 54.0)));
+    if (wId > 0.76 && uv.y < bhFar - 0.012 && wCell.x > 0.28 && wCell.x < 0.72 && wCell.y > 0.30 && wCell.y < 0.72) {
+      vec3 lit = mix(vec3(1.0, 0.82, 0.52), accent, 0.30);
+      bCol += lit * (0.28 + 0.32 * night) * (0.92 + 0.08 * sin(t * 0.35 + wId * 19.0));
     }
     col = bCol;
   }
 
-  // Near embassy district silhouette
-  float bxNear = floor((ax + u_pointer.x * 0.032) * 16.0);
-  float bhNear = hor - 0.01 + hash11(bxNear * 3.1 + 11.0) * 0.16;
-  if (uv.y < bhNear) {
-    vec3 nearCol = skyTop * 0.42;
-    vec2 wUv = vec2((ax + u_pointer.x * 0.032) * 16.0, uv.y * 30.0);
-    vec2 wF = fract(wUv);
-    float wRnd = hash21(floor(wUv));
-    if (wRnd > 0.62 && uv.y < bhNear - 0.025 && uv.y > 0.06 && wF.x > 0.22 && wF.x < 0.78 && wF.y > 0.22 && wF.y < 0.72) {
-      vec3 warmLamp = mix(vec3(0.98, 0.76, 0.42), accent, 0.25);
-      nearCol += warmLamp * (0.62 + u_bass * 0.24);
+  // Soft city horizon mist separating distant skyline from the embassy avenue
+  float mistBand = exp(-pow((uv.y - (hor + 0.025)) * 16.0, 2.0));
+  col += mix(horizon, accent, 0.25) * mistBand * (0.14 + damp * 0.08);
+
+  // ---- Layer 2: Mid-ground Haussmann / diplomatic row buildings ----
+  float nearX = (ax + u_pointer.x * 0.026) * 12.5;
+  float bxNear = floor(nearX);
+  float fxNear = fract(nearX);
+  float rNear = hash11(bxNear * 3.17 + 11.4);
+  float rRoof = hash11(bxNear * 7.41 + 2.7);
+  float eaveY = hor - 0.015 + rNear * 0.135;
+  // Architectural rooflines: mansard trapezoid, classic gable, or parapet with chimneys
+  float roofH = 0.0;
+  if (rRoof < 0.45) {
+    // Mansard roof
+    roofH = 0.026 * smoothstep(0.04, 0.18, fxNear) * smoothstep(0.96, 0.82, fxNear);
+  } else if (rRoof < 0.78) {
+    // Stepped stone cornice + twin chimneys
+    float chim1 = step(0.16, fxNear) * step(fxNear, 0.25) * 0.024;
+    float chim2 = step(0.76, fxNear) * step(fxNear, 0.84) * 0.019;
+    roofH = max(chim1, chim2);
+  } else {
+    // Low classical pediment / pitched gable
+    roofH = max(0.0, 1.0 - abs(fxNear - 0.5) * 2.2) * 0.032;
+  }
+  float nearTop = eaveY + roofH;
+  if (uv.y < nearTop && fxNear > 0.03 && fxNear < 0.97) {
+    vec3 facade = mix(skyTop * 0.30, vec3(0.04, 0.05, 0.075), 0.55);
+    // Subtle roof ridge highlight catching moonlight/sky
+    float rim = smoothstep(0.005, 0.0, abs(uv.y - nearTop));
+    facade += mix(skyMid, horizon, 0.4) * rim * 0.22;
+    // Stone cornice band at eave line
+    float cornice = smoothstep(0.004, 0.0, abs(uv.y - eaveY));
+    facade += vec3(0.07, 0.075, 0.09) * cornice;
+
+    // Multi-pane tall embassy windows (3 columns per building)
+    vec2 wGrid = vec2((fxNear - 0.08) / 0.84 * 3.0, (uv.y - 0.085) * 22.0);
+    vec2 wCell = floor(wGrid);
+    vec2 wF = fract(wGrid);
+    float wSeed = hash21(vec2(bxNear * 5.0 + wCell.x, wCell.y + 3.0));
+    bool inFacade = fxNear > 0.10 && fxNear < 0.90 && uv.y < eaveY - 0.018 && uv.y > 0.09;
+    bool inPane = wF.x > 0.20 && wF.x < 0.80 && wF.y > 0.16 && wF.y < 0.82;
+    if (inFacade && inPane) {
+      // Dark glass recess even for unlit rooms
+      facade = mix(facade, skyMid * 0.16, 0.45);
+      // Warm occupied rooms (~32% lit, steady lamp glow with soft curtains — zero bass flicker)
+      if (wSeed > 0.68) {
+        float warmHue = hash11(wSeed * 91.7);
+        vec3 roomCol = mix(vec3(1.0, 0.79, 0.46), vec3(0.96, 0.88, 0.72), warmHue * 0.45);
+        roomCol = mix(roomCol, accent, 0.16);
+        // Subtle vertical gradient (brighter toward desk lamp at bottom) + cross sash bar
+        float grad = 0.78 + 0.26 * (1.0 - wF.y);
+        float sash = (1.0 - smoothstep(0.03, 0.06, abs(wF.x - 0.5))) + (1.0 - smoothstep(0.03, 0.06, abs(wF.y - 0.52)));
+        float litAmt = (0.52 + 0.34 * night) * grad * (1.0 - clamp(sash, 0.0, 0.75));
+        facade += roomCol * litAmt;
+      }
     }
-    col = nearCol;
+    col = facade;
   }
 
-  // Soft wet street bokeh glow at bottom
-  float streetGlow = exp(-abs(uv.y - 0.08) * 12.0);
-  float bokehSpots = pow(max(0.0, sin(ax * 26.0 + 1.2) * sin(ax * 11.0)), 4.0);
-  col += mix(accent, vec3(1.0, 0.72, 0.36), 0.5) * streetGlow * (0.18 + bokehSpots * 0.35 + u_bass * 0.12);
+  // ---- Layer 3: Quiet avenue streetlamps, distant traffic & wet asphalt sheen ----
+  float streetY = 0.105;
+  if (uv.y < streetY) {
+    float roadFade = smoothstep(streetY, 0.0, uv.y);
+    vec3 road = mix(vec3(0.03, 0.035, 0.05), skyTop * 0.16, 0.4);
+    col = mix(col, road, smoothstep(streetY, streetY - 0.025, uv.y));
+    // Soft vertical puddle reflections of building lights when damp
+    float refl = (0.28 + damp * 0.55) * (0.7 + 0.3 * sin(ax * 42.0 + sin(uv.y * 85.0 + t * 0.7)));
+    col += mix(vec3(0.95, 0.72, 0.38), accent, 0.35) * exp(-abs(uv.y - 0.065) * 18.0) * refl * 0.22 * (0.45 + 0.55 * night);
+    col *= 1.0 - roadFade * 0.22;
+  }
 
-  // Subtle cozy interior desk-lamp warmth hugging the bottom-left glass edge
-  float lampDist = length(uv - vec2(0.06, 0.04));
-  col += vec3(0.95, 0.68, 0.36) * exp(-lampDist * 3.2) * 0.14;
+  // Calm avenue streetlamps spaced along the boulevard
+  float lampX = (ax + u_pointer.x * 0.032) * 5.2;
+  float lFrac = fract(lampX) - 0.5;
+  float lDist = length(vec2(lFrac * 0.32, (uv.y - 0.125) * 1.15));
+  col += vec3(1.0, 0.80, 0.48) * exp(-lDist * 26.0) * (0.35 + 0.30 * night);
+  col += vec3(1.0, 0.92, 0.74) * smoothstep(0.011, 0.004, lDist) * (0.45 + 0.45 * night);
 
-  // Subtle architectural window mullions (very understated, atmospheric)
-  float mullionV = smoothstep(0.008, 0.002, abs(uv.x - 0.28)) + smoothstep(0.008, 0.002, abs(uv.x - 0.72));
-  float mullionH = smoothstep(0.01, 0.003, abs(uv.y - 0.14));
-  col = mix(col, vec3(0.02, 0.03, 0.05), clamp((mullionV + mullionH) * 0.42, 0.0, 0.55));
+  // Slow distant car headlights / red taillights gliding quietly along the boulevard
+  float carA = fract(ax * 0.65 - t * 0.026 + 0.15) - 0.5;
+  float carB = fract(ax * 0.52 + t * 0.021 + 0.62) - 0.5;
+  float dCarA = length(vec2(carA * 1.5, (uv.y - 0.095) * 6.5));
+  float dCarB = length(vec2(carB * 1.6, (uv.y - 0.088) * 6.5));
+  col += vec3(1.0, 0.90, 0.72) * exp(-dCarA * 18.0) * (0.22 + 0.25 * night);
+  col += vec3(0.95, 0.28, 0.24) * exp(-dCarB * 18.0) * (0.20 + 0.25 * night);
+
+  // ---- Subtle windowpane rain droplets when Rain / Ambience moisture is active ----
+  if (damp > 0.10) {
+    vec2 pIso = vec2(uv.x * asp, uv.y);
+    float drop1 = windowRain(pIso + vec2(0.11, 0.0), t, 14.0, 0.11);
+    float drop2 = windowRain(pIso + vec2(0.47, 0.23), t, 23.0, 0.075) * 0.65;
+    float droplets = clamp(drop1 + drop2, 0.0, 1.0) * smoothstep(0.10, 0.45, damp);
+    vec3 glassSpec = mix(horizon, vec3(1.0, 0.88, 0.68), 0.55);
+    col += glassSpec * droplets * 0.24;
+  }
+
+  // ---- Interior Chancery Window Frame & Desk-Lamp Warmth ----
+  // Soft warm desk-lamp reflection hugging the lower-left pane
+  float lampDist = length(uv - vec2(0.07, 0.06));
+  col += vec3(0.98, 0.70, 0.36) * exp(-lampDist * 3.1) * (0.14 + 0.06 * night);
+
+  // Architectural mahogany/bronze window mullions & sill (understated, crisp bevel)
+  float mLeft = smoothstep(0.0085, 0.003, abs(uv.x - 0.275));
+  float mRight = smoothstep(0.0085, 0.003, abs(uv.x - 0.725));
+  float mTransom = smoothstep(0.009, 0.0035, abs(uv.y - 0.80));
+  float sill = smoothstep(0.056, 0.048, uv.y);
+  float frameMask = clamp(mLeft + mRight + mTransom * 0.65, 0.0, 1.0);
+  vec3 woodCol = vec3(0.032, 0.028, 0.034);
+  // Warm interior rim highlight along the sill edge and left mullion
+  float sillEdge = smoothstep(0.005, 0.0, abs(uv.y - 0.052));
+  col = mix(col, woodCol, frameMask * 0.58);
+  col = mix(col, woodCol * 0.85, sill * 0.78);
+  col += vec3(0.55, 0.38, 0.22) * sillEdge * (0.20 + 0.25 * exp(-uv.x * 2.2));
 
   return col;
 }
@@ -202,12 +328,12 @@ vec3 renderTropicalCoast(vec2 uv) {
   float clMask = smoothstep(0.46, 0.78, cl) * smoothstep(hor + 0.02, hor + 0.18, uv.y) * smoothstep(0.96, 0.65, uv.y);
   col = mix(col, mix(horizon, sunCol, 0.55), clMask * 0.52);
 
-  // Glowing sun near horizon
+  // Glowing sun near horizon (calm steady disc with warm atmospheric glow)
   vec2 sunPos = vec2(0.5 + u_pointer.x * 0.03, hor + 0.09);
   vec2 aspectUv = vec2((uv.x - sunPos.x) * asp, uv.y - sunPos.y);
   float sd = length(aspectUv);
-  float sunRadius = 0.088 + u_bass * 0.008;
-  col += sunCol * exp(-sd * 4.8) * (0.55 + u_energy * 0.22);
+  float sunRadius = 0.088;
+  col += sunCol * exp(-sd * 4.8) * (0.55 + u_intensity * 0.16);
   if (uv.y >= hor) {
     col = mix(col, sunCol * 1.15, smoothstep(sunRadius + 0.004, sunRadius - 0.004, sd));
   }
@@ -232,7 +358,7 @@ vec3 renderTropicalCoast(vec2 uv) {
     float column = exp(-dx * dx * 1.6);
     float glints = facet * smoothstep(0.32, 0.7, chop);
     float nearFade = 1.0 - 0.55 * smoothstep(0.2, 0.44, depth);
-    col += mix(horizon, sunCol, 0.75) * column * (0.16 + glints * 1.15) * nearFade * (0.95 + u_bass * 0.3);
+    col += mix(horizon, sunCol, 0.75) * column * (0.16 + glints * 1.15) * nearFade * (0.96 + u_intensity * 0.14);
   }
 
   // Distant island silhouettes along the horizon (soft edge, a little haze at the waterline)
@@ -428,12 +554,12 @@ vec3 renderNeonCity(vec2 uv) {
   float stars = starField(uv * vec2(u_resolution.x / u_resolution.y, 1.0), 38.0, t);
   col += vec3(0.95, 0.92, 0.88) * stars * smoothstep(hor + 0.12, 0.95, uv.y) * 0.75;
 
-  // Retro striped sun pulsing gently with bass
+  // Retro striped sun with calm atmospheric glow (no bass throbbing)
   vec2 sunPos = vec2(0.5 + u_pointer.x * 0.025, hor + 0.16);
   vec2 sDelta = vec2((uv.x - sunPos.x) * (u_resolution.x / u_resolution.y), uv.y - sunPos.y);
   float sd = length(sDelta);
-  float r = 0.145 + u_bass * 0.012;
-  col += mix(horizon, sunCol, 0.5) * exp(-sd * 4.5) * (0.55 + u_bass * 0.28);
+  float r = 0.145;
+  col += mix(horizon, sunCol, 0.5) * exp(-sd * 4.5) * (0.58 + u_intensity * 0.16);
 
   if (uv.y > hor && sd < r) {
     float grad = clamp((uv.y - (sunPos.y - r)) / (2.0 * r), 0.0, 1.0);

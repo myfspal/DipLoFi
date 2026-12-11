@@ -26,7 +26,7 @@ const WORLD_INDEX: Record<WorldId, number> = {
 };
 
 /** Raymarched worlds: rendered at 30 FPS and a conservative starting resolution. */
-const HEAVY_WORLDS = new Set([5, 6]);
+const HEAVY_WORLDS = new Set([5, 6, 9]);
 
 const UNIFORM_NAMES = [
   'u_resolution',
@@ -154,6 +154,10 @@ export class WorldRenderer {
   private snapshotTex: WebGLTexture | null = null;
   private contextLost = false;
   private shaderErrors: string[] = [];
+  private parallelExt: { COMPLETION_STATUS_KHR: number } | null = null;
+  private ntClockMs = -1e9;
+  private ntDateVal = 0;
+  private ntHourVal = 0;
 
   private config: DipLoFiConfig;
   private getMetrics: () => AudioMetrics;
@@ -423,6 +427,7 @@ export class WorldRenderer {
         });
       if (!gl) return;
       this.gl = gl;
+      this.parallelExt = gl.getExtension('KHR_parallel_shader_compile') as { COMPLETION_STATUS_KHR: number } | null;
 
       const buf = gl.createBuffer();
       gl.bindBuffer(gl.ARRAY_BUFFER, buf);
@@ -520,7 +525,7 @@ export class WorldRenderer {
     const gl = this.gl;
     const b = this.building.get(world);
     if (!gl || this.contextLost || !b) return true;
-    const ext = gl.getExtension('KHR_parallel_shader_compile') as { COMPLETION_STATUS_KHR: number } | null;
+    const ext = this.parallelExt;
     if (ext && !gl.getProgramParameter(b.program, ext.COMPLETION_STATUS_KHR)) return false;
     this.building.delete(world);
     let entry: WorldProgram | null = null;
@@ -777,7 +782,9 @@ export class WorldRenderer {
     this.rcSessionSec += dt; // rainCorridor
     if (this.activeWorld === 6) this.csStory.update(_now, this.journey.cloudSeaZ, this.reducedMotion, this.config.seed, this.journey.seedF[1], this.config.lowPower); // cloudSea
     this.rcQuiet += (this.rcQuietTarget - this.rcQuiet) * k * 0.1; // rainCorridor
-    this.rcState.tick(dt, { weather: this.config.weather, lowPower: this.config.lowPower, reducedMotion: this.reducedMotion, journey: this.config.journey, aspect: this.worldCanvas.width / Math.max(1, this.worldCanvas.height) }); // rainCorridor
+    if (this.activeWorld === 9) {
+      this.rcState.tick(dt, { weather: this.config.weather, lowPower: this.config.lowPower, reducedMotion: this.reducedMotion, journey: this.config.journey, aspect: this.worldCanvas.width / Math.max(1, this.worldCanvas.height) }); // rainCorridor
+    }
 
     this.pointerX += (this.targetPointerX - this.pointerX) * 0.04;
     this.pointerY += (this.targetPointerY - this.pointerY) * 0.04;
@@ -888,9 +895,15 @@ export class WorldRenderer {
       const nt = this.ntStop; // nightTrain
       gl.uniform4f(u.u_ntStop, nt.alpha, nt.signal, nt.life, nt.shift); // nightTrain
       gl.uniform1f(u.u_ntLow, this.config.lowPower ? 1 : 0); // nightTrain
-      const ntNow = new Date(); // nightTrain
-      gl.uniform1f(u.u_ntDate, ntNow.getMonth() + ntNow.getDate() / 32); // nightTrain
-      gl.uniform2f(u.u_ntStop2, ntNow.getHours() + ntNow.getMinutes() / 60 + ntNow.getSeconds() / 3600, nt.smoke(this.reducedMotion)); // nightTrain: station clock, chimney smoke
+      const perfNow = performance.now(); // nightTrain
+      if (perfNow - this.ntClockMs >= 1000) {
+        this.ntClockMs = perfNow;
+        const ntNow = new Date();
+        this.ntDateVal = ntNow.getMonth() + ntNow.getDate() / 32;
+        this.ntHourVal = ntNow.getHours() + ntNow.getMinutes() / 60 + ntNow.getSeconds() / 3600;
+      }
+      gl.uniform1f(u.u_ntDate, this.ntDateVal); // nightTrain
+      gl.uniform2f(u.u_ntStop2, this.ntHourVal, nt.smoke(this.reducedMotion)); // nightTrain: station clock, chimney smoke
     } else if (world === 8) {
       const j = this.journey.deepField();
       gl.uniform4iv(u.u_cell, j.cell);

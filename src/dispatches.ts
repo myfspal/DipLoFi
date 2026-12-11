@@ -66,7 +66,7 @@ const GENERAL: readonly string[] = [
   'Peace through superior chord voicings.',
   'Open skies. Closed tabs.',
   'Sanctions imposed on the “reply all” button.',
-  'Multilateral by design: thirteen stations, one consensus.',
+  'Multilateral by design: fifteen stations, one consensus.',
   'Exequatur granted to this melody.',
   'Note verbale, delivered at a reasonable volume.',
   'Plenipotentiary powers delegated to the hi-hat.',
@@ -206,6 +206,30 @@ const GENERAL: readonly string[] = [
   'Acting Under Secretary for Low Frequencies.',
   'Special Envoy to the Next Paragraph.',
   'Ambassador-at-Large for Getting It Done.',
+
+  // Diplomatic lexicon & communiqué (expanded deck)
+  'Aide-mémoire: you came into this document to finish paragraph four.',
+  'The draft has entered bracketed text. Stay calm.',
+  'Reservation entered under Article 19: no meetings before ten.',
+  'Taken under advisement. Filed under “later.”',
+  'Silence procedure expires at the end of this sprint. No objections received.',
+  'Status of Forces Agreement: headphones on, Slack closed.',
+  'The spokesperson declined to characterize the tempo as “urgent.”',
+  'Cleared with minor edits. (The edits were a new chord voicing.)',
+  'An informal non-binding arrangement between you and the cursor.',
+  'Observer status granted to your open browser tabs.',
+
+  // Foreign Service & embassy life (expanded deck)
+  'FSI language check: you can now explain this melody at a 2i.',
+  'Your UAB arrived before the bass dropped. A historic first.',
+  'The political section is writing a cable about why this chord feels unresolved.',
+  'The econ section projects a 4% rise in output over the next 25 minutes.',
+  'Consular section reminder: if it is not on fire, it can wait until the break.',
+  'The front office moved the deadline up by an hour. Nobody moved the tempo.',
+  'Motor pool dispatch: your ride to flow state is waiting at the main gate.',
+  'CLO newsletter item: this playlist is open to all mission personnel.',
+  'The diplomatic pouch closes at 14:00. Finish the memo.',
+  'Post report, housing section: quiet neighborhood, warm acoustics.',
 ];
 
 const BY_GENRE: Record<GenreId, readonly string[]> = {
@@ -226,6 +250,8 @@ const BY_GENRE: Record<GenreId, readonly string[]> = {
     'The Ambassador asked for “something quiet.” This is the something.',
     'The facilities section tuned the piano. It sounds wonderful.',
     'One player, no clearance needed.',
+    'No interagency concurrence required for a solo recital.',
+    'The residence upright has survived four ambassadors and two humidifiers.',
   ],
   bossa: [
     'Representational event: you, a veranda, zero guests.',
@@ -235,6 +261,8 @@ const BY_GENRE: Record<GenreId, readonly string[]> = {
     'Consulate hours: whenever the guitar decides.',
     'The flute is speaking softly and carrying no stick.',
     'The veranda fan is set to “diplomatic.”',
+    'Bilateral talks moved to the veranda due to exceptional weather.',
+    'The nylon strings are operating on local time.',
   ],
   tropical: [
     'Island post. The differential is the sunset.',
@@ -271,7 +299,7 @@ const BY_GENRE: Record<GenreId, readonly string[]> = {
     'The drive back to the residence takes exactly one chorus.',
   ],
   liquid: [
-    'Country team prep: 170 BPM, agenda hand-carried.',
+    'Country team prep: 174 BPM, agenda hand-carried.',
     'The pouch must arrive today. So must this draft.',
     'Fast hands, calm head. Standard pre-brief procedure.',
     'Fast tempo, slow pulse. Like any good principal.',
@@ -293,6 +321,7 @@ const BY_GENRE: Record<GenreId, readonly string[]> = {
     'The chord is not repeating itself. It is reaffirming its position.',
     'Message received. Message received. Message received.',
     'The back channel has excellent reverb.',
+    'Message acknowledged via an unnamed third party in a stairwell.',
   ],
   ambient: [
     'Orbital attaché reporting: charting uncharted worlds at 0 KB/s.',
@@ -302,6 +331,7 @@ const BY_GENRE: Record<GenreId, readonly string[]> = {
     'Diplomatic relations established with the outer planets. Cautiously.',
     'Satellite overhead. It also has nothing to report.',
     'The orbital attaché has gone very quiet. Professionally.',
+    'Outer Space Treaty of 1967: peaceful uses of this synthesizer only.',
   ],
   zen: [
     'The tea protocol takes precedence over all other protocols.',
@@ -311,6 +341,7 @@ const BY_GENRE: Record<GenreId, readonly string[]> = {
     'The rake lines are straight. The inbox can wait.',
     'The kettle is the senior officer present.',
     'One bell. One breath. One paragraph.',
+    'No cable is so urgent that the water cannot boil first.',
   ],
   chiptune: [
     'Side quest accepted: clear the inbox before dusk.',
@@ -330,6 +361,8 @@ const BY_GENRE: Record<GenreId, readonly string[]> = {
     'The brushes keep time so the Ambassador does not have to.',
     'A two-five-one: the most reliable resolution in the building.',
     'Canapé update: the trumpet player took the last one.',
+    'Protocol note: you may nod along, provided you do not spill the sparkling water.',
+    'The quartet was booked through representational funds. Worth every cent.',
   ],
   downtempo: [
     'Wheels down in ninety minutes. The bassline remains calm.',
@@ -340,6 +373,7 @@ const BY_GENRE: Record<GenreId, readonly string[]> = {
     'The control officer is smiling. That is how you know.',
     'Arrival time revised again. The theremin saw that coming.',
     'Motorcade route rehearsed twice. So was the snare.',
+    'Advance team is at the airport. The delegation has not yet boarded.',
   ],
 };
 
@@ -475,7 +509,7 @@ const WIRE_DECK: readonly string[] = [
   'Proximity talks between you and the deadline.',
   'Open skies. Closed tabs.',
   'Sanctions imposed on the “reply all” button.',
-  'Multilateral by design: thirteen stations, one consensus.',
+  'Multilateral by design: fifteen stations, one consensus.',
   'Article 22: the premises of your concentration shall be inviolable.',
   'Dress code: headphones. Black tie optional.',
   'RSVP: regrets only, and only to meetings.',
@@ -498,6 +532,14 @@ const WIRE_DECK: readonly string[] = [
   'Security briefing summary: lock your screen, not your groove.',
   'DT reminds you: never reuse a password. Reusing a chorus is fine.',
   'Help desk ticket closed: “User reports excellent focus.”',
+  'Reservation entered under Article 19: no meetings before ten.',
+  'Taken under advisement. Filed under “later.”',
+  'Status of Forces Agreement: headphones on, Slack closed.',
+  'Observer status granted to your open browser tabs.',
+  'Consular section reminder: if it is not on fire, it can wait until the break.',
+  'Motor pool dispatch: your ride to flow state is waiting at the main gate.',
+  'CLO newsletter item: this playlist is open to all mission personnel.',
+  'The diplomatic pouch closes at 14:00. Finish the memo.',
 ];
 
 /** The scrolling wire on the welcome screen: the welcome lines plus a handful from WIRE_DECK. */

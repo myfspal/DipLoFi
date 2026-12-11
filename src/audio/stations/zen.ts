@@ -55,11 +55,18 @@ function noise(v: ZVoice, ctx: Ctx, buf: AudioBuffer, time: number, seconds: num
   return s;
 }
 
-function filt(ctx: Ctx, type: BiquadFilterType, freq: number, q = 0.7): BiquadFilterNode {
+function filt(ctx: Ctx, type: BiquadFilterType, freq: number, q = 0.7, gain = 0): BiquadFilterNode {
   const f = ctx.createBiquadFilter();
   f.type = type;
   f.frequency.value = freq;
   f.Q.value = q;
+  if (gain !== 0) f.gain.value = gain;
+  try {
+    f.frequency.automationRate = 'k-rate';
+    f.Q.automationRate = 'k-rate';
+  } catch {
+    /* a-rate fallback */
+  }
   return f;
 }
 
@@ -133,13 +140,19 @@ export function playZenShaku(
   amp.gain.linearRampToValueAtTime(peak * 0.62, end);
   amp.gain.setTargetAtTime(0.0001, end, 0.09);
 
-  // Breath: a steady hiss riding the tone, with an attack chiff or (sometimes) a full rush of air.
-  const air = noise(v, ctx, buffers.white, time, dur + 0.4);
-  const airBP = filt(ctx, 'bandpass', Math.min(3600, f * 2), 0.9);
+  // Breath: bamboo tube-resonant air column (pink noise tuned to the bore + edge chiff).
+  const air = noise(v, ctx, buffers.pink, time, dur + 0.4);
+  const airTube = filt(ctx, 'bandpass', Math.min(3200, f * 1.01), 6.5);
+  const airTubeG = ctx.createGain();
+  airTubeG.gain.value = 0.42;
+  const airBP = filt(ctx, 'bandpass', Math.min(3600, f * 2.1), 1.0);
   const airG = ctx.createGain();
   const muraiki = r() < 0.3;
-  airG.gain.setValueAtTime(muraiki ? 0.8 : 0.3, time);
-  airG.gain.exponentialRampToValueAtTime(0.085, time + (muraiki ? 0.32 : 0.12));
+  airG.gain.setValueAtTime(muraiki ? 1.1 : 0.45, time);
+  airG.gain.exponentialRampToValueAtTime(0.14, time + (muraiki ? 0.32 : 0.12));
+  air.connect(airTube);
+  airTube.connect(airTubeG);
+  airTubeG.connect(amp);
   air.connect(airBP);
   airBP.connect(airG);
   airG.connect(amp);
@@ -154,7 +167,7 @@ export function playZenShaku(
   vib.stop(stop);
 }
 
-/** Koto line note: plectrum click, the string's pitch bloom, and on long notes a press-and-release or a pressed vibrato. */
+/** Koto line note: paulownia soundboard resonance, plectrum click, pitch bloom, and press-and-release ornaments. */
 export function playZenKoto(
   ctx: Ctx, out: AudioNode, bank: SampleBank, buffers: NoiseBuffers, midi: number, time: number, duration: number,
   velocity: number, pan = 0
@@ -182,7 +195,9 @@ export function playZenKoto(
     }
     pr.linearRampToValueAtTime(rate, t + 1.2);
   }
-  const lp = filt(ctx, 'lowpass', 4400 + velocity * 3600, 0.6);
+  const body1 = filt(ctx, 'peaking', 220, 2.2, 3.8);
+  const body2 = filt(ctx, 'peaking', 490, 1.8, 2.6);
+  const lp = filt(ctx, 'lowpass', 4200 + velocity * 3400, 0.6);
   const amp = ctx.createGain();
   // Silk strings under a soft-held plectrum: the first few milliseconds are rounded off, which keeps
   // the line's peaks near its body instead of spiking into the limiter.
@@ -190,7 +205,9 @@ export function playZenKoto(
   amp.gain.setValueAtTime(peak * 0.4, time);
   amp.gain.linearRampToValueAtTime(peak, time + 0.03);
   amp.gain.setTargetAtTime(0.0001, time + Math.max(1.2, duration + 0.8), 0.4);
-  src.connect(lp);
+  src.connect(body1);
+  body1.connect(body2);
+  body2.connect(lp);
   lp.connect(amp);
   const dest = v.to(out, pan);
   amp.connect(dest);

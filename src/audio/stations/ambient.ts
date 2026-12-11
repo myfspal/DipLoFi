@@ -35,11 +35,38 @@ function lifetime(sinks: AudioNode[]): (src: AudioScheduledSourceNode) => void {
  * Deep-space hall
  * ------------------------------------------------------------------------- */
 
-const halls = new WeakMap<AudioNode, AudioNode>();
+interface HallEntry {
+  input: AudioNode;
+  fbs: GainNode[];
+  nodes: AudioNode[];
+  dead: boolean;
+}
+
+const halls = new WeakMap<AudioNode, HallEntry>();
+const liveHalls = new WeakMap<Ctx, Map<keyof typeof HALL_SEND, HallEntry>>();
 const HALL_SEND = { chords: 0.5, melody: 0.6 } as const;
 /** Feedback-delay-network line lengths (s): mutually prime-ish so the modes don't stack up. */
 const FDN_LINES = [0.0797, 0.1123, 0.1451, 0.1877];
 const RT60 = 7;
+
+function retireHall(ctx: Ctx, h: HallEntry): void {
+  if (h.dead) return;
+  h.dead = true;
+  const now = ctx.currentTime;
+  for (const fb of h.fbs) {
+    fb.gain.cancelScheduledValues(now);
+    fb.gain.setTargetAtTime(0, now, 0.45);
+  }
+  const timer = ctx.createConstantSource();
+  timer.offset.value = 0;
+  timer.connect(h.input);
+  timer.onended = () => {
+    timer.disconnect();
+    for (const n of h.nodes) n.disconnect();
+  };
+  timer.start(now);
+  timer.stop(now + 6);
+}
 
 /**
  * Wraps a layer input: dry straight through, plus a send into the station's long hall.
@@ -50,8 +77,19 @@ const RT60 = 7;
  * Its return goes back into the layer input, so the stock 2.4 s hall diffuses it further.
  */
 function hall(ctx: Ctx, layer: keyof typeof HALL_SEND, out: AudioNode): AudioNode {
-  let input = halls.get(out);
-  if (input) return input;
+  const existing = halls.get(out);
+  if (existing) return existing.input;
+
+  let byLayer = liveHalls.get(ctx);
+  if (!byLayer) {
+    byLayer = new Map();
+    liveHalls.set(ctx, byLayer);
+  }
+  const prev = byLayer.get(layer);
+  if (prev) retireHall(ctx, prev);
+
+  const nodes: AudioNode[] = [];
+  const fbs: GainNode[] = [];
   const inGain = ctx.createGain();
   inGain.connect(out);
   const send = ctx.createGain();
@@ -72,6 +110,7 @@ function hall(ctx: Ctx, layer: keyof typeof HALL_SEND, out: AudioNode): AudioNod
   ret.gain.value = 1.1;
   merger.connect(ret);
   ret.connect(out);
+  nodes.push(inGain, send, hp, mixBus, merger, ret);
   FDN_LINES.forEach((d, i) => {
     const line = ctx.createDelay(0.5);
     line.delayTime.value = d;
@@ -90,10 +129,13 @@ function hall(ctx: Ctx, layer: keyof typeof HALL_SEND, out: AudioNode): AudioNod
     fb.connect(mixBus);
     mixBus.connect(lineIn);
     line.connect(merger, 0, i % 2);
+    fbs.push(fb);
+    nodes.push(line, damp, fb, lineIn);
   });
-  input = inGain;
-  halls.set(out, input);
-  return input;
+  const entry: HallEntry = { input: inGain, fbs, nodes, dead: false };
+  halls.set(out, entry);
+  byLayer.set(layer, entry);
+  return inGain;
 }
 
 /* ---------------------------------------------------------------------------

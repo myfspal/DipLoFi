@@ -1,5 +1,6 @@
-import { playClap, playHat, playKick, playPerc, playSnare } from '../instruments';
-import type { HatType, NoiseBuffers, PercType, Vowel } from '../instruments';
+import { kBiquad, playFoleyPerc } from '../acoustic';
+import { playClap, playHat, playKick, playSnare } from '../instruments';
+import type { HatType, NoiseBuffers, Vowel } from '../instruments';
 import type { DrumGrid, Lane, LaneKey, StationDrumStep, StationVoices } from '../styles';
 import { midiToFreq } from '../theory';
 
@@ -16,7 +17,7 @@ import { midiToFreq } from '../theory';
 
 /* ---------------------------------------------------------------------------
  * Drum grid. X=accent x=normal o=soft -=ghost r=roll .=rest
- *   k kick  c clap (2 & 4)  s ghost snare  h closed hat  o open hat  p rimshot  q shaker
+ *   k kick  c clap (2 & 4)  s ghost snare  h closed hat  o open hat  p foley/rim  q shaker
  * ------------------------------------------------------------------------- */
 export const GARAGE_GRID: DrumGrid = [
   { h: '..o...o-..o...o-', p: ['...o............', '.........o......'] },
@@ -74,14 +75,8 @@ function playGarageHat(ctx: BaseAudioContext, out: AudioNode, buffers: NoiseBuff
   if (level <= 0.01) return;
   const src = ctx.createBufferSource();
   src.buffer = buffers.white;
-  const hp = ctx.createBiquadFilter();
-  hp.type = 'highpass';
-  hp.frequency.value = 6200;
-  const bite = ctx.createBiquadFilter();
-  bite.type = 'peaking';
-  bite.frequency.value = 8600;
-  bite.Q.value = 1.4;
-  bite.gain.value = 5;
+  const hp = kBiquad(ctx, 'highpass', 6200);
+  const bite = kBiquad(ctx, 'peaking', 8600, 1.4, 5);
   const amp = ctx.createGain();
   const decay = 0.06 + Math.random() * 0.015;
   amp.gain.setValueAtTime(0.0001, time);
@@ -129,7 +124,11 @@ function playGarageDrums(d: StationDrumStep): void {
   const o = lane('o');
   if (o > 0) playHat(ctx, out, buffers, at('o'), o * dyn, kit.open, 0.22);
   const pv = lane('p');
-  if (pv > 0) playPerc(ctx, out, at('p') + jitter, pv * dyn, kit.p as PercType, -0.25);
+  if (pv > 0) {
+    // Organic foley micro-kit: alternates wooden pen knock, metallic key-click, and vinyl pop-rim.
+    const variant = ((d.bar + step) % 3) as 0 | 1 | 2;
+    playFoleyPerc(ctx, out, wet, at('p') + jitter, pv * dyn * 1.15, step % 2 ? -0.32 : 0.26, variant);
+  }
   const qv = lane('q');
   if (qv > 0) playHat(ctx, out, buffers, at('q') + jitter, qv * dyn, kit.q as HatType, 0.3);
 }
@@ -148,11 +147,7 @@ function lifetime(nodes: AudioNode[], sources: AudioScheduledSourceNode[]): void
 }
 
 function lowpass(ctx: BaseAudioContext, hz: number, q = 0.7): BiquadFilterNode {
-  const f = ctx.createBiquadFilter();
-  f.type = 'lowpass';
-  f.frequency.value = hz;
-  f.Q.value = q;
-  return f;
+  return kBiquad(ctx, 'lowpass', hz, q);
 }
 
 /**

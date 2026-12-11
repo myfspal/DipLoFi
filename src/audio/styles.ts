@@ -3,6 +3,7 @@ import type { FormId, MelodyProfile } from './arrangement';
 import type { BusRouting } from './effects';
 import type { BassStyle, HatType, KickKit, PadType, PercType, SnareKit, Vowel } from './instruments';
 import { bossaStep, type StationStep } from './stations/bossa'; // bossa
+import { tropicalStep } from './stations/tropical'; // tropical
 import { playFutureChop, stutterStep } from './stations/stutter'; // stutter
 import { NEON_GRID } from './stations/synthwave'; // synthwave
 import { LIQUID_GRID } from './stations/liquid'; // liquid
@@ -25,9 +26,10 @@ import { DOWNTEMPO_HOOKS, DOWNTEMPO_VOICES, NOIR_GRID, playNoirVoice } from './s
  */
 
 export type Tone =
-  | 'rhodes' | 'piano' | 'nylon' | 'koto' | 'harp'
-  | 'marimba' | 'vibes' | 'kalimba' | 'bell' | 'steelpan' | 'glass'
+  | 'rhodes' | 'piano' | 'grand' | 'nylon' | 'steelGuitar' | 'archtop' | 'koto' | 'harp'
+  | 'marimba' | 'vibes' | 'kalimba' | 'bell' | 'steelpan' | 'glass' | 'crystalEp'
   | 'pluck' | 'soft' | 'saw' | 'sine' | 'whistle' | 'flute' | 'shaku' | 'spaceBrass' | 'rpgPulse'
+  | 'tenorSax' | 'mutedTrumpet'
   | 'felt' // piano
   | 'panflute' | 'islandSax' // tropical
   | 'neonSaw' | 'neonBrass' // synthwave
@@ -281,7 +283,7 @@ export interface StyleSpec {
 
 /** What a station hook sees at the start of every bar. */
 export interface StationBarInfo { // ambient
-  ctx: BaseAudioContext; mix: Mix; buffers: NoiseBuffers; bank: SampleBank;
+  ctx: BaseAudioContext; mix: Mix; buffers: NoiseBuffers; bank: SampleBank; cfg: import('../state').DipLoFiConfig;
   time: number; barSec: number; key: number; chord: ChordStep;
   barInPhrase: number; phraseBars: number; barInSection: number; section: SectionType;
   absBar: number; I: Intensities; contrast: number;
@@ -343,69 +345,74 @@ const route = (
 export const STYLES: Record<GenreId, StyleSpec> = {
   lofi: {
     // Lo-fi hip-hop study beats: lazy MPC-style 16th swing (~60 %), snares that land behind the beat,
-    // rootless 7th/9th/11th voicings on worn keys that bend with tape wow, a round upright/sub bass that
-    // follows the kick, and sparse mellow leads. The beat drops out for a beat before each lift.
+    // rootless 7th/9th/11th voicings on worn keys (or hollow-body archtop guitar), physical upright
+    // bass, and sparse mellow leads (vibes, muted trumpet, flute, archtop, piano).
     grid: 'lofiBap',
     kit: { kick: 'lofiDusty', snare: 'lofiDusty', hat: 'dusty', open: 'open', p: 'rim', q: 'wood', clapTail: 0.1 },
     swing: 0.2, humanize: 0.012, lateSnare: 0.024, form: 'song', fill: 'drop', riser: false, duck: 0.35, delayFeel: 'dotted',
     routing: route([0.05, 0, 0], [0, 0, 0.5], [0.22, 0.04, 0.5], [0.3, 0.22, 0.15], [0.5, 0.3, 0.2]),
-    bass: { tones: ['upright', 'sub'], lo: 'R.........r.....', hi: ['R......r..f.....', 'R.........r...a.'], legato: 0.9 },
+    bass: { tones: ['upright', 'upright', 'sub'], lo: 'R.........r.....', hi: ['R......r..f.....', 'R.........r...a.'], legato: 0.9 },
     chords: [
       { mode: 'lofiKeys', min: 0, tones: ['rhodes', 'rhodes', 'piano', 'nylon'], pattern: ['X.........o.....', 'x......o......p.'] },
-      { mode: 'pad', min: 0.72, pad: 'strings', attack: 1.2, bright: 0.3, gain: 0.26 },
+      { mode: 'pad', min: 0.78, pad: 'strings', attack: 1.4, bright: 0.32, gain: 0.28 },
     ],
     lead: {
-      tones: ['vibes', 'piano', 'flute', 'nylon'],
-      trim: { piano: 0.6, nylon: 4.3, flute: -2 },
-      profile: { lo: 67, hi: 84, slots: [0, 2, 3, 6, 7, 8, 10, 11, 14], weights: [3, 1, 2, 3, 1, 2, 3, 1, 2], count: [2, 4], durs: [2, 3, 4, 6], leap: 0.15, space: 0.35 },
+      tones: ['vibes', 'mutedTrumpet', 'flute', 'piano', 'archtop'],
+      trim: { vibes: 0.4, mutedTrumpet: 0, flute: -0.2, piano: 1.8, archtop: 0.2 },
+      profile: { lo: 65, hi: 83, slots: [0, 2, 3, 6, 7, 8, 10, 11, 14], weights: [3, 1, 2, 3, 1, 2, 3, 1, 2], count: [2, 4], durs: [2, 3, 4, 6], leap: 0.15, space: 0.35 },
     },
     vocal: {
       profile: { lo: 58, hi: 72, slots: [0, 6, 8, 12], count: [1, 2], durs: [4, 6], chordOnly: true },
-      stutter: 0.1, oohs: 0.6, vowels: [['oo', 'oh'], ['oh', 'oo'], ['oo', 'oo']], chopGain: 0.8,
+      stutter: 0.1, oohs: 0.65, vowels: [['oo', 'oh'], ['oh', 'oo'], ['oo', 'oo']], chopGain: 0.8,
     },
   },
 
   tropical: {
-    // Sunny, chilled tropical house: soft kick, off-beat open hats and shakers, marimba/steel-pan chord
-    // plucks on a tresillo, pads and bass pumping against the kick, a breathy pan flute or soft reed lead.
+    // Sunny, chilled tropical house: felt kick, off-beat bronze hats & ganzá shaker, finger snaps in
+    // intro/breakdown, wooden marimba & steelpan stabs, steel-string acoustic guitar strums, warm
+    // concert grand piano chords, hand-slapped conga, and real pan flute / warm alto sax leads.
     grid: 'tropical',
-    kit: { kick: 'soft', snare: 'tight', hat: 'closed', open: 'open', p: 'shaker', q: 'conga', clapTail: 0.3 },
-    swing: 0.06, humanize: 0.005, lateSnare: 0, form: 'song', fill: 'toms', riser: true, duck: 0.75, delayFeel: 'dotted',
-    routing: route([0.08, 0, 0], [0, 0, 0.75], [0.3, 0.12, 0.85], [0.32, 0.3, 0.2], [0.45, 0.35, 0.25]),
+    kit: { kick: 'soft', snare: 'tight', hat: 'closed', open: 'open', p: 'shaker', q: 'conga', clapTail: 0.28 },
+    swing: 0.06, humanize: 0.005, lateSnare: 0, form: 'song', fill: 'toms', riser: true, duck: 0.72, delayFeel: 'dotted',
+    routing: route([0.08, 0, 0], [0, 0, 0.72], [0.3, 0.12, 0.82], [0.32, 0.3, 0.2], [0.45, 0.35, 0.25]),
     bass: { tones: ['pluck', 'moog'], lo: 'R.....r...r.....', hi: ['R..r..o...r..r..', 'R..r..o...r..a..'], legato: 0.7 },
     chords: [
-      { mode: 'pad', min: 0.15, pad: 'glass', attack: 0.25, gain: 0.45 },
-      { mode: 'stabs', min: 0.52, tones: ['marimba', 'marimba', 'steelpan', 'kalimba'], pattern: ['x..x..x...x..x..', 'x..x..x..x..x.x.'], dur: 2, gain: 1.08 },
-      { mode: 'pad', min: 0.86, pad: 'juno', attack: 0.2, bright: 0.65, gain: 0.42 },
+      { mode: 'roll', min: 0, max: 0.65, tones: ['grand', 'steelGuitar'], pattern: ['X.......o.......', 'X.....o...o.....'], gain: 0.78 },
+      { mode: 'pad', min: 0.2, pad: 'glass', attack: 0.35, gain: 0.32 },
+      { mode: 'stabs', min: 0.48, tones: ['marimba', 'steelpan', 'steelGuitar'], pattern: ['x..x..x...x..x..', 'x..x..x..x..x.x.'], dur: 2, gain: 1.04 },
+      { mode: 'roll', min: 0.72, tones: ['grand'], pattern: ['X..o..x...o..x..', 'X..o..x..o..x...'], gain: 0.56 },
     ],
     lead: {
-      tones: ['panflute', 'steelpan', 'islandSax', 'pluck'],
-      trim: { panflute: -1.5, steelpan: -3.9, islandSax: 3.3, pluck: 4.1 },
-      profile: { lo: 72, hi: 88, slots: [0, 2, 3, 4, 6, 8, 10, 11, 12, 14], count: [4, 6], durs: [1, 2, 2, 3, 4], leap: 0.2 },
+      tones: ['panflute', 'islandSax', 'steelpan', 'marimba'],
+      trim: { panflute: -0.4, steelpan: -0.5, islandSax: 0.2, marimba: -0.8 },
+      profile: { lo: 72, hi: 86, slots: [0, 2, 3, 4, 6, 8, 10, 11, 12, 14], count: [4, 6], durs: [1, 2, 2, 3, 4], leap: 0.2 },
     },
     vocal: {
       profile: { lo: 62, hi: 76, slots: [2, 6, 10, 14, 4, 12], count: [2, 3], durs: [2, 3], chordOnly: true },
-      stutter: 0.25, oohs: 0.85, vowels: [['ah', 'oh'], ['eh', 'ah'], ['oh', 'ah']],
+      stutter: 0.22, oohs: 0.85, vowels: [['ah', 'oh'], ['eh', 'ah'], ['oh', 'ah']],
     },
+    stepHook: tropicalStep,
   },
 
   indie: {
-    // Melodic house: deep round four-on-the-floor, a rolling bass between the kicks, a hypnotic
-    // arp whose filter follows the form, breathing pads, long builds with a snare roll.
+    // Melodic house: deep round four-on-the-floor, rolling bass between the kicks, warm reverb-washed
+    // concert grand piano chords in intro/breakdown, hypnotic arp following the form, breathing pads,
+    // and long builds with a snare roll.
     grid: 'melodicHouse',
     kit: { kick: 'house', snare: 'crisp', hat: 'closed', open: 'open', p: 'shaker', q: 'rim', clapTail: 0.45 },
     swing: 0.02, humanize: 0.003, lateSnare: 0, form: 'house', fill: 'snare', riser: true, duck: 0.8, delayFeel: 'dotted',
     routing: route([0.07, 0, 0], [0, 0, 0.85], [0.36, 0.2, 0.85], [0.4, 0.36, 0.3], [0.58, 0.42, 0.4]),
     bass: { tones: ['rolling'], lo: '..R...R...R...R.', hi: ['.rRr.rRr.rRr.rRr', '.rRr.rRr.rRr.oRa'], legato: 0.8 },
     chords: [
-      { mode: 'housePad', min: 0, attack: 1.6, gain: 0.52 },
-      { mode: 'houseArp', min: 0.52, pattern: ['XxoxXxoxXxoxXxox', 'Xxox.xoxXxoxXxo.'], dur: 1.7, gain: 1.6 },
+      { mode: 'housePad', min: 0, attack: 1.6, gain: 0.48 },
+      { mode: 'roll', min: 0, max: 0.65, tones: ['grand'], pattern: ['X.......o.......', 'X.....o.......o.'], gain: 0.72 },
+      { mode: 'houseArp', min: 0.52, pattern: ['XxoxXxoxXxoxXxox', 'Xxox.xoxXxoxXxo.'], dur: 1.7, gain: 1.55 },
     ],
     lead: {
-      // A plucked or struck hook that mostly speaks in the peaks; the arp carries the grooves.
-      tones: ['pluck', 'bell'],
-      trim: { pluck: 1, bell: -2.8 },
-      profile: { lo: 69, hi: 84, slots: [0, 3, 6, 8, 11, 14], count: [2, 3], durs: [2, 3, 4], space: 0.7 },
+      // Plucked, struck, or grand-piano melodic hook that opens up in the peaks; the arp carries the grooves.
+      tones: ['pluck', 'grand', 'bell'],
+      trim: { pluck: 1, grand: 0.4, bell: -2.6 },
+      profile: { lo: 69, hi: 84, slots: [0, 3, 6, 8, 11, 14], count: [2, 3], durs: [2, 3, 4], space: 0.65 },
     },
     vocal: {
       profile: { lo: 60, hi: 74, slots: [0, 6, 10, 3, 12], count: [1, 3], durs: [3, 4, 8], chordOnly: true },
@@ -417,21 +424,21 @@ export const STYLES: Record<GenreId, StyleSpec> = {
   },
 
   stutter: {
-    // Future bass / chillstep: half-time, supersaw chord stacks that scoop, pump and wobble,
-    // pitched-up stuttering vocal chops, snare-roll builds into a held breath and a drop.
+    // Future bass / chillstep: half-time, punchy 808 glide bass, acoustic grand piano intros/breakdowns
+    // contrasting huge supersaw drop stacks that scoop, pump and wobble, and pitched vocal chops.
     grid: 'futureHalf',
     kit: { kick: 'punch', snare: 'big', hat: 'closed', open: 'open', p: 'rim', q: 'tomMid', clapTail: 0.75 },
     swing: 0, humanize: 0.003, lateSnare: 0, form: 'song', fill: 'none', riser: true, duck: 0.8, delayFeel: 'dotted',
     routing: route([0.12, 0, 0], [0, 0, 0.75], [0.3, 0.08, 0.85], [0.32, 0.3, 0.3], [0.42, 0.38, 0.35]),
-    bass: { tones: ['sub'], lo: 'R...............', hi: ['R.........r.....', 'R......r..r.....'], legato: 1, glide: true, sustain: true },
+    bass: { tones: ['808'], lo: 'R...............', hi: ['R.........r.....', 'R......r..r.....'], legato: 1, glide: true, sustain: true },
     chords: [
-      // Below 0.62 the 'future' layer plays a slow, filtered, still wide supersaw pad.
-      { mode: 'future', min: 0, max: 0.62, gain: 0.62 },
+      // Below 0.62 the 'future' layer plays expressive grand piano chords over a softly tucked pad.
+      { mode: 'future', min: 0, max: 0.62, gain: 0.68 },
       { mode: 'future', min: 0.62, gain: 1 },
     ],
     lead: {
-      tones: ['pluck', 'bell', 'saw'], peakOctave: true,
-      trim: { saw: -0.8, bell: -4.6, pluck: 6.8 },
+      tones: ['pluck', 'bell', 'saw', 'steelGuitar'], peakOctave: true,
+      trim: { saw: -0.8, bell: -4.6, pluck: 5.5, steelGuitar: 1.2 },
       profile: { lo: 72, hi: 88, slots: [0, 3, 6, 8, 10, 11, 12, 14], weights: [3, 2, 3, 2, 2, 1, 2, 1], count: [3, 5], durs: [2, 2, 3, 4], space: 0.35, leap: 0.25 },
     },
     vocal: {
@@ -443,34 +450,34 @@ export const STYLES: Record<GenreId, StyleSpec> = {
   },
 
   synthwave: {
-    // 80s night drive: rock backbeat in the grooves, four-on-the-floor at the peaks, a snare whose
-    // reverb is gated, 8th-note root/octave bass pumping under the kick, chorus pads, 8th/16th arps
-    // into dotted-eighth echoes, and a wide saw or polysynth-brass lead. Voices: stations/synthwave.ts.
+    // 80s night drive: rock backbeat -> 4/4 peaks, gated-reverb snare, driving 8th/16th octave bass,
+    // chorus pads, DX7 crystal EP in intros/breakdowns, arps into dotted-8th echoes, and Neon Synth
+    // (or Midnight Sax) leads.
     grid: 'neon',
     kit: { kick: 'punch', snare: 'neonGate', hat: 'closed', open: 'open', p: 'shaker', q: 'tomMid', clapTail: 0.15 },
     swing: 0, humanize: 0.002, lateSnare: 0, form: 'song', fill: 'neonToms', riser: true, duck: 0.6, delayFeel: 'dotted',
-    routing: route([0.06, 0, 0], [0, 0, 0.62], [0.36, 0.2, 0.68], [0.36, 0.4, 0.2], [0.5, 0.3, 0.3]),
-    bass: { tones: ['octave'], lo: ['R.r.r.r.R.r.r.o.', 'R.r.r.r.R.r.o.r.'], hi: ['R.o.r.o.R.o.r.o.', 'R.o.r.o.R.orr.o.'], legato: 0.62 },
+    routing: route([0.06, 0, 0], [0, 0, 0.62], [0.36, 0.2, 0.68], [0.38, 0.4, 0.2], [0.5, 0.3, 0.3]),
+    bass: { tones: ['octave'], lo: ['R.r.r.r.R.r.r.o.', 'R.r.r.r.R.r.o.r.'], hi: ['Rorororororororo', 'RorororoRororora'], legato: 0.64 },
     chords: [
       { mode: 'neonPad', min: 0, attack: 0.35, bright: 0.55 },
+      { mode: 'roll', min: 0, max: 0.6, tones: ['crystalEp'], pattern: ['X.......o.......', 'X.....o.......o.'], gain: 0.68 },
       { mode: 'arp', min: 0.4, max: 0.85, tones: ['pluck'], pattern: 'x.o.x.o.x.o.x.o.', order: 'up', octave: 12, dur: 1.6, gain: 0.55 },
       { mode: 'arp', min: 0.85, tones: ['pluck'], pattern: 'XxoxXxoxXxoxXxox', order: 'updown', octave: 12, dur: 1, gain: 0.5 },
     ],
     lead: {
       tones: ['neonSaw', 'neonBrass'], peakOctave: true,
+      trim: { tenorSax: 1.5 },
       profile: { lo: 67, hi: 84, slots: [0, 4, 6, 8, 10, 12, 14], count: [2, 4], durs: [4, 6, 8], leap: 0.25 },
     },
     vocal: {
       profile: { lo: 60, hi: 72, slots: [0, 8], count: [1, 1], durs: [8], chordOnly: true },
-      stutter: 0, oohs: 0.4, vowels: [['ah', 'ah'], ['oh', 'ah']], chopGain: 0.7,
+      stutter: 0, oohs: 0.45, vowels: [['ah', 'ah'], ['oh', 'ah']], chopGain: 0.7,
     },
   },
 
   ambient: {
-    // Weightless space ambient: a nebula pedal drone and long brass/glass pads in a ~7 s
-    // deep-space hall, a slow filter-swept analog arpeggio, distant choir and starlight
-    // shimmer. Near-beatless: a soft low pulse only at the peaks. Dorian/Lydian harmony
-    // that changes every four bars (see HARMONY.ambient) so nothing ever feels like a cadence.
+    // Weightless space ambient: nebula pedal drone and long brass/glass pads in a ~7 s deep-space
+    // hall, smooth analog pulse arpeggio, distant reverb-drenched grand piano, choir and shimmer.
     grid: 'pulse',
     kit: { kick: 'deep', snare: 'brush', hat: 'tick', open: 'ride', p: 'wood', q: 'taiko', clapTail: 0.65 },
     swing: 0, humanize: 0.015, lateSnare: 0, form: 'drift', fill: 'none', riser: true, duck: 0.12, delayFeel: 'dotted',
@@ -483,8 +490,8 @@ export const STYLES: Record<GenreId, StyleSpec> = {
       { mode: 'pad', min: 0.8, pad: 'glass', attack: 3, octave: 12, bright: 0.55, gain: 0.32 },
     ],
     lead: {
-      tones: ['spaceBrass', 'glass', 'sine', 'bell'], peakOctave: true,
-      trim: { spaceBrass: -7, sine: 1.6, glass: 4.1, bell: 3.9 },
+      tones: ['spaceBrass', 'grand', 'glass', 'sine', 'bell'], peakOctave: true,
+      trim: { spaceBrass: -7, grand: 0.8, sine: 1.6, glass: 4.1, bell: 3.9 },
       profile: { lo: 67, hi: 86, slots: [0, 4, 8, 12, 6, 10], weights: [4, 2, 3, 2, 1, 1], count: [1, 2], durs: [8, 10, 12], space: 0.7, leap: 0.3 },
     },
     vocal: {
@@ -496,16 +503,16 @@ export const STYLES: Record<GenreId, StyleSpec> = {
   },
 
   piano: {
-    // A felt-muted upright, close-miked, with the sustain pedal down: an open left-hand ostinato
-    // (stations/piano.ts), the low octave on the bass layer, a plain singing right hand, rubato.
+    // A felt-muted upright (or concert grand), close-miked, sustain pedal down, open left-hand ostinato,
+    // bowed acoustic chamber strings swelling gently at peaks, real wire brushes if Drums is raised.
     grid: 'none',
     kit: { kick: 'soft', snare: 'brush', hat: 'shaker', open: 'ride', p: 'rim', q: 'wood', clapTail: 0.2 },
-    swing: 0, humanize: 0.014, lateSnare: 0, form: 'drift', fill: 'none', riser: false, duck: 0, delayFeel: 'quarter',
+    swing: 0, humanize: 0.014, lateSnare: 0, form: 'intimate', fill: 'none', riser: false, duck: 0, delayFeel: 'quarter',
     routing: route([0.1, 0, 0], [0.12, 0, 0], [0.3, 0, 0], [0.32, 0.03, 0], [0.6, 0.2, 0]),
     bass: { tones: ['feltBass'], lo: 'R...............', hi: 'R...............', legato: 1, sustain: true },
     chords: [
       { mode: 'felt', min: 0, gain: 0.8 },
-      { mode: 'pad', min: 0.66, pad: 'strings', attack: 3.2, octave: -12, bright: 0.26, gain: 0.2 },
+      { mode: 'pad', min: 0.68, pad: 'strings', attack: 3.0, octave: -12, bright: 0.28, gain: 0.28 },
     ],
     lead: {
       tones: ['felt'], peakOctave: true,
@@ -519,22 +526,21 @@ export const STYLES: Record<GenreId, StyleSpec> = {
   },
 
   bossa: {
-    // Steps are eighths of a cut-time feel (see stations/bossa.ts): guitar, cross-stick, shaker and
-    // brushes come from the station hook; the grid only carries the feathered kick.
+    // Classic Rio acoustic bossa: wood-body nylon guitar (or Warm Rhodes), physical upright bass,
+    // feathered felt surdo, granular ganzá shaker, brushes, subtone tenor sax / concert flute / vibes,
+    // and an authentic acoustic bossa song form (never cuts drums to zero!).
     grid: 'bossaNova',
     kit: { kick: 'soft', snare: 'brush', hat: 'shaker', open: 'ride', p: 'rim', q: 'wood', clapTail: 0.1 },
-    swing: 0, humanize: 0.008, lateSnare: 0, form: 'song', fill: 'none', riser: false, duck: 0, delayFeel: 'quarter',
+    swing: 0, humanize: 0.008, lateSnare: 0, form: 'bossa', fill: 'none', riser: false, duck: 0, delayFeel: 'quarter',
     routing: route([0.12, 0, 0], [0.02, 0, 0], [0.2, 0.02, 0], [0.32, 0.1, 0], [0.42, 0.16, 0]),
-    // Root on one, fifth on three ('v' = the chord's real fifth, so b5 under dim7/m7b5), each re-struck an eighth early (dotted quarter + eighth), and an
-    // approach note into the next chord.
     bass: { tones: ['upright'], lo: 'R...v..rR...v...', hi: ['R..vv..rR..vv..a', 'R..vv..rR..rv..a'], legato: 0.92 },
     chords: [
-      { mode: 'pad', min: 0.74, pad: 'strings', attack: 1.4, bright: 0.26, gain: 0.22 },
+      { mode: 'pad', min: 0.76, pad: 'strings', attack: 1.5, bright: 0.28, gain: 0.26 },
     ],
     lead: {
-      tones: ['flute', 'flute', 'flute', 'vibes', 'piano'],
-      trim: { vibes: -1.8, piano: 1 },
-      profile: { lo: 69, hi: 86, slots: [0, 2, 3, 6, 8, 10, 11, 14, 5, 13, 15, 7], count: [3, 5], durs: [3, 4, 6, 8], leap: 0.18 },
+      tones: ['flute', 'tenorSax', 'vibes', 'nylon', 'grand'],
+      trim: { flute: -0.4, tenorSax: 0, vibes: 0.5, nylon: 1.8, grand: 1.5 },
+      profile: { lo: 67, hi: 84, slots: [0, 2, 3, 6, 8, 10, 11, 14, 5, 13, 15, 7], count: [3, 5], durs: [3, 4, 6, 8], leap: 0.18 },
     },
     vocal: {
       profile: { lo: 60, hi: 74, slots: [0, 6, 10], count: [1, 2], durs: [4, 6, 8], chordOnly: true },
@@ -546,21 +552,17 @@ export const STYLES: Record<GenreId, StyleSpec> = {
   dub: {
     grid: 'dub',
     kit: { kick: 'deep', snare: 'tight', hat: 'closed', open: 'open', p: 'shaker', q: 'rim', clapTail: 0.9 },
-    swing: 0.04, humanize: 0.002, lateSnare: 0, form: 'house', fill: 'none', riser: false, duck: 0.6, delayFeel: 'dotted',
-    routing: route([0.1, 0.04, 0], [0, 0, 0.7], [0.45, 0.08, 0.55], [0.45, 0.7, 0.2], [0.75, 0.7, 0.3]),
+    swing: 0.04, humanize: 0.002, lateSnare: 0, form: 'dub', fill: 'none', riser: false, duck: 0.6, delayFeel: 'dotted',
+    routing: route([0.1, 0.08, 0], [0, 0, 0.7], [0.45, 0.08, 0.55], [0.45, 0.7, 0.2], [0.75, 0.7, 0.3]),
     bass: { tones: ['sub'], lo: '..r...r...r...r.', hi: ['R.r...r.R.r...r.', 'R.r...r.R.r..r..'], legato: 0.8 },
     chords: [
-      // The stab and its own feedback echo chamber, hiss bed included (src/audio/stations/dub.ts).
       { mode: 'dubEcho', min: 0 },
-      // A dark bed under the peaks only, kept low so the dry stab still leads.
-      { mode: 'pad', min: 0.95, pad: 'dark', attack: 3, gain: 0.16 },
+      { mode: 'pad', min: 0.92, pad: 'dark', attack: 3, gain: 0.18 },
     ],
-    // A rare, short filtered blip that mostly lives in the delay, not a tune.
     lead: {
       tones: ['pluck'], gain: 1.3,
       profile: { lo: 62, hi: 74, slots: [3, 11, 14, 6], count: [1, 1], durs: [2], space: 0.9, chordOnly: true },
     },
-    // A single drenched vocal fragment now and then, thrown into the reverb and delay.
     vocal: {
       profile: { lo: 56, hi: 68, slots: [14, 6], count: [1, 1], durs: [2], space: 0.9, chordOnly: true },
       stutter: 0, oohs: 2, vowels: [['oh', 'oo'], ['ah', 'oh']], chopGain: 0.8,
@@ -568,21 +570,21 @@ export const STYLES: Record<GenreId, StyleSpec> = {
   },
 
   liquid: {
-    // Two-step break with ghosted snares and a rolling shaker, warm sub, lush keys and wide air.
+    // 174 BPM rolling two-step breaks, modal bronze ride cymbal in drops, warm sub, lush grand piano
+    // & Rhodes chords, bowed acoustic strings, and authentic DnB drop/breakdown architecture.
     grid: 'liquid',
     kit: { kick: 'punch', snare: 'liquid', hat: 'closed', open: 'ride', p: 'shaker', q: 'tick', clapTail: 0.3 },
-    // 'house' form: at 174 BPM its sections fall on 16/32-bar phrases with long rolling drops.
-    swing: 0.05, humanize: 0.003, lateSnare: 0.002, form: 'house', fill: 'snare', riser: true, duck: 0.4, delayFeel: 'dotted',
+    swing: 0.05, humanize: 0.003, lateSnare: 0.002, form: 'dnb', fill: 'snare', riser: true, duck: 0.4, delayFeel: 'dotted',
     routing: route([0.12, 0, 0], [0, 0, 0.4], [0.5, 0.18, 0.45], [0.44, 0.34, 0.2], [0.6, 0.42, 0.25]),
-    // Drops roll: octave lift and a fifth between the kick-locked roots, so the glides have intervals to slide across.
     bass: { tones: ['liquid'], lo: 'R.........r.....', hi: ['R.........r..f..', 'R.....o...r..a..'], legato: 0.96, glide: true },
     chords: [
-      { mode: 'roll', min: 0, tones: ['rhodes', 'rhodes', 'piano'], pattern: ['X.........o.....', '......o...o.....'] },
-      { mode: 'pad', min: 0.3, pad: 'liquidAir', attack: 0.9, bright: 0.55, gain: 0.6 },
-      { mode: 'pad', min: 0.86, pad: 'strings', attack: 0.5, octave: 12, bright: 0.6, gain: 0.3 },
+      { mode: 'roll', min: 0, tones: ['grand', 'rhodes', 'grand'], pattern: ['X.........o.....', '......o...o.....'] },
+      { mode: 'pad', min: 0.3, pad: 'liquidAir', attack: 0.9, bright: 0.55, gain: 0.58 },
+      { mode: 'pad', min: 0.84, pad: 'strings', attack: 0.6, octave: 12, bright: 0.58, gain: 0.34 },
     ],
     lead: {
-      tones: ['piano', 'vibes', 'bell', 'sine'], peakOctave: true,
+      tones: ['grand', 'vibes', 'bell', 'sine'], peakOctave: true,
+      trim: { grand: 1.2, vibes: -0.5, bell: 0.8 },
       profile: { lo: 69, hi: 86, slots: [0, 3, 6, 8, 10, 11, 14, 4, 12], count: [2, 4], durs: [2, 3, 4, 6], space: 0.5 },
     },
     vocal: {
@@ -592,21 +594,21 @@ export const STYLES: Record<GenreId, StyleSpec> = {
   },
 
   garage: {
-    // 2-step at 130-140. With the Auto pattern the station plays its own shuffled grid (voices.drums,
-    // stations/garage.ts); a picked pattern falls back to the shared grids with plain swing.
+    // 2-step at 132 BPM with organic foley micro-percussion, deep sub + filtered reese,
+    // reverb-drenched felt/grand piano & Rhodes fragments, and reversed vocal swells.
     grid: 'twoStep',
     kit: { kick: 'deep', snare: 'tight', hat: 'closed', open: 'open', p: 'rim', q: 'shaker', clapTail: 0.75 },
     swing: 0.14, humanize: 0.006, lateSnare: 0, form: 'song', fill: 'none', riser: false, duck: 0.5, delayFeel: 'dotted',
     voices: GARAGE_VOICES,
     routing: route([0.16, 0.04, 0], [0, 0, 0.5], [0.5, 0.14, 0.5], [0.5, 0.4, 0.2], [0.75, 0.5, 0.25]),
-    // Deep sub under a slowly filtered reese; the second note follows the skipped kick.
     bass: { tones: ['sub'], lo: 'R...............', hi: ['R.........r.....', 'R......r..r...a.'], legato: 0.92, glide: true, sustain: true },
     chords: [
       { mode: 'pad', min: 0, pad: 'dark', attack: 0.6, bright: 0.42 },
-      { mode: 'stabs', min: 0.55, tones: ['rhodes', 'glass'], pattern: ['...x.....x......', '......x......x..'], dur: 2, gain: 0.6 },
+      { mode: 'stabs', min: 0.48, tones: ['rhodes', 'piano', 'glass'], pattern: ['...x.....x......', '......x......x..'], dur: 2.2, gain: 0.68 },
     ],
     lead: {
-      tones: ['glass', 'sine', 'soft'],
+      tones: ['piano', 'glass', 'sine', 'soft'],
+      trim: { piano: 0.6 },
       profile: { lo: 72, hi: 86, slots: [3, 6, 7, 10, 11, 14], count: [1, 3], durs: [2, 3], space: 0.65 },
     },
     vocal: {
@@ -616,22 +618,20 @@ export const STYLES: Record<GenreId, StyleSpec> = {
   },
 
   zen: {
-    // Meditative garden: koto strings tuned to the scale, an end-blown bamboo flute breathing long
-    // tones with space between phrases, a far-off drum, a wooden fish, temple bell and singing bowl,
-    // and water (src/audio/stations/zen.ts). No groove: percussion only punctuates.
+    // Pure acoustic meditative garden: paulownia-bodied koto, tube-resonant shakuhachi bamboo flute,
+    // taiko drum, wooden mokugyo, temple bell, singing bowl, and water (zero synthetic glass pad!).
     grid: 'zen',
     kit: { kick: 'soft', snare: 'brush', hat: 'shaker', open: 'ride', p: 'taiko', q: 'wood', clapTail: 0.3 },
-    swing: 0, humanize: 0.03, lateSnare: 0, form: 'drift', fill: 'none', riser: false, duck: 0, delayFeel: 'quarter',
+    swing: 0, humanize: 0.03, lateSnare: 0, form: 'intimate', fill: 'none', riser: false, duck: 0, delayFeel: 'quarter',
     routing: route([0.4, 0.05, 0], [0.08, 0, 0], [0.45, 0.12, 0], [0.55, 0.22, 0], [0.7, 0.3, 0]),
     bass: { tones: ['sub'], lo: 'R...............', hi: 'R...............', legato: 1, sustain: true },
     chords: [
       { mode: 'roll', min: 0, tones: ['koto'], pattern: ['X...............', 'X.......o.......'] },
-      { mode: 'broken', min: 0.5, tones: ['koto'], pattern: ['......2.....3...', '..........1...2.'] },
-      { mode: 'pad', min: 0.7, pad: 'glass', attack: 3.5, bright: 0.3, gain: 0.4 },
+      { mode: 'broken', min: 0.45, tones: ['koto'], pattern: ['......2.....3...', '..........1...2.'] },
     ],
     lead: {
       tones: ['zenShaku', 'zenKoto'],
-      trim: { zenShaku: -5, zenKoto: 4.5 },
+      trim: { zenShaku: -4.2, zenKoto: 3.2 },
       profile: { lo: 64, hi: 84, slots: [0, 4, 6, 8, 10, 12], weights: [4, 2, 1, 3, 1, 1], count: [1, 3], durs: [6, 8, 12], space: 0.65, leap: 0.3 },
     },
     vocal: {
@@ -642,12 +642,10 @@ export const STYLES: Record<GenreId, StyleSpec> = {
   },
 
   chiptune: {
-    // Console-chip RPG overworld: two pulse channels, a stepped triangle and LFSR noise (src/audio/stations/chiptune.ts).
+    // Console-chip RPG overworld: two pulse channels, stepped triangle, LFSR noise, and heroic 8-bar A-A'-B-C themes.
     grid: 'chipQuest',
     kit: { kick: 'chip', snare: 'chip', hat: 'chip', open: 'open', p: 'wood', q: 'tomMid', clapTail: 0.2 },
-    // A sound driver ticks on the video frame: dead straight, no swing, no humanising.
     swing: 0, humanize: 0, lateSnare: 0, form: 'song', fill: 'toms', riser: false, duck: 0, delayFeel: 'dotted',
-    // Chip music never pumps, and its "echo channel" stands in for a room: little reverb, the delay does the work.
     routing: route([0.04, 0.02, 0], [0, 0, 0.04], [0.1, 0.2, 0.08], [0.1, 0.3, 0.04], [0.12, 0.26, 0.06]),
     bass: {
       tones: ['chip'],
@@ -656,25 +654,19 @@ export const STYLES: Record<GenreId, StyleSpec> = {
       legato: 0.72,
     },
     chords: [
-      // Pulse 2 breaking the chord into an even 8th-note arpeggio, the accompaniment of every overworld.
-      // Intro, breakdown and outro hear it thinned to a lilting quarter-and-eighth figure.
       { mode: 'chip', chip: 'arp', min: 0, max: 0.58, pattern: 'x...x.o.x...x.o.', order: 'updown', dur: 2.2, gain: 0.6 },
       { mode: 'chip', chip: 'arp', min: 0.58, pattern: ['x.o.x.o.x.o.x.o.', 'x.o.x.o.x.o.xox.'], order: 'updown', dur: 1.6, gain: 0.9 },
-      // The one-channel chord: tones cycled every frame, struck on a gentle push rhythm once the groove is in.
       { mode: 'chip', chip: 'frame', min: 0.66, pattern: ['x.....x.....x...', 'x.....x...x.....'], dur: 3, gain: 0.55 },
     ],
     lead: {
       tones: ['chipPulse25', 'chipPulse50', 'chipPulse12'],
       trim: { chipPulse50: -4.7, chipPulse12: 2 },
       profile: {
-        // A flowing, singable line: more notes per bar, each held until the next one (durations are capped
-        // by the gap), so 8ths join up legato and longer notes get the delayed vibrato.
         lo: 67, hi: 84, slots: [0, 2, 3, 4, 6, 8, 10, 11, 12, 14], weights: [4, 2, 1, 3, 3, 4, 3, 1, 3, 2],
-        count: [5, 8], durs: [3, 4, 4, 6, 8], space: 0.15, leap: 0.25,
+        count: [5, 8], durs: [3, 4, 4, 6, 8], space: 0.15, leap: 0.25, heroic: true,
       },
     },
     vocal: {
-      // No singer on a sound chip: the vocal layer is a soft 50 % pulse harmony line under the lead.
       profile: { lo: 60, hi: 74, slots: [0, 8, 4, 12], weights: [4, 3, 1, 1], count: [1, 2], durs: [6, 8], chordOnly: true },
       stutter: 0, oohs: 2, vowels: [['oo', 'ah']], chopGain: 1,
     },
@@ -682,15 +674,9 @@ export const STYLES: Record<GenreId, StyleSpec> = {
   },
 
   jazz: {
-    // A small café band in a reception room. Everything is played by the combo hook (stations/jazz.ts):
-    // brushes on a coated snare, a walking upright, rootless piano or archtop-guitar comping, and a
-    // line-up that rotates per chapter (tenor sax, muted trumpet, clarinet, flute, guitar, piano,
-    // vibraphone); some chapters are ballads. The stock grid, bass lanes, chord layers and motifs
-    // below only matter for a picked drum pattern.
     grid: 'none',
     kit: { kick: 'soft', snare: 'brush', hat: 'closed', open: 'ride', p: 'rim', q: 'wood', clapTail: 0.1 },
     swing: 0.24, humanize: 0.008, lateSnare: 0, form: 'song', fill: 'none', riser: false, duck: 0, delayFeel: 'triplet',
-    // A small room (the station adds its own early reflections): a little reverb, no echoes, nothing pumps.
     routing: route([0.1, 0, 0], [0.03, 0, 0], [0.14, 0, 0], [0.17, 0, 0], [0.3, 0.04, 0]),
     bass: { tones: ['upright'], lo: 'R...............', hi: 'R...R...R...R...', legato: 0.9 },
     chords: [],
@@ -700,17 +686,15 @@ export const STYLES: Record<GenreId, StyleSpec> = {
     combo: jazzStep,
     chapterTempo: jazzChapterTempo,
   },
+
   downtempo: {
-    // Slow trip-hop under suspense (src/audio/stations/downtempo.ts): a heavy, almost straight break
-    // with half-time bars and drops, a sliding mono sub, a dark string section with tremolo in the
-    // builds and stabs at the peaks, a celesta figure, a spring-drenched twang lead (a theremin in
-    // the breakdowns) and one low, breathy voice. Only the Auto pattern plays the station's own kit.
+    // Slow trip-hop under suspense: heavy slow break, sliding mono sub, dark strings, celesta,
+    // and smoky noir leads rotating across chapters (spring twang guitar, muted trumpet, warm Rhodes).
     grid: 'noirBreak',
     kit: { kick: 'deep', snare: 'big', hat: 'closed', open: 'open', p: 'rim', q: 'shaker', clapTail: 0.2 },
     swing: 0.06, humanize: 0.006, lateSnare: 0.008, form: 'scene', fill: 'snare', riser: false, duck: 0.3, delayFeel: 'quarter',
     voices: DOWNTEMPO_VOICES,
     routing: route([0.1, 0, 0], [0, 0, 0.3], [0.42, 0.06, 0.22], [0.26, 0.2, 0.1], [0.7, 0.26, 0.12]),
-    // One long note per chord; at the peaks the second bar slides up to the fifth and back.
     bass: { tones: ['sub'], lo: 'R...............', hi: ['R...............', 'R.......f.......'], legato: 1, glide: true, sustain: true },
     chords: [
       { mode: 'noir', noir: 'strings', min: 0, attack: 1.8, bright: 0.42, gain: 0.85 },
@@ -718,7 +702,8 @@ export const STYLES: Record<GenreId, StyleSpec> = {
       { mode: 'noir', noir: 'stabs', min: 0.72, pattern: ['X.........x.....', 'X.....x.........'], gain: 0.7 },
     ],
     lead: {
-      tones: ['noirTwang'],
+      tones: ['noirTwang', 'noirTwang', 'mutedTrumpet', 'rhodes'],
+      trim: { noirTwang: 1.5, mutedTrumpet: -1.8, rhodes: -4.2 },
       profile: { lo: 60, hi: 77, slots: [0, 3, 6, 8, 10, 11, 14], weights: [4, 2, 2, 3, 2, 1, 1], count: [2, 3], durs: [3, 4, 6, 8], space: 0.6, leap: 0.3 },
     },
     vocal: {

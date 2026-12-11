@@ -1,0 +1,1282 @@
+import { StationVoice as Voice, type NoiseBuffers } from './instruments';
+import { SeededRng } from './prng';
+import { midiToFreq } from './theory';
+
+/**
+ * Shared physical & modal acoustic instrument library (100% procedural, zero downloads).
+ *
+ * Extracted and expanded from Café Jazz's acoustic engine so every acoustic/organic station
+ * (Lo-Fi Study, Felt Piano, Bossa Nova, Tropical House, Liquid DnB, Zen Garden, Downtempo,
+ * Synthwave Midnight Sax, etc.) uses authentic modal bars, wood-body string resonators,
+ * bowed string formants, shaped-bore winds, and bronze cymbals instead of raw v1 oscillators.
+ */
+
+type Ctx = BaseAudioContext;
+
+const clamp = (x: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, x));
+const jitter = (amt: number): number => 1 + (Math.random() - 0.5) * 2 * amt;
+
+export function kBiquad(ctx: Ctx, type: BiquadFilterType, freq: number, q = 0.707, gain = 0): BiquadFilterNode {
+  const f = ctx.createBiquadFilter();
+  f.type = type;
+  f.frequency.value = freq;
+  f.Q.value = q;
+  if (gain !== 0) f.gain.value = gain;
+  try {
+    (f.frequency as unknown as { automationRate: string }).automationRate = 'k-rate';
+    (f.Q as unknown as { automationRate: string }).automationRate = 'k-rate';
+  } catch {
+    /* a-rate only */
+  }
+  return f;
+}
+
+/* =========================================================================
+ * Per-context buffer & PeriodicWave caches
+ * ========================================================================= */
+
+const BUF_CACHE = new WeakMap<Ctx, Map<string, AudioBuffer>>();
+const WAVE_CACHE = new WeakMap<Ctx, Map<string, PeriodicWave>>();
+
+function cachedBuf(ctx: Ctx, key: string, make: () => AudioBuffer): AudioBuffer {
+  let m = BUF_CACHE.get(ctx);
+  if (!m) {
+    m = new Map();
+    BUF_CACHE.set(ctx, m);
+  }
+  let b = m.get(key);
+  if (!b) {
+    b = make();
+    m.set(key, b);
+  }
+  return b;
+}
+
+function cachedWave(ctx: Ctx, key: string, make: () => PeriodicWave): PeriodicWave {
+  let m = WAVE_CACHE.get(ctx);
+  if (!m) {
+    m = new Map();
+    WAVE_CACHE.set(ctx, m);
+  }
+  let w = m.get(key);
+  if (!w) {
+    w = make();
+    m.set(key, w);
+  }
+  return w;
+}
+
+/* =========================================================================
+ * Offline buffer synthesis helpers
+ * ========================================================================= */
+
+export function noiseGen(seed: number): () => number {
+  let s = (seed >>> 0) || 1;
+  return () => {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+    return s / 2147483648 - 1;
+  };
+}
+
+/** Exponentially decaying sine mode via complex rotation (no Math.sin per sample). */
+export function addMode(out: Float32Array, sr: number, freq: number, amp: number, tau: number, phase = 0, from = 0): void {
+  if (freq >= sr * 0.45 || freq <= 0 || amp === 0) return;
+  const w = (2 * Math.PI * freq) / sr;
+  const r = Math.exp(-1 / (tau * sr));
+  const cr = Math.cos(w) * r;
+  const sn = Math.sin(w) * r;
+  let re = amp * Math.sin(phase);
+  let im = amp * Math.cos(phase);
+  const n = Math.min(out.length, from + Math.ceil(tau * sr * 7));
+  for (let i = from; i < n; i++) {
+    const nre = re * cr - im * sn;
+    im = re * sn + im * cr;
+    re = nre;
+    out[i] += re;
+  }
+}
+
+/** Second-order RBJ biquad applied in place to a Float32Array. */
+export function filterInPlace(x: Float32Array, sr: number, type: 'lp' | 'hp' | 'bp' | 'peak', f: number, q: number, gainDb = 0): void {
+  const w0 = (2 * Math.PI * Math.min(f, sr * 0.45)) / sr;
+  const cw = Math.cos(w0);
+  const alpha = Math.sin(w0) / (2 * q);
+  let b0: number, b1: number, b2: number, a0: number, a1: number, a2: number;
+  if (type === 'lp') [b0, b1, b2, a0, a1, a2] = [(1 - cw) / 2, 1 - cw, (1 - cw) / 2, 1 + alpha, -2 * cw, 1 - alpha];
+  else if (type === 'hp') [b0, b1, b2, a0, a1, a2] = [(1 + cw) / 2, -(1 + cw), (1 + cw) / 2, 1 + alpha, -2 * cw, 1 - alpha];
+  else if (type === 'bp') [b0, b1, b2, a0, a1, a2] = [alpha, 0, -alpha, 1 + alpha, -2 * cw, 1 - alpha];
+  else {
+    const A = Math.pow(10, gainDb / 40);
+    [b0, b1, b2, a0, a1, a2] = [1 + alpha * A, -2 * cw, 1 - alpha * A, 1 + alpha / A, -2 * cw, 1 - alpha / A];
+  }
+  b0 /= a0; b1 /= a0; b2 /= a0; a1 /= a0; a2 /= a0;
+  let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+  for (let i = 0; i < x.length; i++) {
+    const x0 = x[i];
+    const y0 = b0 * x0 + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+    x2 = x1; x1 = x0; y2 = y1; y1 = y0;
+    x[i] = y0;
+  }
+}
+
+function peakOf(out: Float32Array, upTo = out.length): number {
+  let peak = 1e-9;
+  for (let i = 0; i < Math.min(upTo, out.length); i++) peak = Math.max(peak, Math.abs(out[i]));
+  return peak;
+}
+
+function scale(out: Float32Array, k: number): void {
+  for (let i = 0; i < out.length; i++) out[i] *= k;
+}
+
+function edges(out: Float32Array, sr: number, sec: number, tail = 0.05): void {
+  const a = Math.max(1, Math.floor(sr * sec));
+  for (let i = 0; i < Math.min(a, out.length); i++) out[i] *= 0.5 - 0.5 * Math.cos((Math.PI * i) / a);
+  const z = Math.floor(sr * tail);
+  for (let i = Math.max(0, out.length - z); i < out.length; i++) out[i] *= (out.length - i) / z;
+}
+
+/* =========================================================================
+ * 1. PHYSICAL UPRIGHT BASS (gut-and-steel, 5 wood body modes, finger thump)
+ * ========================================================================= */
+
+function uprightBuffer(ctx: Ctx, midi: number): { buffer: AudioBuffer; rate: number } {
+  // Quantise to every 2 semitones to keep memory compact across long sessions.
+  const base = Math.round(midi / 2) * 2;
+  const buffer = cachedBuf(ctx, `ac:upright:${base}`, () => {
+    const sr = ctx.sampleRate;
+    const f0 = midiToFreq(base);
+    const len = Math.floor(sr * 2.2);
+    const buf = ctx.createBuffer(1, len, sr);
+    const out = buf.getChannelData(0);
+    const tau0 = 0.98 * Math.pow(55 / f0, 0.2);
+    const pluckAt = 0.23;
+    for (let k = 1; k <= 14 && k * f0 < 2400; k++) {
+      const amp = (Math.abs(Math.sin(Math.PI * k * pluckAt)) / Math.pow(k, 1.0)) * (k === 1 ? 1.12 : 1);
+      const fk = k * f0 * Math.sqrt(1 + 0.0002 * k * k);
+      const tau = tau0 / (1 + 0.7 * (k - 1));
+      addMode(out, sr, fk, amp * 0.8, tau, k === 1 ? 0 : k * 2.39);
+      if (k >= 2) addMode(out, sr, fk, amp * 0.35, tau * 0.14, k * 1.3);
+    }
+    // Wood plate and air cavity modes.
+    for (const [bf, ba, bt] of [[98, 0.11, 0.13], [142, 0.085, 0.1], [215, 0.06, 0.07], [300, 0.04, 0.05], [420, 0.025, 0.04]] as const) {
+      addMode(out, sr, bf, ba, bt, bf * 0.01);
+    }
+    const rnd = noiseGen(base * 131 + 17);
+    const thump = new Float32Array(Math.floor(sr * 0.04));
+    for (let i = 0; i < thump.length; i++) thump[i] = rnd() * Math.sin((Math.PI * i) / thump.length) * (1 - i / thump.length);
+    const skin = new Float32Array(thump);
+    filterInPlace(thump, sr, 'lp', 260, 0.7);
+    filterInPlace(skin, sr, 'bp', 1100, 0.8);
+    for (let i = 0; i < thump.length; i++) out[i] += thump[i] * 2.35 + skin[i] * 0.05;
+    edges(out, sr, 0.0025, 0.1);
+    scale(out, 0.9 / peakOf(out, Math.floor(sr * 0.3)));
+    return buf;
+  });
+  return { buffer, rate: Math.pow(2, (midi - base) / 12) };
+}
+
+export function playAcousticUpright(
+  ctx: Ctx, out: AudioNode, midi: number, time: number, dur: number, vel: number, glideFrom?: number
+): void {
+  const v = new Voice(ctx);
+  const { buffer, rate } = uprightBuffer(ctx, midi);
+  const src = v.src(ctx.createBufferSource());
+  src.buffer = buffer;
+  if (glideFrom !== undefined && glideFrom !== midi) {
+    const semi = clamp(glideFrom - midi, -5, 5);
+    src.playbackRate.setValueAtTime(rate * Math.pow(2, semi / 12), time);
+    src.playbackRate.setTargetAtTime(rate, time + 0.014, 0.032);
+  } else {
+    src.playbackRate.setValueAtTime(rate * 1.006, time);
+    src.playbackRate.setTargetAtTime(rate, time, 0.022);
+  }
+  const lp = kBiquad(ctx, 'lowpass', 760 + vel * 1050, 0.55);
+  const amp = ctx.createGain();
+  amp.gain.setValueAtTime(1.32 * vel * jitter(0.05), time);
+  amp.gain.setTargetAtTime(0.0001, time + Math.max(0.06, dur), 0.055);
+  src.connect(lp).connect(amp).connect(v.to(out));
+  src.start(time);
+  src.stop(time + Math.min(dur + 0.36, buffer.duration / rate - 0.01));
+}
+
+/* =========================================================================
+ * 2. MODAL VIBRAPHONE, ROSEWOOD MARIMBA & TRINIDAD STEELPAN
+ * ========================================================================= */
+
+function vibeBuf(ctx: Ctx, midi: number): { buffer: AudioBuffer; rate: number } {
+  const base = Math.round(midi / 2) * 2;
+  const buffer = cachedBuf(ctx, `ac:vibe:${base}`, () => {
+    const sr = ctx.sampleRate;
+    const f = midiToFreq(base);
+    const tau1 = clamp(2.5 * Math.pow(262 / f, 0.4), 1.1, 3.4);
+    const len = Math.floor(sr * Math.min(4.6, tau1 * 1.6));
+    const buf = ctx.createBuffer(1, len, sr);
+    const out = buf.getChannelData(0);
+    addMode(out, sr, f, 1.0, tau1);
+    addMode(out, sr, f, -0.4, 0.018); // resonator bloom
+    addMode(out, sr, f * 3.99, 0.11, clamp(0.5 * Math.pow(262 / f, 0.3), 0.15, 0.65));
+    addMode(out, sr, f * 9.92, 0.016, 0.048);
+    const rnd = noiseGen(base + 11);
+    const tap = new Float32Array(Math.floor(sr * 0.008));
+    for (let i = 0; i < tap.length; i++) tap[i] = rnd() * Math.sin((Math.PI * i) / tap.length);
+    filterInPlace(tap, sr, 'lp', 1800, 0.6);
+    for (let i = 0; i < tap.length; i++) out[i] += tap[i] * 0.38;
+    edges(out, sr, 0.0008, 0.18);
+    scale(out, 0.9 / peakOf(out));
+    return buf;
+  });
+  return { buffer, rate: Math.pow(2, (midi - base) / 12) };
+}
+
+export function playAcousticVibe(
+  ctx: Ctx, out: AudioNode, midi: number, time: number, dur: number, vel: number, pan = 0, tremDepth = 0.16
+): void {
+  const v = new Voice(ctx);
+  const { buffer, rate } = vibeBuf(ctx, midi);
+  const src = v.src(ctx.createBufferSource());
+  src.buffer = buffer;
+  src.playbackRate.value = rate;
+  const lp = kBiquad(ctx, 'lowpass', 2400 + vel * 2600, 0.55);
+  const amp = ctx.createGain();
+  const end = Math.min(time + Math.max(0.25, dur) + 0.18, time + buffer.duration / rate - 0.02);
+  amp.gain.setValueAtTime(0.36 * vel * jitter(0.04), time);
+  amp.gain.setTargetAtTime(0.0001, end, 0.08);
+  const dest = v.to(out, pan);
+  if (tremDepth > 0.02) {
+    const trem = ctx.createGain();
+    trem.gain.value = 1 - tremDepth * 0.5;
+    const lfo = v.src(ctx.createOscillator());
+    lfo.frequency.value = 4.9;
+    const lg = ctx.createGain();
+    lg.gain.value = tremDepth * 0.5;
+    lfo.connect(lg).connect(trem.gain);
+    src.connect(lp).connect(amp).connect(trem).connect(dest);
+    lfo.start(time);
+    lfo.stop(end + 0.35);
+  } else {
+    src.connect(lp).connect(amp).connect(dest);
+  }
+  src.start(time);
+  src.stop(end + 0.35);
+}
+
+/** Rosewood marimba bar: hollow fundamental, tuned 4× overtone that dies quickly, soft yarn mallet thud. */
+function marimbaBuf(ctx: Ctx, midi: number): { buffer: AudioBuffer; rate: number } {
+  const base = Math.round(midi / 2) * 2;
+  const buffer = cachedBuf(ctx, `ac:marimba:${base}`, () => {
+    const sr = ctx.sampleRate;
+    const f = midiToFreq(base);
+    const tau1 = clamp(0.42 * Math.pow(330 / f, 0.42), 0.16, 0.65);
+    const len = Math.floor(sr * Math.min(1.5, tau1 * 3.2));
+    const buf = ctx.createBuffer(1, len, sr);
+    const out = buf.getChannelData(0);
+    // Fundamental + slight resonator bloom
+    addMode(out, sr, f, 1.0, tau1);
+    addMode(out, sr, f, -0.32, 0.009);
+    // Rosewood bar overtones: 4× tuned, 9.2× woody knock
+    addMode(out, sr, f * 3.98, 0.28, tau1 * 0.22, 0.7);
+    addMode(out, sr, f * 9.25, 0.075, 0.018, 1.9);
+    // Yarn-wrapped mallet knock
+    const rnd = noiseGen(base * 41 + 3);
+    const tap = new Float32Array(Math.floor(sr * 0.012));
+    for (let i = 0; i < tap.length; i++) tap[i] = rnd() * Math.sin((Math.PI * i) / tap.length) * Math.exp(-i / (sr * 0.0035));
+    filterInPlace(tap, sr, 'bp', Math.min(2800, f * 2.6 + 650), 1.1);
+    for (let i = 0; i < tap.length; i++) out[i] += tap[i] * 0.65;
+    filterInPlace(out, sr, 'peak', Math.min(1400, f * 1.1), 1.4, 2.5);
+    edges(out, sr, 0.001, 0.06);
+    scale(out, 0.9 / peakOf(out));
+    return buf;
+  });
+  return { buffer, rate: Math.pow(2, (midi - base) / 12) };
+}
+
+export function playAcousticMarimba(
+  ctx: Ctx, out: AudioNode, midi: number, time: number, dur: number, vel: number, pan = 0
+): void {
+  const v = new Voice(ctx);
+  const { buffer, rate } = marimbaBuf(ctx, midi);
+  const src = v.src(ctx.createBufferSource());
+  src.buffer = buffer;
+  src.playbackRate.value = rate * jitter(0.004);
+  const lp = kBiquad(ctx, 'lowpass', 2400 + vel * 3400, 0.55);
+  const amp = ctx.createGain();
+  amp.gain.setValueAtTime(0.46 * vel, time);
+  const end = Math.min(time + Math.max(0.18, dur) + 0.14, time + buffer.duration / rate - 0.01);
+  amp.gain.setTargetAtTime(0.0001, end, 0.05);
+  src.connect(lp).connect(amp).connect(v.to(out, pan));
+  src.start(time);
+  src.stop(end + 0.2);
+}
+
+/** Trinidad steelpan: hammered steel harmonic stack (1×, 2×, 3×, 4×) + shimmering pan halo + soft rubber mallet. */
+function steelpanBuf(ctx: Ctx, midi: number): { buffer: AudioBuffer; rate: number } {
+  const base = Math.round(midi / 2) * 2;
+  const buffer = cachedBuf(ctx, `ac:steelpan:${base}`, () => {
+    const sr = ctx.sampleRate;
+    const f = midiToFreq(base);
+    const tau1 = clamp(0.85 * Math.pow(440 / f, 0.35), 0.45, 1.35);
+    const len = Math.floor(sr * Math.min(2.2, tau1 * 2.4));
+    const buf = ctx.createBuffer(1, len, sr);
+    const out = buf.getChannelData(0);
+    // Steelpan notes are tuned to harmonic 1×, 2×, 3× with slight metallic beat & coupled shimmer.
+    addMode(out, sr, f, 1.0, tau1, 0);
+    addMode(out, sr, f * 1.003, 0.22, tau1 * 0.85, 1.2); // gentle metallic shimmer
+    addMode(out, sr, f * 2.002, 0.52, tau1 * 0.55, 0.5);
+    addMode(out, sr, f * 3.01, 0.24, tau1 * 0.32, 1.8);
+    addMode(out, sr, f * 4.04, 0.11, tau1 * 0.18, 2.4);
+    addMode(out, sr, f * 5.28, 0.055, 0.09, 0.9);
+    // Rubber-tip pan stick ping
+    const rnd = noiseGen(base * 67 + 9);
+    const tap = new Float32Array(Math.floor(sr * 0.01));
+    for (let i = 0; i < tap.length; i++) tap[i] = rnd() * Math.exp(-i / (sr * 0.0025));
+    filterInPlace(tap, sr, 'bp', Math.min(4800, f * 3.5), 1.4);
+    for (let i = 0; i < tap.length; i++) out[i] += tap[i] * 0.35;
+    filterInPlace(out, sr, 'lp', 6800, 0.65);
+    edges(out, sr, 0.0012, 0.09);
+    scale(out, 0.9 / peakOf(out));
+    return buf;
+  });
+  return { buffer, rate: Math.pow(2, (midi - base) / 12) };
+}
+
+export function playAcousticSteelpan(
+  ctx: Ctx, out: AudioNode, midi: number, time: number, dur: number, vel: number, pan = 0
+): void {
+  const v = new Voice(ctx);
+  const { buffer, rate } = steelpanBuf(ctx, midi);
+  const src = v.src(ctx.createBufferSource());
+  src.buffer = buffer;
+  src.playbackRate.value = rate * jitter(0.003);
+  const lp = kBiquad(ctx, 'lowpass', 3000 + vel * 3800, 0.6);
+  const amp = ctx.createGain();
+  amp.gain.setValueAtTime(0.36 * vel, time);
+  const end = Math.min(time + Math.max(0.2, dur) + 0.15, time + buffer.duration / rate - 0.01);
+  amp.gain.setTargetAtTime(0.0001, end, 0.06);
+  src.connect(lp).connect(amp).connect(v.to(out, pan));
+  src.start(time);
+  src.stop(end + 0.25);
+}
+
+/* =========================================================================
+ * 3. ACOUSTIC GUITARS (Wood-body Nylon, Dreadnought Steel, Hollow Archtop)
+ * ========================================================================= */
+
+/** Classical nylon guitar: Karplus-Strong string coupled to 3 wood-box body modes + finger flesh pluck. */
+function nylonBodyBuf(ctx: Ctx, midi: number): AudioBuffer {
+  return cachedBuf(ctx, `ac:nylon:${midi}`, () => {
+    const sr = ctx.sampleRate;
+    const f = midiToFreq(midi);
+    const period = sr / f;
+    const blend = 0.52;
+    let n = Math.floor(period - blend);
+    let frac = period - blend - n;
+    if (frac < 0.12) { n -= 1; frac += 1; }
+    n = Math.max(2, n);
+    const c = (1 - frac) / (1 + frac);
+    const g = Math.pow(10, -3 / (f * 2.8));
+    const len = Math.floor(sr * 2.2);
+    const buf = ctx.createBuffer(1, len, sr);
+    const out = buf.getChannelData(0);
+
+    const rnd = noiseGen(midi * 211 + 5);
+    const line = new Float32Array(n);
+    let lp = 0;
+    let mean = 0;
+    for (let i = 0; i < n; i++) {
+      lp += 0.38 * (rnd() - lp);
+      line[i] = lp;
+      mean += lp;
+    }
+    mean /= n;
+    for (let i = 0; i < n; i++) line[i] -= mean;
+
+    let idx = 0, prev = 0, apX = 0, apY = 0;
+    for (let i = 0; i < len; i++) {
+      const x = line[idx];
+      const filtered = g * ((1 - blend) * x + blend * prev);
+      prev = x;
+      const ap = c * filtered + apX - c * apY;
+      apX = filtered; apY = ap;
+      line[idx] = ap;
+      out[i] = x;
+      if (++idx >= n) idx = 0;
+    }
+
+    // Classical cedar/spruce body resonance (Helmholtz air 102 Hz + top plate 210 Hz + bridge 460 Hz)
+    filterInPlace(out, sr, 'peak', 102, 2.6, 4.2);
+    filterInPlace(out, sr, 'peak', 212, 2.2, 3.8);
+    filterInPlace(out, sr, 'peak', 465, 1.8, 2.4);
+    filterInPlace(out, sr, 'lp', 4200, 0.65);
+
+    // Subtle fingertip / nail brush transient
+    const flesh = new Float32Array(Math.floor(sr * 0.01));
+    for (let i = 0; i < flesh.length; i++) flesh[i] = rnd() * Math.exp(-i / (sr * 0.0028));
+    filterInPlace(flesh, sr, 'bp', 1450, 1.0);
+    for (let i = 0; i < flesh.length; i++) out[i] += flesh[i] * 0.14;
+
+    edges(out, sr, 0.0014, 0.14);
+    scale(out, 0.9 / peakOf(out, Math.floor(sr * 0.25)));
+    return buf;
+  });
+}
+
+export function playNylonBody(
+  ctx: Ctx, out: AudioNode, midi: number, time: number, dur: number, vel: number, pan = 0, damp = false
+): void {
+  const v = new Voice(ctx);
+  const buf = nylonBodyBuf(ctx, midi);
+  const src = v.src(ctx.createBufferSource());
+  src.buffer = buf;
+  src.playbackRate.value = jitter(0.003);
+  const lp = kBiquad(ctx, 'lowpass', damp ? 2100 : 2800 + vel * 2400, 0.55);
+  const amp = ctx.createGain();
+  amp.gain.setValueAtTime(0.46 * vel, time);
+  const hold = damp ? Math.min(dur, 0.16) : Math.max(0.08, dur);
+  amp.gain.setTargetAtTime(0.0001, time + hold, damp ? 0.032 : 0.09);
+  src.connect(lp).connect(amp).connect(v.to(out, pan));
+  src.start(time);
+  src.stop(time + Math.min(hold + (damp ? 0.16 : 0.45), buf.duration));
+}
+
+/** Steel-string dreadnought acoustic guitar for crisp Tropical House & breakdown strums. */
+function steelGuitarBuf(ctx: Ctx, midi: number): AudioBuffer {
+  return cachedBuf(ctx, `ac:steel:${midi}`, () => {
+    const sr = ctx.sampleRate;
+    const f = midiToFreq(midi);
+    const period = sr / f;
+    const blend = 0.36;
+    let n = Math.floor(period - blend);
+    let frac = period - blend - n;
+    if (frac < 0.12) { n -= 1; frac += 1; }
+    n = Math.max(2, n);
+    const c = (1 - frac) / (1 + frac);
+    const g = Math.pow(10, -3 / (f * 3.6));
+    const len = Math.floor(sr * 2.3);
+    const buf = ctx.createBuffer(1, len, sr);
+    const out = buf.getChannelData(0);
+
+    const rnd = noiseGen(midi * 317 + 19);
+    const line = new Float32Array(n);
+    let lp = 0;
+    let mean = 0;
+    for (let i = 0; i < n; i++) {
+      lp += 0.66 * (rnd() - lp);
+      line[i] = lp;
+      mean += lp;
+    }
+    mean /= n;
+    for (let i = 0; i < n; i++) line[i] -= mean;
+
+    let idx = 0, prev = 0, apX = 0, apY = 0;
+    for (let i = 0; i < len; i++) {
+      const x = line[idx];
+      const filtered = g * ((1 - blend) * x + blend * prev);
+      prev = x;
+      const ap = c * filtered + apX - c * apY;
+      apX = filtered; apY = ap;
+      line[idx] = ap;
+      out[i] = x;
+      if (++idx >= n) idx = 0;
+    }
+    filterInPlace(out, sr, 'peak', 108, 2.4, 3.2);
+    filterInPlace(out, sr, 'peak', 220, 2.0, 3.0);
+    filterInPlace(out, sr, 'peak', 920, 1.5, 2.2);
+    filterInPlace(out, sr, 'peak', 2800, 1.2, 2.0);
+    filterInPlace(out, sr, 'lp', 7600, 0.65);
+
+    const pick = new Float32Array(Math.floor(sr * 0.007));
+    for (let i = 0; i < pick.length; i++) pick[i] = rnd() * Math.exp(-i / (sr * 0.0018));
+    filterInPlace(pick, sr, 'bp', 3100, 1.1);
+    for (let i = 0; i < pick.length; i++) out[i] += pick[i] * 0.22;
+
+    edges(out, sr, 0.001, 0.14);
+    scale(out, 0.9 / peakOf(out, Math.floor(sr * 0.22)));
+    return buf;
+  });
+}
+
+export function playAcousticGuitar(
+  ctx: Ctx, out: AudioNode, midi: number, time: number, dur: number, vel: number, pan = 0, damp = false
+): void {
+  const v = new Voice(ctx);
+  const buf = steelGuitarBuf(ctx, midi);
+  const src = v.src(ctx.createBufferSource());
+  src.buffer = buf;
+  src.playbackRate.value = jitter(0.003);
+  const lp = kBiquad(ctx, 'lowpass', damp ? 2800 : 4200 + vel * 3000, 0.55);
+  const amp = ctx.createGain();
+  amp.gain.setValueAtTime(0.42 * vel, time);
+  const hold = damp ? Math.min(dur, 0.14) : Math.max(0.1, dur);
+  amp.gain.setTargetAtTime(0.0001, time + hold, damp ? 0.028 : 0.1);
+  src.connect(lp).connect(amp).connect(v.to(out, pan));
+  src.start(time);
+  src.stop(time + Math.min(hold + (damp ? 0.15 : 0.45), buf.duration));
+}
+
+/** Flatwound hollow-body archtop jazz guitar (warm neck pickup + carved top resonance). */
+function archtopBuf(ctx: Ctx, midi: number): AudioBuffer {
+  return cachedBuf(ctx, `ac:archtop:${midi}`, () => {
+    const sr = ctx.sampleRate;
+    const f0 = midiToFreq(midi);
+    const len = Math.floor(sr * clamp(2.1 * Math.pow(196 / f0, 0.3), 1.2, 2.5));
+    const buf = ctx.createBuffer(1, len, sr);
+    const out = buf.getChannelData(0);
+    const pickAt = 0.27;
+    const tau0 = clamp(1.6 * Math.pow(196 / f0, 0.35), 0.7, 2.2);
+    for (let k = 1; k <= 18 && k * f0 < 4200; k++) {
+      const fk = k * f0 * Math.sqrt(1 + 0.00006 * k * k);
+      const amp = (0.15 + Math.abs(Math.sin(Math.PI * k * pickAt))) / Math.pow(k, 1.05);
+      const tau = tau0 / (1 + 0.85 * Math.pow(k - 1, 1.2));
+      addMode(out, sr, fk, amp, tau, k * 2.7);
+    }
+    for (const [bf, ba, bt] of [[108, 0.08, 0.08], [205, 0.07, 0.06], [395, 0.05, 0.05], [740, 0.04, 0.03]] as const) {
+      addMode(out, sr, bf, ba, bt, bf * 0.02);
+    }
+    const rnd = noiseGen(midi * 23 + 7);
+    const tick = new Float32Array(Math.floor(sr * 0.008));
+    for (let i = 0; i < tick.length; i++) tick[i] = rnd() * Math.exp(-i / (sr * 0.0015));
+    filterInPlace(tick, sr, 'bp', 1800, 0.9);
+    for (let i = 0; i < tick.length; i++) out[i] += tick[i] * 0.18;
+    filterInPlace(out, sr, 'lp', 3800, 0.6);
+    filterInPlace(out, sr, 'peak', 700, 0.8, 2.5);
+    edges(out, sr, 0.0015, 0.15);
+    scale(out, 0.9 / peakOf(out, Math.floor(sr * 0.2)));
+    return buf;
+  });
+}
+
+export function playArchtopGuitar(
+  ctx: Ctx, out: AudioNode, midi: number, time: number, dur: number, vel: number, pan = 0, octave = false
+): void {
+  const v = new Voice(ctx);
+  const lvl = 0.48 * (0.25 + 0.75 * clamp(vel, 0, 1));
+  const lp = kBiquad(ctx, 'lowpass', 1800 + vel * 2400, 0.5);
+  const amp = ctx.createGain();
+  amp.gain.setValueAtTime(lvl, time);
+  amp.gain.setTargetAtTime(0.0001, time + Math.max(0.06, dur), 0.045);
+  for (const m of octave ? [midi, midi - 12] : [midi]) {
+    const buf = archtopBuf(ctx, m);
+    const src = v.src(ctx.createBufferSource());
+    src.buffer = buf;
+    src.connect(lp);
+    const t = m === midi ? time : Math.max(0, time - 0.004);
+    src.start(t);
+    src.stop(Math.min(time + dur + 0.35, t + buf.duration));
+  }
+  lp.connect(amp).connect(v.to(out, pan));
+}
+
+/* =========================================================================
+ * 4. BOWED ACOUSTIC STRING SECTION (Replaces sawsq 'strings' pad!)
+ * ========================================================================= */
+
+/** Bowed-string Helmholtz wave with wood-body spectral shaping baked into harmonics (zero square wave). */
+function bowedWave(ctx: Ctx): PeriodicWave {
+  return cachedWave(ctx, 'ac:bowed', () => {
+    const K = 28;
+    const real = new Float32Array(K + 1);
+    const imag = new Float32Array(K + 1);
+    let power = 0;
+    for (let k = 1; k <= K; k++) {
+      // Softened Helmholtz bow spectrum: rich warm lows, gentle 1/k^1.22 rolloff, dipped even-high harshness
+      const a = Math.pow(k, -1.22) * (1 - 0.16 * Math.sin(k * 0.9)) * Math.exp(-k / 19);
+      const ph = k * k * 0.41;
+      real[k] = a * Math.cos(ph);
+      imag[k] = a * Math.sin(ph);
+      power += (a * a) / 2;
+    }
+    const norm = 0.5 / Math.sqrt(power);
+    for (let k = 1; k <= K; k++) {
+      real[k] *= norm;
+      imag[k] *= norm;
+    }
+    return ctx.createPeriodicWave(real, imag, { disableNormalization: true });
+  });
+}
+
+/**
+ * Chamber string ensemble (cello + violas + violins):
+ * Wood-body formant resonators (260 / 520 / 1180 / 2450 Hz), soft bow-rosin onset,
+ * independent gentle vibrato, and natural orchestral stereo seating.
+ */
+export function playBowedStrings(
+  ctx: Ctx, out: AudioNode, voicing: number[], time: number, duration: number, velocity: number,
+  opts: { attack?: number; release?: number; brightness?: number } = {}
+): void {
+  if (!voicing.length) return;
+  const v = new Voice(ctx);
+  const attack = Math.min(opts.attack ?? 1.1, duration * 0.6);
+  const release = opts.release ?? 1.1;
+  const bright = clamp(opts.brightness ?? 0.45, 0.1, 1);
+  const stop = time + duration + release + 0.5;
+  const wave = bowedWave(ctx);
+
+  // Shared wood-body acoustic filter chain (Helmholtz air + spruce plate + bridge hill + velvet lowpass)
+  const air = kBiquad(ctx, 'peaking', 260, 2.0, 3.0);
+  const plate = kBiquad(ctx, 'peaking', 520, 1.8, 2.6);
+  const bridge = kBiquad(ctx, 'peaking', 1180, 1.5, 1.8);
+  const lp = kBiquad(ctx, 'lowpass', 1200 + bright * 2800, 0.65);
+  lp.frequency.setValueAtTime(950 + bright * 1400, time);
+  lp.frequency.exponentialRampToValueAtTime(1600 + bright * 2800, time + Math.min(duration * 0.55, 1.6));
+  lp.frequency.exponentialRampToValueAtTime(1000 + bright * 1400, time + duration + release * 0.6);
+
+  const amp = ctx.createGain();
+  const peak = (0.34 / Math.sqrt(voicing.length)) * velocity;
+  amp.gain.setValueAtTime(0.0001, time);
+  amp.gain.linearRampToValueAtTime(peak, time + attack);
+  amp.gain.setTargetAtTime(0.0001, time + duration, release / 3);
+
+  // Two gentle independent vibrato LFOs so the section breathes like multiple players
+  const vibA = v.src(ctx.createOscillator());
+  vibA.frequency.value = 5.05 + Math.random() * 0.35;
+  const vibB = v.src(ctx.createOscillator());
+  vibB.frequency.value = 5.45 + Math.random() * 0.35;
+  const vibGainA = ctx.createGain();
+  const vibGainB = ctx.createGain();
+  vibGainA.gain.setValueAtTime(0, time);
+  vibGainA.gain.linearRampToValueAtTime(7.5, time + Math.min(1.1, attack + 0.4));
+  vibGainB.gain.setValueAtTime(0, time);
+  vibGainB.gain.linearRampToValueAtTime(8.5, time + Math.min(1.2, attack + 0.5));
+  vibA.connect(vibGainA);
+  vibB.connect(vibGainB);
+  vibA.start(time); vibA.stop(stop);
+  vibB.start(time); vibB.stop(stop);
+
+  const sorted = [...voicing].sort((a, b) => a - b);
+  sorted.forEach((midi, idx) => {
+    const f0 = midiToFreq(midi);
+    // Double each chair with a softly detuned stand partner
+    const panVal = sorted.length <= 1 ? 0 : ((idx / (sorted.length - 1)) * 2 - 1) * 0.42;
+    const chairPan = ctx.createStereoPanner();
+    chairPan.pan.value = panVal;
+    chairPan.connect(air);
+    for (let p = 0; p < 2; p++) {
+      const o = v.src(ctx.createOscillator());
+      o.setPeriodicWave(wave);
+      o.frequency.setValueAtTime(f0, time);
+      o.detune.value = (p === 0 ? -5.5 : 5.5) + (Math.random() - 0.5) * 3;
+      (p === 0 ? vibGainA : vibGainB).connect(o.detune);
+      const g = ctx.createGain();
+      g.gain.value = 0.55;
+      o.connect(g).connect(chairPan);
+      o.start(time);
+      o.stop(stop);
+    }
+  });
+
+  air.connect(plate).connect(bridge).connect(lp).connect(amp).connect(v.to(out));
+}
+
+/* =========================================================================
+ * 5. SHAPED HARMONIC WINDS (Tenor Sax, Alto Sax, Muted Trumpet, Flute, Pan Flute)
+ * ========================================================================= */
+
+export type AcousticWindId = 'tenor' | 'alto' | 'trumpet' | 'clarinet' | 'flute' | 'panflute';
+
+interface WindCfg {
+  breathHz: number; breathQ: number; breath: number; puff: number;
+  attack: number; dark: number; open: number; scoop: number; vib: number; vibRate: number; gain: number;
+}
+
+const WIND_CFG: Record<AcousticWindId, WindCfg> = {
+  tenor: { breathHz: 1700, breathQ: 0.55, breath: 0.16, puff: 0.3, attack: 0.048, dark: 760, open: 2000, scoop: 48, vib: 15, vibRate: 5.0, gain: 0.30 },
+  alto: { breathHz: 2100, breathQ: 0.65, breath: 0.12, puff: 0.24, attack: 0.036, dark: 1100, open: 2400, scoop: 35, vib: 14, vibRate: 5.3, gain: 0.28 },
+  trumpet: { breathHz: 2600, breathQ: 0.9, breath: 0.05, puff: 0.14, attack: 0.028, dark: 1350, open: 1950, scoop: 26, vib: 7, vibRate: 5.5, gain: 0.25 },
+  clarinet: { breathHz: 1500, breathQ: 0.7, breath: 0.06, puff: 0.14, attack: 0.032, dark: 1000, open: 1900, scoop: 0, vib: 4, vibRate: 5.1, gain: 0.42 },
+  flute: { breathHz: 2450, breathQ: 0.65, breath: 0.2, puff: 0.3, attack: 0.048, dark: 1500, open: 2300, scoop: 0, vib: 12, vibRate: 5.2, gain: 0.44 },
+  panflute: { breathHz: 2150, breathQ: 0.85, breath: 0.28, puff: 0.42, attack: 0.055, dark: 1300, open: 1950, scoop: 22, vib: 9, vibRate: 4.9, gain: 0.44 },
+};
+
+const wBell = (f: number, fc: number, oct: number, g: number): number => 1 + (g - 1) * Math.exp(-Math.pow(Math.log2(f / fc) / oct, 2));
+const wLowShelf = (f: number, fc: number, n: number): number => 1 / (1 + Math.pow(f / fc, n));
+const wHighPass = (f: number, fc: number, n: number): number => Math.pow(f / fc, n) / (1 + Math.pow(f / fc, n));
+
+function windWaveFor(ctx: Ctx, inst: AcousticWindId, midi: number): PeriodicWave {
+  const base = Math.round(midi / 2) * 2;
+  return cachedWave(ctx, `ac:wind:${inst}:${base}`, () => {
+    const f0 = midiToFreq(base);
+    const K = Math.max(2, Math.min(44, Math.floor(7000 / f0)));
+    const real = new Float32Array(K + 1);
+    const imag = new Float32Array(K + 1);
+    let power = 0;
+    for (let k = 1; k <= K; k++) {
+      const f = k * f0;
+      let a = 0;
+      if (inst === 'tenor') {
+        a = Math.pow(k, -0.6) * (k === 1 ? 1.2 : 1) * wBell(f, 520, 0.8, 2.1) * wBell(f, 1500, 0.6, 1.5) * wBell(f, 2600, 0.5, 1.2) * wLowShelf(f, 2300, 3);
+      } else if (inst === 'alto') {
+        a = Math.pow(k, -0.58) * (k === 1 ? 1.05 : 1) * wBell(f, 760, 0.75, 2.0) * wBell(f, 1900, 0.55, 1.55) * wLowShelf(f, 2800, 3);
+      } else if (inst === 'trumpet') {
+        a = Math.pow(k, -0.4) * (0.3 + 0.7 * wHighPass(f, 900, 2)) * wBell(f, 1650, 0.5, 2.0) * wLowShelf(f, 3000, 4);
+      } else if (inst === 'clarinet') {
+        const odd = k % 2 === 1;
+        a = (odd ? Math.pow(k, -0.85) : (f < 1600 ? 0.1 : 0.5) * Math.pow(k, -0.9)) * wBell(f, 1400, 0.6, 1.35) * wLowShelf(f, 2500, 3);
+      } else if (inst === 'flute') {
+        a = (k === 1 ? 1 : 0.5 * Math.pow(k, -1.6)) * wLowShelf(f, 2800, 3) * (k === 2 ? 1.3 : 1);
+      } else {
+        // Closed-pipe bamboo pan flute: strong odd harmonics (1, 3, 5), softer even harmonics
+        const odd = k % 2 === 1;
+        a = (k === 1 ? 1 : odd ? 0.42 * Math.pow(k, -1.45) : 0.14 * Math.pow(k, -1.8)) * wLowShelf(f, 2400, 3);
+      }
+      const ph = k * k * 0.73;
+      real[k] = a * Math.cos(ph);
+      imag[k] = a * Math.sin(ph);
+      power += (a * a) / 2;
+    }
+    const norm = 0.5 / Math.sqrt(Math.max(1e-6, power));
+    for (let k = 1; k <= K; k++) {
+      real[k] *= norm;
+      imag[k] *= norm;
+    }
+    return ctx.createPeriodicWave(real, imag, { disableNormalization: true });
+  });
+}
+
+export function playAcousticWind(
+  ctx: Ctx, out: AudioNode, buffers: NoiseBuffers, inst: AcousticWindId, midi: number,
+  time: number, duration: number, velocity: number, pan = 0
+): void {
+  const spec = WIND_CFG[inst];
+  const v = new Voice(ctx);
+  const freq = midiToFreq(midi);
+  const rel = Math.min(0.18, Math.max(0.08, duration * 0.25));
+  const stop = time + duration + rel + 0.08;
+
+  const osc = v.src(ctx.createOscillator());
+  osc.setPeriodicWave(windWaveFor(ctx, inst, midi));
+  osc.frequency.setValueAtTime(freq, time);
+  if (spec.scoop > 0) {
+    osc.detune.setValueAtTime(-spec.scoop, time);
+    osc.detune.setTargetAtTime(0, time, 0.045);
+  }
+
+  // Delayed lyrical vibrato on sustained notes
+  const vib = v.src(ctx.createOscillator());
+  vib.frequency.value = spec.vibRate * jitter(0.04);
+  const vibG = ctx.createGain();
+  vibG.gain.setValueAtTime(0, time);
+  vibG.gain.linearRampToValueAtTime(spec.vib, time + Math.min(0.45, Math.max(0.14, duration * 0.55)));
+  vib.connect(vibG).connect(osc.detune);
+
+  const lp = kBiquad(ctx, 'lowpass', spec.dark + spec.open * velocity, 0.65);
+  lp.frequency.setValueAtTime(spec.dark + spec.open * velocity * 0.45, time);
+  lp.frequency.linearRampToValueAtTime(spec.dark + spec.open * velocity, time + Math.min(0.12, duration * 0.4));
+
+  const amp = ctx.createGain();
+  const peak = spec.gain * velocity;
+  const att = Math.min(spec.attack, duration * 0.35);
+  amp.gain.setValueAtTime(0.0001, time);
+  amp.gain.linearRampToValueAtTime(peak, time + att);
+  amp.gain.setTargetAtTime(peak * 0.86, time + att, 0.25);
+  amp.gain.setTargetAtTime(0.0001, time + duration, rel / 3);
+
+  // Breath air column with initial embouchure puff
+  const air = v.src(ctx.createBufferSource());
+  air.buffer = buffers.pink;
+  air.loop = true;
+  const airBP = kBiquad(ctx, 'bandpass', spec.breathHz, spec.breathQ);
+  const airG = ctx.createGain();
+  const airBase = Math.max(0.0001, peak * spec.breath * 1.9);
+  airG.gain.setValueAtTime(0.0001, time);
+  airG.gain.linearRampToValueAtTime(peak * (spec.breath + spec.puff) * 2.1, time + 0.018);
+  airG.gain.exponentialRampToValueAtTime(airBase, time + 0.11);
+  airG.gain.setTargetAtTime(0.0001, time + duration, rel / 3);
+
+  const dest = v.to(out, pan);
+  osc.connect(lp).connect(amp).connect(dest);
+  air.connect(airBP).connect(airG).connect(dest);
+
+  osc.start(time); osc.stop(stop);
+  vib.start(time); vib.stop(stop);
+  air.start(time, Math.random() * Math.max(0.1, buffers.pink.duration - 0.5));
+  air.stop(stop);
+}
+
+/* =========================================================================
+ * 6. ELECTRONIC SPECIALTY VOICES (DX7 Crystal EP, 808 Glide Bass)
+ * ========================================================================= */
+
+/** 80s DX7 Crystal Electric Piano (crystalline bell-tine transient + warm tine body) for Synthwave. */
+export function playCrystalEp(
+  ctx: Ctx, out: AudioNode, midi: number, time: number, dur: number, vel: number, pan = 0
+): void {
+  const v = new Voice(ctx);
+  const f = midiToFreq(midi);
+  const stop = time + Math.max(0.35, dur) + 0.9;
+
+  // Warm body pair
+  const c1 = v.src(ctx.createOscillator());
+  c1.frequency.setValueAtTime(f, time);
+  const m1 = v.src(ctx.createOscillator());
+  m1.frequency.setValueAtTime(f, time);
+  const idx1 = ctx.createGain();
+  idx1.gain.setValueAtTime(f * (0.9 + vel * 0.9), time);
+  idx1.gain.exponentialRampToValueAtTime(f * 0.15, time + 0.45);
+  m1.connect(idx1).connect(c1.frequency);
+
+  // Crystalline 14:1 tine shimmer (signature DX7 E.PIANO 1 sparkle)
+  const c2 = v.src(ctx.createOscillator());
+  c2.frequency.setValueAtTime(f * 2, time);
+  c2.detune.value = 5;
+  const m2 = v.src(ctx.createOscillator());
+  m2.frequency.setValueAtTime(f * 14, time);
+  const idx2 = ctx.createGain();
+  idx2.gain.setValueAtTime(f * (1.2 + vel * 1.4), time);
+  idx2.gain.exponentialRampToValueAtTime(0.01, time + 0.14);
+  m2.connect(idx2).connect(c2.frequency);
+
+  const g2 = ctx.createGain();
+  g2.gain.setValueAtTime(0.18 * vel, time);
+  g2.gain.exponentialRampToValueAtTime(0.0001, time + 0.42);
+
+  const amp = ctx.createGain();
+  amp.gain.setValueAtTime(0.0001, time);
+  amp.gain.linearRampToValueAtTime(0.32 * vel, time + 0.004);
+  amp.gain.setTargetAtTime(0.14 * vel, time + 0.08, 0.35);
+  amp.gain.setTargetAtTime(0.0001, time + Math.max(0.2, dur), 0.22);
+
+  const dest = v.to(out, pan);
+  c1.connect(amp).connect(dest);
+  c2.connect(g2).connect(dest);
+  for (const o of [c1, m1, c2, m2]) {
+    o.start(time);
+    o.stop(stop);
+  }
+}
+
+let satCurve808: Float32Array<ArrayBuffer> | null = null;
+function get808Curve(): Float32Array<ArrayBuffer> {
+  if (!satCurve808) {
+    const n = 512;
+    satCurve808 = new Float32Array(new ArrayBuffer(n * 4));
+    for (let i = 0; i < n; i++) {
+      const x = (i * 2) / (n - 1) - 1;
+      satCurve808[i] = Math.tanh(x * 2.15) / Math.tanh(2.15);
+    }
+  }
+  return satCurve808;
+}
+
+/** Punchy 808 glide bass with fast pitch-drop transient and warm harmonic saturation for Stutter Electronic. */
+export function play808Bass(
+  ctx: Ctx, out: AudioNode, midi: number, time: number, dur: number, vel: number, glideFrom?: number
+): void {
+  const v = new Voice(ctx);
+  const f = midiToFreq(midi);
+  const from = glideFrom !== undefined ? midiToFreq(glideFrom) : f;
+  const stop = time + dur + 0.35;
+
+  const osc = v.src(ctx.createOscillator());
+  osc.type = 'sine';
+  if (glideFrom !== undefined && glideFrom !== midi) {
+    osc.frequency.setValueAtTime(from, time);
+    osc.frequency.exponentialRampToValueAtTime(f, time + 0.11);
+  } else {
+    // Classic 808 knock transient on fresh attacks
+    osc.frequency.setValueAtTime(f * 2.3, time);
+    osc.frequency.exponentialRampToValueAtTime(f, time + 0.032);
+  }
+
+  const drive = ctx.createGain();
+  drive.gain.value = 1.45;
+  const shaper = ctx.createWaveShaper();
+  shaper.curve = get808Curve();
+  const lp = kBiquad(ctx, 'lowpass', 360 + vel * 240, 0.7);
+
+  const amp = ctx.createGain();
+  amp.gain.setValueAtTime(0.0001, time);
+  amp.gain.linearRampToValueAtTime(0.56 * vel, time + 0.005);
+  amp.gain.setTargetAtTime(0.42 * vel, time + 0.05, 0.35);
+  amp.gain.setTargetAtTime(0.0001, time + dur, 0.075);
+
+  osc.connect(drive).connect(shaper).connect(lp).connect(amp).connect(v.to(out));
+  osc.start(time);
+  osc.stop(stop);
+}
+
+/* =========================================================================
+ * 7. ACOUSTIC DRUMS, MODAL BRONZE CYMBALS & HAND PERCUSSION
+ * ========================================================================= */
+
+/** 18-inch acoustic bass drum / surdo with soft felt beater (zero square-wave click!). */
+function feltKickBuf(ctx: Ctx, deep: boolean): AudioBuffer {
+  return cachedBuf(ctx, `ac:feltkick:${deep ? 'd' : 's'}`, () => {
+    const sr = ctx.sampleRate;
+    const len = Math.floor(sr * 0.65);
+    const buf = ctx.createBuffer(1, len, sr);
+    const out = buf.getChannelData(0);
+    const f0 = deep ? 50 : 57;
+    let ph = 0;
+    for (let i = 0; i < len; i++) {
+      const t = i / sr;
+      const f = f0 * (1 + 0.22 * Math.exp(-t / 0.024));
+      ph += (2 * Math.PI * f) / sr;
+      out[i] = Math.sin(ph) * Math.exp(-t / (deep ? 0.26 : 0.21));
+    }
+    addMode(out, sr, f0 * 1.68, 0.28, 0.095, 0.5);
+    addMode(out, sr, f0 * 2.45, 0.14, 0.06, 1.2);
+    const rnd = noiseGen(deep ? 83 : 55);
+    const felt = new Float32Array(Math.floor(sr * 0.028));
+    for (let i = 0; i < felt.length; i++) felt[i] = rnd() * Math.exp(-i / (sr * 0.0055));
+    filterInPlace(felt, sr, 'lp', deep ? 560 : 720, 0.7);
+    for (let i = 0; i < felt.length; i++) out[i] += felt[i] * 1.5;
+    edges(out, sr, 0.0028, 0.09);
+    scale(out, 0.9 / peakOf(out));
+    return buf;
+  });
+}
+
+export function playFeltKick(ctx: Ctx, out: AudioNode, time: number, level: number, deep = false): void {
+  if (level <= 0.01) return;
+  const v = new Voice(ctx);
+  const buf = feltKickBuf(ctx, deep);
+  const src = v.src(ctx.createBufferSource());
+  src.buffer = buf;
+  src.playbackRate.value = jitter(0.01);
+  const amp = ctx.createGain();
+  amp.gain.value = 0.88 * level;
+  src.connect(amp).connect(v.to(out));
+  src.start(time);
+  src.stop(time + buf.duration);
+}
+
+/** Coated snare wire-brush pat (for Felt Piano drums, Bossa, acoustic breaks). */
+function brushPatBuf(ctx: Ctx, variant: number): AudioBuffer {
+  return cachedBuf(ctx, `ac:brushpat:${variant}`, () => {
+    const sr = ctx.sampleRate;
+    const len = Math.floor(sr * 0.36);
+    const buf = ctx.createBuffer(1, len, sr);
+    const out = buf.getChannelData(0);
+    const rnd = noiseGen(311 + variant * 977);
+    const burst = new Float32Array(len);
+    const wires = new Float32Array(len);
+    let scr = 0;
+    for (let i = 0; i < len; i++) {
+      const t = i / sr;
+      const env = Math.min(1, t / 0.003) * (0.75 * Math.exp(-t / 0.022) + 0.25 * Math.exp(-t / 0.082));
+      if (rnd() > 0.52) scr += rnd() * 1.1;
+      scr *= 0.72;
+      burst[i] = (rnd() * 0.6 + scr) * env;
+      wires[i] = rnd() * Math.min(1, t / 0.004) * Math.exp(-t / 0.068);
+    }
+    filterInPlace(burst, sr, 'hp', 380, 0.6);
+    filterInPlace(burst, sr, 'lp', 4600, 0.6);
+    filterInPlace(burst, sr, 'peak', 1900, 1.0, 3);
+    filterInPlace(wires, sr, 'bp', 3200 + variant * 180, 1.4);
+    for (let i = 0; i < len; i++) out[i] = burst[i] + wires[i] * 0.42;
+    const tune = 1 + variant * 0.025;
+    addMode(out, sr, 182 * tune, 0.26, 0.068, 0.4);
+    addMode(out, sr, 292 * tune, 0.14, 0.048, 1.3);
+    edges(out, sr, 0.0012, 0.07);
+    scale(out, 0.9 / peakOf(out));
+    return buf;
+  });
+}
+
+export function playBrushSnare(ctx: Ctx, out: AudioNode, time: number, level: number, pan = 0): void {
+  if (level <= 0.01) return;
+  const v = new Voice(ctx);
+  const buf = brushPatBuf(ctx, Math.random() < 0.5 ? 0 : 1);
+  const src = v.src(ctx.createBufferSource());
+  src.buffer = buf;
+  src.playbackRate.value = jitter(0.018);
+  const amp = ctx.createGain();
+  amp.gain.value = 0.62 * level;
+  src.connect(amp).connect(v.to(out, pan));
+  src.start(time);
+  src.stop(time + buf.duration);
+}
+
+/** Modal bronze cymbal bank: closed hat, open hat, dusty hat, ride ping, stick ride, crash wash. */
+function bronzeBuf(ctx: Ctx, kind: 'closed' | 'open' | 'dusty' | 'ride' | 'stickRide' | 'crash'): AudioBuffer {
+  return cachedBuf(ctx, `ac:bronze:${kind}`, () => {
+    const sr = ctx.sampleRate;
+    const spec = {
+      closed: { sec: 0.11, modes: 28, fLo: 2800, fHi: 12500, tau: 0.032, noise: 0.55, hp: 5600, lp: 14000, bell: 0 },
+      open: { sec: 0.48, modes: 42, fLo: 2100, fHi: 12000, tau: 0.18, noise: 0.52, hp: 4600, lp: 13500, bell: 0 },
+      dusty: { sec: 0.12, modes: 24, fLo: 2100, fHi: 8600, tau: 0.036, noise: 0.48, hp: 4000, lp: 8400, bell: 0 },
+      ride: { sec: 1.5, modes: 78, fLo: 650, fHi: 9800, tau: 0.58, noise: 0.28, hp: 1600, lp: 10500, bell: 0.35 },
+      stickRide: { sec: 1.4, modes: 82, fLo: 580, fHi: 9600, tau: 0.55, noise: 0.22, hp: 1200, lp: 9800, bell: 0.55 },
+      crash: { sec: 2.2, modes: 110, fLo: 480, fHi: 11500, tau: 0.92, noise: 0.42, hp: 1800, lp: 11200, bell: 0.15 },
+    }[kind];
+    const len = Math.floor(sr * spec.sec);
+    const buf = ctx.createBuffer(1, len, sr);
+    const out = buf.getChannelData(0);
+    const rng = new SeededRng(`ac:bronze:${kind}`);
+    for (let k = 0; k < spec.modes; k++) {
+      const f = spec.fLo * Math.pow(spec.fHi / spec.fLo, rng.next());
+      const t = spec.tau * (0.55 + rng.next() * 0.9) * Math.pow(3500 / Math.max(800, f), 0.32);
+      const a = (0.045 + rng.next() * 0.04) * (rng.chance(0.5) ? 1 : -1);
+      addMode(out, sr, f, a, t, rng.next() * 6.283);
+    }
+    if (spec.bell > 0) {
+      // Wood-tip stick ping on the ride bow/bell
+      addMode(out, sr, 2940, 0.16 * spec.bell, 0.045, 0.2);
+      addMode(out, sr, 4720, 0.12 * spec.bell, 0.032, 1.4);
+      addMode(out, sr, 6810, 0.07 * spec.bell, 0.02, 2.6);
+    }
+    const rnd = noiseGen(kind.charCodeAt(0) * 191 + 13);
+    const air = new Float32Array(len);
+    for (let i = 0; i < len; i++) {
+      const t = i / sr;
+      air[i] = rnd() * Math.exp(-t / (spec.tau * 0.85));
+    }
+    filterInPlace(air, sr, 'hp', spec.hp, 0.7);
+    filterInPlace(air, sr, 'lp', spec.lp, 0.7);
+    for (let i = 0; i < len; i++) out[i] += air[i] * spec.noise;
+    filterInPlace(out, sr, 'hp', spec.hp * 0.65, 0.65);
+    filterInPlace(out, sr, 'lp', spec.lp, 0.65);
+    edges(out, sr, kind === 'crash' ? 0.005 : 0.0012, Math.min(0.22, spec.sec * 0.22));
+    scale(out, 0.9 / peakOf(out));
+    return buf;
+  });
+}
+
+export function playBronzeHat(
+  ctx: Ctx, out: AudioNode, time: number, level: number, kind: 'closed' | 'open' | 'dusty' | 'ride' | 'stickRide', pan = 0
+): void {
+  if (level <= 0.01) return;
+  const v = new Voice(ctx);
+  const buf = bronzeBuf(ctx, kind);
+  const src = v.src(ctx.createBufferSource());
+  src.buffer = buf;
+  src.playbackRate.value = jitter(0.018);
+  const gainMap = { closed: 0.34, open: 0.3, dusty: 0.32, ride: 0.28, stickRide: 0.34 };
+  const amp = ctx.createGain();
+  amp.gain.value = gainMap[kind] * level;
+  src.connect(amp).connect(v.to(out, pan));
+  src.start(time);
+  src.stop(time + buf.duration);
+}
+
+export function playBronzeCrash(ctx: Ctx, out: AudioNode, time: number, level: number, pan = 0): void {
+  if (level <= 0.01) return;
+  const v = new Voice(ctx);
+  const buf = bronzeBuf(ctx, 'crash');
+  const src = v.src(ctx.createBufferSource());
+  src.buffer = buf;
+  src.playbackRate.value = jitter(0.015);
+  const amp = ctx.createGain();
+  amp.gain.value = 0.36 * level;
+  src.connect(amp).connect(v.to(out, pan));
+  src.start(time);
+  src.stop(time + buf.duration);
+}
+
+/** Granular ganzá / cabasa shaker: organic micro-grain seed rattles (replaces flat white-noise shaker). */
+function shakerBuf(ctx: Ctx, variant: number): AudioBuffer {
+  return cachedBuf(ctx, `ac:shaker:${variant}`, () => {
+    const sr = ctx.sampleRate;
+    const len = Math.floor(sr * 0.11);
+    const buf = ctx.createBuffer(1, len, sr);
+    const out = buf.getChannelData(0);
+    const rnd = noiseGen(409 + variant * 613);
+    // Cluster of tiny metallic beads / dried seeds hitting the tube wall over 25 ms
+    let grain = 0;
+    for (let i = 0; i < len; i++) {
+      const t = i / sr;
+      const env = Math.sin(Math.min(1, t / 0.018) * Math.PI * 0.5) * Math.exp(-Math.max(0, t - 0.012) / 0.028);
+      if (rnd() > 0.36) grain += rnd() * 1.4;
+      grain *= 0.58;
+      out[i] = (grain * 0.72 + rnd() * 0.32) * env;
+    }
+    filterInPlace(out, sr, 'hp', 4100, 0.7);
+    filterInPlace(out, sr, 'lp', 11500, 0.7);
+    filterInPlace(out, sr, 'peak', 7200 + variant * 400, 1.3, 3.2);
+    edges(out, sr, 0.002, 0.025);
+    scale(out, 0.9 / peakOf(out));
+    return buf;
+  });
+}
+
+export function playGanzaShaker(ctx: Ctx, out: AudioNode, time: number, level: number, pan = 0): void {
+  if (level <= 0.01) return;
+  const v = new Voice(ctx);
+  const buf = shakerBuf(ctx, Math.random() < 0.5 ? 0 : 1);
+  const src = v.src(ctx.createBufferSource());
+  src.buffer = buf;
+  src.playbackRate.value = jitter(0.035);
+  const amp = ctx.createGain();
+  amp.gain.value = 0.28 * level;
+  src.connect(amp).connect(v.to(out, pan));
+  src.start(time);
+  src.stop(time + buf.duration);
+}
+
+/** Realistic wooden cross-stick rimshot / clave (wood crack + 2 maple shell modes, zero square wave). */
+function woodRimBuf(ctx: Ctx, woodBlock: boolean): AudioBuffer {
+  return cachedBuf(ctx, `ac:rim:${woodBlock ? 'w' : 'r'}`, () => {
+    const sr = ctx.sampleRate;
+    const len = Math.floor(sr * 0.09);
+    const buf = ctx.createBuffer(1, len, sr);
+    const out = buf.getChannelData(0);
+    if (woodBlock) {
+      addMode(out, sr, 1080, 0.85, 0.024, 0.1);
+      addMode(out, sr, 1890, 0.42, 0.014, 1.2);
+      addMode(out, sr, 3120, 0.16, 0.008, 2.3);
+    } else {
+      addMode(out, sr, 425, 0.52, 0.026, 0.3);
+      addMode(out, sr, 845, 0.78, 0.018, 1.0);
+      addMode(out, sr, 1690, 0.45, 0.011, 2.0);
+    }
+    const rnd = noiseGen(woodBlock ? 911 : 733);
+    const click = new Float32Array(Math.floor(sr * 0.014));
+    for (let i = 0; i < click.length; i++) click[i] = rnd() * Math.exp(-i / (sr * 0.0022));
+    filterInPlace(click, sr, 'bp', woodBlock ? 2400 : 1950, 1.2);
+    for (let i = 0; i < click.length; i++) out[i] += click[i] * 0.85;
+    edges(out, sr, 0.0005, 0.02);
+    scale(out, 0.9 / peakOf(out));
+    return buf;
+  });
+}
+
+export function playWoodRim(ctx: Ctx, out: AudioNode, time: number, level: number, pan = 0, woodBlock = false): void {
+  if (level <= 0.01) return;
+  const v = new Voice(ctx);
+  const buf = woodRimBuf(ctx, woodBlock);
+  const src = v.src(ctx.createBufferSource());
+  src.buffer = buf;
+  src.playbackRate.value = jitter(0.022);
+  const amp = ctx.createGain();
+  amp.gain.value = (woodBlock ? 0.48 : 0.58) * level;
+  src.connect(amp).connect(v.to(out, pan));
+  src.start(time);
+  src.stop(time + buf.duration);
+}
+
+/** Acoustic hand-slapped conga / bongo (palm-slap noise transient + 2 coupled skin modes). */
+function congaBuf(ctx: Ctx, high: boolean): AudioBuffer {
+  return cachedBuf(ctx, `ac:conga:${high ? 'h' : 'l'}`, () => {
+    const sr = ctx.sampleRate;
+    const len = Math.floor(sr * 0.34);
+    const buf = ctx.createBuffer(1, len, sr);
+    const out = buf.getChannelData(0);
+    const f0 = high ? 315 : 225;
+    let ph = 0;
+    for (let i = 0; i < len; i++) {
+      const t = i / sr;
+      const f = f0 * (1 + 0.24 * Math.exp(-t / 0.022));
+      ph += (2 * Math.PI * f) / sr;
+      out[i] = Math.sin(ph) * Math.exp(-t / (high ? 0.095 : 0.135));
+    }
+    addMode(out, sr, f0 * 1.56, 0.34, 0.055, 0.7);
+    addMode(out, sr, f0 * 2.28, 0.14, 0.032, 1.8);
+    // Hand palm slap transient
+    const rnd = noiseGen(high ? 503 : 499);
+    const slap = new Float32Array(Math.floor(sr * 0.024));
+    for (let i = 0; i < slap.length; i++) slap[i] = rnd() * Math.exp(-i / (sr * 0.0042));
+    filterInPlace(slap, sr, 'bp', high ? 1350 : 980, 1.0);
+    for (let i = 0; i < slap.length; i++) out[i] += slap[i] * 1.15;
+    edges(out, sr, 0.001, 0.05);
+    scale(out, 0.9 / peakOf(out));
+    return buf;
+  });
+}
+
+export function playAcousticConga(ctx: Ctx, out: AudioNode, time: number, level: number, pan = 0, high = false): void {
+  if (level <= 0.01) return;
+  const v = new Voice(ctx);
+  const buf = congaBuf(ctx, high);
+  const src = v.src(ctx.createBufferSource());
+  src.buffer = buf;
+  src.playbackRate.value = jitter(0.03);
+  const amp = ctx.createGain();
+  amp.gain.value = 0.56 * level;
+  src.connect(amp).connect(v.to(out, pan));
+  src.start(time);
+  src.stop(time + buf.duration);
+}
+
+/** Crisp human finger snap (Tropical House intros/breakdowns). */
+function fingerSnapBuf(ctx: Ctx): AudioBuffer {
+  return cachedBuf(ctx, 'ac:snap', () => {
+    const sr = ctx.sampleRate;
+    const len = Math.floor(sr * 0.085);
+    const buf = ctx.createBuffer(1, len, sr);
+    const out = buf.getChannelData(0);
+    const rnd = noiseGen(881);
+    for (let i = 0; i < len; i++) {
+      const t = i / sr;
+      // Finger release pop + palm resonance 5 ms later
+      const pop = Math.exp(-t / 0.0035);
+      const palm = t > 0.0045 ? Math.exp(-(t - 0.0045) / 0.011) * 0.85 : 0;
+      out[i] = rnd() * (pop + palm);
+    }
+    filterInPlace(out, sr, 'bp', 2350, 1.6);
+    addMode(out, sr, 1480, 0.22, 0.009, 0.4);
+    addMode(out, sr, 2650, 0.3, 0.007, 1.1);
+    edges(out, sr, 0.0005, 0.02);
+    scale(out, 0.9 / peakOf(out));
+    return buf;
+  });
+}
+
+export function playFingerSnap(ctx: Ctx, out: AudioNode, wet: AudioNode, time: number, level: number, pan = 0): void {
+  if (level <= 0.01) return;
+  const v = new Voice(ctx);
+  const buf = fingerSnapBuf(ctx);
+  const src = v.src(ctx.createBufferSource());
+  src.buffer = buf;
+  src.playbackRate.value = jitter(0.035);
+  const amp = ctx.createGain();
+  amp.gain.value = 0.52 * level;
+  src.connect(amp);
+  amp.connect(v.to(out, pan));
+  const w = ctx.createGain();
+  w.gain.value = 0.28;
+  amp.connect(w).connect(v.to(wet, pan));
+  src.start(time);
+  src.stop(time + buf.duration);
+}
+
+/** Organic foley micro-percussion for Future Garage (key click, wooden knock, rain-rim pop). */
+function foleyBuf(ctx: Ctx, variant: 0 | 1 | 2): AudioBuffer {
+  return cachedBuf(ctx, `ac:foley:${variant}`, () => {
+    const sr = ctx.sampleRate;
+    const len = Math.floor(sr * 0.075);
+    const buf = ctx.createBuffer(1, len, sr);
+    const out = buf.getChannelData(0);
+    const rnd = noiseGen(1201 + variant * 353);
+    if (variant === 0) {
+      // Metallic key-clink tick
+      addMode(out, sr, 4120, 0.4, 0.018, 0.3);
+      addMode(out, sr, 6450, 0.35, 0.012, 1.7);
+      addMode(out, sr, 9180, 0.2, 0.008, 2.5);
+    } else if (variant === 1) {
+      // Hollow wooden pen tap
+      addMode(out, sr, 920, 0.7, 0.016, 0.2);
+      addMode(out, sr, 1740, 0.38, 0.01, 1.3);
+    } else {
+      // Vinyl pop-rim snap
+      addMode(out, sr, 1380, 0.5, 0.012, 0.6);
+      addMode(out, sr, 2860, 0.35, 0.007, 1.9);
+    }
+    const burst = new Float32Array(Math.floor(sr * 0.012));
+    for (let i = 0; i < burst.length; i++) burst[i] = rnd() * Math.exp(-i / (sr * 0.002));
+    filterInPlace(burst, sr, 'bp', variant === 0 ? 5200 : variant === 1 ? 1600 : 2800, 1.4);
+    for (let i = 0; i < burst.length; i++) out[i] += burst[i] * 0.65;
+    edges(out, sr, 0.0005, 0.015);
+    scale(out, 0.9 / peakOf(out));
+    return buf;
+  });
+}
+
+export function playFoleyPerc(ctx: Ctx, out: AudioNode, wet: AudioNode, time: number, level: number, pan = 0, variant?: 0 | 1 | 2): void {
+  if (level <= 0.01) return;
+  const v = new Voice(ctx);
+  const idx = variant ?? (Math.floor(Math.random() * 3) as 0 | 1 | 2);
+  const buf = foleyBuf(ctx, idx);
+  const src = v.src(ctx.createBufferSource());
+  src.buffer = buf;
+  src.playbackRate.value = jitter(0.05);
+  const amp = ctx.createGain();
+  amp.gain.value = 0.44 * level;
+  src.connect(amp);
+  amp.connect(v.to(out, pan));
+  const w = ctx.createGain();
+  w.gain.value = 0.32;
+  amp.connect(w).connect(v.to(wet, pan));
+  src.start(time);
+  src.stop(time + buf.duration);
+}

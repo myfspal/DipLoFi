@@ -853,6 +853,12 @@ input[type='range']::-moz-range-thumb {
   gap: 8px;
 }
 
+.option-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
 .option-grid-4 {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));

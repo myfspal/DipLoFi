@@ -29,7 +29,7 @@ export type DrumPatternId =
   | 'bossa'
   | 'none';
 
-export type AmbienceModeId = 'rain' | 'brown' | 'cabin' | 'hearth';
+export type AmbienceModeId = 'rain' | 'brown' | 'cabin' | 'hearth' | 'cafe' | 'surf';
 
 export type WorldId =
   | 'rainCorridor'
@@ -55,6 +55,61 @@ export type DrawerTab = 'sound' | 'backdrop' | 'timer';
 
 /** Felt Piano station's instrument: the felt-muted upright (default) or the concert grand. */
 export type PianoVoiceId = 'felt' | 'grand';
+
+/** Contextual per-station timbre/ensemble character toggle (e.g. Brushes vs Ride in Jazz, Nylon vs Rhodes in Bossa). */
+export type StationStyleId = 'classic' | 'alt';
+
+export interface StationModeSpec {
+  heading: string;
+  key: 'pianoVoice' | 'stationStyle';
+  options: [
+    { value: string; label: string; sub: string; toast: string },
+    { value: string; label: string; sub: string; toast: string },
+  ];
+}
+
+export const STATION_MODES: Partial<Record<GenreId, StationModeSpec>> = {
+  piano: {
+    heading: 'Piano',
+    key: 'pianoVoice',
+    options: [
+      { value: 'felt', label: 'Felt', sub: 'Muted upright, close and soft', toast: 'Piano: Felt. Back to the muted upright.' },
+      { value: 'grand', label: 'Grand', sub: 'Concert piano, sustain pedal', toast: 'Piano: Grand. The concert piano takes over in a bar or two.' },
+    ],
+  },
+  jazz: {
+    heading: 'Rhythm section',
+    key: 'stationStyle',
+    options: [
+      { value: 'classic', label: 'Brushes', sub: 'Intimate lounge quartet', toast: 'Jazz: Brushes. Intimate corner quartet.' },
+      { value: 'alt', label: 'Sticks & Ride', sub: 'Swinging club bronze ride', toast: 'Jazz: Sticks & Ride. Swinging club ride cymbal.' },
+    ],
+  },
+  bossa: {
+    heading: 'Comping',
+    key: 'stationStyle',
+    options: [
+      { value: 'classic', label: 'Nylon Guitar', sub: 'Classic Rio acoustic rhythm', toast: 'Bossa: Nylon Guitar. Classic Rio acoustic comping.' },
+      { value: 'alt', label: 'Warm Rhodes', sub: 'Late-night electric keys', toast: 'Bossa: Warm Rhodes. Late-night lounge keys.' },
+    ],
+  },
+  synthwave: {
+    heading: 'Lead character',
+    key: 'stationStyle',
+    options: [
+      { value: 'classic', label: 'Neon Synth', sub: 'Analog saw & polysynth brass', toast: 'Synthwave: Neon Synth. Analog saw & brass.' },
+      { value: 'alt', label: 'Midnight Sax', sub: 'Lush 80s hall tenor sax', toast: 'Synthwave: Midnight Sax. Lush 80s hall tenor sax.' },
+    ],
+  },
+  lofi: {
+    heading: 'Texture',
+    key: 'stationStyle',
+    options: [
+      { value: 'classic', label: 'Dusty Keys', sub: 'Worn Rhodes & upright piano', toast: 'Lo-Fi: Dusty Keys. Worn Rhodes & upright piano.' },
+      { value: 'alt', label: 'Jazz Guitar', sub: 'Warm hollow-body archtop', toast: 'Lo-Fi: Jazz Guitar. Warm hollow-body archtop.' },
+    ],
+  },
+};
 
 export type LockKey = 'chords' | 'drums' | 'melody';
 
@@ -88,13 +143,15 @@ export function compositionChanged(
 
 export const TIMES_OF_DAY: TimeOfDayId[] = ['dawn', 'golden', 'twilight', 'midnight'];
 export const WEATHERS: WeatherId[] = ['clear', 'rain', 'mist', 'starlight'];
-export const AMBIENCE_MODES: AmbienceModeId[] = ['rain', 'brown', 'cabin', 'hearth'];
+export const AMBIENCE_MODES: AmbienceModeId[] = ['rain', 'brown', 'cabin', 'hearth', 'cafe', 'surf'];
 
 export const AMBIENCE_META: Record<AmbienceModeId, { label: string; sliderLabel: string; sub: string }> = {
   rain: { label: 'Rain', sliderLabel: 'Rain', sub: 'soft window gusts' },
   brown: { label: 'Brown', sliderLabel: 'Brown noise', sub: 'deep chatter mask' },
   cabin: { label: 'Cabin', sliderLabel: 'Jet cabin', sub: '35,000 ft hum' },
   hearth: { label: 'Hearth', sliderLabel: 'Warm hearth', sub: 'ember crackle' },
+  cafe: { label: 'Café', sliderLabel: 'Café murmur', sub: 'quiet room & porcelain' },
+  surf: { label: 'Surf', sliderLabel: 'Coastal surf', sub: 'rolling ocean tide' },
 };
 
 export interface MixDefaults {
@@ -134,7 +191,7 @@ export const GENRES: Record<GenreId, GenreMeta> = {
     tagline: 'Swung boom-bap, dusty keys, upright bass and tape hiss for cable drafting.',
     defaultBpm: 78, bpmMin: 66, bpmMax: 92,
     defaultWorld: 'studyWindow', defaultTimeOfDay: 'midnight', defaultWeather: 'rain',
-    defaultMix: { vocals: 0.5, melody: 0.62, chords: 0.7, bass: 0.68, drumsLevel: 0.7, chiptune: 0, rain: 0.42, ambienceMode: 'rain', vinyl: 0.5, warmth: 0.42, energy: 0.5, journey: 0.55, drumPattern: 'auto' },
+    defaultMix: { vocals: 0.22, melody: 0.62, chords: 0.72, bass: 0.68, drumsLevel: 0.7, chiptune: 0, rain: 0.42, ambienceMode: 'rain', vinyl: 0.5, warmth: 0.42, energy: 0.5, journey: 0.55, drumPattern: 'auto' },
   },
   piano: {
     id: 'piano', name: 'Felt Piano', shortName: 'Piano', postTitle: 'The Residence Salon',
@@ -145,24 +202,24 @@ export const GENRES: Record<GenreId, GenreMeta> = {
   },
   bossa: {
     id: 'bossa', name: 'Bossa Nova', shortName: 'Bossa', postTitle: 'Consulate Veranda',
-    tagline: 'Nylon guitar, brushed percussion and a flute that never raises its voice.',
+    tagline: 'Nylon guitar, brushed percussion and a flute or tenor sax that never raises its voice.',
     defaultBpm: 68, bpmMin: 60, bpmMax: 82,
     defaultWorld: 'tropicalCoast', defaultTimeOfDay: 'golden', defaultWeather: 'clear',
-    defaultMix: { vocals: 0.5, melody: 0.68, chords: 0.72, bass: 0.66, drumsLevel: 0.6, chiptune: 0, rain: 0.0, ambienceMode: 'rain', vinyl: 0.1, warmth: 0.62, energy: 0.5, journey: 0.5, drumPattern: 'auto' },
+    defaultMix: { vocals: 0.0, melody: 0.68, chords: 0.72, bass: 0.66, drumsLevel: 0.6, chiptune: 0, rain: 0.14, ambienceMode: 'surf', vinyl: 0.08, warmth: 0.62, energy: 0.5, journey: 0.5, drumPattern: 'auto' },
   },
   tropical: {
     id: 'tropical', name: 'Tropical House', shortName: 'Tropical', postTitle: 'Island Post',
-    tagline: 'Marimba stabs, pan flute and a four-on-the-floor sea breeze.',
+    tagline: 'Wooden marimba, acoustic guitar, pan flute and a four-on-the-floor sea breeze.',
     defaultBpm: 106, bpmMin: 96, bpmMax: 118,
     defaultWorld: 'tropicalCoast', defaultTimeOfDay: 'golden', defaultWeather: 'clear',
-    defaultMix: { vocals: 0.5, melody: 0.72, chords: 0.66, bass: 0.7, drumsLevel: 0.74, chiptune: 0, rain: 0.0, ambienceMode: 'rain', vinyl: 0.05, warmth: 0.74, energy: 0.65, journey: 0.65, drumPattern: 'auto' },
+    defaultMix: { vocals: 0.44, melody: 0.72, chords: 0.68, bass: 0.7, drumsLevel: 0.74, chiptune: 0, rain: 0.12, ambienceMode: 'surf', vinyl: 0.05, warmth: 0.74, energy: 0.65, journey: 0.65, drumPattern: 'auto' },
   },
   indie: {
-    id: 'indie', name: 'Melodic House', shortName: 'Indie', postTitle: 'BCL Drafting',
-    tagline: 'Rolling analog bass, long breathing pads, slow builds toward the horizon.',
+    id: 'indie', name: 'Melodic House', shortName: 'House', postTitle: 'BCL Drafting',
+    tagline: 'Rolling analog bass, long breathing pads, warm piano chords and slow builds toward the horizon.',
     defaultBpm: 122, bpmMin: 116, bpmMax: 126,
     defaultWorld: 'endlessRange', defaultTimeOfDay: 'twilight', defaultWeather: 'clear',
-    defaultMix: { vocals: 0.55, melody: 0.56, chords: 0.72, bass: 0.74, drumsLevel: 0.76, chiptune: 0, rain: 0.0, ambienceMode: 'rain', vinyl: 0.08, warmth: 0.88, energy: 0.7, journey: 0.65, drumPattern: 'auto' },
+    defaultMix: { vocals: 0.48, melody: 0.56, chords: 0.72, bass: 0.74, drumsLevel: 0.76, chiptune: 0, rain: 0.0, ambienceMode: 'rain', vinyl: 0.08, warmth: 0.88, energy: 0.7, journey: 0.65, drumPattern: 'auto' },
   },
   stutter: {
     id: 'stutter', name: 'Stutter Electronic', shortName: 'Stutter', postTitle: 'Control Officer Cascade',
@@ -176,14 +233,14 @@ export const GENRES: Record<GenreId, GenreMeta> = {
     tagline: 'Gated snares, octave bass and neon rain corridors stretching forever.',
     defaultBpm: 104, bpmMin: 88, bpmMax: 118,
     defaultWorld: 'rainCorridor', defaultTimeOfDay: 'midnight', defaultWeather: 'rain',
-    defaultMix: { vocals: 0.5, melody: 0.76, chords: 0.7, bass: 0.74, drumsLevel: 0.78, chiptune: 0, rain: 0.28, ambienceMode: 'rain', vinyl: 0.15, warmth: 0.8, energy: 0.72, journey: 0.6, drumPattern: 'auto' },
+    defaultMix: { vocals: 0.18, melody: 0.76, chords: 0.7, bass: 0.74, drumsLevel: 0.78, chiptune: 0, rain: 0.28, ambienceMode: 'rain', vinyl: 0.15, warmth: 0.8, energy: 0.72, journey: 0.6, drumPattern: 'auto' },
   },
   liquid: {
     id: 'liquid', name: 'Liquid Drum & Bass', shortName: 'Liquid', postTitle: 'Country Team Prep',
     tagline: '174 BPM rolling breaks, warm sub and soulful keys — fast hands, calm head.',
     defaultBpm: 174, bpmMin: 164, bpmMax: 178,
     defaultWorld: 'nightTrain', defaultTimeOfDay: 'twilight', defaultWeather: 'clear',
-    defaultMix: { vocals: 0.5, melody: 0.66, chords: 0.72, bass: 0.72, drumsLevel: 0.74, chiptune: 0, rain: 0.0, ambienceMode: 'rain', vinyl: 0.08, warmth: 0.66, energy: 0.8, journey: 0.65, drumPattern: 'auto' },
+    defaultMix: { vocals: 0.46, melody: 0.66, chords: 0.72, bass: 0.72, drumsLevel: 0.74, chiptune: 0, rain: 0.0, ambienceMode: 'rain', vinyl: 0.08, warmth: 0.66, energy: 0.8, journey: 0.65, drumPattern: 'auto' },
   },
   garage: {
     id: 'garage', name: 'Future Garage', shortName: 'Garage', postTitle: 'Night Duty Officer',
@@ -204,14 +261,14 @@ export const GENRES: Record<GenreId, GenreMeta> = {
     tagline: 'Haunting slow-motion analog arps, cosmic brass swells and uncharted starlight.',
     defaultBpm: 64, bpmMin: 50, bpmMax: 84,
     defaultWorld: 'deepField', defaultTimeOfDay: 'midnight', defaultWeather: 'starlight',
-    defaultMix: { vocals: 0.46, melody: 0.68, chords: 0.8, bass: 0.64, drumsLevel: 0.18, chiptune: 0, rain: 0.08, ambienceMode: 'cabin', vinyl: 0.12, warmth: 0.6, energy: 0.52, journey: 0.7, drumPattern: 'auto' },
+    defaultMix: { vocals: 0.42, melody: 0.68, chords: 0.8, bass: 0.64, drumsLevel: 0.18, chiptune: 0, rain: 0.08, ambienceMode: 'cabin', vinyl: 0.12, warmth: 0.6, energy: 0.52, journey: 0.7, drumPattern: 'auto' },
   },
   zen: {
     id: 'zen', name: 'Zen Garden', shortName: 'Zen', postTitle: 'The Tea Protocol',
     tagline: 'Koto, bamboo flute, a far-off drum. Composure, rendered in pentatonic.',
     defaultBpm: 60, bpmMin: 48, bpmMax: 76,
     defaultWorld: 'cascadeValley', defaultTimeOfDay: 'dawn', defaultWeather: 'mist',
-    defaultMix: { vocals: 0.5, melody: 0.7, chords: 0.7, bass: 0.45, drumsLevel: 0.5, chiptune: 0, rain: 0.2, ambienceMode: 'rain', vinyl: 0.05, warmth: 0.56, energy: 0.4, journey: 0.62, drumPattern: 'auto' },
+    defaultMix: { vocals: 0.0, melody: 0.7, chords: 0.7, bass: 0.45, drumsLevel: 0.5, chiptune: 0, rain: 0.2, ambienceMode: 'rain', vinyl: 0.05, warmth: 0.56, energy: 0.4, journey: 0.62, drumPattern: 'auto' },
   },
   chiptune: {
     id: 'chiptune', name: '8-Bit Quest', shortName: '8-Bit', postTitle: 'Side-Quest Desk',
@@ -225,7 +282,7 @@ export const GENRES: Record<GenreId, GenreMeta> = {
     tagline: 'Brushes on the snare, a walking bass, and a different soloist working the room each set.',
     defaultBpm: 100, bpmMin: 84, bpmMax: 116,
     defaultWorld: 'studyWindow', defaultTimeOfDay: 'twilight', defaultWeather: 'clear',
-    defaultMix: { vocals: 0.0, melody: 0.7, chords: 0.66, bass: 0.72, drumsLevel: 0.62, chiptune: 0, rain: 0.12, ambienceMode: 'hearth', vinyl: 0.06, warmth: 0.58, energy: 0.5, journey: 0.55, drumPattern: 'auto' },
+    defaultMix: { vocals: 0.0, melody: 0.7, chords: 0.66, bass: 0.72, drumsLevel: 0.62, chiptune: 0, rain: 0.2, ambienceMode: 'cafe', vinyl: 0.06, warmth: 0.58, energy: 0.5, journey: 0.55, drumPattern: 'auto' },
   },
   downtempo: {
     id: 'downtempo', name: 'Downtempo', shortName: 'Downtempo', postTitle: 'Surprise CODEL',
@@ -321,6 +378,8 @@ export interface DipLoFiConfig {
   skyDrift: boolean;
   /** Felt Piano station only: which piano plays. A listener preference, kept across stations. */
   pianoVoice: PianoVoiceId;
+  /** Per-station alternate character (e.g. Brushes vs Ride in Jazz, Nylon vs Rhodes in Bossa). */
+  stationStyle: StationStyleId;
 }
 
 export const BPM_MIN = 48;
@@ -355,6 +414,7 @@ export function createDefaultConfig(genre: GenreId = 'lofi', seed = generateDipl
     lowPower: false,
     skyDrift: false,
     pianoVoice: 'felt',
+    stationStyle: 'classic',
   };
 }
 
@@ -368,7 +428,7 @@ export function buildDailyCableConfig(date = new Date()): { config: DipLoFiConfi
   const d = String(date.getUTCDate()).padStart(2, '0');
   const dayStr = `${y}-${m}-${d}`;
   const rng = new SeededRng(`DIPLOFI-DAILY:${dayStr}`);
-  const dailyGenres: GenreId[] = ['lofi', 'indie', 'stutter', 'ambient', 'synthwave', 'tropical', 'garage', 'bossa', 'liquid', 'chiptune', 'jazz', 'downtempo'];
+  const dailyGenres: GenreId[] = [...GENRE_ORDER];
   const genre = rng.pick(dailyGenres);
   const seed = `DUTY-${m}${d}-${rng.int(100, 999)}`;
   const cfg = createDefaultConfig(genre, seed);
@@ -398,12 +458,12 @@ export const TASKINGS: Tasking[] = [
   { id: 'language', label: 'Language Study', blurb: 'No voices to compete with the vocabulary.', genre: 'piano', patch: { vocals: 0, energy: 0.35 } },
   { id: 'nightshift', label: 'Ops Center Night Shift', blurb: 'Awake at 3 a.m. in a rain-lit megacity.', genre: 'garage', patch: { rain: 0.48, ambienceMode: 'rain', energy: 0.52, world: 'rainCorridor', timeOfDay: 'midnight', weather: 'rain' } },
   { id: 'talkers', label: 'Talking Points Sprint', blurb: 'Momentum, with a drop for every bullet.', genre: 'indie', patch: { energy: 0.8, journey: 0.8 } },
-  { id: 'weekend', label: 'Staffer on Duty', blurb: 'On call from the beach. Do Not Disturb off. Vibes on.', genre: 'bossa', patch: { world: 'tropicalCoast', timeOfDay: 'golden', weather: 'clear' } },
+  { id: 'weekend', label: 'Staffer on Duty', blurb: 'On call from the beach. Do Not Disturb off. Vibes on.', genre: 'bossa', patch: { world: 'tropicalCoast', timeOfDay: 'golden', weather: 'clear', ambienceMode: 'surf', rain: 0.2 } },
   { id: 'longhaul', label: 'Long-Haul Flight', blurb: 'Fourteen hours, window seat, orbital calm.', genre: 'ambient', patch: { world: 'cloudSea', timeOfDay: 'twilight', weather: 'clear', skyDrift: true, journey: 0.72, ambienceMode: 'cabin', rain: 0.28 } },
   { id: 'inbox', label: 'Inbox Zero Push', blurb: 'Triage at speed. Delete without remorse.', genre: 'stutter', patch: { energy: 0.75, journey: 0.5 } },
   { id: 'visaline', label: 'Visa Line Patience', blurb: 'The queue is long. You are calm.', genre: 'lofi', patch: { energy: 0.42, journey: 0.3, ambienceMode: 'rain', rain: 0.3 } },
   { id: 'decompress', label: 'Post-Briefing Decompression', blurb: 'The meeting is over. Breathe out.', genre: 'zen', patch: { energy: 0.3, world: 'cascadeValley', timeOfDay: 'dawn', weather: 'mist', ambienceMode: 'hearth', rain: 0.25 } },
-  { id: 'reception', label: 'National Day Reception', blurb: 'Canapés, small talk, a quartet in the corner.', genre: 'jazz', patch: { energy: 0.45, world: 'studyWindow', timeOfDay: 'twilight', weather: 'clear', ambienceMode: 'hearth', rain: 0.1 } },
+  { id: 'reception', label: 'National Day Reception', blurb: 'Canapés, small talk, a quartet in the corner.', genre: 'jazz', patch: { energy: 0.45, world: 'studyWindow', timeOfDay: 'twilight', weather: 'clear', ambienceMode: 'cafe', rain: 0.24 } },
   { id: 'codel', label: 'Surprise CODEL', blurb: 'Wheels down in ninety minutes. Nobody panic.', genre: 'downtempo', patch: { energy: 0.58, journey: 0.5, world: 'studyWindow', timeOfDay: 'twilight', weather: 'rain', ambienceMode: 'rain', rain: 0.22 } },
 ];
 
@@ -445,8 +505,9 @@ export function encodeConfigToHash(cfg: DipLoFiConfig): string {
     crt: cfg.crt ? 1 : 0,
     sd: cfg.skyDrift ? 1 : 0,
   };
-  // Only written when it differs from the default, so Felt links stay exactly as they were.
+  // Only written when it differs from the default, so older links stay compact.
   if (cfg.pianoVoice === 'grand') compact.pv = 'grand';
+  if (cfg.stationStyle === 'alt') compact.sv = 'alt';
   if (cfg.layerSeeds.chords || cfg.layerSeeds.drums || cfg.layerSeeds.melody) {
     compact.ls = cfg.layerSeeds;
   }
@@ -523,8 +584,9 @@ export function decodeConfigFromHash(hash: string): DipLoFiConfig | null {
       weather: WEATHERS.includes(f.wt as WeatherId) ? (f.wt as WeatherId) : base.weather,
       crt: f.crt === 1 || f.crt === true,
       skyDrift: f.sd === 1 || f.sd === true,
-      // Links from before the option existed carry no `pv`: they open as Felt.
+      // Links from before the option existed carry no `pv`/`sv`: they open on the classic voice.
       pianoVoice: f.pv === 'grand' ? 'grand' : 'felt',
+      stationStyle: f.sv === 'alt' ? 'alt' : 'classic',
     };
   } catch {
     return null;
@@ -611,7 +673,7 @@ export function loadPrefs(): Prefs {
             ...(typeof p.lastHash === 'string' ? ['firstLink'] : []),
           ],
       stationsHeard: Array.isArray(p.stationsHeard)
-        ? p.stationsHeard.filter((x): x is GenreId => typeof x === 'string' && x in GENRES)
+        ? p.stationsHeard.filter((x): x is GenreId => own(GENRES, x))
         : [],
     };
   } catch {
@@ -848,6 +910,12 @@ export class Store {
     const next = { ...createDefaultConfig(tasking.genre), ...tasking.patch };
     next.lowPower = cur.lowPower;
     next.pianoVoice = cur.pianoVoice;
+    if (!this.state.followStation) {
+      next.world = cur.world;
+      next.timeOfDay = cur.timeOfDay;
+      next.weather = cur.weather;
+      next.crt = cur.crt;
+    }
     this.state = { ...this.state, onCall: tasking.id === ON_CALL_TASKING, dispatchLine: pickDispatch({ genre: tasking.genre }) };
     this.updateConfig(next, true);
     this.emit(['dispatchLine', 'onCall']);
@@ -873,6 +941,7 @@ export class Store {
     const near = (v: number, spread: number) => clamp(v + (Math.random() - 0.5) * spread);
     const cur = this.state.config;
     const follow = this.state.followStation;
+    const chipEligible = genre === 'chiptune' || genre === 'synthwave' || genre === 'stutter';
 
     const weather = follow ? (Math.random() < 0.6 ? meta.defaultWeather : pick(WEATHERS)) : cur.weather;
     this.state = { ...this.state, onCall: false, dispatchLine: pickDispatch({ genre }) };
@@ -887,7 +956,7 @@ export class Store {
         melody: near(m.melody, 0.25),
         chords: near(m.chords, 0.15),
         bass: near(m.bass, 0.15),
-        chiptune: Math.random() < 0.15 ? 0.45 + Math.random() * 0.45 : m.chiptune,
+        chiptune: chipEligible && Math.random() < 0.2 ? 0.45 + Math.random() * 0.45 : m.chiptune,
         drumsLevel: m.drumsLevel < 0.05 ? m.drumsLevel : near(m.drumsLevel, 0.2),
         drumPattern: 'auto',
         rain: weather === 'rain' ? 0.3 + Math.random() * 0.35 : near(m.rain, 0.15),
@@ -900,6 +969,7 @@ export class Store {
         timeOfDay: follow ? (Math.random() < 0.55 ? meta.defaultTimeOfDay : pick(TIMES_OF_DAY)) : cur.timeOfDay,
         weather,
         crt: follow ? (genre === 'synthwave' ? Math.random() < 0.4 : Math.random() < 0.08) : cur.crt,
+        stationStyle: STATION_MODES[genre] && Math.random() < 0.35 ? 'alt' : 'classic',
       },
       true
     );

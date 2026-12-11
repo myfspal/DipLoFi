@@ -36,7 +36,11 @@ export interface Section {
 }
 
 export type FormId = 'song' | 'house' | 'drift'
-  | 'scene'; // downtempo
+  | 'scene' // downtempo
+  | 'bossa'
+  | 'dnb'
+  | 'dub'
+  | 'intimate';
 
 /** Section lengths in seconds at Journey = 0.5; they are rounded to whole phrases. */
 const FORMS: Record<FormId, Array<[SectionType, number]>> = {
@@ -56,9 +60,29 @@ const FORMS: Record<FormId, Array<[SectionType, number]>> = {
     ['intro', 36], ['grooveA', 40], ['build', 14], ['peak', 40], ['breakdown', 24],
     ['grooveB', 32], ['build2', 12], ['peak2', 44], ['outro', 20],
   ],
+  // bossa: classic acoustic song form (guitar+shaker intro -> head -> chorus -> warm acoustic bridge -> head out).
+  bossa: [
+    ['intro', 14], ['grooveA', 30], ['peak', 34], ['breakdown', 20],
+    ['grooveB', 30], ['peak2', 36], ['outro', 14],
+  ],
+  // dnb (Liquid DnB): atmospheric intro, tight tense build, long 32-bar rolling drops, lush piano/vocal breakdown.
+  dnb: [
+    ['intro', 18], ['build', 12], ['peak', 46], ['breakdown', 22],
+    ['grooveB', 24], ['build2', 11], ['peak2', 52], ['outro', 14],
+  ],
+  // dub (Dub Techno): hypnotic continuous pulse with short subtractive kick-drop dub breaks.
+  dub: [
+    ['intro', 18], ['grooveA', 44], ['peak', 48], ['breakdown', 14],
+    ['grooveB', 40], ['peak2', 52], ['outro', 16],
+  ],
+  // intimate (Felt Piano, Zen Garden): gentle organic density and space (ma) waves without EDM cutouts.
+  intimate: [
+    ['intro', 24], ['grooveA', 38], ['peak', 42], ['breakdown', 26],
+    ['grooveB', 38], ['peak2', 44], ['outro', 24],
+  ],
 };
 
-/** What each section asks of each layer (0 = silent, 1 = everything the station has). */
+/** Default section intensity targets (0 = silent, 1 = everything the station has). */
 const TARGETS: Record<SectionType, Intensities> = {
   intro: { drums: 0.12, bass: 0.0, chords: 0.52, melody: 0.28, vocals: 0.22 },
   grooveA: { drums: 0.62, bass: 0.72, chords: 0.7, melody: 0.52, vocals: 0.42 },
@@ -71,6 +95,31 @@ const TARGETS: Record<SectionType, Intensities> = {
   outro: { drums: 0.18, bass: 0.28, chords: 0.52, melody: 0.25, vocals: 0.22 },
 };
 
+/** Per-form target overrides so acoustic/dub/dnb genres never get forced into EDM cutouts. */
+const FORM_OVERRIDES: Partial<Record<FormId, Partial<Record<SectionType, Partial<Intensities>>>>> = {
+  bossa: {
+    intro: { drums: 0.28, bass: 0.24, chords: 0.68, melody: 0.32, vocals: 0.15 },
+    breakdown: { drums: 0.36, bass: 0.58, chords: 0.74, melody: 0.55, vocals: 0.45 },
+    outro: { drums: 0.28, bass: 0.36, chords: 0.6, melody: 0.34, vocals: 0.15 },
+  },
+  dnb: {
+    intro: { drums: 0.24, bass: 0.15, chords: 0.62, melody: 0.34, vocals: 0.38 },
+    build: { drums: 0.82, bass: 0.45, chords: 0.86, melody: 0.58, vocals: 0.68 },
+    breakdown: { drums: 0.14, bass: 0.12, chords: 0.78, melody: 0.52, vocals: 0.86 },
+  },
+  dub: {
+    intro: { drums: 0.38, bass: 0.35, chords: 0.62, melody: 0.2, vocals: 0.2 },
+    breakdown: { drums: 0.32, bass: 0.48, chords: 0.88, melody: 0.5, vocals: 0.58 },
+    outro: { drums: 0.32, bass: 0.42, chords: 0.58, melody: 0.2, vocals: 0.2 },
+  },
+  intimate: {
+    intro: { drums: 0.18, bass: 0.26, chords: 0.56, melody: 0.36, vocals: 0.2 },
+    breakdown: { drums: 0.16, bass: 0.32, chords: 0.58, melody: 0.44, vocals: 0.35 },
+    peak: { drums: 0.78, bass: 0.86, chords: 0.92, melody: 0.94, vocals: 0.72 },
+    peak2: { drums: 0.86, bass: 0.92, chords: 0.96, melody: 1.0, vocals: 0.78 },
+  },
+};
+
 /** The "no journey" mix: where every layer sits when the listener wants a steady loop. */
 const STEADY: Intensities = { drums: 0.62, bass: 0.72, chords: 0.72, melody: 0.58, vocals: 0.55 };
 
@@ -79,24 +128,22 @@ export const SECTION_ENERGY: Record<SectionType, number> = {
   intro: 0.2, grooveA: 0.56, build: 0.74, peak: 1.0, breakdown: 0.22, grooveB: 0.68, build2: 0.8, peak2: 1.0, outro: 0.24,
 };
 
-/**
- * Layer intensities for a bar.
- * @param journey 0 = hold a steady groove, 1 = full dynamic range between sections
- * @param energy  0 = sparse and calm, 1 = dense and driving
- * @param progress 0..1 position inside the section (builds ramp up across it)
- */
 /** How strongly sections differ from the steady mix, from the Journey slider. */
 export function journeyContrast(journey: number): number {
   return Math.min(1, 0.14 + journey * 1.15);
 }
 
-export function layerIntensities(type: SectionType, journey: number, energy: number, progress: number): Intensities {
+export function layerIntensities(
+  type: SectionType, journey: number, energy: number, progress: number, form: FormId = 'song'
+): Intensities {
   const contrast = journeyContrast(journey);
   const energyScale = 0.5 + energy * 0.62;
   const ramp = type === 'build' || type === 'build2' ? 0.84 + progress * 0.32 : type === 'outro' ? 1.08 - progress * 0.5 : 1;
+  const override = FORM_OVERRIDES[form]?.[type];
   const out = {} as Intensities;
   for (const k of Object.keys(STEADY) as LayerName[]) {
-    const v = STEADY[k] + (TARGETS[type][k] * ramp - STEADY[k]) * contrast;
+    const baseTarget = override?.[k] ?? TARGETS[type][k];
+    const v = STEADY[k] + (baseTarget * ramp - STEADY[k]) * contrast;
     out[k] = Math.max(0, Math.min(1, v * energyScale));
   }
   return out;
@@ -108,7 +155,7 @@ export function sectionEnergy(type: SectionType, journey: number, energy: number
 }
 
 /* -------------------------------------------------------------------------
- * Motifs
+ * Motifs — Antecedent (question) & Consequent (answer) Phrasing
  * ----------------------------------------------------------------------- */
 
 export interface MotifNote {
@@ -137,6 +184,8 @@ export interface MelodyProfile {
   chordOnly?: boolean;
   /** For 8-bar phrases: 0..1 chance that the "answer" bars stay empty. */
   space?: number;
+  /** Heroic 8-bar A-A'-B-C contour (used for 8-Bit Quest RPG themes). */
+  heroic?: boolean;
 }
 
 interface Cell {
@@ -169,21 +218,41 @@ function makeCell(rng: SeededRng, p: MelodyProfile, sparse = false): Cell {
   return { steps, deltas, durs, vels, ranks };
 }
 
-function realise(cell: Cell, chord: ChordStep, ladder: number[], anchor: number, p: MelodyProfile): MotifNote[] {
+/** Creates a subtle melodic variation (A') of an existing cell so phrases develop instead of looping flatly. */
+function varyCell(rng: SeededRng, base: Cell): Cell {
+  const deltas = base.deltas.map((d, i) => (i === base.deltas.length - 1 ? d + rng.pick([-1, 1, 2]) : rng.chance(0.28) ? -d : d));
+  const vels = base.vels.map((v) => Math.max(0.45, Math.min(1, v + rng.range(-0.08, 0.08))));
+  return { steps: [...base.steps], deltas, durs: [...base.durs], vels, ranks: [...base.ranks] };
+}
+
+function realise(
+  cell: Cell, chord: ChordStep, ladder: number[], anchor: number, p: MelodyProfile,
+  cadence: 'none' | 'question' | 'answer' = 'none', rootKey = 0
+): MotifNote[] {
   let idx = nearestChordIndex(ladder, chord.pcs, anchor);
   return cell.steps.map((step, i) => {
     if (i > 0) idx = Math.max(0, Math.min(ladder.length - 1, idx + cell.deltas[i]));
-    const strong = step % 4 === 0 || i === cell.steps.length - 1 || p.chordOnly;
+    const isLast = i === cell.steps.length - 1;
+    const strong = step % 4 === 0 || isLast || p.chordOnly;
     if (strong) idx = nearestChordIndex(ladder, chord.pcs, ladder[idx]);
+    // Phrase cadence shaping: antecedent ends on melodic tension (non-tonic chord tone or 2nd/5th),
+    // consequent settles warmly home on the tonic or chord 3rd/root.
+    if (isLast && cadence === 'question' && !p.chordOnly) {
+      const pc = ((ladder[idx] % 12) + 12) % 12;
+      if (pc === rootKey && idx + 1 < ladder.length) idx += 1;
+    } else if (isLast && cadence === 'answer') {
+      const homePcs = [chord.rootPc, chord.pcs[1] ?? chord.rootPc];
+      idx = nearestChordIndex(ladder, homePcs, ladder[idx]);
+    }
     return { step, midi: ladder[idx], dur: cell.durs[i], vel: cell.vels[i], rank: cell.ranks[i] };
   });
 }
 
 /**
- * Builds a phrase-long motif from two one-bar cells. The shape (rhythm +
- * contour) is reused across bars and re-fitted to each chord, so the listener
- * hears a recognisable idea developing — statement, repeat, contrast, return —
- * rather than random notes.
+ * Builds a phrase-long motif with genuine antecedent (question) -> consequent (answer)
+ * phrasing. Rather than stamping the exact same bar four times, the first half opens a
+ * musical question (lifting slightly and ending off the tonic), and the second half answers
+ * with a developed variation (A' or B/C) that resolves warmly home.
  */
 export function buildMotif(
   rng: SeededRng, prog: Progression, profile: MelodyProfile, melodyScale: readonly number[]
@@ -192,36 +261,65 @@ export function buildMotif(
   const ladder = scaleLadder(prog.rootKey, melodyScale, profile.lo, profile.hi);
   const mid = (profile.lo + profile.hi) / 2;
   const a = makeCell(rng, profile);
+  const aPrime = varyCell(rng, a);
   const b = makeCell(rng, profile);
+  const c = profile.heroic ? makeCell(rng, profile) : varyCell(rng, b);
   const tail = makeCell(rng, profile, true);
-  const anchorA = mid + rng.int(-3, 3);
-  const anchorB = mid + rng.int(1, 6);
+  const anchorA = mid + rng.int(-3, 2);
+  const anchorLift = Math.min(profile.hi - 2, anchorA + rng.int(2, 5));
+  const anchorPeak = Math.min(profile.hi - 1, anchorLift + rng.int(2, 4));
+  const anchorHome = Math.max(profile.lo + 2, anchorA - rng.int(0, 2));
   const space = profile.space ?? 0.5;
+  const half = Math.max(1, Math.floor(phraseBars / 2));
 
-  const layout: Array<[Cell | null, number]> = [];
+  const layout: Array<[Cell | null, number, 'none' | 'question' | 'answer']> = [];
   if (prog.barsPerChord === 1) {
     for (let bar = 0; bar < phraseBars; bar++) {
       const pos = bar % 4;
-      layout.push(pos === 2 ? [b, anchorB] : [a, anchorA]);
+      const isSecondHalf = bar >= half;
+      if (profile.heroic && phraseBars >= 8) {
+        // Heroic 8-bar RPG overworld theme: A - A' - B (lift) - question | A - A' - C (climax) - answer
+        if (bar === 0 || bar === 4) layout.push([a, anchorA, 'none']);
+        else if (bar === 1 || bar === 5) layout.push([aPrime, anchorLift, 'none']);
+        else if (bar === 2) layout.push([b, anchorLift, 'none']);
+        else if (bar === 3) layout.push([aPrime, anchorLift, 'question']);
+        else if (bar === 6) layout.push([c, anchorPeak, 'none']);
+        else layout.push([b, anchorHome, 'answer']);
+      } else {
+        if (pos === 0) layout.push([a, anchorA, 'none']);
+        else if (pos === 1) layout.push([aPrime, isSecondHalf ? anchorLift : anchorA + 1, bar === half - 1 ? 'question' : 'none']);
+        else if (pos === 2) layout.push([b, isSecondHalf ? anchorPeak : anchorLift, 'none']);
+        else layout.push([isSecondHalf ? c : aPrime, isSecondHalf ? anchorHome : anchorLift, isSecondHalf ? 'answer' : 'question']);
+      }
     }
   } else {
     for (let bar = 0; bar < phraseBars; bar++) {
       const inChord = bar % prog.barsPerChord;
       const chordNo = Math.floor(bar / prog.barsPerChord) % 4;
-      if (inChord === 0) layout.push(chordNo === 2 ? [b, anchorB] : [a, anchorA]);
-      else if (inChord === 1) layout.push(rng.chance(space) ? [null, 0] : [tail, anchorA]);
-      else layout.push(inChord === 2 && !rng.chance(space) ? [a, anchorA] : [null, 0]);
+      const isHalfEnd = bar === half - 1;
+      const isPhraseEnd = bar === phraseBars - 1;
+      const cad = isPhraseEnd ? 'answer' : isHalfEnd ? 'question' : 'none';
+      if (inChord === 0) {
+        const cell = chordNo === 0 ? a : chordNo === 1 ? aPrime : chordNo === 2 ? b : c;
+        const anc = chordNo === 2 ? anchorPeak : chordNo === 1 ? anchorLift : chordNo === 3 ? anchorHome : anchorA;
+        layout.push([cell, anc, cad]);
+      } else if (inChord === 1) {
+        layout.push(rng.chance(space) && !isPhraseEnd ? [null, 0, 'none'] : [tail, chordNo >= 2 ? anchorHome : anchorLift, cad]);
+      } else {
+        layout.push(inChord === 2 && !rng.chance(space) ? [aPrime, anchorA, cad] : [null, 0, 'none']);
+      }
     }
   }
 
-  return layout.map(([cell, anchor], bar) => {
+  return layout.map(([cell, anchor, cad], bar) => {
     if (!cell) return [];
     const chord = prog.chords[Math.floor(bar / prog.barsPerChord) % prog.chords.length];
-    const notes = realise(cell, chord, ladder, anchor, profile);
-    if (bar === phraseBars - 1 && notes.length > 1) {
+    const notes = realise(cell, chord, ladder, anchor, profile, cad, prog.rootKey);
+    // Hold the concluding note of each question/answer half slightly longer so the melody breathes.
+    if ((cad === 'question' || cad === 'answer') && notes.length > 0) {
       const last = notes[notes.length - 1];
-      last.dur = Math.max(last.dur, Math.min(6, 16 - last.step));
-      last.rank = 0.2;
+      last.dur = Math.max(last.dur, Math.min(cad === 'answer' ? 8 : 5, 16 - last.step));
+      last.rank = Math.min(last.rank, 0.22);
     }
     return notes;
   });

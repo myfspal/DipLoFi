@@ -1,3 +1,4 @@
+import { playGrand } from '../grandPiano';
 import type { SectionType } from '../arrangement';
 import type { Mix } from '../effects';
 import { playHat } from '../instruments';
@@ -193,10 +194,29 @@ export function futureChordStep(a: FutureChordArgs): void {
   const build = section === 'build' || section === 'build2';
   const bright = Math.min(1, a.bright * (drop ? 1.05 : 0.8));
   if (a.intensity < 0.62) {
-    // Intro / breakdown / outro: the same wide L/R stack as a slow, dark pad, one swell per chord.
+    // Intro / breakdown / outro: warm acoustic grand piano chords over a softly tucked pad
+    // so the drop into the full supersaw wall has genuine musical contrast.
     if (step === 0 && a.isChordStart) {
-      playSupersaw(a.ctx, a.out, a.bank, voicing, a.time, a.chordSec * 0.96, a.gain * 0.9, {
-        bright: bright * 0.32, bend: 0, wobble: 0, wobbleDepth: 0, pump: 0, pluck: 0, octave: false, attack: 0.9, release: 0.5,
+      playSupersaw(a.ctx, a.out, a.bank, voicing, a.time, a.chordSec * 0.96, a.gain * 0.52, {
+        bright: bright * 0.28, bend: 0, wobble: 0, wobbleDepth: 0, pump: 0, pluck: 0, octave: false, attack: 1.0, release: 0.55,
+      });
+      voicing.forEach((midi, i) => {
+        playGrand(a.ctx, a.out, midi, a.time + i * 0.022, a.chordSec * 0.92, Math.min(0.82, 0.52 * a.gain), {
+          pan: (midi - 62) * 0.025,
+          pedal: true,
+          bright: 0.52,
+          gain: 0.95,
+        });
+      });
+    } else if (step === 8 && a.chordSec > beat * 2.5) {
+      const top = voicing.slice(-2);
+      top.forEach((midi, i) => {
+        playGrand(a.ctx, a.out, midi, a.time + i * 0.018, beat * 1.6, Math.min(0.65, 0.36 * a.gain), {
+          pan: (midi - 62) * 0.025,
+          pedal: true,
+          bright: 0.48,
+          gain: 0.85,
+        });
       });
     }
     return;

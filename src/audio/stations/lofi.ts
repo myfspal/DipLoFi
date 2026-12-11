@@ -1,9 +1,10 @@
+import { kBiquad, playArchtopGuitar } from '../acoustic';
 import type { SampleBank } from '../instruments';
 import type { Lane, Tone } from '../styles';
 import type { ChordStep } from '../theory';
 
 /**
- * Lo-Fi Study: the keys bed.
+ * Lo-Fi Study: the keys (or jazz archtop guitar) bed.
  *
  * The station's chords are meant to sound like a jazz record played off a
  * tired cassette: rootless extended voicings (the upright bass owns the
@@ -74,10 +75,7 @@ export function playTapeKey(
   for (let i = 0; i < n; i++) curve[i] = rate * drift * (1 + tapeSpeed(time + (i / (n - 1)) * len, wear));
   src.playbackRate.setValueCurveAtTime(curve, time, len);
 
-  const lp = ctx.createBiquadFilter();
-  lp.type = 'lowpass';
-  lp.frequency.value = Math.min(9000, voice.lp(vel) * lpMul);
-  lp.Q.value = 0.5;
+  const lp = kBiquad(ctx, 'lowpass', Math.min(9000, voice.lp(vel) * lpMul), 0.5);
 
   const amp = ctx.createGain();
   const peak = voice.gain * level * (0.3 + 0.7 * vel);
@@ -122,6 +120,8 @@ export interface KeysStep {
   vinyl: number;
   /** Warmth slider (0..1). */
   warmth: number;
+  /** When true (Lo-Fi "Jazz Guitar" character), play warm hollow-body archtop guitar chords. */
+  jazzGuitar?: boolean;
   human: () => number;
 }
 
@@ -171,12 +171,16 @@ export function lofiKeysStep(ctx: BaseAudioContext, out: AudioNode, bank: Sample
   const vel0 = ch === 'X' ? 0.86 : ch === 'x' || push ? 0.72 : 0.5;
   const wear = 0.2 + s.vinyl * 0.8;
   const lpMul = warmthLp(s.warmth);
-  const spread = (VOICES[tone] ?? VOICES.rhodes!).spread;
+  const spread = s.jazzGuitar ? 0.022 : (VOICES[tone] ?? VOICES.rhodes!).spread;
   const t0 = s.human();
   const scale = s.gain / Math.sqrt(notes.length / 2);
   notes.forEach((n, i) => {
     const top = i === notes.length - 1 ? 1.12 : 1;
     const vel = Math.min(1, vel0 * top * (0.88 + Math.random() * 0.2));
-    playTapeKey(ctx, out, bank, tone, n + s.octave, t0 + i * spread, dur * 0.97, vel, scale, wear, lpMul);
+    if (s.jazzGuitar) {
+      playArchtopGuitar(ctx, out, n + s.octave, t0 + i * spread, dur * 0.94, vel * scale * 0.78, Math.max(-0.35, Math.min(0.35, (n - 62) * 0.025)));
+    } else {
+      playTapeKey(ctx, out, bank, tone, n + s.octave, t0 + i * spread, dur * 0.97, vel, scale, wear, lpMul);
+    }
   });
 }

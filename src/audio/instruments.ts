@@ -3,6 +3,26 @@ import { midiToFreq } from './theory';
 import { playRollingBass } from './stations/indie'; // indie
 import { playNeonSnare } from './stations/synthwave'; // synthwave
 import { playLiquidAirPad, playLiquidBass, playLiquidSnare } from './stations/liquid'; // liquid
+import {
+  addMode,
+  filterInPlace,
+  noiseGen,
+  play808Bass,
+  playAcousticConga,
+  playAcousticMarimba,
+  playAcousticSteelpan,
+  playAcousticUpright,
+  playAcousticVibe,
+  playAcousticWind,
+  playBowedStrings,
+  playBronzeCrash,
+  playBronzeHat,
+  playBrushSnare,
+  playFeltKick,
+  playGanzaShaker,
+  playNylonBody,
+  playWoodRim,
+} from './acoustic';
 
 /**
  * Every DipLoFi instrument: 100% synthesized, zero samples downloaded.
@@ -31,6 +51,187 @@ export interface NoiseBuffers {
   vinylCrackle: AudioBuffer;
 }
 
+function xfadeLoop(d: Float32Array, xf: number): void {
+  for (let i = 0; i < xf; i++) {
+    const a = i / xf;
+    d[i] = d[i] * a + d[d.length - xf + i] * (1 - a);
+  }
+}
+
+function makeCafeBuffers(ctx: Ctx): { cafeMurmur: AudioBuffer; cafeDetail: AudioBuffer } {
+  const sr = ctx.sampleRate;
+  // 12 s stereo café room murmur: warm room air + 6 overlapping indistinct conversational
+  // formant bands turning asynchronously (no intelligible speech, no mechanical LFO pulsing).
+  const mLen = Math.floor(sr * 12);
+  const cafeMurmur = ctx.createBuffer(2, mLen, sr);
+  const mL = cafeMurmur.getChannelData(0);
+  const mR = cafeMurmur.getChannelData(1);
+  const rnd = noiseGen(4219);
+
+  // Warm cozy room floor (140–650 Hz soft pink bed)
+  for (let ch = 0; ch < 2; ch++) {
+    const dst = ch === 0 ? mL : mR;
+    let b0 = 0, b1 = 0, b2 = 0;
+    for (let i = 0; i < mLen; i++) {
+      const w = rnd();
+      b0 = 0.996 * b0 + w * 0.06;
+      b1 = 0.975 * b1 + w * 0.14;
+      b2 = 0.91 * b2 + w * 0.25;
+      dst[i] = (b0 + b1 + b2) * 0.12;
+    }
+    filterInPlace(dst, sr, 'hp', 120, 0.7);
+    filterInPlace(dst, sr, 'lp', 680, 0.65);
+  }
+
+  // 6 distant muffled voice-formant beds at different chest/vowel bands and stereo positions
+  const tables: Array<{ f: number; q: number; pan: number; syllHz: number; turnHz: number; ph: number; lvl: number }> = [
+    { f: 350, q: 1.8, pan: -0.65, syllHz: 3.1, turnHz: 0.25, ph: 0.2, lvl: 0.26 },
+    { f: 520, q: 2.1, pan: 0.58, syllHz: 3.7, turnHz: 0.333, ph: 1.7, lvl: 0.23 },
+    { f: 740, q: 2.2, pan: -0.28, syllHz: 4.2, turnHz: 0.167, ph: 3.1, lvl: 0.20 },
+    { f: 1020, q: 2.4, pan: 0.32, syllHz: 3.4, turnHz: 0.417, ph: 4.4, lvl: 0.17 },
+    { f: 1380, q: 2.5, pan: -0.52, syllHz: 4.5, turnHz: 0.25, ph: 2.5, lvl: 0.13 },
+    { f: 1760, q: 2.6, pan: 0.66, syllHz: 3.9, turnHz: 0.333, ph: 5.1, lvl: 0.09 },
+  ];
+  const scratch = new Float32Array(mLen);
+  for (let ti = 0; ti < tables.length; ti++) {
+    const tb = tables[ti];
+    const trnd = noiseGen(8009 + ti * 389);
+    // Exact integer cycles over 12 s so loop boundary is 100% seamless
+    const turnW = (2 * Math.PI * Math.max(1, Math.round(tb.turnHz * 12))) / mLen;
+    const syllW = (2 * Math.PI * Math.max(1, Math.round(tb.syllHz * 12))) / mLen;
+    const syllW2 = (2 * Math.PI * Math.max(1, Math.round((tb.syllHz * 0.63) * 12))) / mLen;
+    for (let i = 0; i < mLen; i++) {
+      const turn = Math.pow(0.5 + 0.5 * Math.sin(i * turnW + tb.ph), 1.6);
+      const syll = 0.48 + 0.32 * Math.sin(i * syllW + tb.ph * 2.1) + 0.2 * Math.sin(i * syllW2 + tb.ph * 0.7);
+      scratch[i] = trnd() * (0.28 + 0.72 * turn) * Math.max(0.15, syll);
+    }
+    filterInPlace(scratch, sr, 'bp', tb.f, tb.q);
+    filterInPlace(scratch, sr, 'lp', 2150, 0.7); // strip consonants so speech stays warm & indistinct
+    const gL = Math.cos(((tb.pan + 1) * Math.PI) / 4) * tb.lvl;
+    const gR = Math.sin(((tb.pan + 1) * Math.PI) / 4) * tb.lvl;
+    for (let i = 0; i < mLen; i++) {
+      mL[i] += scratch[i] * gL;
+      mR[i] += scratch[i] * gR;
+    }
+  }
+  const xfM = Math.floor(sr * 0.18);
+  xfadeLoop(mL, xfM);
+  xfadeLoop(mR, xfM);
+
+  // 17 s stereo detail buffer (prime-ish length vs 12 s -> 204 s before alignment):
+  // sparse distant porcelain cup/saucer clinks, soft teaspoon tap, and one quiet espresso steam sigh.
+  const dLen = Math.floor(sr * 17);
+  const cafeDetail = ctx.createBuffer(2, dLen, sr);
+  const dL = cafeDetail.getChannelData(0);
+  const dR = cafeDetail.getChannelData(1);
+  const clinks: Array<{ sec: number; pan: number; f1: number; f2: number; amp: number; double?: boolean }> = [
+    { sec: 2.3, pan: -0.62, f1: 2740, f2: 4380, amp: 0.085, double: true },
+    { sec: 7.8, pan: 0.55, f1: 3180, f2: 5120, amp: 0.065 },
+    { sec: 12.6, pan: -0.35, f1: 2490, f2: 3940, amp: 0.072, double: true },
+    { sec: 15.1, pan: 0.68, f1: 3420, f2: 5490, amp: 0.055 },
+  ];
+  for (const cl of clinks) {
+    const offsets = cl.double ? [0, 0.14] : [0];
+    const gL = Math.cos(((cl.pan + 1) * Math.PI) / 4);
+    const gR = Math.sin(((cl.pan + 1) * Math.PI) / 4);
+    offsets.forEach((off, oi) => {
+      const idx = Math.floor((cl.sec + off) * sr);
+      const a = cl.amp * (oi === 0 ? 1 : 0.62);
+      addMode(dL, sr, cl.f1, a * gL, 0.038, 0.4, idx);
+      addMode(dR, sr, cl.f1, a * gR, 0.038, 0.4, idx);
+      addMode(dL, sr, cl.f2, a * 0.65 * gL, 0.024, 1.5, idx);
+      addMode(dR, sr, cl.f2, a * 0.65 * gR, 0.024, 1.5, idx);
+      addMode(dL, sr, cl.f2 * 1.48, a * 0.25 * gL, 0.015, 2.3, idx);
+      addMode(dR, sr, cl.f2 * 1.48, a * 0.25 * gR, 0.015, 2.3, idx);
+    });
+  }
+  // Distant quiet espresso steam wand sigh at 9.2 s (softly panned right)
+  const steamStart = Math.floor(9.2 * sr);
+  const steamLen = Math.floor(1.55 * sr);
+  const steam = new Float32Array(steamLen);
+  const srnd = noiseGen(9911);
+  for (let i = 0; i < steamLen; i++) {
+    const u = i / steamLen;
+    const env = Math.sin(Math.PI * Math.pow(u, 0.72));
+    steam[i] = srnd() * env;
+  }
+  filterInPlace(steam, sr, 'bp', 2600, 1.1);
+  filterInPlace(steam, sr, 'lp', 4200, 0.7);
+  for (let i = 0; i < steamLen && steamStart + i < dLen; i++) {
+    dL[steamStart + i] += steam[i] * 0.032;
+    dR[steamStart + i] += steam[i] * 0.058;
+  }
+  filterInPlace(dL, sr, 'lp', 5600, 0.65);
+  filterInPlace(dR, sr, 'lp', 5600, 0.65);
+  const xfD = Math.floor(sr * 0.12);
+  xfadeLoop(dL, xfD);
+  xfadeLoop(dR, xfD);
+
+  return { cafeMurmur, cafeDetail };
+}
+
+function makeSurfBuffer(ctx: Ctx, seconds: number, seed: number, panDrift: number): AudioBuffer {
+  const sr = ctx.sampleRate;
+  const len = Math.floor(sr * seconds);
+  const buf = ctx.createBuffer(2, len, sr);
+  const L = buf.getChannelData(0);
+  const R = buf.getChannelData(1);
+
+  // Asymmetric wave profile: smooth swell -> steep crest -> gentle long foamy backwash
+  const waveEnv = (phase: number): { swell: number; crest: number; fizz: number } => {
+    const p = ((phase % 1) + 1) % 1;
+    // Swell peaks around p = 0.30
+    const swell = p < 0.32
+      ? Math.pow(Math.sin((p / 0.32) * (Math.PI / 2)), 1.7)
+      : Math.pow(Math.max(0, 1 - (p - 0.32) / 0.56), 1.8);
+    // Breaking crest peaks sharply around p = 0.38
+    const crest = Math.exp(-Math.pow((p - 0.38) / 0.11, 2));
+    // White-water receding fizz trails from p = 0.38 to p = 0.88
+    const fizz = p < 0.34
+      ? 0.05
+      : p < 0.44
+        ? 0.05 + 0.95 * ((p - 0.34) / 0.1)
+        : Math.max(0.05, Math.exp(-(p - 0.44) / 0.22));
+    return { swell, crest, fizz };
+  };
+
+  for (let ch = 0; ch < 2; ch++) {
+    const rnd = noiseGen(seed + ch * 1733);
+    const dst = ch === 0 ? L : R;
+    const lowArr = new Float32Array(len);
+    const midArr = new Float32Array(len);
+    const hiArr = new Float32Array(len);
+    let brown = 0;
+    let b0 = 0, b1 = 0, b2 = 0, b3 = 0;
+    const stereoShift = ch === 0 ? 0 : panDrift; // shoreline wave rolls gently across stereo field
+
+    for (let i = 0; i < len; i++) {
+      const w = rnd();
+      brown = (brown + 0.026 * w) / 1.026;
+      b0 = 0.997 * b0 + w * 0.055;
+      b1 = 0.98 * b1 + w * 0.12;
+      b2 = 0.92 * b2 + w * 0.22;
+      b3 = 0.72 * b3 + w * 0.35;
+      const pink = (b0 + b1 + b2 + b3) * 0.16;
+
+      const u = i / len + stereoShift;
+      const e = waveEnv(u);
+      lowArr[i] = brown * (0.28 + 1.85 * e.swell);
+      midArr[i] = pink * (0.14 + 1.05 * e.crest + 0.42 * e.swell);
+      hiArr[i] = pink * (0.04 + 0.58 * e.fizz);
+    }
+    filterInPlace(lowArr, sr, 'lp', 240, 0.6);
+    filterInPlace(midArr, sr, 'bp', 780, 0.65);
+    filterInPlace(hiArr, sr, 'hp', 2100, 0.7);
+    filterInPlace(hiArr, sr, 'lp', 6400, 0.65);
+    for (let i = 0; i < len; i++) {
+      dst[i] = lowArr[i] * 0.85 + midArr[i] * 0.52 + hiArr[i] * 0.24;
+    }
+    xfadeLoop(dst, Math.floor(sr * 0.2));
+  }
+  return buf;
+}
+
 export function createNoiseBuffers(ctx: Ctx): NoiseBuffers {
   const sr = ctx.sampleRate;
 
@@ -56,11 +257,7 @@ export function createNoiseBuffers(ctx: Ctx): NoiseBuffers {
       d[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362) * 0.095;
       b6 = w * 0.115926;
     }
-    const xf = Math.floor(sr * 0.05);
-    for (let i = 0; i < xf; i++) {
-      const a = i / xf;
-      d[i] = d[i] * a + d[d.length - xf + i] * (1 - a);
-    }
+    xfadeLoop(d, Math.floor(sr * 0.05));
   }
 
   // 6 s stereo warm Brownian noise (-6 dB/oct leaky integrator) for deep focus masking.
@@ -73,11 +270,7 @@ export function createNoiseBuffers(ctx: Ctx): NoiseBuffers {
       last = (last + 0.024 * w) / 1.024;
       d[i] = last * 3.1;
     }
-    const xf = Math.floor(sr * 0.08);
-    for (let i = 0; i < xf; i++) {
-      const a = i / xf;
-      d[i] = d[i] * a + d[d.length - xf + i] * (1 - a);
-    }
+    xfadeLoop(d, Math.floor(sr * 0.08));
   }
 
   // 8 s warm hearth crackle: soft ember pop clusters + low wood-fire rumble.
@@ -97,11 +290,7 @@ export function createNoiseBuffers(ctx: Ctx): NoiseBuffers {
       crackLp = crackLp * 0.45 + crack * 0.55;
       d[i] = rumble * 1.45 + crackLp * 0.55;
     }
-    const xf = Math.floor(sr * 0.08);
-    for (let i = 0; i < xf; i++) {
-      const a = i / xf;
-      d[i] = d[i] * a + d[d.length - xf + i] * (1 - a);
-    }
+    xfadeLoop(d, Math.floor(sr * 0.08));
   }
 
   // 9 s vinyl dust loop: hiss floor + sparse pops with a tiny decay tail each.
@@ -453,6 +642,8 @@ export class AmbienceBed {
   private bedGains: Record<AmbienceModeId, GainNode>;
   private vinylGain: GainNode;
   private sources: AudioScheduledSourceNode[] = [];
+  private cafeStarted = false;
+  private surfStarted = false;
 
   constructor(ctx: Ctx, bus: AudioEffectsBus, buffers: NoiseBuffers) {
     // 1. Rain (stereo pink with dual incommensurate gust LFOs)
@@ -556,9 +747,18 @@ export class AmbienceBed {
     hearthLP.connect(hearthGain);
     hearthGain.connect(bus.ambienceIn);
 
-    this.bedGains = { rain: rainGain, brown: brownGain, cabin: cabinGain, hearth: hearthGain };
+    // 5. Café Murmur & 6. Coastal Surf (lazily synthesized on first selection so startup stays instant)
+    const cafeGain = ctx.createGain();
+    cafeGain.gain.value = 0.0001;
+    cafeGain.connect(bus.ambienceIn);
 
-    // 5. Vinyl dust & crackle
+    const surfGain = ctx.createGain();
+    surfGain.gain.value = 0.0001;
+    surfGain.connect(bus.ambienceIn);
+
+    this.bedGains = { rain: rainGain, brown: brownGain, cabin: cabinGain, hearth: hearthGain, cafe: cafeGain, surf: surfGain };
+
+    // 7. Vinyl dust & crackle
     this.vinylGain = ctx.createGain();
     this.vinylGain.gain.value = 0.0001;
     const vinylHP = biquad(ctx);
@@ -581,9 +781,65 @@ export class AmbienceBed {
     }
   }
 
+  private ensureModeStarted(ctx: Ctx, mode: AmbienceModeId): void {
+    if (mode === 'cafe' && !this.cafeStarted) {
+      this.cafeStarted = true;
+      const { cafeMurmur, cafeDetail } = makeCafeBuffers(ctx);
+      const mSrc = ctx.createBufferSource();
+      mSrc.buffer = cafeMurmur;
+      mSrc.loop = true;
+      mSrc.loopEnd = cafeMurmur.duration - 0.18;
+      const mLP = biquad(ctx);
+      mLP.type = 'lowpass';
+      mLP.frequency.value = 2600;
+      mSrc.connect(mLP);
+      mLP.connect(this.bedGains.cafe);
+
+      const dSrc = ctx.createBufferSource();
+      dSrc.buffer = cafeDetail;
+      dSrc.loop = true;
+      dSrc.loopEnd = cafeDetail.duration - 0.12;
+      const dGain = ctx.createGain();
+      dGain.gain.value = 0.65;
+      dSrc.connect(dGain);
+      dGain.connect(this.bedGains.cafe);
+
+      mSrc.start();
+      dSrc.start();
+      this.sources.push(mSrc, dSrc);
+    } else if (mode === 'surf' && !this.surfStarted) {
+      this.surfStarted = true;
+      // Dual asynchronous asymmetric ocean wave sets (11 s + 17 s -> 187 s interference cycle)
+      const surfMain = makeSurfBuffer(ctx, 11, 5171, 0.045);
+      const surfWash = makeSurfBuffer(ctx, 17, 9241, -0.055);
+      const s1 = ctx.createBufferSource();
+      s1.buffer = surfMain;
+      s1.loop = true;
+      s1.loopEnd = surfMain.duration - 0.2;
+      const g1 = ctx.createGain();
+      g1.gain.value = 0.68;
+      s1.connect(g1);
+      g1.connect(this.bedGains.surf);
+
+      const s2 = ctx.createBufferSource();
+      s2.buffer = surfWash;
+      s2.loop = true;
+      s2.loopEnd = surfWash.duration - 0.2;
+      const g2 = ctx.createGain();
+      g2.gain.value = 0.56;
+      s2.connect(g2);
+      g2.connect(this.bedGains.surf);
+
+      s1.start();
+      s2.start(0, 4.7); // offset secondary shore break so waves overlap naturally from second 0
+      this.sources.push(s1, s2);
+    }
+  }
+
   setLevels(ctx: Ctx, level: number, vinyl: number, active: boolean, mode: AmbienceModeId = 'rain'): void {
-    const scales: Record<AmbienceModeId, number> = { rain: 0.5, brown: 0.44, cabin: 0.52, hearth: 0.56 };
-    for (const key of ['rain', 'brown', 'cabin', 'hearth'] as const) {
+    if (active && level > 0.01) this.ensureModeStarted(ctx, mode);
+    const scales: Record<AmbienceModeId, number> = { rain: 0.5, brown: 0.44, cabin: 0.52, hearth: 0.56, cafe: 0.62, surf: 0.58 };
+    for (const key of ['rain', 'brown', 'cabin', 'hearth', 'cafe', 'surf'] as const) {
       const target = active && key === mode ? Math.max(0.0001, level * level * scales[key]) : 0.0001;
       this.bedGains[key].gain.setTargetAtTime(target, ctx.currentTime, 0.18);
     }
@@ -762,11 +1018,14 @@ export function playPiano(
   src.stop(time + duration + 1.4);
 }
 
-/** Karplus–Strong string (nylon guitar / koto / harp). */
+/** Karplus–Strong string (wood-body nylon guitar / koto / harp). */
 export function playPluck(
   ctx: Ctx, out: AudioNode, bank: SampleBank, preset: PluckPreset, midi: number, time: number,
   velocity: number, pan = 0, damp = 0
 ): void {
+  if (preset === 'nylon') {
+    return playNylonBody(ctx, out, midi, time, damp > 0 ? damp : 1.4, velocity, pan, damp > 0);
+  }
   const v = new Voice(ctx);
   const { buffer, rate } = bank.pluck(preset, midi);
   const src = v.src(ctx.createBufferSource());
@@ -790,10 +1049,13 @@ export function playPluck(
   src.stop(time + (damp > 0 ? damp + 0.4 : buffer.duration / rate));
 }
 
-/** Two-operator FM mallet family (marimba, vibraphone, kalimba, bells, steel pan), played from the bank. */
+/** Modal acoustic bars (marimba, vibraphone, steelpan) + FM mallets (kalimba, bell, glass). */
 export function playMallet(
   ctx: Ctx, out: AudioNode, bank: SampleBank, preset: MalletPreset, midi: number, time: number, velocity: number, pan = 0
 ): void {
+  if (preset === 'marimba') return playAcousticMarimba(ctx, out, midi, time, 0.45, velocity, pan);
+  if (preset === 'vibes') return playAcousticVibe(ctx, out, midi, time, 1.35, velocity, pan, 0.18);
+  if (preset === 'steelpan') return playAcousticSteelpan(ctx, out, midi, time, 0.75, velocity, pan);
   const v = new Voice(ctx);
   const p = MALLETS[preset];
   const { buffer, rate } = bank.mallet(preset, midi, velocity);
@@ -841,12 +1103,19 @@ export interface PadOptions {
   sixteenth?: number;
 }
 
-/** Detuned polysynth pad: one looping ensemble buffer per note, one filter + one amp for the whole chord. */
+/** Detuned polysynth pad (or wood-body chamber strings for 'strings'). */
 export function playPad(
   ctx: Ctx, out: AudioNode, bank: SampleBank, voicing: number[], time: number, duration: number, velocity: number,
   opts: PadOptions = {}
 ): void {
   if (opts.type === 'liquidAir') return playLiquidAirPad(ctx, out, bank, voicing, time, duration, velocity, opts.attack ?? 0.6, opts.brightness ?? 0.5, opts.release ?? 0.7); // liquid
+  if (opts.type === 'strings' && !opts.gate) {
+    return playBowedStrings(ctx, out, voicing, time, duration, velocity, {
+      attack: opts.attack,
+      release: opts.release,
+      brightness: opts.brightness,
+    });
+  }
   const v = new Voice(ctx);
   const type = opts.type ?? 'juno';
   const brightness = opts.brightness ?? 0.55;
@@ -894,7 +1163,7 @@ export function playPad(
   amp.connect(dest);
 
   const kind: EnsembleKind =
-    type === 'super' || type === 'spaceBrass' ? 'saw3' : type === 'glass' ? 'tri2' : type === 'strings' || type === 'chipPad' ? 'sawsq' : 'saw2';
+    type === 'super' || type === 'spaceBrass' ? 'saw3' : type === 'glass' ? 'tri2' : type === 'chipPad' ? 'sawsq' : 'saw2';
   const stop = time + duration + release + 0.45;
   for (const midi of voicing) {
     const { buffer, rate } = bank.ensemble(kind, midi);
@@ -917,7 +1186,7 @@ export function playPad(
 
 /**
  * Slow, breathing analog pulse arpeggio:
- * warm slightly detuned saw+triangle through a velvety resonant low-pass sweep,
+ * warm slightly detuned saw+triangle through a velvety low-pass sweep (gentle Q = 1.45),
  * designed to bloom inside stereo dotted-eighth delay and hall reverb.
  */
 export function playPulseArp(
@@ -927,16 +1196,17 @@ export function playPulseArp(
   const v = new Voice(ctx);
   const freq = midiToFreq(midi);
   const stop = time + duration + 0.55;
+  const drift = (Math.random() - 0.5) * 4;
 
   const o1 = v.src(ctx.createOscillator());
   o1.type = 'sawtooth';
   o1.frequency.setValueAtTime(freq, time);
-  o1.detune.value = -6;
+  o1.detune.value = -6 + drift;
 
   const o2 = v.src(ctx.createOscillator());
   o2.type = 'triangle';
   o2.frequency.setValueAtTime(freq, time);
-  o2.detune.value = 6;
+  o2.detune.value = 6 + drift;
 
   const sub = v.src(ctx.createOscillator());
   sub.type = 'sine';
@@ -946,19 +1216,19 @@ export function playPulseArp(
 
   const filter = biquad(ctx);
   filter.type = 'lowpass';
-  filter.Q.value = 3.1;
-  const peakCut = Math.min(7200, freq * (2.6 + brightness * 4.5));
-  const floorCut = Math.max(220, freq * 1.15);
+  filter.Q.value = 1.45;
+  const peakCut = Math.min(5800, freq * (2.2 + brightness * 3.6));
+  const floorCut = Math.max(200, freq * 1.1);
   filter.frequency.setValueAtTime(floorCut, time);
-  filter.frequency.exponentialRampToValueAtTime(peakCut, time + 0.045);
-  filter.frequency.exponentialRampToValueAtTime(floorCut, time + Math.max(0.18, duration * 0.95));
+  filter.frequency.exponentialRampToValueAtTime(peakCut, time + 0.06);
+  filter.frequency.exponentialRampToValueAtTime(floorCut, time + Math.max(0.2, duration * 0.95));
 
   const amp = ctx.createGain();
   const peak = 0.28 * velocity;
   amp.gain.setValueAtTime(0.0001, time);
-  amp.gain.linearRampToValueAtTime(peak, time + 0.022);
-  amp.gain.setTargetAtTime(peak * 0.45, time + 0.05, 0.18);
-  amp.gain.setTargetAtTime(0.0001, time + duration, 0.16);
+  amp.gain.linearRampToValueAtTime(peak, time + 0.028);
+  amp.gain.setTargetAtTime(peak * 0.48, time + 0.06, 0.2);
+  amp.gain.setTargetAtTime(0.0001, time + duration, 0.18);
 
   o1.connect(filter);
   o2.connect(filter);
@@ -1312,66 +1582,19 @@ export function playLead(
   }
 }
 
-/** Breathy flute / pan-flute / shakuhachi. `breath` 0..1 sets the air-to-tone balance. */
+/** Breathy concert flute (shaped harmonic bore + embouchure breath from acoustic.ts). */
 export function playFlute(
   ctx: Ctx, out: AudioNode, buffers: NoiseBuffers, midi: number, time: number, duration: number,
-  velocity: number, breath = 0.4, pan = 0, bend = 0
+  velocity: number, _breath = 0.4, pan = 0, _bend = 0
 ): void {
-  const v = new Voice(ctx);
-  const freq = midiToFreq(midi);
-  const tone = v.src(ctx.createOscillator());
-  tone.type = 'sine';
-  tone.frequency.setValueAtTime(freq * (1 - 0.028 - bend * 0.03), time);
-  tone.frequency.exponentialRampToValueAtTime(freq, time + 0.07 + bend * 0.12);
-  const h2 = v.src(ctx.createOscillator());
-  h2.type = 'triangle';
-  h2.frequency.setValueAtTime(freq * 2, time);
-  const h2g = ctx.createGain();
-  h2g.gain.value = 0.16;
-
-  const vib = v.src(ctx.createOscillator());
-  vib.frequency.value = 4.8;
-  const vd = ctx.createGain();
-  vd.gain.setValueAtTime(0, time);
-  vd.gain.linearRampToValueAtTime(freq * 0.007, time + Math.min(0.5, duration * 0.6));
-  vib.connect(vd);
-  vd.connect(tone.frequency);
-
-  const air = noiseSource(v, ctx, buffers.white, time, duration + 0.3);
-  const airBP = biquad(ctx);
-  airBP.type = 'bandpass';
-  airBP.frequency.value = Math.min(6000, freq * 2.2);
-  airBP.Q.value = 1.4;
-  const airGain = ctx.createGain();
-  airGain.gain.setValueAtTime(0.5 * breath, time);
-  airGain.gain.exponentialRampToValueAtTime(0.14 * breath + 0.001, time + 0.12);
-
-  const amp = ctx.createGain();
-  const peak = 0.34 * velocity;
-  amp.gain.setValueAtTime(0.0001, time);
-  amp.gain.linearRampToValueAtTime(peak, time + 0.05);
-  amp.gain.setTargetAtTime(peak * 0.82, time + 0.06, 0.2);
-  amp.gain.setTargetAtTime(0.0001, time + duration, 0.08);
-
-  tone.connect(amp);
-  h2.connect(h2g);
-  h2g.connect(amp);
-  air.connect(airBP);
-  airBP.connect(airGain);
-  airGain.connect(amp);
-  amp.connect(v.to(out, pan));
-  const stop = time + duration + 0.4;
-  for (const o of [tone, h2, vib]) {
-    o.start(time);
-    o.stop(stop);
-  }
+  return playAcousticWind(ctx, out, buffers, 'flute', midi, time, duration, velocity, pan);
 }
 
 /* =========================================================================
  * BASS
  * ========================================================================= */
 
-export type BassStyle = 'sub' | 'moog' | 'octave' | 'reese' | 'upright' | 'chip' | 'pluck'
+export type BassStyle = 'sub' | 'moog' | 'octave' | 'reese' | 'upright' | 'chip' | 'pluck' | '808'
   | 'feltBass' // piano
   | 'rolling' // indie
   | 'liquid'; // liquid
@@ -1387,6 +1610,8 @@ export function playBass(
 ): void {
   if (style === 'rolling') return playRollingBass(ctx, out, midi, time, duration, velocity); // indie
   if (style === 'liquid') return playLiquidBass(ctx, out, midi, time, duration, velocity, glideFrom); // liquid
+  if (style === 'upright') return playAcousticUpright(ctx, out, midi, time, duration, velocity, glideFrom);
+  if (style === '808') return play808Bass(ctx, out, midi, time, duration, velocity, glideFrom);
   const v = new Voice(ctx);
   const freq = midiToFreq(midi);
   const from = glideFrom !== undefined ? midiToFreq(glideFrom) : freq;
@@ -1422,14 +1647,6 @@ export function playBass(
     filter.frequency.setValueAtTime(520, time);
     filter.frequency.exponentialRampToValueAtTime(300, time + Math.min(0.3, duration));
     colour.gain.value = 0.28;
-  } else if (style === 'upright') {
-    osc('triangle', 1).connect(filter);
-    osc('sawtooth', 2).connect(filter);
-    filter.frequency.setValueAtTime(1500, time);
-    filter.frequency.exponentialRampToValueAtTime(260, time + 0.16);
-    colour.gain.value = 0.42;
-    sub.frequency.setValueAtTime(from * 1.035, time);
-    sub.frequency.exponentialRampToValueAtTime(freq, time + 0.045);
   } else if (style === 'reese') {
     osc('sawtooth', 1, -16).connect(filter);
     osc('sawtooth', 1, 16).connect(filter);
@@ -1460,7 +1677,7 @@ export function playBass(
 
   amp.gain.setValueAtTime(0.0001, time);
   amp.gain.linearRampToValueAtTime(peak, time + 0.008);
-  if (style === 'upright' || style === 'pluck') {
+  if (style === 'pluck') {
     amp.gain.setTargetAtTime(peak * 0.35, time + 0.02, 0.18);
   }
   amp.gain.setTargetAtTime(0.0001, time + duration, style === 'sub' || style === 'reese' ? 0.06 : 0.03);
@@ -1472,30 +1689,60 @@ export function playBass(
 }
 
 /* =========================================================================
- * FORMANT VOICE (chops + choir)
+ * FORMANT VOICE (chops + choir) — Rosenberg/LF Glottal-Pulse Model
  * ========================================================================= */
 
 export type Vowel = 'ah' | 'oh' | 'oo' | 'eh' | 'ee';
 
-/** First three formants (Hz) for an alto voice. */
-const VOWELS: Record<Vowel, [number, number, number]> = {
-  ah: [780, 1180, 2750],
-  oh: [470, 840, 2700],
-  oo: [340, 760, 2500],
-  eh: [560, 1750, 2600],
-  ee: [320, 2150, 2950],
+/** First four formants (Hz) for a warm alto/mezzo vocal tract (F1–F3 vowel + F4 presence). */
+const VOWELS: Record<Vowel, [number, number, number, number]> = {
+  ah: [740, 1180, 2680, 3400],
+  oh: [460, 840, 2620, 3350],
+  oo: [330, 750, 2450, 3250],
+  eh: [550, 1740, 2580, 3380],
+  ee: [310, 2120, 2900, 3550],
 };
-const FORMANT_GAIN = [1.0, 0.62, 0.3];
-// Wider than textbook bandwidths on purpose: with a fundamental above ~300 Hz
-// the harmonics are so far apart that a Q of 6–9 (v1) lets almost nothing
-// through, so the vowel vanished and so did the level.
-const FORMANT_Q = [2.6, 4.2, 5.5];
+const FORMANT_GAIN = [1.0, 0.64, 0.28, 0.11];
+// Wider than textbook bandwidths so fundamentals above 300 Hz still excite the vowel evenly.
+const FORMANT_Q = [3.1, 4.6, 5.8, 6.5];
+
+const glottalWaveCache = new WeakMap<Ctx, PeriodicWave>();
+
+/**
+ * Rosenberg / LF-style glottal pulse wave (~-12 dB/oct vocal fold rolloff):
+ * warm, breathy human chest harmonics without the harsh buzz of a raw sawtooth.
+ */
+function getGlottalWave(ctx: Ctx): PeriodicWave {
+  let w = glottalWaveCache.get(ctx);
+  if (!w) {
+    const K = 28;
+    const real = new Float32Array(K + 1);
+    const imag = new Float32Array(K + 1);
+    let power = 0;
+    for (let k = 1; k <= K; k++) {
+      // Natural glottal source: smooth -12 dB/oct rolloff with soft spectral tilt
+      const a = (k === 1 ? 1.15 : Math.pow(k, -1.48)) * Math.exp(-k / 20);
+      const ph = k * 0.65;
+      real[k] = a * Math.cos(ph);
+      imag[k] = a * Math.sin(ph);
+      power += (a * a) / 2;
+    }
+    const norm = 0.55 / Math.sqrt(power);
+    for (let k = 1; k <= K; k++) {
+      real[k] *= norm;
+      imag[k] *= norm;
+    }
+    w = ctx.createPeriodicWave(real, imag, { disableNormalization: true });
+    glottalWaveCache.set(ctx, w);
+  }
+  return w;
+}
 
 function formantBank(ctx: Ctx, source: AudioNode, a: Vowel, b: Vowel, time: number, morphSec: number): GainNode {
   const sum = ctx.createGain();
   const va = VOWELS[a];
   const vb = VOWELS[b];
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 4; i++) {
     const bp = biquad(ctx);
     bp.type = 'bandpass';
     bp.Q.value = FORMANT_Q[i];
@@ -1519,12 +1766,11 @@ export interface ChopOptions {
 }
 
 /**
- * Pitched vocal chop: a glottal-style source (detuned saws + a little breath)
- * through a morphing formant bank ("ah→oo", "eh→ah" …). The vowel glide is what
- * makes it read as a voice instead of a filtered synth.
+ * Human-like vocal chop: Rosenberg glottal-pulse double-tracked voices + soft vocal breath
+ * through a 4-formant morphing vocal tract ("ah→oo", "eh→ah" …).
  */
 export function playVocalChop(
-  ctx: Ctx, out: AudioNode, bank: SampleBank, buffers: NoiseBuffers, midi: number, time: number, duration: number,
+  ctx: Ctx, out: AudioNode, _bank: SampleBank, buffers: NoiseBuffers, midi: number, time: number, duration: number,
   velocity: number, opts: ChopOptions = {}
 ): void {
   const v = new Voice(ctx);
@@ -1532,96 +1778,118 @@ export function playVocalChop(
   const to = opts.to ?? from;
   const stutter = Math.max(1, opts.stutter ?? 1);
   const scoop = opts.scoop ?? 0.4;
-  const stop = time + duration + 0.4;
+  const stop = time + duration + 0.42;
+  const freq = midiToFreq(midi);
+  const wave = getGlottalWave(ctx);
 
   const tilt = biquad(ctx);
   tilt.type = 'lowpass';
-  tilt.frequency.value = 4200;
+  tilt.frequency.value = 3900;
 
-  // Glottal source: three detuned saws from the ensemble bank, with a pitch scoop and delayed vibrato.
-  const { buffer, rate } = bank.ensemble('saw3', midi);
-  const voice = v.src(ctx.createBufferSource());
-  voice.buffer = buffer;
-  voice.loop = true;
-  voice.playbackRate.setValueAtTime(rate * (1 - 0.06 * scoop), time);
-  voice.playbackRate.exponentialRampToValueAtTime(rate, time + 0.05 + 0.05 * scoop);
-  voice.connect(tilt);
   const vib = v.src(ctx.createOscillator());
-  vib.frequency.value = 5.3;
+  vib.frequency.value = 5.15 + (Math.random() - 0.5) * 0.4;
   const vd = ctx.createGain();
   vd.gain.setValueAtTime(0, time);
-  vd.gain.linearRampToValueAtTime(rate * 0.009, time + Math.min(0.3, duration));
+  vd.gain.linearRampToValueAtTime(14, time + Math.min(0.32, duration));
   vib.connect(vd);
-  vd.connect(voice.playbackRate);
 
-  const breath = noiseSource(v, ctx, buffers.white, time, duration + 0.3);
+  // Double-tracked glottal voice for natural vocal warmth (zero raw saw buzz)
+  for (const cents of [-7, 7]) {
+    const o = v.src(ctx.createOscillator());
+    o.setPeriodicWave(wave);
+    o.frequency.setValueAtTime(freq * (1 - 0.055 * scoop), time);
+    o.frequency.exponentialRampToValueAtTime(freq, time + 0.045 + 0.045 * scoop);
+    o.detune.value = cents + (Math.random() - 0.5) * 4;
+    vd.connect(o.detune);
+    o.connect(tilt);
+    o.start(time);
+    o.stop(stop);
+  }
+
+  const breath = noiseSource(v, ctx, buffers.pink, time, duration + 0.3);
+  const breathHP = biquad(ctx);
+  breathHP.type = 'highpass';
+  breathHP.frequency.value = 950;
   const breathGain = ctx.createGain();
-  breathGain.gain.value = 0.16;
-  breath.connect(breathGain);
+  breathGain.gain.value = 0.34;
+  breath.connect(breathHP);
+  breathHP.connect(breathGain);
   breathGain.connect(tilt);
 
   const formants = formantBank(ctx, tilt, from, to, time, Math.max(0.06, duration * 0.6));
   const amp = ctx.createGain();
-  const peak = 1.55 * velocity;
+  const peak = 2.05 * velocity;
   amp.gain.setValueAtTime(0.0001, time);
   if (stutter > 1) {
     const slice = duration / stutter;
     for (let s = 0; s < stutter; s++) {
       const t0 = time + s * slice;
-      amp.gain.setTargetAtTime(peak * (s === 0 ? 1 : 0.82), t0, 0.005);
-      amp.gain.setTargetAtTime(0.0001, t0 + slice * 0.6, 0.012);
+      amp.gain.setTargetAtTime(peak * (s === 0 ? 1 : 0.82), t0, 0.006);
+      amp.gain.setTargetAtTime(0.0001, t0 + slice * 0.6, 0.014);
     }
   } else {
-    amp.gain.linearRampToValueAtTime(peak, time + Math.min(0.05, duration * 0.3));
-    amp.gain.setTargetAtTime(peak * 0.7, time + 0.06, 0.15);
-    amp.gain.setTargetAtTime(0.0001, time + duration, 0.06);
+    amp.gain.linearRampToValueAtTime(peak, time + Math.min(0.065, duration * 0.35));
+    amp.gain.setTargetAtTime(peak * 0.72, time + 0.07, 0.16);
+    amp.gain.setTargetAtTime(0.0001, time + duration, 0.075);
   }
   formants.connect(amp);
   amp.connect(v.to(out, opts.pan ?? 0));
-  voice.start(time, Math.random() * buffer.duration);
-  voice.stop(stop);
   vib.start(time);
   vib.stop(stop);
 }
 
-/** Sustained wordless choir ("ooh" / "ah") holding chord tones. */
+/** Sustained warm wordless choir ("ooh" / "ah") using Rosenberg glottal voices + airy pink breath. */
 export function playChoir(
-  ctx: Ctx, out: AudioNode, bank: SampleBank, buffers: NoiseBuffers, notes: number[], time: number, duration: number,
+  ctx: Ctx, out: AudioNode, _bank: SampleBank, buffers: NoiseBuffers, notes: number[], time: number, duration: number,
   velocity: number, vowel: Vowel = 'oo', toVowel: Vowel = 'ah'
 ): void {
   const v = new Voice(ctx);
   const src = ctx.createGain();
-  const stop = time + duration + 1.3;
-  const vib = v.src(ctx.createOscillator());
-  vib.frequency.value = 4.7;
-  const vd = ctx.createGain();
-  vd.gain.value = 0.005;
-  vib.connect(vd);
-  vib.start(time);
-  vib.stop(stop);
-  for (const midi of notes) {
-    const { buffer, rate } = bank.ensemble('saw2', midi);
-    const voice = v.src(ctx.createBufferSource());
-    voice.buffer = buffer;
-    voice.loop = true;
-    voice.playbackRate.value = rate * (1 + (Math.random() - 0.5) * 0.004);
-    vd.connect(voice.playbackRate);
-    voice.connect(src);
-    voice.start(time, Math.random() * buffer.duration);
-    voice.stop(stop);
-  }
+  const stop = time + duration + 1.35;
+  const wave = getGlottalWave(ctx);
+
+  const vibA = v.src(ctx.createOscillator());
+  vibA.frequency.value = 4.65;
+  const vdA = ctx.createGain();
+  vdA.gain.value = 9.5;
+  vibA.connect(vdA);
+  vibA.start(time);
+  vibA.stop(stop);
+
+  const vibB = v.src(ctx.createOscillator());
+  vibB.frequency.value = 5.15;
+  const vdB = ctx.createGain();
+  vdB.gain.value = 8.5;
+  vibB.connect(vdB);
+  vibB.start(time);
+  vibB.stop(stop);
+
+  notes.forEach((midi, idx) => {
+    const f0 = midiToFreq(midi);
+    for (let p = 0; p < 2; p++) {
+      const o = v.src(ctx.createOscillator());
+      o.setPeriodicWave(wave);
+      o.frequency.setValueAtTime(f0, time);
+      o.detune.value = (p === 0 ? -8 : 8) + (Math.random() - 0.5) * 5;
+      ((idx + p) % 2 === 0 ? vdA : vdB).connect(o.detune);
+      o.connect(src);
+      o.start(time);
+      o.stop(stop);
+    }
+  });
+
   const breath = noiseSource(v, ctx, buffers.pink, time, Math.min(4.5, duration + 1));
   const bg = ctx.createGain();
-  bg.gain.value = 0.9;
+  bg.gain.value = 0.72;
   breath.connect(bg);
   bg.connect(src);
 
   const formants = formantBank(ctx, src, vowel, toVowel, time, duration * 0.8);
   const amp = ctx.createGain();
-  const peak = (1.15 / Math.sqrt(notes.length)) * velocity;
+  const peak = (1.35 / Math.sqrt(Math.max(1, notes.length))) * velocity;
   amp.gain.setValueAtTime(0.0001, time);
-  amp.gain.linearRampToValueAtTime(peak, time + Math.min(1.2, duration * 0.4));
-  amp.gain.setTargetAtTime(0.0001, time + duration, 0.3);
+  amp.gain.linearRampToValueAtTime(peak, time + Math.min(1.25, duration * 0.42));
+  amp.gain.setTargetAtTime(0.0001, time + duration, 0.34);
   formants.connect(amp);
   amp.connect(v.to(out));
 }
@@ -1635,17 +1903,17 @@ export type KickKit = 'soft' | 'punch' | 'deep' | 'long' | 'dusty' | 'chip'
   | 'house'; // indie
 
 export function playKick(ctx: Ctx, out: AudioNode, time: number, level: number, kit: KickKit = 'punch'): void {
-  const v = new Voice(ctx);
   if (level <= 0.01) return;
+  if (kit === 'soft') return playFeltKick(ctx, out, time, level, false);
+  const v = new Voice(ctx);
   const p = {
-    soft: { f0: 120, f1: 50, sweep: 0.11, decay: 0.26, click: 0.1, knock: 0.3 },
-    punch: { f0: 165, f1: 46, sweep: 0.075, decay: 0.3, click: 0.5, knock: 0.35 },
-    deep: { f0: 110, f1: 42, sweep: 0.12, decay: 0.42, click: 0.12, knock: 0.25 },
-    long: { f0: 140, f1: 40, sweep: 0.1, decay: 0.7, click: 0.3, knock: 0.3 },
-    dusty: { f0: 135, f1: 55, sweep: 0.09, decay: 0.22, click: 0.2, knock: 0.5 },
+    punch: { f0: 165, f1: 46, sweep: 0.075, decay: 0.3, click: 0.45, knock: 0.35 },
+    deep: { f0: 110, f1: 42, sweep: 0.12, decay: 0.42, click: 0.0, knock: 0.25 },
+    long: { f0: 140, f1: 40, sweep: 0.1, decay: 0.7, click: 0.25, knock: 0.3 },
+    dusty: { f0: 135, f1: 55, sweep: 0.09, decay: 0.22, click: 0.0, knock: 0.48 },
     chip: { f0: 195, f1: 44, sweep: 0.065, decay: 0.17, click: 0.38, knock: 0.45 },
-    lofiDusty: { f0: 118, f1: 50, sweep: 0.085, decay: 0.32, click: 0.08, knock: 0.4 }, // lofi: rounder, longer, softer attack
-    house: { f0: 150, f1: 47, sweep: 0.085, decay: 0.46, click: 0.3, knock: 0.3 }, // indie
+    lofiDusty: { f0: 116, f1: 49, sweep: 0.085, decay: 0.31, click: 0.0, knock: 0.42 }, // warm felt boom-bap, zero digital square click
+    house: { f0: 150, f1: 47, sweep: 0.085, decay: 0.46, click: 0.26, knock: 0.3 }, // indie
   }[kit];
 
   const osc = v.src(ctx.createOscillator());
@@ -1676,12 +1944,12 @@ export function playKick(ctx: Ctx, out: AudioNode, time: number, level: number, 
 
   if (p.click > 0.05) {
     const click = v.src(ctx.createOscillator());
-    click.type = 'square';
-    click.frequency.setValueAtTime(1900, time);
-    click.frequency.exponentialRampToValueAtTime(240, time + 0.012);
+    click.type = kit === 'chip' ? 'square' : 'triangle';
+    click.frequency.setValueAtTime(kit === 'chip' ? 1900 : 1450, time);
+    click.frequency.exponentialRampToValueAtTime(220, time + 0.011);
     const cAmp = ctx.createGain();
-    cAmp.gain.setValueAtTime(0.22 * p.click * level, time);
-    cAmp.gain.exponentialRampToValueAtTime(0.0001, time + 0.018);
+    cAmp.gain.setValueAtTime(0.2 * p.click * level, time);
+    cAmp.gain.exponentialRampToValueAtTime(0.0001, time + 0.016);
     click.connect(cAmp);
     cAmp.connect(v.to(out));
     click.start(time);
@@ -1699,6 +1967,7 @@ export function playSnare(
 ): void {
   if (kit === 'neonGate') return playNeonSnare(ctx, out, wet, buffers, time, level); // synthwave
   if (kit === 'liquid') return playLiquidSnare(ctx, out, wet, buffers.white, time, level); // liquid
+  if (kit === 'brush') return playBrushSnare(ctx, out, time, level);
   const v = new Voice(ctx);
   if (level <= 0.01) return;
   const p = {
@@ -1706,11 +1975,10 @@ export function playSnare(
     crisp: { hp: 1500, lp: 11000, decay: 0.16, body: 205, bodyAmt: 0.45, wet: 0.18 },
     gated: { hp: 1000, lp: 9000, decay: 0.3, body: 190, bodyAmt: 0.55, wet: 0.9 },
     big: { hp: 800, lp: 10000, decay: 0.26, body: 180, bodyAmt: 0.6, wet: 0.6 },
-    brush: { hp: 1800, lp: 7000, decay: 0.2, body: 200, bodyAmt: 0.08, wet: 0.1 },
     tight: { hp: 1900, lp: 12000, decay: 0.1, body: 230, bodyAmt: 0.4, wet: 0.1 },
     chip: { hp: 1400, lp: 6400, decay: 0.11, body: 260, bodyAmt: 0.48, wet: 0.12 },
     lofiDusty: { hp: 750, lp: 4600, decay: 0.17, body: 185, bodyAmt: 0.55, wet: 0.12 }, // lofi: thicker, darker
-    neonGate: { hp: 1000, lp: 9000, decay: 0.3, body: 190, bodyAmt: 0.55, wet: 0.9 }, // synthwave (fallback; the station plays playNeonSnare)
+    neonGate: { hp: 1000, lp: 9000, decay: 0.3, body: 190, bodyAmt: 0.55, wet: 0.9 }, // synthwave (fallback)
   }[kit];
 
   const src = noiseSource(v, ctx, buffers.white, time, p.decay + 0.08);
@@ -1722,7 +1990,7 @@ export function playSnare(
   lp.frequency.value = p.lp;
   const amp = ctx.createGain();
   amp.gain.setValueAtTime(0.0001, time);
-  amp.gain.linearRampToValueAtTime(0.55 * level, time + (kit === 'brush' ? 0.02 : 0.003));
+  amp.gain.linearRampToValueAtTime(0.55 * level, time + 0.003);
   if (kit === 'gated') {
     // 80s gate: the tail holds, then is cut off.
     amp.gain.setTargetAtTime(0.3 * level, time + 0.02, 0.05);
@@ -1790,15 +2058,14 @@ export type HatType = 'closed' | 'open' | 'shaker' | 'ride' | 'tick' | 'dusty' |
 export function playHat(
   ctx: Ctx, out: AudioNode, buffers: NoiseBuffers, time: number, level: number, type: HatType = 'closed', pan = 0
 ): void {
-  const v = new Voice(ctx);
   if (level <= 0.01) return;
+  if (type === 'shaker') return playGanzaShaker(ctx, out, time, level, pan);
+  if (type === 'closed' || type === 'open' || type === 'dusty' || type === 'ride') {
+    return playBronzeHat(ctx, out, time, level, type, pan);
+  }
+  const v = new Voice(ctx);
   const p = {
-    closed: { hp: 7600, lp: 16000, attack: 0.002, decay: 0.045, gain: 0.3 },
-    open: { hp: 6200, lp: 15000, attack: 0.002, decay: 0.24, gain: 0.26 },
-    shaker: { hp: 4200, lp: 10500, attack: 0.014, decay: 0.07, gain: 0.26 },
-    ride: { hp: 5200, lp: 12000, attack: 0.002, decay: 0.42, gain: 0.16 },
     tick: { hp: 9500, lp: 18000, attack: 0.001, decay: 0.022, gain: 0.3 },
-    dusty: { hp: 5200, lp: 8200, attack: 0.003, decay: 0.05, gain: 0.3 },
     chip: { hp: 5600, lp: 10500, attack: 0.001, decay: 0.026, gain: 0.26 },
   }[type];
   const src = noiseSource(v, ctx, buffers.white, time, p.decay + 0.04);
@@ -1821,16 +2088,16 @@ export function playHat(
 export type PercType = 'conga' | 'bongo' | 'tomLow' | 'tomMid' | 'tomHigh' | 'rim' | 'wood' | 'taiko';
 
 export function playPerc(ctx: Ctx, out: AudioNode, time: number, level: number, type: PercType, pan = 0): void {
-  const v = new Voice(ctx);
   if (level <= 0.01) return;
+  if (type === 'conga') return playAcousticConga(ctx, out, time, level, pan, false);
+  if (type === 'bongo') return playAcousticConga(ctx, out, time, level, pan, true);
+  if (type === 'rim') return playWoodRim(ctx, out, time, level, pan, false);
+  if (type === 'wood') return playWoodRim(ctx, out, time, level, pan, true);
+  const v = new Voice(ctx);
   const p = {
-    conga: { f0: 330, f1: 235, sweep: 0.05, decay: 0.2, wave: 'sine', gain: 0.5 },
-    bongo: { f0: 520, f1: 400, sweep: 0.03, decay: 0.12, wave: 'sine', gain: 0.42 },
     tomLow: { f0: 150, f1: 85, sweep: 0.12, decay: 0.34, wave: 'sine', gain: 0.7 },
     tomMid: { f0: 210, f1: 125, sweep: 0.1, decay: 0.28, wave: 'sine', gain: 0.62 },
     tomHigh: { f0: 290, f1: 180, sweep: 0.08, decay: 0.22, wave: 'sine', gain: 0.55 },
-    rim: { f0: 820, f1: 760, sweep: 0.01, decay: 0.035, wave: 'triangle', gain: 0.55 },
-    wood: { f0: 1250, f1: 1100, sweep: 0.008, decay: 0.05, wave: 'sine', gain: 0.4 },
     taiko: { f0: 105, f1: 58, sweep: 0.16, decay: 0.9, wave: 'sine', gain: 0.85 },
   }[type] as { f0: number; f1: number; sweep: number; decay: number; wave: OscillatorType; gain: number };
   const osc = v.src(ctx.createOscillator());
@@ -1844,37 +2111,31 @@ export function playPerc(ctx: Ctx, out: AudioNode, time: number, level: number, 
   osc.connect(amp);
   const dest = v.to(out, pan);
   amp.connect(dest);
-  if (type === 'rim' || type === 'taiko') {
-    // Stick / skin transient.
+  if (type === 'taiko') {
+    // Warm wooden bachi mallet impact + coupled drumhead overtone (no raw square wave!)
     const o2 = v.src(ctx.createOscillator());
-    o2.type = 'square';
-    o2.frequency.value = type === 'rim' ? 1740 : 190;
+    o2.type = 'triangle';
+    o2.frequency.setValueAtTime(165, time);
+    o2.frequency.exponentialRampToValueAtTime(94, time + 0.06);
+    const lp = biquad(ctx);
+    lp.type = 'lowpass';
+    lp.frequency.value = 480;
     const a2 = ctx.createGain();
-    a2.gain.setValueAtTime(0.2 * level, time);
-    a2.gain.exponentialRampToValueAtTime(0.0001, time + (type === 'rim' ? 0.014 : 0.05));
-    o2.connect(a2);
+    a2.gain.setValueAtTime(0.32 * level, time);
+    a2.gain.exponentialRampToValueAtTime(0.0001, time + 0.09);
+    o2.connect(lp);
+    lp.connect(a2);
     a2.connect(dest);
     o2.start(time);
-    o2.stop(time + 0.08);
+    o2.stop(time + 0.12);
   }
   osc.start(time);
   osc.stop(time + p.decay + 0.05);
 }
 
-export function playCrash(ctx: Ctx, out: AudioNode, buffers: NoiseBuffers, time: number, level: number): void {
-  const v = new Voice(ctx);
+export function playCrash(ctx: Ctx, out: AudioNode, _buffers: NoiseBuffers, time: number, level: number): void {
   if (level <= 0.01) return;
-  const src = noiseSource(v, ctx, buffers.white, time, 1.9);
-  const hp = biquad(ctx);
-  hp.type = 'highpass';
-  hp.frequency.value = 4800;
-  const amp = ctx.createGain();
-  amp.gain.setValueAtTime(0.0001, time);
-  amp.gain.linearRampToValueAtTime(0.3 * level, time + 0.004);
-  amp.gain.exponentialRampToValueAtTime(0.0001, time + 1.6);
-  src.connect(hp);
-  hp.connect(amp);
-  amp.connect(v.to(out));
+  return playBronzeCrash(ctx, out, time, level);
 }
 
 /* =========================================================================

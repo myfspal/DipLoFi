@@ -1,3 +1,4 @@
+import { playBronzeHat, playWoodRim } from '../acoustic';
 import type { Intensities, SectionType } from '../arrangement';
 import type { Mix } from '../effects';
 import { playVocalChop, StationVoice as Voice, type NoiseBuffers, type SampleBank } from '../instruments';
@@ -1007,6 +1008,8 @@ interface LineState {
   phraseLeft: number;
   restLeft: number;
   next: number | null;
+  lastMotif?: LineNote[];
+  motifEchoed?: boolean;
 }
 
 interface HeadNote { at: number; dur: number; midi: number; vel: number; }
@@ -1220,6 +1223,25 @@ function improviseBar(
   const notes: LineNote[] = [];
   const I = clamp(intensity, 0, 1);
   st.last = clamp(st.last, lo, hi);
+
+  // Motivic recall: ~30% of the time after playing a 2-5 note phrase, answer or sequence that same
+  // rhythmic contour over the new chord (transposed cleanly onto the new chord's guide tones).
+  if (st.lastMotif && st.lastMotif.length >= 2 && st.lastMotif.length <= 5 && !st.motifEchoed && st.restLeft === 0 && rng.chance(0.32)) {
+    const shift = rng.pick([-3, -2, 2, 3, 4]);
+    const echoed: LineNote[] = st.lastMotif.map((m, idx) => {
+      const info = chordAt(m.at);
+      const want = clamp(m.midi + shift, lo, hi);
+      const pool = idx === 0 || idx === st.lastMotif!.length - 1 ? info.targets : info.scale;
+      const midi = nearestIn(pool, want, lo, hi);
+      return { at: m.at, dur: m.dur, midi, vel: clamp(m.vel * (0.94 + idx * 0.03), 0.25, 1) };
+    });
+    st.last = echoed[echoed.length - 1].midi;
+    st.motifEchoed = true;
+    st.restLeft = rng.int(1, 3);
+    st.phraseLeft = 0;
+    return echoed;
+  }
+
   const pickTarget = (info: JazzChordInfo, from: number): number => {
     if (from >= hi - 3) st.dir = -1;
     else if (from <= lo + 3) st.dir = 1;
@@ -1297,6 +1319,10 @@ function improviseBar(
       notes.push({ at: beat, dur: 0.9, midi: target, vel: base });
       st.last = target;
     }
+  }
+  if (notes.length >= 2 && notes.length <= 5) {
+    st.lastMotif = notes;
+    st.motifEchoed = false;
   }
   return notes;
 }
@@ -1495,6 +1521,7 @@ export function jazzStep(s: ComboStep): void {
   const human = (ms: number): number => Math.max(-0.003, (Math.random() - 0.5) * ms * 0.002);
 
   const drumsOut = room(ctx, mix.drums, 0.9);
+  const bassOut = room(ctx, mix.bass, 0.35);
   const chordsOut = room(ctx, mix.chords, 0.8);
   const melodyOut = room(ctx, mix.melody, 0.7);
   const leadPan = 0.16;
@@ -1560,7 +1587,7 @@ export function jazzStep(s: ComboStep): void {
     if (I.bass > 0.02) {
       let root = 36 + key;
       if (root > 43) root -= 12;
-      playBass(ctx, mix.bass, root, t0, beat * 3.8, 0.9);
+      playBass(ctx, bassOut, root, t0, beat * 3.8, 0.9);
     }
     if (I.melody > 0.02) {
       const top = voicing[voicing.length - 1] + RANGE[leadInst].head;
@@ -1576,11 +1603,13 @@ export function jazzStep(s: ComboStep): void {
     return;
   }
 
-  /* ---------------- Drums: brushes ---------------- */
+  /* ---------------- Drums: brushes (or swinging Sticks & Ride) ---------------- */
   if (auto && s.tier > 0) {
     const out = drumsOut;
     const dyn = (0.82 + I.drums * 0.18) * jitter(0.05);
     const tier = s.tier;
+    const sticksMode = s.cfg.stationStyle === 'alt' && !ballad;
+    const peakRide = !sticksMode && !ballad && sec === 'peak2' && tier >= 4;
     const fill = !drumBreak && tier >= 2 && (lastBarOfSection ? !quiet : phraseEnd && rD.chance(0.45));
     const pat = (time: number, level: number, pan = 0.04): void => hit(ctx, out, patBuffer(ctx, rD.int(0, 3)), time, level, pan, 1, Math.min(1, level * 1.6));
     const kick = (time: number, level: number): void => hit(ctx, out, kickBuffer(ctx), time, level, 0, 1);
@@ -1607,6 +1636,40 @@ export function jazzStep(s: ComboStep): void {
         if (bt % 2 === 1) hat(at(bt), 0.3 * dyn);
       }
       b.accentNext = barOf4 === 3;
+    } else if (sticksMode) {
+      // Swinging club Sticks & Ride mode: bronze stick ride ("spang-a-lang"), hi-hat foot on 2 & 4,
+      // feathered kick, and conversational left-hand snare/rim comping.
+      const accent = b.accentNext;
+      b.accentNext = false;
+      const rideLvl = (quiet ? 0.46 : 0.66 + 0.06 * (tier - 2)) * dyn;
+      for (let bt = 0; bt < 4; bt++) {
+        if (fill && bt === 3) continue;
+        const beatAcc = bt % 2 === 1 ? 1.0 : bt === 0 && accent ? 1.15 : 0.84;
+        playBronzeHat(ctx, out, at(bt) + human(4), rideLvl * beatAcc, 'stickRide', 0.28);
+        // Classic jazz skip-note on the swung "and" of 2 and 4
+        if (bt % 2 === 1 && !(fill && bt >= 2) && (tier >= 2 || rD.chance(0.65))) {
+          playBronzeHat(ctx, out, at(bt + 0.5) + human(5), rideLvl * 0.68, 'stickRide', 0.3);
+        }
+        kick(at(bt) + human(4), 0.1 * dyn * jitter(0.15));
+        if (bt % 2 === 1) hat(at(bt) + human(3), (quiet ? 0.22 : 0.32) * dyn * jitter(0.1));
+      }
+      if (accent) kick(at(0), 0.3 * dyn);
+      // Conversational left-hand comping: rim clicks on quiet sections, crisp pat/snare comps in grooves & peaks
+      const compCount = quiet ? (rD.chance(0.55) ? 1 : 0) : tier >= 4 ? 2 : 1;
+      for (let k = 0; k < compCount; k++) {
+        const pos = rD.weighted([1.5, 2.5, 3 + 2 / 3, 0.5, 3.5], [3, 2, 1.8, 1.4, 1.2]);
+        if (fill && pos >= 3) continue;
+        if (quiet && rD.chance(0.6)) playWoodRim(ctx, out, at(pos) + human(5), 0.36 * dyn, -0.08);
+        else pat(at(pos) + human(5), (0.3 + rD.next() * 0.2) * dyn, -0.04);
+      }
+      if (fill) {
+        for (let k = 0; k < 3; k++) {
+          const tt = at(3 + k / 3) + human(4);
+          if (k > 0 && rD.chance(0.4)) hit(ctx, out, tomBuffer(ctx, k === 1), tt, (0.36 + k * 0.08) * dyn, k === 1 ? -0.15 : 0.25);
+          else pat(tt, (0.36 + k * 0.1) * dyn);
+        }
+        b.accentNext = true;
+      }
     } else {
       // Left hand: the circles. Ballads take a whole bar for one circle.
       const swirl = (quiet ? 0.36 : 0.42 + 0.06 * (tier - 2)) * dyn * (ballad ? 0.8 : 1);
@@ -1622,6 +1685,11 @@ export function jazzStep(s: ComboStep): void {
         else if (!ballad && tier >= 2) pat(at(bt) + human(5), patLvl * (accent && bt === 0 ? 0.9 : 0.32) * jitter(0.12), -0.05);
         // The skip note of the ride rhythm, on the swung "and" of 2 and 4.
         if (!ballad && bt % 2 === 1 && tier >= 2 && !(fill && bt >= 2) && rD.chance(0.7)) pat(at(bt + 0.5) + human(5), patLvl * 0.28 * jitter(0.15), 0.08);
+        // Gentle brushed-ride energy lift at uptempo peak2 so final choruses open up naturally.
+        if (peakRide) {
+          playBronzeHat(ctx, out, at(bt) + human(4), 0.32 * dyn * (bt % 2 === 1 ? 1 : 0.78), 'ride', 0.28);
+          if (bt % 2 === 1 && !(fill && bt >= 2)) playBronzeHat(ctx, out, at(bt + 0.5) + human(5), 0.24 * dyn, 'ride', 0.3);
+        }
         // Feathered bass drum: felt more than heard.
         kick(at(bt) + human(4), (ballad ? (bt % 2 ? 0 : 0.06) : 0.075) * dyn * jitter(0.15));
         if (bt % 2 === 1) hat(at(bt) + human(3), (quiet ? 0.16 : 0.24) * dyn * jitter(0.1));
@@ -1659,7 +1727,7 @@ export function jazzStep(s: ComboStep): void {
     const notes = bassBar(rB, b, s.chord, s.nextChord, walking, s.tier >= 3 && !ballad);
     const vel = 0.8 + I.bass * 0.2;
     for (const [bt, midi, len, v, slide] of notes) {
-      playBass(ctx, mix.bass, midi, at(bt) + human(4), len * beat, v * vel * jitter(0.05), slide);
+      playBass(ctx, bassOut, midi, at(bt) + human(4), len * beat, v * vel * jitter(0.05), slide);
     }
   } else if (drumBreak) {
     b.bassLast = clamp(b.bassLast, BASS_LO, BASS_HI);

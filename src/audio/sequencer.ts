@@ -48,6 +48,8 @@ import {
   SampleBank,
   withVoiceGain,
 } from './instruments';
+import { playAcousticGuitar, playAcousticWind, playArchtopGuitar, playCrystalEp } from './acoustic';
+import { playGrand } from './grandPiano';
 import { SeededRng } from './prng';
 import { ChordLayer, DRUM_GRIDS, GridId, Lane, LaneKey, STYLES, StyleSpec, Tone } from './styles';
 import { ChordStep, foldInto, Progression } from './theory';
@@ -78,11 +80,12 @@ const PATTERN_TO_GRID: Record<Exclude<DrumPatternId, 'auto'>, GridId> = {
 const VELOCITY: Record<string, number> = { X: 1, x: 0.78, o: 0.55, '-': 0.3, r: 0.62 };
 
 export const TONE_TRIM: Record<Tone, number> = {
-  rhodes: 1.07, piano: 0.74, nylon: 1.68, koto: 1.43, harp: 1.45,
-  marimba: 1.95, vibes: 1.3, kalimba: 1.88, bell: 1.55, steelpan: 2.07, glass: 1.74,
+  rhodes: 1.07, piano: 0.74, grand: 1.42, nylon: 1.68, steelGuitar: 1.25, archtop: 0.70, koto: 1.43, harp: 1.45,
+  marimba: 0.92, vibes: 0.68, kalimba: 1.88, bell: 1.55, steelpan: 1.12, glass: 1.74, crystalEp: 1.15,
   pluck: 2.11, soft: 0.91, saw: 1.5, sine: 0.76, whistle: 0.68, flute: 0.6, shaku: 0.6, spaceBrass: 0.95, rpgPulse: 1.05,
+  tenorSax: 0.90, mutedTrumpet: 0.90,
   felt: 1, // piano
-  panflute: 0.6, islandSax: 0.6, // tropical
+  panflute: 0.48, islandSax: 0.56, // tropical
   neonSaw: 1.5, neonBrass: 1.5, // synthwave
   zenShaku: 0.78, zenKoto: 1.86, // zen
   chipPulse12: 1, chipPulse25: 1, chipPulse50: 1, // chiptune
@@ -174,6 +177,10 @@ export class Sequencer {
   private comboMem: Record<string, unknown> = {}; // jazz
   /** Chapter tempo factor (StyleSpec.chapterTempo); 1 for every other station. */ // jazz
   private tempoScale = 1; // jazz
+
+  get effectiveBpm(): number {
+    return this.cfg.bpm * this.tempoScale;
+  }
 
   constructor(
     private readonly ctx: BaseAudioContext,
@@ -284,7 +291,7 @@ export class Sequencer {
     const progress = barInSection / section.bars;
     const contrast = journeyContrast(cfg.journey);
 
-    const I = layerIntensities(section.type, cfg.journey, cfg.energy, progress);
+    const I = layerIntensities(section.type, cfg.journey, cfg.energy, progress, style.form);
     // Handover Note: in the final ~28 seconds of a Focus Sprint, ease gently into a resolving outro cadence.
     let handover = 1; // 1 = untouched, 0 = fully thinned
     if (this.sprintEnd !== null) {
@@ -375,7 +382,7 @@ export class Sequencer {
       playDrone(this.ctx, this.mix.chords, 36 + ((chapter.key + 12 - 0) % 12), time, phraseSec, 0.35 + I.chords * 0.4);
     }
     style.station?.bar?.({ // ambient
-      ctx: this.ctx, mix: this.mix, buffers: this.buffers, bank: this.bank, time, barSec, key: chapter.key, chord,
+      ctx: this.ctx, mix: this.mix, buffers: this.buffers, bank: this.bank, cfg: this.cfg, time, barSec, key: chapter.key, chord,
       barInPhrase, phraseBars: chapter.phraseBars, barInSection, section: section.type, absBar: this.absBar, I, contrast,
     });
   }
@@ -459,6 +466,7 @@ export class Sequencer {
     const jitter = Math.random() * style.humanize * 0.4;
     const cleared = b.fillBar && step >= 12;
     const dropKick = b.fillBar && style.fill === 'drop' && step >= 8; // lofi: the kick leaves two beats before a lift
+    const dubDrop = style.form === 'dub' && b.section.type === 'breakdown' && b.barInSection < Math.min(4, b.section.bars); // dub: subtractive kick dropout into echoing chords
     const vd = style.chip?.drum; // chiptune
 
     const lane = (key: LaneKey): number => {
@@ -468,7 +476,7 @@ export class Sequencer {
     const isRoll = (key: LaneKey): boolean => laneAt(grid[key], this.absBar + this.palette.variant, step) === 'r';
 
     const k = lane('k');
-    if (k > 0 && !cleared && !dropKick) {
+    if (k > 0 && !cleared && !dropKick && !dubDrop) {
       if (vd) vd(ctx, out, 'k', time, k * dyn); // chiptune
       else playKick(ctx, out, time, k * dyn, kit.kick);
       this.bus.triggerSidechain(time, style.duck * k, six * 3);
@@ -630,7 +638,10 @@ export class Sequencer {
           if (ch === '.') break;
           const full = ch === 'X';
           const notes = full ? voicing : voicing.slice(-2);
-          const spread = tone === 'koto' || tone === 'harp' ? 0.07 : tone === 'nylon' ? 0.03 : 0.022;
+          const spread =
+            tone === 'koto' || tone === 'harp' ? 0.07 :
+            tone === 'nylon' ? 0.03 :
+            tone === 'steelGuitar' || tone === 'archtop' ? 0.02 : 0.022;
           let gap = 1;
           const str = typeof layer.pattern === 'string' ? layer.pattern : layer.pattern![(this.absBar + this.palette.variant) % 2];
           while (step + gap < 16 && str[step + gap] === '.') gap++;
@@ -648,7 +659,7 @@ export class Sequencer {
           const vel = (VELOCITY[ch] ?? 0.7) * gain;
           const notes = layer.mode === 'stabs' ? voicing.slice(-3) : voicing;
           const t0 = human();
-          const strum = layer.mode === 'comp' ? 0.011 : 0;
+          const strum = layer.mode === 'comp' ? (tone === 'steelGuitar' ? 0.018 : 0.011) : 0;
           const up = layer.mode === 'comp' && step % 4 !== 0;
           notes.forEach((n, i) => {
             const order = up ? notes.length - 1 - i : i;
@@ -703,6 +714,7 @@ export class Sequencer {
             step, six, bar: this.absBar + this.palette.variant, absBar: this.absBar, chord: b.chord, nextChord: b.nextChord,
             isChordStart: b.isChordStart, chordBarsLeft: b.chordBarsLeft, nextKnown: !!b.nextSection,
             bassOn: b.I.bass >= 0.2, gain, octave: oct, vinyl: cfg.vinyl, warmth: cfg.warmth, human,
+            jazzGuitar: cfg.genre === 'lofi' && cfg.stationStyle === 'alt',
           });
           break;
         case 'felt': { // piano
@@ -789,12 +801,12 @@ export class Sequencer {
   private lead(out: AudioNode, midi: number, time: number, dur: number, vel: number): void {
     const chip = this.cfg.chiptune;
     let tone = this.palette.lead;
+    if (this.cfg.genre === 'synthwave' && this.cfg.stationStyle === 'alt') tone = 'tenorSax'; // synthwave: Midnight Sax mode
     const synth = tone === 'soft' || tone === 'saw' || tone === 'sine' || tone === 'whistle' || tone === 'pluck' || tone === 'spaceBrass' || tone === 'rpgPulse';
     // A high Chiptune blend swaps acoustic leads for a synth one, except on 8-Bit Quest, whose own
     // flute, harp and bell leads are part of the station and would otherwise never be heard.
     const neon = tone === 'neonSaw' || tone === 'neonBrass'; // synthwave
-    if (chip > 0.5 && !synth && this.cfg.genre !== 'chiptune') tone = 'soft';
-    if (neon) tone = this.palette.lead; // synthwave
+    if (chip > 0.5 && !synth && !neon && this.cfg.genre !== 'chiptune') tone = 'soft';
     const trimDb = this.style.lead.trim?.[tone] ?? 0;
     withVoiceGain(Math.pow(10, trimDb / 20), () => {
       this.tone(tone, out, midi, time, dur, vel, Math.sin(this.absBar * 0.7 + this.step) * 0.3);
@@ -939,10 +951,28 @@ export function playTone(
       case 'piano':
         playPiano(ctx, out, bank, midi, time, dur, vel, pan);
         break;
+      case 'grand':
+        playGrand(ctx, out, midi, time, dur, vel, { pan, pedal: dur > 0.65, bright: 0.48, gain: 1.05 });
+        break;
       case 'nylon':
       case 'koto':
       case 'harp':
         playPluck(ctx, out, bank, tone, midi, time, vel, pan, damp ? dur : 0);
+        break;
+      case 'steelGuitar':
+        playAcousticGuitar(ctx, out, midi, time, dur, vel, pan, damp);
+        break;
+      case 'archtop':
+        playArchtopGuitar(ctx, out, midi, time, dur, vel, pan);
+        break;
+      case 'crystalEp':
+        playCrystalEp(ctx, out, midi, time, dur, vel, pan);
+        break;
+      case 'tenorSax':
+        playAcousticWind(ctx, out, buffers, 'tenor', foldInto(midi - 12, 50, 74), time, dur, vel, pan);
+        break;
+      case 'mutedTrumpet':
+        playAcousticWind(ctx, out, buffers, 'trumpet', foldInto(midi, 60, 82), time, dur, vel, pan);
         break;
       case 'marimba':
       case 'vibes':

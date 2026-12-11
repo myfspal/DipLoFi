@@ -900,13 +900,17 @@ function playMurmur(
   amp.connect(n.to(out, pan));
 }
 
-/** Two-tone arrivals-hall chime, far away, then the PA murmurs something nobody can quite hear. */
-function playTannoy(ctx: Ctx, out: AudioNode, buffers: NoiseBuffers, time: number, level: number, pan: number): void {
+/** Two-tone arrivals-hall chime, far away, tuned to the chapter's key, then the PA murmurs softly. */
+function playTannoy(ctx: Ctx, out: AudioNode, buffers: NoiseBuffers, time: number, level: number, pan: number, key: number): void {
   const n = new Note(ctx);
   const dest = n.to(out, pan);
   const lp = filter(ctx, 'lowpass', 2400);
   lp.connect(dest);
-  [[76, 0], [72, 0.62]].forEach(([midi, at]) => {
+  // Classic descending fourth / fifth chime tuned to the piece's key (around C5–A5).
+  const tonic = 72 + ((key % 12) + 12) % 12;
+  const hi = tonic > 78 ? tonic - 5 : tonic + 7;
+  const lo = tonic > 78 ? tonic - 12 : tonic;
+  [[hi, 0], [lo, 0.62]].forEach(([midi, at]) => {
     for (const [mult, g] of [[1, 1], [3, 0.08]] as const) {
       const o = n.src(ctx.createOscillator());
       o.frequency.value = midiToFreq(midi) * mult;
@@ -932,7 +936,7 @@ function onBar(b: StationBarInfo): void {
 
   // Sub pedal while the bass layer rests: the intro, the breakdown and the outro still have a floor.
   const pedal = b.section === 'intro' || b.section === 'breakdown' || b.section === 'outro';
-  if (pedal && I.bass < 0.2 && I.chords > 0.05 && b.barInPhrase % 2 === 0) {
+  if (pedal && b.cfg.bass >= 0.02 && I.bass < 0.2 && I.chords > 0.05 && b.barInPhrase % 2 === 0) {
     playNoirBass(ctx, mix.bass, b.chord.rootMidi, b.time, b.barSec * 2 * 0.98, 0.56 + 0.16 * I.chords, undefined);
   }
 
@@ -945,7 +949,7 @@ function onBar(b: StationBarInfo): void {
   }
   const h = hash(b.absBar * 0.731 + b.key * 3.1);
   if (b.section === 'grooveB' && b.barInSection === 4 && h < 0.6) {
-    playTannoy(ctx, mix.fx, buffers, b.time + b.barSec * 0.25, fx * 1.1, h < 0.3 ? -0.55 : 0.55);
+    playTannoy(ctx, mix.fx, buffers, b.time + b.barSec * 0.25, fx * 1.1, h < 0.3 ? -0.55 : 0.55, b.key);
   } else if (b.section === 'breakdown' && b.barInSection === 2 && h < 0.45) {
     // Far-off radio chatter: narrower, quicker, ending in a squelch-less fade.
     playMurmur(ctx, mix.fx, buffers, b.time, b.barSec * 1.5, fx * 0.8, 1450, 3, [6.1, 7.7], h < 0.2 ? 0.6 : -0.6);
