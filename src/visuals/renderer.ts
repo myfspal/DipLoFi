@@ -4,6 +4,8 @@ import { BLIT_FRAGMENT, buildFragmentShader, VERTEX_SHADER } from './glsl/index'
 import { Journey } from './journey';
 import { createNoiseData, NOISE_SIZE } from './noiseTexture';
 import { mixSky, skyAt, SkyState, TOD_INDEX } from './sky';
+import { RainCorridorState } from './rainCorridorState'; // rainCorridor
+import { setRainCorridorLowPower } from './glsl/rainCorridor'; // rainCorridor
 
 const WORLD_INDEX: Record<WorldId, number> = {
   rainCorridor: 9,
@@ -57,6 +59,9 @@ const UNIFORM_NAMES = [
   'u_onCall',
   'u_rc', // rainCorridor
   'u_rcB', // rainCorridor
+  'u_rcEnv', // rainCorridor
+  'u_rcDist', // rainCorridor
+  'u_rcDistB', // rainCorridor
   'u_pfState', // pixelForest
   'u_rangeX', // endlessRange
   'u_rangeY', // endlessRange
@@ -157,6 +162,7 @@ export class WorldRenderer {
   private rcQuiet = 0; // rainCorridor
   private rcQuietTarget = 0; // rainCorridor
   private rcMonth = new Date().getMonth() + 1; // rainCorridor: December brings string lights
+  private rcState = new RainCorridorState(); // rainCorridor: lens drops, wet streets, districts from the music
   private pfSprintDoneAt = -1e12; // pixelForest: when the last focus sprint ran to completion (ms)
   private rangeWx = [0, 0]; // endlessRange
   private rangeDoneAt = -1; // endlessRange
@@ -203,6 +209,7 @@ export class WorldRenderer {
     this.overlayCanvas = overlayCanvas;
     this.overlayCtx = overlayCanvas.getContext('2d');
     this.config = { ...initialConfig };
+    setRainCorridorLowPower(initialConfig.lowPower); // rainCorridor
     this.activeWeather = initialConfig.weather;
     this.getMetrics = getMetrics;
     this.activeWorld = WORLD_INDEX[initialConfig.world] ?? 0;
@@ -252,6 +259,7 @@ export class WorldRenderer {
       if (profileChanged) this.resetScale();
     }
     if (next.lowPower !== prev.lowPower) this.resetScale();
+    if (next.lowPower !== prev.lowPower) this.rcRecompile(next.lowPower); // rainCorridor
     if (next.weather !== this.activeWeather) this.seedParticles(next.weather);
   }
 
@@ -298,6 +306,17 @@ export class WorldRenderer {
   setRainCorridorQuiet(on: boolean): void { this.rcQuietTarget = on ? 1 : 0; } // rainCorridor
   /** Rain Corridor: a focus sprint really completed (not paused or stopped). */ // rainCorridor
   rainCorridorSprintDone(): void { this.rcDoneSec = this.rcSessionSec; } // rainCorridor
+  /** Rain Corridor: the arrangement's current section drifts the flight between districts. */ // rainCorridor
+  setRainCorridorSection(type: string | null): void { this.rcState.setSection(type); } // rainCorridor
+  /** Rain Corridor: music audibly playing; silence or pause settles the city to neutral. */ // rainCorridor
+  setRainCorridorPlaying(on: boolean): void { this.rcState.setPlaying(on); } // rainCorridor
+  /** Rain Corridor: Low Power compiles a leaner variant of the corridor (see glsl/rainCorridor.ts). */ // rainCorridor
+  private rcRecompile(low: boolean): void { // rainCorridor
+    setRainCorridorLowPower(low); // rainCorridor
+    const old = this.programs.get(9); // rainCorridor
+    if (old && this.gl && !this.contextLost) this.gl.deleteProgram(old.program); // rainCorridor
+    this.programs.delete(9); // rainCorridor
+  } // rainCorridor
   /** Above the Weather: a focus sprint just ran to its end (not paused or stopped). */ // cloudSea
   cloudSeaSprintDone(): void { this.cloudSeaSprintDoneMs = performance.now(); } // cloudSea
   /** Above the Weather: a 22-degree halo eases in for ~90 s after a completed sprint. */ // cloudSea
@@ -673,6 +692,7 @@ export class WorldRenderer {
     this.onCall += (this.onCallTarget - this.onCall) * k;
     this.rcSessionSec += dt; // rainCorridor
     this.rcQuiet += (this.rcQuietTarget - this.rcQuiet) * k * 0.1; // rainCorridor
+    this.rcState.tick(dt, { weather: this.config.weather, lowPower: this.config.lowPower, reducedMotion: this.reducedMotion, journey: this.config.journey, aspect: this.worldCanvas.width / Math.max(1, this.worldCanvas.height) }); // rainCorridor
 
     this.pointerX += (this.targetPointerX - this.pointerX) * 0.04;
     this.pointerY += (this.targetPointerY - this.pointerY) * 0.04;
@@ -783,6 +803,7 @@ export class WorldRenderer {
       gl.uniform3fv(u.u_sun, j.sun);
       gl.uniform4fv(u.u_pA, j.pA);
       this.rainCorridorUniforms(u); // rainCorridor
+      this.rcState.upload(gl, u, { zc: j.cell[1], zf: j.frac[1], pA: j.pA, lowPower: this.config.lowPower }); // rainCorridor
     } else if (world === 10) {
       const j = this.journey.pixelForest();
       gl.uniform1iv(u.u_layerCell, j.layerCell);
@@ -794,6 +815,7 @@ export class WorldRenderer {
     }
 
     gl.drawArrays(gl.TRIANGLES, 0, 6);
+    if (world === 9) this.rcState.drawLens(gl, w, h, this.config.weather === 'mist'); // rainCorridor: drops on the lens, over the finished frame
   }
 
   /** Rain Corridor session state: low power, weather, sprint, session clock, salute, quiet hours, month. */ // rainCorridor

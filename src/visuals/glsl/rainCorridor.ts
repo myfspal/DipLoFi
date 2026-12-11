@@ -30,13 +30,46 @@ import { SKY3D } from './sky3d';
  *   u_pA = (neon hue bias, fog density, traffic density, sign intensity)
  *   u_rc  = (low power, weather 0 clear/1 rain/2 mist/3 starlight, sprint 0..1 or -1, session minutes)
  *   u_rcB = (salute envelope, quiet hours 0..1, minutes since a sprint ended, month 1..12)
+ *   u_rcEnv = (tower height multiplier at knot 0, -, searchlight gain of the current district,
+ *              wetness 0..1)
+ *   u_rcDist / u_rcDistB = the laid-down district as tower height multipliers on five knots,
+ *               16 world blocks apart: where each of the four ramps between them starts (in knots,
+ *               from the camera block) and how much the multiplier changes along it (all 0 when flat).
+ *               Traffic and sign brightness follow the current district through u_pA.z / u_pA.w,
+ *               set on the CPU.
+ *
+ * Wet streets (rain; lighter in mist; none under Low Power): facades take a wet sheen and
+ * the streets far below catch long smears of neon. The few drops on the lens are not drawn
+ * here but by a tiny pass over the finished frame (rainCorridorLens.ts), so this shader
+ * pays nothing for them.
+ * Districts from the music: breakdowns and intros drift the flight into a quieter
+ * residential stretch (lower towers, warm windows, few signs, light traffic), peaks
+ * into the bright commercial core. The district is laid down 46-62 blocks ahead on
+ * world-aligned knots, beyond the last drawn block, so nothing on screen changes shape.
+ *
+ * Under Low Power the program is compiled with RC_LOW defined: no wet streets and a neutral
+ * city shape, so it is the same work as before; the music still moves the traffic, signs and
+ * searchlights through u_pA / u_rcEnv.z.
  */
+
+let rcLowPower = false;
+/** The renderer sets this before (re)compiling the corridor: Low Power gets the RC_LOW variant. */
+export function setRainCorridorLowPower(on: boolean): void {
+  rcLowPower = on;
+}
+/** Preprocessor lines to put in front of RAIN_CORRIDOR. */
+export function rainCorridorDefines(): string {
+  return rcLowPower ? '#define RC_LOW 1\n' : '';
+}
 
 export const RAIN_CORRIDOR = `
 ${SKY3D}
 
 uniform vec4 u_rc;
 uniform vec4 u_rcB;
+uniform vec4 u_rcEnv;
+uniform vec4 u_rcDist;
+uniform vec4 u_rcDistB;
 
 const float BR_TMAX = 46.0;
 
@@ -48,6 +81,13 @@ vec3 neonPalette(float h) {
   return vec3(0.32, 0.96, 0.72);                 // mint teal
 }
 
+#ifndef RC_LOW
+// Tower height multiplier the district laid down at a block (relZ = blocks ahead of the camera
+// block): four world-aligned ramps between five knots. Lower at home (x0.74), taller in the core (x1.12).
+float rcHeightMul(float relZ) {
+  return u_rcEnv.x + dot(clamp(relZ * (1.0 / 16.0) - u_rcDist, 0.0, 1.0), u_rcDistB);
+}
+#endif
 // Fraction of a pixel footprint [x - w/2, x + w/2] that falls inside [a, b].
 float boxAA(float x, float a, float b, float w) {
   return clamp((min(x + 0.5 * w, b) - max(x - 0.5 * w, a)) / w, 0.0, 1.0);
@@ -141,11 +181,12 @@ vec3 evalFlyers(vec3 ro, vec3 rd, float maxT, float pixA, float thin) {
       int slot = (A >> 10) + int(fq);
       float rnd = hashI2(ivec2(slot, i * 31 + s * 7 + 5));
       if (rnd > density) continue;
+      float vis = min(1.0, (density - rnd) * 12.0);   // as the traffic thickens or thins, cars fade in and out
       float zc = zAt - (q - fq - 0.5) * spacing;
       vec3 lc = side < 0.0
         ? mix(vec3(0.80, 0.95, 1.0), vec3(1.0, 0.86, 0.64), fract(rnd * 9.3))
         : mix(vec3(1.0, 0.16, 0.20), vec3(1.0, 0.42, 0.16), fract(rnd * 5.7));
-      acc += lc * twinGlow(ro, rd, vec3(cx, laneY, zc), vec3(0.05, 0.0, 0.0), maxT, pixA, 0.028) * 1.6 * (1.0 - smoothstep(20.0, 38.0, tl));
+      acc += lc * twinGlow(ro, rd, vec3(cx, laneY, zc), vec3(0.05, 0.0, 0.0), maxT, pixA, 0.028) * 1.6 * (1.0 - smoothstep(20.0, 38.0, tl)) * vis;
     }
   }
 
@@ -180,10 +221,12 @@ vec3 evalFlyers(vec3 ro, vec3 rd, float maxT, float pixA, float thin) {
     float spd = (0.8 + hashI(ave * 41) * 0.9) * dir;
     float xq = (xAt - u_time * spd) / 4.6;
     float fx = floor(xq);
-    if (hashI2(ivec2(int(fx), ave)) > density * 0.9) continue;
+    float hc = hashI2(ivec2(int(fx), ave));
+    if (hc > density * 0.9) continue;
+    float cvis = min(1.0, (density * 0.9 - hc) * 12.0);
     float xc = xAt - (xq - fx - 0.5) * 4.6;
     vec3 cc = dir > 0.0 ? vec3(0.45, 0.92, 1.0) : vec3(1.0, 0.55, 0.22);
-    acc += cc * pointGlow(ro, rd, vec3(xc, alt, zA), maxT, pixA, 0.035) * 1.7;
+    acc += cc * pointGlow(ro, rd, vec3(xc, alt, zA), maxT, pixA, 0.035) * 1.7 * cvis;
   }
   return acc;
 }
@@ -380,6 +423,11 @@ vec3 renderRainCorridor(vec2 uv) {
       float bHeight = isEmb ? 7.8 : (4.6 + pow(hashI2(id + ivec2(19, 37)), 1.15) * 18.0) * tierBoost;
 
       float rayY = ro.y + rd.y * tCell;
+#ifndef RC_LOW
+      // The district laid down at this block: lower towers at home (x0.74), taller in the core
+      // (x1.12). Only looked up for a block this ray could touch at all.
+      if (!isEmb && rayY < bHeight * 1.12) bHeight *= rcHeightMul(float(mapPos.y));
+#endif
       if (rayY < bHeight) {
         hit = true;
         hitT = tCell;
@@ -418,6 +466,14 @@ vec3 renderRainCorridor(vec2 uv) {
     bCol += mix(vec3(0.10, 0.34, 0.40), vec3(0.62, 0.30, 0.12), fract(hitRnd * 5.3)) * lowerGlow * (0.10 + 0.14 * night);
 
     float neonK = mix(0.5, 1.0, night) * (1.0 - 0.35 * quiet);
+#ifndef RC_LOW
+    float hitHm = rcHeightMul(float(hitCell.y - u_cell.y)) - 1.0;
+    float hitD = hitHm * (hitHm > 0.0 ? 1.0 / 0.12 : 1.0 / 0.26);   // the district: -1 home .. +1 core
+#else
+    const float hitD = 0.0;   // Low Power keeps the city's shape neutral
+#endif
+    // the district of this block shifts the thresholds for neon strips and signs (none when neutral)
+    float dShift = hitD * (hitD > 0.0 ? 0.2 : 0.42);
     float winFade = 1.0 - smoothstep(18.0, 44.0, hitT);
 
     if (emb) {
@@ -453,6 +509,9 @@ vec3 renderRainCorridor(vec2 uv) {
       float sleep = night * smoothstep(40.0, 200.0, mins) * 0.14 + quiet * 0.06;
       float thr = mix(0.54, 0.75, floorBand) + (1.0 - night) * 0.12 + sleep;
       vec3 wCol = wRnd > 0.86 ? vec3(0.42, 0.92, 1.0) : wRnd > 0.70 ? vec3(1.0, 0.72, 0.36) : vec3(0.95, 0.86, 0.72);
+#ifndef RC_LOW
+      wCol = mix(wCol, vec3(1.0, 0.7, 0.4), max(0.0, -0.6 * hitD));   // homes: warm lamps, not office tubes
+#endif
       float lit = step(thr, wRnd) * (0.5 + 0.34 * fract(wRnd * 11.3)) * (0.94 + 0.06 * sin(u_time * 0.4 + wRnd * 40.0));
       vec3 glass = mix(u_skyMid, u_horizon, 0.4) * 0.22 * (1.0 - 0.6 * night);
       vec3 winSharp = mix(glass, wCol * lit * 1.15, step(0.001, lit)) * inWin;
@@ -462,14 +521,14 @@ vec3 renderRainCorridor(vec2 uv) {
       bCol += mix(winSharp, winAvg, detail) * winFade * (faceV < hitH - 0.42 ? 1.0 : 0.0);
 
       // Vertical neon edge strips on some towers (a gentle breath with the music)
-      if (fract(hitRnd * 13.7) > 0.5) {
+      if (fract(hitRnd * 13.7) > 0.5 - dShift) {
         float edge = lineAA(min(faceU, 1.0 - faceU), 0.025, fpU);
         bCol += neonPalette(hitRnd * 3.1) * edge * (1.0 + u_bass * 0.12) * neonK * winFade * 1.4;
       }
 
       // Holographic signs mounted on avenue facades
       float signChance = hashI2(hitCell + ivec2(43, 89));
-      if (signChance > 0.32 && abs(hitCell.x - u_cell.x) <= 4) {
+      if (signChance > 0.32 - dShift && abs(hitCell.x - u_cell.x) <= 4) {
         float signMinV = 2.2 + fract(signChance * 5.7) * min(6.5, max(0.5, hitH - 4.5));
         float signH = 2.0 + fract(signChance * 11.3) * 3.0;
         float signU0 = 0.12 + fract(signChance * 3.1) * 0.28;
@@ -498,7 +557,7 @@ vec3 renderRainCorridor(vec2 uv) {
       // Rooftop rim glow, a slow red aviation lamp, and string lights in December
       float top = hitH - faceV;
       if (top < 0.22) {
-        bCol += neonPalette(hitRnd * 7.1) * 0.2 * neonK;
+        bCol += neonPalette(hitRnd * 7.1) * (0.2 * neonK * (1.0 + hitD * (hitD > 0.0 ? 0.3 : 0.6)));
         float beacon = lineAA(abs(faceU - 0.5), 0.05, fpU) * step(top, 0.12);
         float pulse = 0.4 + 0.6 * pow(0.5 + 0.5 * sin(u_time * 1.1 + hitRnd * 20.0), 3.0);
         bCol += vec3(1.0, 0.18, 0.22) * beacon * pulse * 2.2;
@@ -517,11 +576,41 @@ vec3 renderRainCorridor(vec2 uv) {
       }
     }
 
+#ifndef RC_LOW
+    if (u_rcEnv.w > 0.0) {
+      // Rain-wet facades: a grazing sheen of the neon haze
+      float fres = 1.0 - cosI;
+      bCol += (neonHaze * 1.1 + haze * 0.3) * (fres * fres * fres * u_rcEnv.w * 0.18);
+    }
+
+#endif
     float fogAmt = 1.0 - exp(-hitT * fogK);
     fogCol = mix(haze, deep, smoothstep(2.0, -12.0, p.y));
     col = mix(bCol, fogCol, clamp(fogAmt, 0.0, 1.0));
   }
 
+#ifndef RC_LOW
+  if (u_rcEnv.w > 0.0 && rd.y < -0.06 && (!hit || hitT > 25.0)) {
+    // A wet street far below catches the canyon's neon as long, soft vertical smears.
+    // Seen only down the open avenue and through far haze, so only those pixels pay for it.
+    float tg = (ro.y + 16.0) / -rd.y;
+    vec2 g = ro.xz + rd.xz * tg;
+    float side = g.x < 0.0 ? 0.0 : 1.0;
+    float gzf = g.y + u_frac.y;
+    int wz = u_cell.y + int(floor(gzf));   // world block under this point of the street
+    int slot = wz / 5;
+    float zq = (float(wz - slot * 5) + fract(gzf)) / 5.0;
+    float hz = hashI(slot * 2 + int(side) + 17);
+    float hz2 = hashI(slot * 2 + 2 + int(side) + 17);
+    vec3 nc = mix(neonPalette(hz * 3.7), neonPalette(hz2 * 3.7), smoothstep(0.2, 0.8, zq));
+    float lx = abs(g.x) - (1.45 + 0.35 * hz);
+    float wid = 0.3 + tg * 0.014;
+    float smear = exp(-lx * lx / (wid * wid)) * (0.35 + 0.65 * step(0.35, hz));
+    float seen = hit ? (1.0 - exp(-hitT * fogK)) * smoothstep(2.0, -12.0, ro.y + rd.y * hitT) : smoothstep(0.0, -0.35, rd.y);
+    col += nc * smear * exp(-tg * 0.02) * u_rcEnv.w * (0.13 + 0.32 * night) * seen;
+  }
+
+#endif
   // Embassy flag on a short pole at the roof edge, flying out over the canyon
   {
     int ez = embassyZ(u_cell.y / 211);
@@ -566,7 +655,7 @@ vec3 renderRainCorridor(vec2 uv) {
 
   float thin = 1.0 - 0.45 * quiet;
   col += evalFlyers(ro, rd, hitT, pixA, thin) * mix(0.75, 1.0, night);
-  if (!lowP) col += evalSearchlights(sp, hitT) * (0.5 + 0.5 * night) * (1.0 - 0.5 * starl);
+  if (!lowP) col += evalSearchlights(sp, hitT) * (0.5 + 0.5 * night) * (1.0 - 0.5 * starl) * u_rcEnv.z;
 
   return col * 1.12;
 }
