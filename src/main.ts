@@ -119,6 +119,7 @@ function bootstrap(): void {
   let ntSprints = store.get().timer.completedSprints; // nightTrain
   store.subscribe((state, changed) => {
     if (changed.has('config')) {
+      if (changed.has('config.world') || changed.has('config.lowPower')) audio.brace(); // a world's program may be built next
       audio.updateConfig(state.config);
       renderer.updateConfig(state.config);
       if (changed.has('config.genre') || changed.has('config.seed')) describeStation();

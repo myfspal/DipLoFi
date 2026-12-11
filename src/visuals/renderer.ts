@@ -143,6 +143,12 @@ export class WorldRenderer {
   private world2d: CanvasRenderingContext2D | null = null;
   private gl: WebGL2RenderingContext | null = null;
   private programs = new Map<number, WorldProgram | null>();
+  /** Worlds whose program is being built in the background (KHR_parallel_shader_compile), by world index. */
+  private building = new Map<number, { program: WebGLProgram; vs: WebGLShader; fs: WebGLShader }>();
+  /** The world the listener picked while its program is still being built; the old world plays on until it is in. */
+  private pendingWorld: number | null = null;
+  /** The snapshot on screen is held (not faded) until the pending world is ready. */
+  private holdSnapshot = false;
   private blit: { program: WebGLProgram; tex: WebGLUniformLocation | null; alpha: WebGLUniformLocation | null } | null = null;
   private noiseTex: WebGLTexture | null = null;
   private snapshotTex: WebGLTexture | null = null;
@@ -263,17 +269,35 @@ export class WorldRenderer {
     const nextWorld = WORLD_INDEX[next.world] ?? 0;
     const seedChanged = next.seed !== prev.seed;
     const lookChanged = nextWorld !== this.activeWorld || (seedChanged && this.activeWorld >= 5);
-    // Capture the frame on screen (old world, old seed) and dissolve it into the new one.
-    if (lookChanged) this.beginTransition();
-    if (seedChanged) this.journey.setSeed(next.seed);
-    if (nextWorld !== this.activeWorld) {
-      const profileChanged = HEAVY_WORLDS.has(nextWorld) !== HEAVY_WORLDS.has(this.activeWorld);
-      this.activeWorld = nextWorld;
-      if (profileChanged) this.resetScale();
+    const worldChanged = nextWorld !== this.activeWorld;
+    if (worldChanged && !this.programs.has(nextWorld)) {
+      // Build the new world's program in the background. A plain world change keeps the old world
+      // moving until it is ready, then dissolves; with a new seed too, the last frame is held instead
+      // (the old world would otherwise jump to the new seed).
+      this.startBuild(nextWorld);
+      this.pendingWorld = nextWorld;
+      if (seedChanged) {
+        this.beginTransition();
+        this.holdSnapshot = this.fadeAlpha > 0;
+      }
+      if (seedChanged) this.journey.setSeed(next.seed);
+    } else {
+      this.pendingWorld = null;
+      this.holdSnapshot = false;
+      // Capture the frame on screen (old world, old seed) and dissolve it into the new one.
+      if (lookChanged) this.beginTransition();
+      if (seedChanged) this.journey.setSeed(next.seed);
+      if (worldChanged) this.switchWorld(nextWorld);
     }
     if (next.lowPower !== prev.lowPower) this.resetScale();
     if (next.lowPower !== prev.lowPower) this.rcRecompile(next.lowPower); // rainCorridor
     if (next.weather !== this.activeWeather) this.seedParticles(next.weather);
+  }
+
+  private switchWorld(world: number): void {
+    const profileChanged = HEAVY_WORLDS.has(world) !== HEAVY_WORLDS.has(this.activeWorld);
+    this.activeWorld = world;
+    if (profileChanged) this.resetScale();
   }
 
   pfSprintDone(): void { this.pfSprintDoneAt = performance.now(); } // pixelForest: a focus sprint ran to completion
@@ -383,6 +407,7 @@ export class WorldRenderer {
 
   private initWebGL(): void {
     this.programs.clear();
+    this.building.clear();
     this.blit = null;
     this.noiseTex = null;
     this.snapshotTex = null;
@@ -470,6 +495,51 @@ export class WorldRenderer {
     return prog;
   }
 
+  /** Start building a world's program without waiting on it (where the browser compiles in the background). */
+  private startBuild(world: number): void {
+    const gl = this.gl;
+    if (!gl || this.contextLost || this.programs.has(world) || this.building.has(world)) return;
+    const vs = gl.createShader(gl.VERTEX_SHADER);
+    const fs = gl.createShader(gl.FRAGMENT_SHADER);
+    const program = gl.createProgram();
+    if (!vs || !fs || !program) return;
+    gl.shaderSource(vs, VERTEX_SHADER);
+    gl.shaderSource(fs, buildFragmentShader(world));
+    gl.compileShader(vs);
+    gl.compileShader(fs);
+    gl.attachShader(program, vs);
+    gl.attachShader(program, fs);
+    gl.bindAttribLocation(program, 0, 'a_position');
+    gl.linkProgram(program);
+    this.building.set(world, { program, vs, fs });
+  }
+
+  /** True once a world's program can be drawn without a wait (built, failed, or nothing to build). */
+  private buildReady(world: number): boolean {
+    if (this.programs.has(world)) return true;
+    const gl = this.gl;
+    const b = this.building.get(world);
+    if (!gl || this.contextLost || !b) return true;
+    const ext = gl.getExtension('KHR_parallel_shader_compile') as { COMPLETION_STATUS_KHR: number } | null;
+    if (ext && !gl.getProgramParameter(b.program, ext.COMPLETION_STATUS_KHR)) return false;
+    this.building.delete(world);
+    let entry: WorldProgram | null = null;
+    if (gl.getProgramParameter(b.program, gl.LINK_STATUS)) {
+      const uniforms: UniformMap = {};
+      for (const n of UNIFORM_NAMES) uniforms[n] = gl.getUniformLocation(b.program, n);
+      entry = { program: b.program, uniforms };
+    } else if (!gl.isContextLost()) {
+      const log = gl.getShaderInfoLog(b.fs) || gl.getShaderInfoLog(b.vs) || gl.getProgramInfoLog(b.program) || 'unknown';
+      this.shaderErrors.push(`world ${world}: ${log}`);
+      console.warn(`DipLoFi shader build error (world ${world}):`, log);
+      gl.deleteProgram(b.program);
+    }
+    gl.deleteShader(b.vs);
+    gl.deleteShader(b.fs);
+    if (!gl.isContextLost()) this.programs.set(world, entry);
+    return true;
+  }
+
   /** Compile a world's program on first use. Returns null if it cannot be built. */
   private programFor(world: number): WorldProgram | null {
     const gl = this.gl;
@@ -491,6 +561,7 @@ export class WorldRenderer {
     e.preventDefault(); // required, or the browser never restores the context
     this.contextLost = true;
     this.programs.clear();
+    this.building.clear();
     this.csStory.drop(); // cloudSea
     this.blit = null;
     this.fadeAlpha = 0;
@@ -711,10 +782,26 @@ export class WorldRenderer {
     this.pointerX += (this.targetPointerX - this.pointerX) * 0.04;
     this.pointerY += (this.targetPointerY - this.pointerY) * 0.04;
 
+    // A world picked while its program was still building comes in once the build is done.
+    const pendingReady = this.pendingWorld !== null && this.buildReady(this.pendingWorld);
+    if (pendingReady && this.holdSnapshot) {
+      this.switchWorld(this.pendingWorld!);
+      this.pendingWorld = null;
+      this.holdSnapshot = false;
+    }
+
     const prog = this.programFor(this.activeWorld);
-    if (prog && this.gl) {
+    if (prog && this.gl && this.holdSnapshot && this.fadeAlpha > 0) {
+      this.drawTransition(0); // the last frame stays up until the new world is ready
+    } else if (prog && this.gl) {
       this.renderWebGL(prog, metrics, intensity);
       if (this.fadeAlpha > 0) this.drawTransition(dt);
+      if (pendingReady && this.pendingWorld !== null) {
+        // dissolve from this very frame into the new world, from the next frame on
+        this.captureSnapshot();
+        this.switchWorld(this.pendingWorld);
+        this.pendingWorld = null;
+      }
     } else {
       this.fadeAlpha = 0;
       this.renderCanvas2DFallback(metrics);
@@ -866,6 +953,17 @@ export class WorldRenderer {
       if (!prog) return;
       const m = this.getMetrics();
       this.renderWebGL(prog, m, Number.isFinite(m.intensity) ? m.intensity : 0.5);
+      this.captureSnapshot();
+    } catch {
+      this.fadeAlpha = 0;
+    }
+  }
+
+  /** Copy the frame just drawn into the snapshot and start the dissolve from it. */
+  private captureSnapshot(): void {
+    const gl = this.gl;
+    if (!gl || this.contextLost || !this.blit || this.reducedMotion) return;
+    try {
       if (!this.snapshotTex) this.snapshotTex = gl.createTexture();
       gl.activeTexture(gl.TEXTURE1);
       gl.bindTexture(gl.TEXTURE_2D, this.snapshotTex);

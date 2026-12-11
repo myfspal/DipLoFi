@@ -107,6 +107,8 @@ export class DipLoFiAudioEngine {
   private watchdog: number | null = null;
   private lastTickMs = 0;
   private tickGapMs = 25;
+  /** Until this time (performance.now ms) the scheduler works further ahead: heavy visual work is under way. */
+  private braceUntilMs = 0;
   private suspendTimer: number | null = null;
   private resumeAttemptMs = 0;
   private pendingUiTimers = new Set<number>();
@@ -228,6 +230,16 @@ export class DipLoFiAudioEngine {
     }
   }
 
+  /**
+   * Heavy main-thread work is about to start (a new world being built, a resize). For a few seconds
+   * the music is scheduled about 1.2 s ahead, so a stalled main thread cannot starve it. Changes to
+   * the mix may land up to that much later in this window.
+   */
+  brace(ms = 4000): void {
+    this.braceUntilMs = Math.max(this.braceUntilMs, performance.now() + ms);
+    this.schedulerTick();
+  }
+
   private schedulerTick(): void {
     const ctx = this.ctx;
     const seq = this.sequencer;
@@ -242,7 +254,8 @@ export class DipLoFiAudioEngine {
     const gap = nowMs - this.lastTickMs;
     this.lastTickMs = nowMs;
     this.tickGapMs = Math.max(gap, this.tickGapMs * 0.7);
-    const lookahead = Math.min(2.6, Math.max(0.16, (this.tickGapMs / 1000) * 2.4));
+    const braced = nowMs < this.braceUntilMs ? 1.2 : 0;
+    const lookahead = Math.min(2.6, Math.max(0.16, braced, (this.tickGapMs / 1000) * 2.4));
 
     if (seq.nextTime < ctx.currentTime - 0.25) seq.nextTime = ctx.currentTime + 0.05;
 

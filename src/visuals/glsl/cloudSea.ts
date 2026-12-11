@@ -596,27 +596,33 @@ vec3 renderCloudSea(vec2 uv) {
   }
 
   // --- window-seat wing ------------------------------------------------------
+  // A right-hand window seat behind the wing, looking a little forward. The wing reaches out
+  // sideways from the fuselage (beyond the lower left) to the right edge, swept back, its leading edge
+  // facing the way we fly; the flight itself heads into the distance just left of centre.
   float ws = clamp(asp / 1.5, 0.45, 1.0);
   // portrait: raise the wing above the dock
   float lift = 0.13 * (1.0 - smoothstep(0.75, 1.2, asp));
   vec2 wq = vec2((asp * 0.5 - sp.x) / ws, (uv.y - lift) / ws);   // x: distance from the right edge
   float bob = sin(u_time * 0.31) * 0.004 + sin(u_time * 0.73 + 1.0) * 0.002;
-  wq.y -= bob * wq.x;
-  float wingD = quadSd(wq, vec2(-0.05, 0.085), vec2(-0.05, 0.3), vec2(0.86, 0.405), vec2(0.9, 0.375));
-  float finD = quadSd(wq, vec2(0.84, 0.4), vec2(0.905, 0.5), vec2(0.925, 0.5), vec2(0.9, 0.372));
+  wq.y -= bob * (1.1 - wq.x);                                       // the tip flexes most
+  // tip (right) to root (toward the middle), clockwise: tip trailing, tip leading, root leading, root trailing
+  float wingD = quadSd(wq, vec2(0.1, 0.215), vec2(0.065, 0.26), vec2(1.9, 0.33), vec2(1.9, -0.3));
+  // a winglet at the tip, canted up and out
+  float finD = quadSd(wq, vec2(0.065, 0.26), vec2(0.045, 0.35), vec2(0.062, 0.352), vec2(0.13, 0.2625));
   float aa = 1.5 / (u_resolution.y * ws);
   float wing = max(smoothstep(aa, -aa, wingD), smoothstep(aa, -aa, finD));
   if (wing > 0.0) {
-    float span = clamp(wq.x / 0.9, 0.0, 1.0);
-    float chord = clamp((wq.y - mix(0.085, 0.375, span)) / mix(0.215, 0.03, span), 0.0, 1.0);
+    float span = clamp((wq.x - 0.065) / (1.9 - 0.065), 0.0, 1.0);       // 0 at the tip, 1 at the root (past the left edge)
+    float lead = mix(0.26, 0.33, span), trail = mix(0.215, -0.3, span);
+    float chord = clamp((wq.y - trail) / max(lead - trail, 0.01), 0.0, 1.0); // 0 trailing edge, 1 leading edge
     vec3 metal = mix(u_skyTop * 0.9, u_skyMid * 1.3, 0.35 + 0.4 * chord) * (0.55 + u_sky.z * 0.8);
     metal = mix(vec3(dot(metal, vec3(0.3, 0.55, 0.15))), metal, 0.55);
     metal += u_sunCol * pow(chord, 6.0) * 0.5 * sunPow;                 // leading-edge glint
-    metal *= 0.94 + 0.06 * step(0.5, fract(span * 9.0)) * step(chord, 0.3); // flap seams
+    metal *= 0.94 + 0.06 * step(0.5, fract(span * 7.0)) * step(chord, 0.3); // flap seams along the trailing edge
     col = mix(col, metal * 1.0, wing * 0.96);
   }
-  // steady green navigation light on the wing tip (no strobe)
-  float tipD = length(wq - vec2(0.905, 0.5));
+  // steady green navigation light on the right wing tip (no strobe)
+  float tipD = length(wq - vec2(0.06, 0.26));
   col += vec3(0.35, 1.0, 0.55) * (exp(-tipD * tipD * 9000.0) * 0.6 + exp(-tipD * tipD * 2500.0) * 0.025) * (0.25 + 0.5 * u_sky.x);
 
   col *= 1.45;
