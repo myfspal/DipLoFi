@@ -169,6 +169,7 @@ export class Sequencer {
   private lastBass: number | null = null;
   private boostUntil: Record<LayerName, number> = { drums: -1, bass: -1, chords: -1, melody: -1, vocals: -1 };
   private audition = new Set<LayerName>();
+  private comboMem: Record<string, unknown> = {}; // jazz
 
   constructor(
     private readonly ctx: BaseAudioContext,
@@ -211,6 +212,7 @@ export class Sequencer {
     this.step = 0;
     this.arpPos = 0;
     this.lastBass = null;
+    this.comboMem = {}; // jazz
     this.loadChapter();
     this.bus.setRouting(this.style.routing);
     this.bus.setDelayTimeForBpm(this.cfg.bpm, this.style.delayFeel);
@@ -377,6 +379,7 @@ export class Sequencer {
     const human = (): number => time + Math.random() * style.humanize;
 
     if (step === 0 && b.isChordStart) this.events.onChord?.(b.chord.label, time);
+    if (style.combo) return this.comboStep(time, six); // jazz
 
     const hushDrums = style.hook ? this.stationHook(time, six) : false; // stutter
     if (!hushDrums) this.drums(time, six);
@@ -387,6 +390,20 @@ export class Sequencer {
     this.extras(time, six);
     if (style.stepHook) this.stationStep(style.stepHook, time, six); // bossa
   }
+
+  /** The whole band from the station (StyleSpec.combo); a picked drum pattern still plays the shared grid. */ // jazz
+  private comboStep(time: number, six: number): void { // jazz
+    const b = this.barState;
+    if (this.step === 8 && b.chord.half) this.events.onChord?.(b.chord.half.label, time);
+    if (this.cfg.drumPattern !== 'auto') this.drums(time, six);
+    this.style.combo!({
+      ctx: this.ctx, mix: this.mix, buffers: this.buffers, bank: this.bank, cfg: this.cfg, time, six, step: this.step,
+      absBar: this.absBar, chapterIndex: this.chapterIndex, I: b.I, tier: b.tier, chord: b.chord, nextChord: b.nextChord,
+      section: b.section.type, barInSection: b.barInSection, sectionBars: b.section.bars, barInPhrase: b.barInPhrase,
+      phraseBars: this.chapter.phraseBars, chartBank: b.section.bank, progA: this.chapter.progA, progB: this.chapter.progB,
+      seeds: effectiveSeeds(this.cfg), mem: this.comboMem,
+    });
+  } // jazz
 
   /** Opt-in station hook (StyleSpec.stepHook): hands one step's context to station-owned voices. */ // bossa
   private stationStep(hook: NonNullable<StyleSpec['stepHook']>, time: number, six: number): void { // bossa
