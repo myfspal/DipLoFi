@@ -13,6 +13,7 @@ import type { NoiseBuffers, SampleBank } from './instruments'; // ambient
 import type { ChordStep } from './theory'; // ambient
 import { AMBIENT_HOOKS } from './stations/ambient'; // ambient
 import { CHIP_GRID, CHIP_VOICES } from './stations/chiptune'; // chiptune
+import { jazzStep, type ComboStep } from './stations/jazz'; // jazz
 
 /**
  * Station definitions. Each station is data: its own drum grid and kit, bass
@@ -265,6 +266,8 @@ export interface StyleSpec {
   station?: StationHooks; // ambient
   /** Zen Garden's own voices and garden events (src/audio/stations/zen.ts). */ // zen
   garden?: boolean; // zen
+  /** Station plays the whole band itself, every layer, at swung positions (src/audio/stations/jazz.ts). */ // jazz
+  combo?: (s: ComboStep) => void; // jazz
 }
 
 /** What a station hook sees at the start of every bar. */
@@ -667,5 +670,22 @@ export const STYLES: Record<GenreId, StyleSpec> = {
       stutter: 0, oohs: 2, vowels: [['oo', 'ah']], chopGain: 1,
     },
     chip: CHIP_VOICES,
+  },
+
+  jazz: {
+    // A vibraphone quartet in a reception room. Everything is played by the combo hook (stations/jazz.ts):
+    // ride-cymbal swing, walking upright, rootless piano comping, vibes heads and solos. The stock
+    // grid, bass lanes, chord layers and motifs below only matter for a picked drum pattern.
+    grid: 'none',
+    kit: { kick: 'soft', snare: 'brush', hat: 'closed', open: 'ride', p: 'rim', q: 'wood', clapTail: 0.1 },
+    swing: 0.24, humanize: 0.008, lateSnare: 0, form: 'song', fill: 'none', riser: false, duck: 0, delayFeel: 'triplet',
+    // A small room: a little reverb on everything, no echoes, nothing pumps.
+    routing: route([0.12, 0, 0], [0.03, 0, 0], [0.16, 0, 0], [0.2, 0.02, 0], [0.3, 0.04, 0]),
+    bass: { tones: ['upright'], lo: 'R...............', hi: 'R...R...R...R...', legato: 0.9 },
+    chords: [],
+    lead: { tones: ['vibes'], profile: { lo: 62, hi: 84, slots: [0, 8], count: [0, 0], durs: [4] } },
+    vocal: { profile: { lo: 55, hi: 72, slots: [0, 8], count: [0, 0], durs: [4], chordOnly: true }, stutter: 0, oohs: 2, vowels: [['oo', 'oh']] },
+    station: { ownSectionFx: true },
+    combo: jazzStep,
   },
 };

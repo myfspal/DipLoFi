@@ -273,8 +273,9 @@ export function buildChapter(
   const drumsRng = new SeededRng(`${seeds.drums}:${genre}:drums:${index}`);
   const h = harmonyFor(genre);
   const key = chapterKey(seeds.chords, genre, index, journey);
-  const progA = buildProgression(genre, key, 'A', chordRng);
-  const progB = buildProgression(genre, key, 'B', chordRng);
+  const tune = { seed: seeds.chords, index }; // jazz: both banks are one tune
+  const progA = buildProgression(genre, key, 'A', chordRng, tune);
+  const progB = buildProgression(genre, key, 'B', chordRng, tune);
   const phraseBars = progA.chords.length * progA.barsPerChord;
   const barSec = (60 / bpm) * 4;
   const phraseSec = phraseBars * barSec;

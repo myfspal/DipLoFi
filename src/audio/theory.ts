@@ -1,5 +1,6 @@
 import type { GenreId } from '../state';
 import { SeededRng } from './prng';
+import { JAZZ_KEYS, jazzProgression } from './stations/jazzChart'; // jazz
 
 const NOTE_NAMES = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'] as const;
 
@@ -57,6 +58,8 @@ export interface ChordStep {
   pcs: number[];          // chord pitch classes
   minor: boolean;
   label: string;
+  /** A second chord on beats 3-4 of the bar (only Café Jazz charts have them). */ // jazz
+  half?: ChordStep; // jazz
 }
 
 export interface Progression {
@@ -91,6 +94,8 @@ interface HarmonySpec {
   barsPerChord: number;
   A: Bank;
   B: Bank;
+  /** Station-built chart that replaces the banks (see stations/jazzChart.ts). */ // jazz
+  chart?: (rootKey: number, bank: 'A' | 'B', tune: { seed: string; index: number }) => Progression; // jazz
 }
 
 /**
@@ -296,6 +301,13 @@ const HARMONY: Record<GenreId, HarmonySpec> = {
       [[3, 'maj'], [10, 'maj'], [5, 'maj'], [5, 'sus4']],
     ],
   },
+  jazz: {
+    // A whole tune per chapter, from stations/jazzChart.ts; the banks are only a fallback.
+    scale: 'major', keys: JAZZ_KEYS, barsPerChord: 1,
+    A: [[[2, 'min9'], [7, 'dom13'], [0, 'maj9'], [9, 'dom7b9']]],
+    B: [[[2, 'min9'], [7, 'dom13'], [0, 'maj9'], [9, 'dom7b9']]],
+    chart: jazzProgression,
+  },
 };
 
 export function harmonyFor(genre: GenreId): HarmonySpec {
@@ -314,8 +326,9 @@ function voiceLead(pcRoot: number, quality: ChordQuality, prevCenter: number): n
   return Array.from(new Set(notes)).sort((a, b) => a - b);
 }
 
-export function buildProgression(genre: GenreId, rootKey: number, bank: 'A' | 'B', rng: SeededRng): Progression {
+export function buildProgression(genre: GenreId, rootKey: number, bank: 'A' | 'B', rng: SeededRng, tune?: { seed: string; index: number }): Progression {
   const h = HARMONY[genre];
+  if (h.chart && tune) return h.chart(rootKey, bank, tune); // jazz
   const pattern = rng.pick(h[bank]);
   let center = 62;
   const chords: ChordStep[] = pattern.map(([semi, quality]) => {
