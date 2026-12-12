@@ -10,6 +10,7 @@ import { createNoiseData, NOISE_SIZE } from './noiseTexture';
 import { mixSky, skyAt, SkyState, TOD_INDEX } from './sky';
 import { RainCorridorState } from './rainCorridorState'; // rainCorridor
 import { setRainCorridorLowPower } from './glsl/rainCorridor'; // rainCorridor
+import { VisaWindowDesk } from './visaWindowDesk'; // visaWindow
 
 const WORLD_INDEX: Record<WorldId, number> = {
   rainCorridor: 9,
@@ -23,6 +24,7 @@ const WORLD_INDEX: Record<WorldId, number> = {
   cascadeValley: 2,
   neonCity: 3,
   orbitalHorizon: 4,
+  visaWindow: 11, // visaWindow
 };
 
 /** Raymarched worlds: rendered at 30 FPS and a conservative starting resolution. */
@@ -81,6 +83,10 @@ const UNIFORM_NAMES = [
   'u_csA', // cloudSea
   'u_csB', // cloudSea
   'u_csC', // cloudSea
+  'u_vwA', // visaWindow
+  'u_vwB', // visaWindow
+  'u_vwC', // visaWindow
+  'u_vwFig', // visaWindow
 ] as const;
 
 type UniformMap = Record<string, WebGLUniformLocation | null>;
@@ -194,6 +200,8 @@ export class WorldRenderer {
   private rangeHold = [-1, -1]; // endlessRange
   private dfSprintDoneAt: number | null = null; // deepField: when the last focus sprint ran to the end (ms)
   private dfSpotter = new DeepFieldSpotter(); // deepField: files landmarks that were really on screen
+  readonly vwDesk = new VisaWindowDesk(); // visaWindow: the queue, the ticket number and the red button
+  private vwIndoors = 0; // visaWindow: 1 while the scene is indoors (the weather overlay stays outside)
 
   // Transitions
   private activeWorld: number;
@@ -257,6 +265,7 @@ export class WorldRenderer {
     window.addEventListener('pointermove', this.handlePointerMove, { passive: true });
     document.addEventListener('visibilitychange', this.handleVisibility);
 
+    this.vwDesk.attach(() => this.activeWorld === 11 && !this.contextLost && !!this.programs.get(11)); // visaWindow
     this.rafId = requestAnimationFrame(this.loop);
   }
 
@@ -318,6 +327,7 @@ export class WorldRenderer {
     this.sprintProgress = progress === null ? null : Math.max(0, Math.min(1, progress));
   }
 
+  vwSprintDone(): void { this.vwDesk.sprintDone(); } // visaWindow: a focus sprint ran to its end
   ntSprintDone(): void { if (this.activeWorld === 7) this.ntStop.sprintDone(); } // nightTrain: a focus sprint ran to its end
   ntBreak(endsAt: number | null): void { this.ntStop.breakEndsAt = endsAt; } // nightTrain: the train may stand until the break ends
 
@@ -403,6 +413,7 @@ export class WorldRenderer {
     this.worldCanvas.removeEventListener('webglcontextlost', this.handleContextLost);
     this.worldCanvas.removeEventListener('webglcontextrestored', this.handleContextRestored);
     this.motionQuery?.removeEventListener?.('change', this.handleMotionChange);
+    this.vwDesk.detach(); // visaWindow
   }
 
   // ---------------------------------------------------------------------
@@ -780,6 +791,8 @@ export class WorldRenderer {
     this.sky = mixSky(this.sky, this.targetSky(), k);
     this.onCall += (this.onCallTarget - this.onCall) * k;
     this.rcSessionSec += dt; // rainCorridor
+    if (this.activeWorld === 11) this.vwDesk.update(dt, motion, this.sky.night, this.config.weather, metrics.energy, intensity, this.worldCanvas.width / Math.max(1, this.worldCanvas.height)); else this.vwDesk.rest(dt); // visaWindow
+    this.vwOverlay(k); // visaWindow
     if (this.activeWorld === 6) this.csStory.update(_now, this.journey.cloudSeaZ, this.reducedMotion, this.config.seed, this.journey.seedF[1], this.config.lowPower); // cloudSea
     this.rcQuiet += (this.rcQuietTarget - this.rcQuiet) * k * 0.1; // rainCorridor
     if (this.activeWorld === 9) {
@@ -936,11 +949,21 @@ export class WorldRenderer {
       gl.uniform4fv(u.u_pfTrav, this.pfWalker.trav); // pixelForest
       gl.uniform4fv(u.u_pfTravB, this.pfWalker.travB); // pixelForest
       gl.uniform2iv(u.u_pfTravRows, this.pfWalker.rows); // pixelForest
+    } else if (world === 11) { // visaWindow
+      this.vwDesk.upload(gl, u, this.config.lowPower, this.config.weather === 'starlight'); // visaWindow
     }
 
     gl.drawArrays(gl.TRIANGLES, 0, 6);
     if (world === 9) this.rcState.drawLens(gl, w, h, this.config.weather === 'mist'); // rainCorridor: drops on the lens, over the finished frame
   }
+
+  /** Visa Window is indoors: rain, mist and motes on the overlay fade out there (the weather shows in its small exterior window). */ // visaWindow
+  private vwOverlay(k: number): void { // visaWindow
+    const want = this.activeWorld === 11 && !!this.programs.get(11) ? 1 : 0; // visaWindow
+    if (this.vwIndoors === want) return; // visaWindow
+    this.vwIndoors = Math.abs(want - this.vwIndoors) < 0.01 ? want : this.vwIndoors + (want - this.vwIndoors) * k; // visaWindow
+    this.overlayCanvas.style.opacity = String(1 - this.vwIndoors); // visaWindow
+  } // visaWindow
 
   /** Rain Corridor session state: low power, weather, sprint, session clock, salute, quiet hours, month. */ // rainCorridor
   private rainCorridorUniforms(u: UniformMap): void { // rainCorridor
@@ -1170,6 +1193,7 @@ export class WorldRenderer {
     // When the 2D fallback has just painted the scene onto this canvas, draw
     // the weather on top of it instead of clearing.
     const sceneOnOverlay = !!this.gl && (this.contextLost || !this.programs.get(this.activeWorld));
+    if (this.vwIndoors === 1 && !sceneOnOverlay) { if (this.overlayDirty) { ctx.clearRect(0, 0, w, h); this.overlayDirty = false; } return; } // visaWindow: indoors, nothing falls
 
     const weather = this.config.weather;
     if (weather === 'clear' || this.particles.length === 0) {
