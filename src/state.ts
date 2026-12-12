@@ -619,6 +619,7 @@ export interface Prefs {
   milestones: string[];
   /** Stations listened to at least once, for the every-post note. */
   stationsHeard: GenreId[];
+  questIntroDate: string; // questIntro: the local day the 8-Bit Quest opening was last shown
 }
 
 const PREFS_KEY = 'diplofi:v2';
@@ -636,6 +637,7 @@ export function loadPrefs(): Prefs {
     volume: 0.8, lowPower: false, keepBackdrop: false, lastHash: '',
     focusMinutes: 25, breakMinutes: 5, sprintDate: todayKey(), sprintCount: 0, pouches: [],
     lifetimeSprints: 0, milestones: [], stationsHeard: [],
+    questIntroDate: '', // questIntro
   };
   try {
     const raw = window.localStorage.getItem(PREFS_KEY);
@@ -675,6 +677,7 @@ export function loadPrefs(): Prefs {
       stationsHeard: Array.isArray(p.stationsHeard)
         ? p.stationsHeard.filter((x): x is GenreId => own(GENRES, x))
         : [],
+      questIntroDate: typeof p.questIntroDate === 'string' ? p.questIntroDate.slice(0, 10) : '', // questIntro
     };
   } catch {
     return defaults;
@@ -812,6 +815,7 @@ export class Store {
         lifetimeSprints: this.prefs.lifetimeSprints,
         milestones: this.prefs.milestones,
         stationsHeard: this.prefs.stationsHeard,
+        questIntroDate: this.prefs.questIntroDate, // questIntro
       };
       savePrefs(this.prefs);
     }, 400);
@@ -840,6 +844,15 @@ export class Store {
     this.persist();
     return GENRE_ORDER.every((g) => heard.includes(g));
   }
+
+  /** True the first time it is asked each local calendar day: the 8-Bit Quest opening shows once a day. */ // questIntro
+  claimQuestIntro(): boolean { // questIntro
+    const today = todayKey(); // questIntro
+    if (this.prefs.questIntroDate === today) return false; // questIntro
+    this.prefs = { ...this.prefs, questIntroDate: today }; // questIntro
+    this.persist(); // questIntro
+    return true; // questIntro
+  } // questIntro
 
   updateConfig(patch: Partial<DipLoFiConfig>, syncUrl = true): void {
     this.state = { ...this.state, config: { ...this.state.config, ...patch } };
