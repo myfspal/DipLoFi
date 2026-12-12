@@ -8,11 +8,17 @@ import { SKY3D } from './sky3d';
  *
  * Uses exact 2D grid DDA traversal (Amanatides & Woo) over integer tower cells,
  * started where the ray leaves the open central avenue, plus analytic traffic:
- * every vehicle is a point light found by closest approach between the view ray
- * and its lane line, so lights stay round, pixel-sized and alias-free at any
- * distance. Facade detail (windows, seams, strips, glyphs) is filtered by the
- * pixel footprint, so distant towers settle into a calm average instead of
- * shimmering.
+ * every vehicle's lamps are found by closest approach between the view ray and
+ * its lane line, so lights stay round, pixel-sized and alias-free at any
+ * distance; near vehicles also get a hull (low sleek car, boxy cab, long transit
+ * pod or small drone: two boxes with a dark wet shell, neon rim, lit glazing,
+ * head and tail lamps, a short beam in the rain and a soft glow underneath).
+ * Towers vary by their own hash: setbacks, stepped crowns, slender spires, slabs,
+ * low blocks with water tanks or landing pads, antenna masts with steady lamps,
+ * and façades of grid, ribbon, dark-glass, braced-frame or balconied flats, with
+ * lamps of several colour temperatures; skybridges now and then cross the canyon.
+ * Facade detail (windows, seams, strips, glyphs) is filtered by the pixel
+ * footprint, so distant towers settle into a calm average instead of shimmering.
  *
  * Rare, seeded things to find (all tied to the flight position, never a timer):
  *  - an embassy (jittered, ~4-8 min apart, some windows skipped, never on an avenue):
@@ -47,8 +53,8 @@ import { SKY3D } from './sky3d';
  * into the bright commercial core. The district is laid down 46-62 blocks ahead on
  * world-aligned knots, beyond the last drawn block, so nothing on screen changes shape.
  *
- * Under Low Power the program is compiled with RC_LOW defined: no wet streets and a neutral
- * city shape, so it is the same work as before; the music still moves the traffic, signs and
+ * Under Low Power the program is compiled with RC_LOW defined: no wet streets, a neutral
+ * city shape and plain box tops (no setbacks, crowns, spires or masts), so it costs less than before; the music still moves the traffic, signs and
  * searchlights through u_pA / u_rcEnv.z.
  */
 
@@ -75,10 +81,8 @@ const float BR_TMAX = 46.0;
 
 vec3 neonPalette(float h) {
   float k = fract(h + u_pA.x);
-  if (k < 0.28) return vec3(0.18, 0.88, 0.96);   // cyan
-  if (k < 0.56) return vec3(1.00, 0.58, 0.16);   // sodium amber
-  if (k < 0.80) return vec3(0.98, 0.24, 0.34);   // coral crimson
-  return vec3(0.32, 0.96, 0.72);                 // mint teal
+  // cyan, sodium amber, coral crimson, mint teal
+  return k < 0.28 ? vec3(0.18, 0.88, 0.96) : k < 0.56 ? vec3(1.00, 0.58, 0.16) : k < 0.80 ? vec3(0.98, 0.24, 0.34) : vec3(0.32, 0.96, 0.72);
 }
 
 #ifndef RC_LOW
@@ -120,6 +124,16 @@ int embassyZ(int w) {
   return z % 6 == 0 ? z + 1 : z;
 }
 
+// A skybridge may cross the canyon in each 17-block window: its deck height, or -1 for none.
+// Heights sit in the gaps between the traffic lanes; never on an avenue or at the embassy.
+float rcBridgeY(int w) {
+  float h = hashI(w * 7 + 31 + int(u_seed.z * 577.0));
+  int z = w * 17 + 8;
+  if (h < 0.42 || z - (z / 6) * 6 == 0 || z == embassyZ(z / 211)) return -1.0;
+  float f = fract(h * 5.3);
+  return fract(h * 9.7) < 0.4 ? 8.55 + 0.5 * f : 12.3 + 1.5 * f;
+}
+
 // Round, never-sub-pixel point light; rad = physical radius in world units.
 float pointGlow(vec3 ro, vec3 rd, vec3 P, float maxT, float pixA, float rad) {
   vec3 d = P - ro;
@@ -148,85 +162,311 @@ float twinGlow(vec3 ro, vec3 rd, vec3 P, vec3 e, float maxT, float pixA, float r
   return (core * (rad / r) + halo) * smoothstep(1.2, 4.5, tc) * exp(-tc * 0.035);
 }
 
-// Sky traffic. Each lane is a line; the nearest car on it to the view ray is lit.
-vec3 evalFlyers(vec3 ro, vec3 rd, float maxT, float pixA, float thin) {
-  vec3 acc = vec3(0.0);
-  float density = u_pA.z * thin;
-  int nLanes = u_rc.x > 0.5 ? 2 : 4;
-  float invXY = 1.0 / max(dot(rd.xy, rd.xy), 1e-6);
-  float invYZ = 1.0 / max(dot(rd.yz, rd.yz), 1e-6);
+// Which vehicle a traffic slot holds: 0 low sleek car, 1 boxy cab, 2 long transit pod, 3 small drone.
+float rcCarType(float r) {
+  float t = fract(r * 23.7);
+  return t < 0.5 ? 0.0 : t < 0.76 ? 1.0 : t < 0.88 ? 2.0 : 3.0;
+}
+float rcCarHalf(float typ) {
+  return typ < 0.5 ? 0.31 : typ < 1.5 ? 0.27 : typ < 2.5 ? 0.72 : 0.15;
+}
 
-  // 1. Along the canyon: departing (right, red tail lights) and oncoming (left, headlights)
-  for (int i = 0; i < 4; i++) {
-    if (i >= nLanes) break;
-    float fi = float(i);
-    float laneY = 1.9 + fi * 2.35 + sin(fi * 2.7 + u_seed.x * 6.0) * 0.45;
-    int n = 330 - i * 30;                   // spacing = 1024 / n: integer slots stay exact
-    float spacing = 1024.0 / float(n);
-    for (int s = 0; s < 2; s++) {
-      float side = s == 0 ? -1.0 : 1.0;
-      float cx = side * (0.48 + 0.92 * fract(fi * 0.618 + u_seed.y));
-      vec2 o = ro.xy - vec2(cx, laneY);
-      float tl = -dot(o, rd.xy) * invXY;
-      if (tl < 0.6 || tl > min(maxT + 4.0, 40.0)) continue;
-      // Too far from this lane for any glow to reach: skip (most pixels, most lanes)
-      vec2 dl = o + rd.xy * tl;
-      float reach = max(0.3, 4.0 * pixA * tl);
-      if (dot(dl, dl) > reach * reach) continue;
-      float zAt = ro.z + rd.z * tl;
-      float speed = (0.7 + fi * 0.22) * side;
+// A vehicle in its own frame (+z = nose): a hull box plus a cabin / roof piece, with a dark
+// wet shell, a neon rim on its edges, lit glazing, lamps on the end faces and thrusters below.
+// o = ray origin relative to the hull centre, d = ray direction. Returns colour and coverage;
+// tH = distance along the ray.
+vec4 rcVehicle(vec3 o, vec3 d, float typ, float h, float pixA, vec3 headC, out float tH) {
+  tH = 1e4;
+  vec3 hb = vec3(0.12, 0.04, 0.31);
+  vec3 cc = vec3(0.0, 0.066, -0.05);
+  vec3 cb = vec3(0.085, 0.028, 0.14);
+  if (typ > 2.5) { hb = vec3(0.15, 0.02, 0.15); cc = vec3(0.0, -0.06, 0.0); cb = vec3(0.06, 0.04, 0.06); }
+  else if (typ > 1.5) { hb = vec3(0.12, 0.10, 0.72); cc = vec3(0.0, 0.112, 0.0); cb = vec3(0.05, 0.014, 0.52); }
+  else if (typ > 0.5) { hb = vec3(0.125, 0.095, 0.27); cc = vec3(0.0, 0.107, 0.07); cb = vec3(0.05, 0.013, 0.035); }
+  vec3 sg = step(0.0, d) * 2.0 - 1.0;
+  vec3 inv = sg / max(abs(d), vec3(1e-6));
+  vec3 tA = (-o - hb * sg) * inv;
+  vec3 tB = (-o + hb * sg) * inv;
+  float tN = max(max(tA.x, tA.y), tA.z);
+  float tF = min(min(tB.x, tB.y), tB.z);
+  vec3 o2 = o - cc;
+  vec3 tA2 = (-o2 - cb * sg) * inv;
+  vec3 tB2 = (-o2 + cb * sg) * inv;
+  float tN2 = max(max(tA2.x, tA2.y), tA2.z);
+  float tF2 = min(min(tB2.x, tB2.y), tB2.z);
+  float ch1 = tN > 0.3 ? tF - tN : 0.0;
+  float ch2 = tN2 > 0.3 ? tF2 - tN2 : 0.0;
+  if (max(ch1, ch2) <= 0.0) return vec4(0.0);
+  bool top = ch2 > 0.0 && (ch1 <= 0.0 || tN2 < tN);
+  if (top) { tN = tN2; tA = tA2; o = o2; hb = cb; }
+  tH = tN;
+  float cov = clamp(max(ch1, ch2) / (1.5 * pixA * tN), 0.0, 1.0);
+  vec3 p = o + d * tN;
+  vec3 n = -sg * step(tA.yzx, tA.xyz) * step(tA.zxy, tA.xyz);
+  vec3 e = abs(p) / hb;
+  float mid = e.x + e.y + e.z - max(e.x, max(e.y, e.z)) - min(e.x, min(e.y, e.z));
+
+  float night = u_sky.x;
+  float day = 0.9 + 2.6 * u_sky.z * (1.0 - night);
+  float hp = fract(h * 7.3);
+  vec3 paint = mix(vec3(0.045, 0.05, 0.065), hp < 0.5 ? vec3(0.14, 0.035, 0.045) : vec3(0.03, 0.09, 0.10), step(0.45, fract(h * 3.1)));
+  if (typ > 0.5 && typ < 1.5) paint = vec3(0.21, 0.155, 0.03);
+  if (typ > 1.5 && typ < 2.5) paint = vec3(0.13, 0.14, 0.15);
+  vec3 neon = mix(vec3(0.10, 0.55, 0.65), vec3(0.75, 0.30, 0.32), u_pA.x);
+  float up = max(n.y, 0.0);
+  float side = abs(n.x);
+  vec3 c = paint * (0.5 + 0.8 * up + 0.3 * side) * day;
+  c += u_skyMid * 0.10 * up * (1.0 - night) + neon * (0.03 + 0.09 * night) * (0.35 + 0.65 * up);
+  c += mix(neon, vec3(0.8, 0.9, 1.0), 0.3) * smoothstep(0.78, 1.0, mid) * (0.10 + 0.26 * night);
+  vec3 cabin = hp < 0.6 ? vec3(1.0, 0.74, 0.44) : vec3(0.55, 0.88, 1.0);
+  float ax = e.x;
+  float ay = p.y / hb.y;
+  float zl = p.z / hb.z;
+  if (top) {
+    if (typ < 0.5) c = vec3(0.02, 0.03, 0.04) + cabin * (0.26 + 0.26 * side) * step(abs(zl), 0.86) + neon * 0.12 * up;   // canopy, lit from inside
+    else if (typ < 1.5) c = vec3(1.0, 0.72, 0.22) * 1.2;                         // the cab's roof lamp
+    else if (typ > 2.5) c = vec3(1.0, 0.70, 0.32) * (0.65 + 0.35 * side);         // the drone's lit pouch
+  } else {
+    if (typ > 0.5 && typ < 2.5) {
+      // glazing along the sides and across the ends
+      float band = step(0.08, ay) * step(ay, 0.74);
+      float win = typ < 1.5
+        ? step(-0.55, zl) * step(zl, 0.72) * step(0.07, abs(zl - 0.08))
+        : mix(step(0.14, fract(p.z * 6.5)), 0.86, smoothstep(0.25, 0.8, pixA * tN * 20.0)) * step(abs(zl), 0.95);
+      float gl = band * (side * win + abs(n.z) * step(ax, 0.8));
+      c = mix(c, vec3(0.02, 0.025, 0.03) + cabin * (typ < 1.5 ? 0.5 : 0.75), gl);
+      // the pod's coloured waistband, the cab's dark sill
+      if (typ > 1.5) c = mix(c, neonPalette(h * 5.1) * (0.25 + 0.3 * night), side * step(abs(ay + 0.38), 0.13));
+      else c *= 1.0 - 0.6 * side * step(ay, -0.45);
+    }
+    if (n.z > 0.5) c += headC * 1.7 * step(0.5, ax) * step(ax, 0.9) * step(abs(ay + 0.1), typ < 0.5 ? 0.6 : 0.3);
+    if (n.z < -0.5) c += vec3(1.0, 0.13, 0.16) * 1.4 * step(ax, 0.9) * (typ < 0.5 ? step(abs(ay), 0.45) : step(0.5, ax) * step(abs(ay + 0.1), 0.3));
+    if (n.y < -0.5) {
+      // thrusters under the hull
+      vec2 q = vec2(e.x, abs(zl) - 0.55);
+      vec3 thr = fract(h * 5.1) < 0.5 ? vec3(0.35, 0.85, 1.0) : vec3(1.0, 0.6, 0.25);
+      c += thr * 1.1 * exp(-(q.x * q.x * 1.6 + q.y * q.y * 14.0));
+    }
+    if (typ > 2.5 && n.y > 0.5) {
+      // four rotor wells
+      vec2 q = abs(p.xz) - 0.085;
+      c = mix(c, vec3(0.008), 1.0 - smoothstep(0.035, 0.05, length(q)));
+    }
+  }
+  return vec4(c, cov);
+}
+
+// Sky traffic. Each lane is a line; a branch-free test over all lanes finds the few a pixel can
+// see at all, then the nearest vehicle on each is lit and, close enough, drawn as a hull.
+// Returns the additive light; body = the nearest hull (colour, coverage), bodyT = its distance.
+vec3 evalFlyers(vec3 ro, vec3 rd, float maxT, float pixA, float thin, out vec4 body, out float bodyT) {
+  vec3 acc = vec3(0.0);
+  body = vec4(0.0);
+  bodyT = 1e4;
+  float density = u_pA.z * thin;
+  bool lowP = u_rc.x > 0.5;
+  float dXY = max(dot(rd.xy, rd.xy), 1e-6);
+  float invXY = 1.0 / dXY;
+  float invYZ = 1.0 / max(dot(rd.yz, rd.yz), 1e-6);
+  float coneK = (0.3 + 0.7 * u_rcEnv.w) * 0.5;
+  float tMax = min(maxT + 4.0, 40.0);
+  float candT = 1e4;        // the nearest hull this ray could touch, drawn once at the end
+  vec3 candO = vec3(0.0);
+  vec3 candD = vec3(0.0);
+  vec3 candK = vec3(0.0);
+
+  // 1. Along the canyon: oncoming on the left (headlights), departing on the right (tail lights).
+  //    Four heights, clear of the camera's own altitude so nothing brushes past the lens.
+  vec4 laneY = vec4(1.9, 4.2, 7.9, 10.1) + (fract(vec4(0.0, 0.37, 0.74, 0.11) + u_seed.x) - 0.5) * 0.8;
+  vec4 laneX = 0.95 + 0.55 * fract(vec4(0.0, 0.618, 0.236, 0.854) + u_seed.y);
+  vec4 oy = ro.y - laneY;
+  vec4 sA = ro.x * rd.x + oy * rd.y;
+  vec4 sB = laneX * rd.x;
+  vec4 oy2 = oy * oy;
+  vec4 tL = -(sA + sB) * invXY;
+  vec4 tR = -(sA - sB) * invXY;
+  vec4 oxL = ro.x + laneX;
+  vec4 oxR = ro.x - laneX;
+  vec4 d2L = oxL * oxL + oy2 - tL * tL * dXY;
+  vec4 d2R = oxR * oxR + oy2 - tR * tR * dXY;
+  vec4 rL = max(vec4(0.3), 4.0 * pixA * tL);
+  vec4 rR = max(vec4(0.3), 4.0 * pixA * tR);
+  vec4 on = lowP ? vec4(1.0, 1.0, 0.0, 0.0) : vec4(1.0);
+  vec4 mL = step(d2L, rL * rL) * step(vec4(0.6), tL) * step(tL, vec4(tMax)) * on;
+  vec4 mR = step(d2R, rR * rR) * step(vec4(0.6), tR) * step(tR, vec4(tMax)) * on;
+  if (dot(mL + mR, vec4(1.0)) > 0.0) {
+    for (int j = 0; j < 8; j++) {
+      int i = j & 3;
+      bool left = j < 4;
+      if ((left ? mL[i] : mR[i]) < 0.5) continue;
+      float fi = float(i);
+      float side = left ? -1.0 : 1.0;
+      float cx = side * laneX[i];
+      float ly = laneY[i];
+      float tl = left ? tL[i] : tR[i];
+      float d2 = left ? d2L[i] : d2R[i];
+      int n = 330 - i * 30;                   // spacing = 1024 / n: integer slots stay exact
+      float spacing = 1024.0 / float(n);
+      float speed = left ? -(0.44 + fi * 0.14) : 0.7 + fi * 0.22;
       int A = u_cell.y * n;
-      float q = float(A & 1023) / 1024.0 + (zAt + u_frac.y - u_time * speed) / spacing;
+      int key = i * 31 + (left ? 5 : 12);
+      float q0 = float(A & 1023) / 1024.0 + (ro.z + u_frac.y - u_time * speed) / spacing;   // the camera's own slot coordinate
+      float kz = rd.z / spacing;
+      float q = q0 + kz * tl;
       float fq = floor(q);
-      int slot = (A >> 10) + int(fq);
-      float rnd = hashI2(ivec2(slot, i * 31 + s * 7 + 5));
-      if (rnd > density) continue;
-      float vis = min(1.0, (density - rnd) * 12.0);   // as the traffic thickens or thins, cars fade in and out
-      float zc = zAt - (q - fq - 0.5) * spacing;
-      vec3 lc = side < 0.0
-        ? mix(vec3(0.80, 0.95, 1.0), vec3(1.0, 0.86, 0.64), fract(rnd * 9.3))
-        : mix(vec3(1.0, 0.16, 0.20), vec3(1.0, 0.42, 0.16), fract(rnd * 5.7));
-      acc += lc * twinGlow(ro, rd, vec3(cx, laneY, zc), vec3(0.05, 0.0, 0.0), maxT, pixA, 0.028) * 1.6 * (1.0 - smoothstep(20.0, 38.0, tl)) * vis;
+      float rnd = hashI2(ivec2((A >> 10) + int(fq), key));
+      float farK = 1.0 - smoothstep(20.0, 38.0, tl);
+      if (rnd <= density) {
+        float vis = min(1.0, (density - rnd) * 12.0);   // as the traffic thickens or thins, cars fade in and out
+        float typ = rcCarType(rnd);
+        float hl = rcCarHalf(typ);
+        float zAt = ro.z + rd.z * tl;
+        float zc = zAt - (q - fq - 0.5) * spacing;
+        vec3 lc = left
+          ? mix(vec3(0.80, 0.95, 1.0), vec3(1.0, 0.86, 0.64), fract(rnd * 9.3))
+          : mix(vec3(1.0, 0.16, 0.20), vec3(1.0, 0.42, 0.16), fract(rnd * 5.7));
+        // the lamps on the end that faces the camera
+        acc += lc * twinGlow(ro, rd, vec3(cx, ly, zc - hl), vec3(typ > 2.5 ? 0.0 : 0.085, 0.0, 0.0), maxT, pixA, 0.028) * (typ > 2.5 ? 0.9 : 1.6) * farK * vis;
+#ifndef RC_LOW
+        // a short headlight cone in the wet air ahead of the nose, and a soft glow under the hull
+        float sAh = (zAt - zc) * side - hl;
+        float room = 0.5 * spacing - hl;
+        if (sAh > 0.0 && sAh < room) {
+          float w = 0.05 + 0.16 * sAh;
+          vec3 hc = left ? lc : vec3(1.0, 0.9, 0.74);
+          acc += hc * (exp(-d2 / (w * w)) * (0.05 / w) * min(sqrt(invXY), 4.0) * smoothstep(0.0, 0.12, sAh) * (1.0 - sAh / room) * coneK * farK * vis * smoothstep(1.2, 4.5, tl));
+        }
+        vec3 du = vec3(cx, ly - 0.14, zc) - ro;
+        float tu = dot(du, rd);
+        vec3 wu = du - rd * tu;
+        acc += (fract(rnd * 5.1) < 0.5 ? vec3(0.35, 0.85, 1.0) : vec3(1.0, 0.6, 0.25)) * (exp(-dot(wu, wu) * 80.0) * 0.22 * vis * farK * smoothstep(1.2, 4.5, tu));
+#endif
+      }
+      // hulls: the stretch of the ray inside this lane's tube says which slot it can touch first
+      vec2 sgx = step(0.0, rd.xy) * 2.0 - 1.0;
+      vec2 ivx = sgx / max(abs(rd.xy), vec2(1e-6));
+      vec2 oc = vec2(cx, ly) - ro.xy;
+      vec2 ta = (oc - vec2(0.17, 0.15) * sgx) * ivx;
+      vec2 tb = (oc + vec2(0.17, 0.15) * sgx) * ivx;
+      float tIn = max(max(ta.x, ta.y), 0.3);
+      float tOut = min(min(tb.x, tb.y), maxT);
+      if (tIn < tOut && tIn < 26.0) {
+        float qb = q0 + kz * tOut;
+        float k = floor(q0 + kz * tIn + 0.26);
+        float qa = q0 + kz * tIn;
+        for (int c = 0; c < 2; c++) {
+          if (k + 0.26 > qb) break;
+          float r2 = hashI2(ivec2((A >> 10) + int(k), key));
+          float ty2 = rcCarType(r2);
+          float hq = rcCarHalf(ty2) / spacing;
+          if (r2 <= density && qa < k + 0.5 + hq && qb > k + 0.5 - hq) {
+            // this hull is in the ray's way: keep it if it is the nearest so far
+            if (tIn < candT) {
+              candT = tIn;
+              candO = vec3(-oc.x, -oc.y, (q0 - k - 0.5) * spacing * side);
+              candD = vec3(rd.xy, rd.z * side);
+              candK = vec3(ty2, r2, min(1.0, (density - r2) * 12.0));
+            }
+            break;
+          }
+          k += 1.0;
+        }
+      }
     }
   }
 
   // 2. Cross traffic on the side avenues (every 6th block), plus the rare courier
   int m = u_cell.y % 6;
-  int nAve = u_rc.x > 0.5 ? 4 : 7;
-  for (int k = 0; k < 7; k++) {
-    if (k >= nAve) break;
-    float zA = float(6 * k - m) + 0.5 - u_frac.y;
-    if (zA < 1.5) continue;
-    int ave = (u_cell.y - m) / 6 + k;
-    // ~3.5% of avenues (doubled after 90 min): a multiplicative hash, cheap enough to test before rejection
-    bool courier = ((uint(ave) * 0x9E3779B1u) >> 22) < (u_rc.w > 90.0 ? 72u : 36u);
-    float alt = courier ? 4.2 : 3.0 + float(((ave * 7919) >> 3) & 255) * (7.0 / 255.0);
-    vec2 o = ro.yz - vec2(alt, zA);
-    float tl = -dot(o, rd.yz) * invYZ;
-    if (tl < 0.6 || tl > maxT + 4.0) continue;
-    vec2 dl = o + rd.yz * tl;
-    float reach = max(courier ? 0.75 : 0.3, 4.0 * pixA * tl);
-    if (dot(dl, dl) > reach * reach) continue;
-    float xAt = ro.x + rd.x * tl;
-    if (abs(xAt) > 7.5) continue;
-    if (courier) {
-      // Diplomatic courier drone: a slow green lamp over its warm, lit pouch, crossing slowly
-      float cxp = (fract(u_time * 0.022 + hashI(ave)) - 0.5) * 15.0;
-      float blink = 0.35 + 0.65 * smoothstep(0.55, 1.0, sin(u_time * 2.1));
-      acc += vec3(0.30, 1.0, 0.45) * pointGlow(ro, rd, vec3(cxp, alt + 0.1, zA), maxT, pixA, 0.04) * 2.0 * blink;
-      acc += vec3(1.0, 0.70, 0.32) * twinGlow(ro, rd, vec3(cxp, alt - 0.12, zA), vec3(0.05, 0.0, 0.0), maxT, pixA, 0.055) * 1.8;
-      continue;
+  float aveB = float((u_cell.y - m) / 6);
+  float invZ = 1.0 / max(rd.z, 1e-3);
+  vec4 k0 = vec4(0.0, 1.0, 2.0, 3.0);
+  float cth = u_rc.w > 90.0 ? 0.07 : 0.035;   // ~3.5% of avenues carry the courier (doubled after 90 min)
+  vec4 zA1 = 6.0 * k0 + (0.5 - float(m) - u_frac.y);
+  vec4 zA2 = zA1 + 24.0;
+  vec4 a1 = fract((aveB + k0) * 0.618034);
+  vec4 a2 = fract((aveB + 4.0 + k0) * 0.618034);
+  vec4 c1 = step(fract((aveB + k0) * 0.7548777), vec4(cth));
+  vec4 c2 = step(fract((aveB + 4.0 + k0) * 0.7548777), vec4(cth));
+  // altitudes in the gaps between the canyon lanes, so crossing vehicles never meet one
+  vec4 alt1 = mix(2.6 + 3.6 * a1 + step(0.25, a1) * 1.6 + step(0.75, a1) * 1.8 + step(0.9, a1) * 1.66, 2.8 + 0.6 * a1, c1);
+  vec4 alt2 = mix(2.6 + 3.6 * a2 + step(0.25, a2) * 1.6 + step(0.75, a2) * 1.8 + step(0.9, a2) * 1.66, 2.8 + 0.6 * a2, c2);
+  vec4 tz1 = (zA1 - ro.z) * invZ;
+  vec4 tz2 = (zA2 - ro.z) * invZ;
+  vec4 mA1 = step(abs(ro.y + rd.y * tz1 - alt1), max(0.3 + 0.45 * c1, 4.0 * pixA * tz1) * 1.3) * step(vec4(1.5), zA1) * step(tz1, vec4(maxT + 4.0));
+  vec4 mA2 = step(abs(ro.y + rd.y * tz2 - alt2), max(0.3 + 0.45 * c2, 4.0 * pixA * tz2) * 1.3) * step(tz2, vec4(maxT + 4.0)) * (lowP ? vec4(0.0) : vec4(1.0, 1.0, 1.0, 0.0));
+  if (dot(mA1 + mA2, vec4(1.0)) > 0.0) {
+    for (int k = 0; k < 7; k++) {
+      int kk = k & 3;
+      bool nearHalf = k < 4;
+      if ((nearHalf ? mA1[kk] : mA2[kk]) < 0.5) continue;
+      float zA = nearHalf ? zA1[kk] : zA2[kk];
+      float alt = nearHalf ? alt1[kk] : alt2[kk];
+      bool courier = (nearHalf ? c1[kk] : c2[kk]) > 0.5;
+      int ave = (u_cell.y - m) / 6 + k;
+      vec2 o = ro.yz - vec2(alt, zA);
+      float tl = -dot(o, rd.yz) * invYZ;
+      if (tl < 0.6 || tl > maxT + 4.0) continue;
+      vec2 dl = o + rd.yz * tl;
+      float reach = max(courier ? 0.75 : 0.3, 4.0 * pixA * tl);
+      float d2 = dot(dl, dl);
+      if (d2 > reach * reach) continue;
+      float xAt = ro.x + rd.x * tl;
+      if (abs(xAt) > 7.5) continue;
+      float typ = 3.0;
+      float dir = 1.0;
+      float xc;
+      float cvis = 1.0;
+      float hc = 0.37;
+      // two lamps per vehicle: (position offset from its centre, radius), colour and strength
+      vec4 lampA = vec4(0.0, 0.1, 0.0, 0.04);
+      vec4 lampB = vec4(0.0, -0.11, 0.0, 0.07);
+      vec3 colA = vec3(0.30, 1.0, 0.45);
+      vec3 colB = vec3(1.0, 0.70, 0.32) * 2.2;
+      if (courier) {
+        // Diplomatic courier drone: a slow green lamp over its warm, lit pouch, crossing slowly
+        xc = (fract(u_time * 0.022 + hashI(ave)) - 0.5) * 15.0;
+        colA *= 2.0 * (0.35 + 0.65 * smoothstep(0.55, 1.0, sin(u_time * 2.1)));
+      } else {
+        dir = hashI(ave * 29 + 3) > 0.5 ? 1.0 : -1.0;
+        float spd = (0.6 + hashI(ave * 41) * 0.7) * dir;
+        float xq = (xAt - u_time * spd) / 4.6;
+        float fx = floor(xq);
+        hc = hashI2(ivec2(int(fx), ave));
+        if (hc > density * 0.9) continue;
+        cvis = min(1.0, (density * 0.9 - hc) * 12.0);
+        xc = xAt - (xq - fx - 0.5) * 4.6;
+        typ = rcCarType(hc);
+        float hl = rcCarHalf(typ);
+        vec3 cc = dir > 0.0 ? vec3(0.45, 0.92, 1.0) : vec3(1.0, 0.55, 0.22);
+        // seen side-on: the head lamp at the nose, the tail lamp behind
+        lampA = vec4(dir * hl, 0.0, 0.0, 0.035);
+        lampB = vec4(-dir * hl, 0.0, 0.0, 0.03);
+        colA = cc * 1.7 * cvis;
+        colB = vec3(1.0, 0.16, 0.2) * 0.9 * cvis;
+#ifndef RC_LOW
+        float sAh = (xAt - xc) * dir - hl;
+        if (sAh > 0.0 && sAh < 1.6) {
+          float w = 0.05 + 0.16 * sAh;
+          acc += cc * (exp(-d2 / (w * w)) * (0.05 / w) * smoothstep(0.0, 0.12, sAh) * (1.0 - sAh / 1.6) * coneK * cvis * smoothstep(1.2, 4.5, tl) * exp(-tl * 0.035));
+        }
+#endif
+      }
+      vec3 pc = vec3(xc, alt, zA);
+      acc += colA * pointGlow(ro, rd, pc + lampA.xyz, maxT, pixA, lampA.w) + colB * pointGlow(ro, rd, pc + lampB.xyz, maxT, pixA, lampB.w);
+      // its hull, where the ray passes through its place in the cross street
+      if (abs(xAt - xc) < rcCarHalf(typ) + 0.1 && d2 < 0.04 && tl < min(candT, 27.0)) {
+        candT = tl;
+        candO = vec3(ro.z - zA, ro.y - alt, (ro.x - xc) * dir);
+        candD = vec3(rd.z, rd.y, rd.x * dir);
+        candK = vec3(typ, hc, cvis);
+      }
     }
-    float dir = hashI(ave * 29 + 3) > 0.5 ? 1.0 : -1.0;
-    float spd = (0.8 + hashI(ave * 41) * 0.9) * dir;
-    float xq = (xAt - u_time * spd) / 4.6;
-    float fx = floor(xq);
-    float hc = hashI2(ivec2(int(fx), ave));
-    if (hc > density * 0.9) continue;
-    float cvis = min(1.0, (density * 0.9 - hc) * 12.0);
-    float xc = xAt - (xq - fx - 0.5) * 4.6;
-    vec3 cc = dir > 0.0 ? vec3(0.45, 0.92, 1.0) : vec3(1.0, 0.55, 0.22);
-    acc += cc * pointGlow(ro, rd, vec3(xc, alt, zA), maxT, pixA, 0.035) * 1.7 * cvis;
+  }
+  if (candT < 1e3) {
+    float tb;
+    vec4 b = rcVehicle(candO, candD, candK.x, candK.y, pixA, vec3(1.0, 0.93, 0.8), tb);
+    b.w *= candK.z * smoothstep(2.6, 5.5, tb) * (1.0 - smoothstep(18.0, 26.0, tb));
+    if (b.w > 0.0 && tb < maxT) { body = b; bodyT = tb; }
   }
   return acc;
 }
@@ -325,12 +565,13 @@ vec3 evalSearchlights(vec2 sp, float hitT) {
     float angle = mix(sweep, -sgn * 0.36, sal);   // salute: a V crossing high in the sky slot
     vec2 origin = vec2(sgn * mix(0.6, 0.48, sal), -0.62);
     vec2 d = sp - origin;
-    vec2 dir = vec2(sin(angle), cos(angle));
+    float a2 = angle * angle;   // |angle| < 0.45 rad: these series are sin and cos to well under a pixel
+    vec2 dir = vec2(angle * (1.0 - a2 * (1.0 / 6.0) + a2 * a2 * (1.0 / 120.0)), 1.0 - a2 * 0.5 + a2 * a2 * (1.0 / 24.0));
     float along = dot(d, dir);
     if (along > 0.0) {
       float perp = abs(d.x * dir.y - d.y * dir.x);
       float width = 0.012 + along * 0.07;
-      float cone = exp(-(perp / width) * (perp / width)) * exp(-along * mix(1.25, 0.55, sal));
+      float cone = exp(-(perp / width) * (perp / width) - along * mix(1.25, 0.55, sal));
       vec3 beamCol = fi == 0.0 ? mix(vec3(0.24, 0.80, 0.95), u_accent, 0.3) : mix(vec3(1.0, 0.64, 0.28), u_horizon, 0.35);
       beamCol = mix(beamCol, vec3(1.0, 0.78, 0.42), sal);
       beams += beamCol * cone * (0.16 + u_energy * 0.04 + sal * 0.2) * mix(fogMask, max(fogMask, 0.6), sal);
@@ -364,10 +605,7 @@ vec3 renderRainCorridor(vec2 uv) {
   vec3 haze = mix(u_horizon * 0.8, u_skyMid, 0.35) + neonHaze * (0.05 + 0.12 * night) * (1.0 - 0.5 * starl);
   vec3 deep = mix(haze, mix(vec3(0.30, 0.16, 0.08), vec3(0.08, 0.22, 0.26), u_pA.x) * (0.5 + 0.5 * night), 0.55);
 
-  vec3 col = skyDome(rd, false, 0.0) * 0.8;
-  float band = exp(-abs(rd.y + 0.02) * mix(7.0, 4.5, mist));
-  col = mix(col, haze, clamp(band * 0.85, 0.0, 1.0));
-  if (rd.y < 0.0) col = mix(col, deep, smoothstep(0.0, -0.35, rd.y));
+  vec3 col = vec3(0.0);   // the sky, worked out below only where no tower covers it
   float fogK = (0.030 + u_rain * 0.016) * u_pA.y * (1.0 + mist * 1.5 - starl * 0.4);
 
   // --- Grid DDA, started where the ray leaves the open central avenue ----------
@@ -384,81 +622,195 @@ vec3 renderRainCorridor(vec2 uv) {
   bool hit = false;
   vec3 hitNormal = vec3(0.0, 1.0, 0.0);
   ivec2 hitCell = ivec2(0);
-  float hitH = 0.0;
+  float hitH = 0.0;       // top of the wall (or the level of the roof) that was hit
   float hitRnd = 0.0;
   int sideAxis = 0;
   bool emb = false;
+  float hitKind = 0.0;    // 0 tower wall, 1 wall of an upper tier, 2 roof
+  float hitIn = 0.0;      // how far that wall stands in from the block edge
+  vec2 hitIns = vec2(0.0);
+  float hitLow = 0.0;     // low block: 1 = rooftop tank, 2 = landing pad
+  float hitB = 0.0;       // the block's full height
+  float mastA = 0.0;      // antenna masts passed on the way: coverage, and their steady tip lamps
+  float beac = 0.0;
 
   int maxSteps = lowP ? 28 : 44;
   int embLo = 5 + int(u_seed.z * 70.0);
+  float invD2 = 1.0 / max(dot(dirXZ, dirXZ), 1e-6);
+  vec2 sgXZ = sign(dirXZ);
+  vec2 sgT = sgXZ + (1.0 - abs(sgXZ));
+  vec2 cellF = floor(pos);
+  float cz6 = float(u_cell.y - (u_cell.y / 6) * 6);
 
+  // The march is written without branches where it can be: per step one test for open street,
+  // one for the front row's rare buildings, one for an empty lot, one for "could this ray touch it".
   if (t0 < BR_TMAX) {
     for (int i = 0; i < 44; i++) {
       if (i >= maxSteps) break;
-      if (sideDist.x < sideDist.y) {
-        sideDist.x += deltaDist.x;
-        mapPos.x += stepDir.x;
-        sideAxis = 0;
-      } else {
-        sideDist.y += deltaDist.y;
-        mapPos.y += stepDir.y;
-        sideAxis = 1;
-      }
-      float tCell = t0 + (sideAxis == 0 ? (sideDist.x - deltaDist.x) : (sideDist.y - deltaDist.y));
+      float sx = step(sideDist.x, sideDist.y);
+      vec2 adv = vec2(sx, 1.0 - sx);
+      float tCell = t0 + min(sideDist.x, sideDist.y);
       if (tCell > BR_TMAX) break;
+      sideDist += deltaDist * adv;
+      cellF += sgXZ * adv;
 
-      int worldZ = mapPos.y + u_cell.y;
-      if (mapPos.x >= -2 && mapPos.x <= 1) continue;
-      int modZ = worldZ - (worldZ / 6) * 6;
-      if (modZ == 0 && mapPos.x >= -6 && mapPos.x <= 5) continue;
+      // the open central avenue, and the side avenue on every 6th block
+      float ax = abs(cellF.x + 0.5);
+      if (ax < 2.0 + 4.0 * step(fract((cellF.y + cz6) * (1.0 / 6.0) + 0.02), 0.1)) continue;
 
-      ivec2 id = ivec2(mapPos.x + u_cell.x, worldZ);
+      int worldZ = int(cellF.y) + u_cell.y;
+      ivec2 id = ivec2(int(cellF.x) + u_cell.x, worldZ);
       float rnd = hashI2(id);
-      bool isFrontRow = (mapPos.x == -3 || mapPos.x == 2);
-      int er = worldZ - (worldZ / 211) * 211 - embLo;   // cheap window test before any hashing
-      bool isEmb = isFrontRow && er >= 0 && er <= 61 && worldZ == embassyZ(worldZ / 211) && ((hashI(worldZ / 211) > 0.5) == (mapPos.x == 2));
-      if (!isEmb && rnd < (isFrontRow ? 0.14 : 0.22)) continue;
+      float frontF = step(ax, 3.0);
+      float embF = 0.0;
+      float brY = -1.0;
+      if (ax < 3.0) {
+        int er = worldZ - (worldZ / 211) * 211 - embLo;   // cheap window test before any hashing
+        if (uint(er) <= 61u) {
+          if (worldZ == embassyZ(worldZ / 211)) embF = (hashI(worldZ / 211) > 0.5) == (cellF.x > 0.0) ? 1.0 : 0.0;
+        }
+        // the two towers a skybridge lands on always stand, and stand tall enough
+        if (worldZ - (worldZ / 17) * 17 == 8) brY = rcBridgeY(worldZ / 17);
+      }
+      float force = min(embF + step(0.0, brY), 1.0);
+      if (rnd + force < 0.22 - 0.08 * frontF) continue;
 
-      float tierBoost = isFrontRow ? 1.0 : 1.48;
-      float bHeight = isEmb ? 7.8 : (4.6 + pow(hashI2(id + ivec2(19, 37)), 1.15) * 18.0) * tierBoost;
+      float hr = fract(rnd * 7919.3);
+      float lowF = frontF * step(rnd, 0.215) * (1.0 - force);   // a low block among the towers
+      float bHeight = mix((4.6 + hr * mix(0.82 + 0.18 * hr, 0.25 + 0.75 * hr, frontF) * 18.0) * (1.48 - 0.48 * frontF), 3.3 + hr * 2.3, lowF);
+      bHeight = mix(bHeight, 7.8, embF);
+      // 30% of towers carry something above the roof: an antenna mast, or a spire's tip
+      float topX = max(0.0, fract(rnd * 31.7) - 0.7) * 11.0 * (1.0 - lowF) * (1.0 - force);
 
       float rayY = ro.y + rd.y * tCell;
+      float tExit = t0 + min(sideDist.x, sideDist.y);
+      float yMin = rayY + min(0.0, rd.y * (tExit - tCell));
 #ifndef RC_LOW
       // The district laid down at this block: lower towers at home (x0.74), taller in the core
       // (x1.12). Only looked up for a block this ray could touch at all.
-      if (!isEmb && rayY < bHeight * 1.12) bHeight *= rcHeightMul(float(mapPos.y));
+      if (yMin + 1e3 * (embF + lowF) < bHeight * 1.12 + topX) bHeight *= rcHeightMul(cellF.y);
 #endif
+      bHeight = max(bHeight, brY + 2.2);
+#ifdef RC_LOW
+      // Low Power: plain boxes, as the corridor always was
       if (rayY < bHeight) {
         hit = true;
         hitT = tCell;
-        hitCell = id;
         hitH = bHeight;
+        sideAxis = int(adv.y);
+        hitLow = lowF;
+        hitCell = id;
         hitRnd = rnd;
-        emb = isEmb;
-        if (sideAxis == 0) hitNormal = vec3(-float(stepDir.x), 0.0, 0.0);
-        else hitNormal = vec3(0.0, 0.0, -float(stepDir.y));
+        hitB = bHeight;
+        emb = embF > 0.5;
         break;
       }
+#else
+      if (yMin < bHeight + topX) {
+        // Massing, from the block's own hash: most towers are plain; others step back, wear a
+        // stepped crown, rise to a slender spire or thin to a slab. Low blocks may carry a tank.
+        float tH = -1.0;
+        if (rayY + 1e3 * embF < bHeight * 0.58 - 1.0) {
+          // far below any setback: the tower's own wall, no need to work out its top
+          tH = tCell;
+          hitH = 1e3;
+          hitKind = 0.0;
+          hitIn = 0.0;
+          sideAxis = int(adv.y);
+          hitLow = lowF;
+        } else {
+        float mk = fract(rnd * 57.9);
+        float mf = fract(rnd * 173.3);
+        float plain = (1.0 - force) * (1.0 - lowF);
+        float k1 = step(mk, 0.20) * plain;                      // setback tower
+        float k2 = step(0.20, mk) * step(mk, 0.36) * plain;     // stepped crown
+        float k3 = step(0.36, mk) * step(mk, 0.47) * plain;     // slender spire
+        float k4 = step(0.47, mk) * step(mk, 0.57) * plain;     // slab
+        float kt = lowF * step(mk, 0.55);                       // water tank on a low block
+        float drop = bHeight * (k1 * (0.18 + 0.24 * mf) + k3 * 0.28 + k4 * (0.22 + 0.2 * mf)) + k2 * (0.7 + 1.1 * mf) + kt * 0.42;
+        float in0 = (k1 + k2) * (0.12 + 0.09 * mf) + k3 * (0.34 + 0.04 * mf) + kt * (0.3 + 0.08 * mf);
+        float sl = step(mf, 0.5);
+        vec2 ins = vec2(in0) + k4 * vec2(0.04 + 0.26 * sl, 0.30 - 0.26 * sl);
+        float tierTop = bHeight + k3 * topX;
+        float hBase = bHeight - drop;
+        hitLow = lowF * (2.0 - kt);
+        // Two boxes, worked out without branches: the base (the whole block up to hBase) and the
+        // upper tier (inset by ins, up to tierTop). Distances are from where the ray enters the block.
+        vec2 P = pos + dirXZ * (tCell - t0) - cellF;   // where the ray enters the block (0..1)
+        float tLen = tExit - tCell;
+        float iy = rd.y < 0.0 ? 1.0 / rd.y : -1e5;
+        float tB = rayY < hBase ? 0.0 : (hBase - rayY) * iy;
+        vec2 ta = (0.5 - sgT * (0.5 - ins) - P) * sgT * deltaDist;
+        vec2 tb = (0.5 + sgT * (0.5 - ins) - P) * sgT * deltaDist;
+        float tn = max(max(ta.x, ta.y), 0.0);
+        float tf = min(min(tb.x, tb.y), tLen);
+        bool tierWall = rayY + rd.y * tn < tierTop;
+        float tT = tierWall ? tn : (tierTop - rayY) * iy;
+        if (tB >= 0.0 && tB < tLen && !(tT >= tn && tT < tf && tT < tB)) {
+          tH = tCell + tB;
+          hitH = hBase;
+          hitKind = tB > 0.0 ? 2.0 : 0.0;
+          hitIn = 0.0;
+          hitIns = vec2(0.0);
+          sideAxis = int(adv.y);
+        } else if (tT >= tn && tT < tf) {
+          tH = tCell + tT;
+          hitH = tierTop;
+          hitKind = tierWall ? 1.0 : 2.0;
+          sideAxis = ta.x > ta.y ? 0 : 1;
+          hitIn = sideAxis == 0 ? ins.y : ins.x;
+          hitIns = ins;
+        } else if (topX * (1.0 - k3) > 0.0) {
+          // an antenna mast on the roof, with a steady lamp at its tip
+          vec2 c = vec2(0.5) - P;
+          float tm = dot(c, dirXZ) * invD2;
+          float tt = tCell + tm;
+          float fw = max(tt * pixA, 1e-4);
+          float seen = exp(-tt * fogK);
+          float perp = abs(c.x * dirXZ.y - c.y * dirXZ.x) * sqrt(invD2);
+          mastA = max(mastA, lineAA(perp, 0.011, fw) * boxAA(rayY + rd.y * tm, bHeight - 0.05, bHeight + topX, fw) * seen);
+          vec3 q = vec3(c.x, bHeight + topX - rayY, c.y);
+          vec3 wq = q - rd * dot(q, rd);
+          float r = max(0.035, 1.3 * fw);
+          beac += exp(-dot(wq, wq) / (r * r)) * (0.035 / r) * seen;
+        }
+        }
+        if (tH >= 0.0) {
+          hit = true;
+          hitT = tH;
+          hitCell = id;
+          hitRnd = rnd;
+          hitB = bHeight;
+          emb = embF > 0.5;
+          break;
+        }
+      }
+#endif
     }
   }
+  if (hitKind > 1.5) hitNormal = vec3(0.0, 1.0, 0.0);
+  else if (sideAxis == 0) hitNormal = vec3(-sgXZ.x, 0.0, 0.0);
+  else hitNormal = vec3(0.0, 0.0, -sgXZ.y);
 
   vec3 fogCol = haze;
   if (hit) {
     vec3 p = ro + rd * hitT;
     vec3 pLocal = vec3(p.x, p.y, p.z + u_frac.y);
+    bool roof = hitKind > 1.5;
     float faceU = sideAxis == 0 ? fract(pLocal.z) : fract(pLocal.x);
     float faceV = pLocal.y;
     float cosI = max(abs(dot(rd, hitNormal)), 0.1);
     float fpU = hitT * pixA / cosI;   // world units per pixel across the face
     float fpV = hitT * pixA;          // and up it
 
-    float seamFade = 1.0 - smoothstep(0.02, 0.07, max(fpU, fpV));
-    float seamX = lineAA(abs(fract(faceU * 5.0) - 0.5), 0.02, fpU * 5.0) * seamFade;
-    float seamY = lineAA(abs(fract(faceV * 2.5) - 0.5), 0.025, fpV * 2.5) * seamFade;
-    vec3 baseConcrete = mix(vec3(0.026, 0.034, 0.05), vec3(0.05, 0.058, 0.08), hashI2(hitCell + ivec2(7, 11)));
+    // Wall material, from the block's hash: blue-grey concrete, now and then pale stone or dark brick
+    float matH = hashI2(hitCell + ivec2(7, 11));
+    float matK = fract(matH * 9.7);
+    vec3 baseConcrete = mix(vec3(0.026, 0.034, 0.05), vec3(0.05, 0.058, 0.08), matH);
+    baseConcrete = matK > 0.8 ? vec3(0.066, 0.046, 0.04) : matK < 0.14 ? vec3(0.07, 0.072, 0.08) : baseConcrete;
     float faceLight = 0.45 + 0.55 * max(dot(hitNormal, normalize(vec3(0.3, 0.6, -0.5))), 0.0);
     float dayLight = 0.9 + 2.6 * u_sky.z * (1.0 - night);
-    vec3 bCol = baseConcrete * faceLight * dayLight * (1.0 - 0.3 * max(seamX, seamY));
+    vec3 bCol = baseConcrete * faceLight * dayLight;
     bCol += u_skyMid * 0.1 * (1.0 - night);
 
     // Warm / teal glow rising out of the deep streets below
@@ -476,7 +828,30 @@ vec3 renderRainCorridor(vec2 uv) {
     float dShift = hitD * (hitD > 0.0 ? 0.2 : 0.42);
     float winFade = 1.0 - smoothstep(18.0, 44.0, hitT);
 
-    if (emb) {
+    if (roof) {
+      // Rooftops: a parapet, a few plant boxes, and on some low blocks a softly lit landing pad
+      vec2 ruv = fract(pLocal.xz);
+      float fr = max(fpU, 1e-3);
+      vec2 ed = min(ruv, 1.0 - ruv) - hitIns;
+      bCol *= 1.25 + 0.9 * lineAA(min(ed.x, ed.y), 0.035, fr);
+      vec2 g = ruv * 4.0;
+      float unit = step(0.6, hashI2(ivec2(floor(g)) + hitCell * 7));
+      vec2 gf = fract(g);
+      bCol *= 1.0 - 0.45 * unit * boxAA(gf.x, 0.2, 0.8, fr * 4.0) * boxAA(gf.y, 0.25, 0.75, fr * 4.0) * (1.0 - smoothstep(0.15, 0.5, fr * 4.0)) * step(hitLow, 1.5);
+      if (hitLow > 1.5) {
+        vec2 pc = ruv - 0.5;
+        float rr = length(pc);
+        vec3 padC = neonPalette(hitRnd * 5.3);
+        bCol *= 1.0 - 0.4 * (1.0 - smoothstep(0.3, 0.3 + fr, rr));
+        float ring = lineAA(abs(rr - 0.3), 0.02, fr);
+        vec2 fo = abs(pc);
+        fo = fo.x > fo.y ? fo : fo.yx;
+        float lamps = (1.0 - smoothstep(0.03, 0.055, min(length(fo - vec2(0.3, 0.0)), length(fo - vec2(0.212, 0.212))))) * (1.0 - smoothstep(0.03, 0.09, fr));
+        bCol += padC * ring * 0.35 * neonK + vec3(1.0, 0.9, 0.7) * lamps * 0.6;
+        bCol += padC * (lineAA(abs(pc.x), 0.02, fr) * step(abs(pc.y), 0.14) + lineAA(abs(abs(pc.y) - 0.14), 0.02, fr) * step(abs(pc.x), 0.1)) * 0.3 * neonK;
+        bCol += padC * exp(-rr * rr * 9.0) * 0.05 * neonK;
+      }
+    } else if (emb) {
       // Pale stone embassy, floodlit from below, tall regular windows
       bCol = mix(vec3(0.15, 0.14, 0.12), vec3(0.23, 0.22, 0.20), 1.0 - night) * (0.55 + 0.45 * faceLight) * (0.6 + 0.3 * dayLight);
       bCol += vec3(1.0, 0.78, 0.5) * (smoothstep(5.0, -1.0, faceV) * 0.14 + smoothstep(hitH - 1.6, hitH, faceV) * 0.06);
@@ -496,41 +871,114 @@ vec3 renderRainCorridor(vec2 uv) {
         bCol = mix(bCol, vec3(0.95, 0.70, 0.32) * (0.7 + 0.6 * (1.0 - night)), bandY);
       }
       if (hitH - faceV < 0.12) bCol += vec3(1.0, 0.85, 0.6) * 0.12;
+    } else if (hitLow > 0.5 && hitKind > 0.5) {
+      // A rooftop water tank: staves and hoops, a little light on its rim
+      float st = mix(step(0.5, fract(faceU * 16.0)), 0.5, smoothstep(0.2, 0.6, fpU * 16.0));
+      bCol = mix(vec3(0.07, 0.05, 0.036), vec3(0.10, 0.074, 0.05), st) * faceLight * dayLight + u_skyMid * 0.06 * (1.0 - night);
+      bCol *= 1.0 - 0.5 * lineAA(abs(fract((hitH - faceV) * 3.5) - 0.5), 0.07, fpV * 3.5) * (1.0 - smoothstep(0.3, 0.9, fpV * 3.5));
+      bCol += neonHaze * (0.06 + 0.08 * night) + vec3(1.0, 0.8, 0.55) * 0.05 * step(hitH - faceV, 0.05);
     } else {
-      // Office windows, box-filtered and faded to their average when sub-pixel
-      vec2 winUv = vec2(faceU * 9.0, faceV * 4.4);
+      float eU = min(faceU - hitIn, 1.0 - hitIn - faceU);   // distance in from this wall's own edges
+      // Facade type, from the block's hash: grid windows of three densities, ribbon windows,
+      // dark glass, an exposed braced frame, or flats with balconies and ducts. Homes lean
+      // toward flats; low blocks are shopfront ribbons.
+      float ft = mix(fract(hitRnd * 97.1), 1.0, 0.3 * max(0.0, -hitD));
+      if (hitLow > 0.5) ft = 0.4;
+      float cols = 9.0;
+      float rows = 4.4;
+      vec4 wr = vec4(0.18, 0.82, 0.28, 0.70);
+      float thrB = (fract(hitRnd * 23.3) - 0.5) * 0.26;   // some towers are mostly dark, some mostly lit
+      float tK = fract(hitRnd * 41.7);                     // colour temperature of the lamps inside
+      vec3 wBase = tK < 0.28 ? vec3(1.0, 0.70, 0.40) : tK < 0.66 ? vec3(0.95, 0.86, 0.72) : tK < 0.88 ? vec3(0.76, 0.90, 1.0) : vec3(0.42, 0.92, 1.0);
+      int ftype = 0;
+      if (ft < 0.30) { cols = 7.0 + 2.0 * floor(fract(hitRnd * 211.0) * 3.0); }
+      else if (ft < 0.47) { ftype = 1; cols = 3.0; wr = vec4(0.0, 1.0, 0.30, 0.76); }
+      else if (ft < 0.62) { ftype = 2; cols = 8.0; wr = vec4(0.04, 0.96, 0.05, 0.95); thrB += 0.2; }
+      else if (ft < 0.78) { ftype = 3; cols = 6.0; wr = vec4(0.2, 0.8, 0.24, 0.74); }
+      else { ftype = 4; cols = 5.0; rows = 3.7; wr = vec4(0.24, 0.76, 0.38, 0.82); thrB -= 0.06; wBase = mix(wBase, vec3(1.0, 0.7, 0.4), 0.6); }
+
+      if (ftype == 2) {
+        // Dark glass: the sky and haze slide over it, and a neon sign across the street smears down it
+        float fres = 1.0 - cosI;
+        float sm = abs(fract(faceU * 2.0 + hitRnd * 9.0 + 0.07 * sin(faceV * 1.1 + hitRnd * 30.0)) - 0.5);
+        float skyR = smoothstep(0.0, 26.0, faceV);   // higher panes catch more of the open sky
+        bCol = vec3(0.008, 0.02, 0.03) * dayLight + mix(haze, u_skyMid * 1.3 + u_skyTop * 0.4, skyR) * (0.10 + 0.22 * skyR + 0.5 * fres * fres)
+          + neonPalette(hitRnd * 9.1) * smoothstep(0.17, 0.0, sm) * (0.09 + 0.10 * u_rcEnv.w) * neonK * winFade
+          + mix(vec3(0.10, 0.34, 0.40), vec3(0.62, 0.30, 0.12), fract(hitRnd * 5.3)) * lowerGlow * (0.07 + 0.10 * night);
+      } else {
+        float seamFade = 1.0 - smoothstep(0.02, 0.07, max(fpU, fpV));
+        float seamX = lineAA(abs(fract(faceU * 5.0) - 0.5), 0.02, fpU * 5.0) * seamFade;
+        float seamY = lineAA(abs(fract(faceV * 2.5) - 0.5), 0.025, fpV * 2.5) * seamFade;
+        bCol *= 1.0 - 0.3 * max(seamX, seamY);
+      }
+
+      // Windows, box-filtered and faded to their average when sub-pixel
+      vec2 winUv = vec2(faceU * cols, faceV * rows);
       ivec2 winId = ivec2(floor(winUv)) + hitCell * 13;
       vec2 wf = fract(winUv);
-      float wfu = max(fpU * 9.0, 1e-3);
-      float wfv = max(fpV * 4.4, 1e-3);
-      float inWin = boxAA(wf.x, 0.18, 0.82, wfu) * boxAA(wf.y, 0.28, 0.70, wfv);
+      float wfu = max(fpU * cols, 1e-3);
+      float wfv = max(fpV * rows, 1e-3);
+      float inWin = boxAA(wf.x, wr.x, wr.y, wfu) * boxAA(wf.y, wr.z, wr.w, wfv);
+      float wArea = (wr.y - wr.x) * (wr.w - wr.z);
       float wRnd = hashI2(winId);
       float floorBand = hashI2(ivec2(int(floor(winUv.y)), hitCell.y * 7 + hitCell.x));
       float sleep = night * smoothstep(40.0, 200.0, mins) * 0.14 + quiet * 0.06;
-      float thr = mix(0.54, 0.75, floorBand) + (1.0 - night) * 0.12 + sleep;
-      vec3 wCol = wRnd > 0.86 ? vec3(0.42, 0.92, 1.0) : wRnd > 0.70 ? vec3(1.0, 0.72, 0.36) : vec3(0.95, 0.86, 0.72);
+      float thr = mix(0.54, 0.75, floorBand) + (1.0 - night) * 0.12 + sleep + thrB;
+      // now and then a floor lit from end to end, or a dark plant floor
+      thr = floorBand > 0.95 ? thr - 0.36 : floorBand < 0.05 ? 1.0 : thr;
+      float cw = fract(wRnd * 37.7);
+      vec3 wCol = cw > 0.74 ? (cw > 0.87 ? vec3(0.42, 0.92, 1.0) : vec3(1.0, 0.72, 0.36)) : wBase;
 #ifndef RC_LOW
       wCol = mix(wCol, vec3(1.0, 0.7, 0.4), max(0.0, -0.6 * hitD));   // homes: warm lamps, not office tubes
 #endif
       float lit = step(thr, wRnd) * (0.5 + 0.34 * fract(wRnd * 11.3)) * (0.94 + 0.06 * sin(u_time * 0.4 + wRnd * 40.0));
       vec3 glass = mix(u_skyMid, u_horizon, 0.4) * 0.22 * (1.0 - 0.6 * night);
       vec3 winSharp = mix(glass, wCol * lit * 1.15, step(0.001, lit)) * inWin;
-      float avgLit = (1.0 - thr) * 0.66 * 0.27;
-      vec3 winAvg = vec3(0.92, 0.8, 0.62) * avgLit * 1.15 + glass * 0.27;
+      float avgLit = (1.0 - min(thr, 1.0)) * 0.66 * wArea;
+      vec3 winAvg = mix(wBase, vec3(0.92, 0.8, 0.62), 0.5) * avgLit * 1.15 + glass * wArea;
       float detail = smoothstep(0.35, 1.0, max(wfu, wfv));
-      bCol += mix(winSharp, winAvg, detail) * winFade * (faceV < hitH - 0.42 ? 1.0 : 0.0);
+      vec3 wins = mix(winSharp, winAvg, detail) * winFade * (faceV < hitH - 0.42 ? 1.0 : 0.0);
+      float nearK = 1.0 - detail;
+
+      if (ftype == 1) {
+        // Ribbon windows: long bands with thin mullions, pale spandrels between them
+        wins *= 1.0 - 0.7 * lineAA(abs(fract(faceU * 12.0) - 0.5), 0.05, fpU * 12.0) * nearK;
+        bCol *= 1.0 + 0.55 * (1.0 - inWin) * nearK;
+      } else if (ftype == 2) {
+        // glass panels: dim, tinted light behind them and a fine dark grid
+        wins *= 0.55;
+        bCol *= mix(1.0, 0.6 + 0.4 * inWin, nearK);
+      } else if (ftype == 4) {
+        // Flats: a balcony slab and rail under most windows, a pair of ducts up one side
+        float bay = step(fract(floor(winUv.x) * 0.618 + hitRnd * 7.0), 0.66) * boxAA(wf.x, 0.1, 0.9, wfu) * nearK;
+        bCol = mix(bCol, vec3(0.085, 0.085, 0.092) * faceLight * dayLight + wCol * lit * 0.10, bay * boxAA(wf.y, 0.2, 0.33, wfv));
+        wins *= 1.0 - 0.55 * bay * lineAA(abs(wf.y - 0.47), 0.03, wfv);
+      }
+      bCol += wins;
+      if (ftype == 3) {
+        // Exposed frame: piers, deep beams every six floors and diagonal braces in front of the glass
+        vec2 bf = vec2(fract(faceU * 2.0), fract(faceV * 0.7333));
+        float fwb = max(max(fpU * 2.0, fpV * 0.7333), 1e-3);
+        float fr = max(lineAA(min(abs(bf.x - bf.y), abs(bf.x + bf.y - 1.0)) * 0.707, 0.028, fwb),
+          max(lineAA(min(bf.x, 1.0 - bf.x), 0.045, fwb), lineAA(min(bf.y, 1.0 - bf.y), 0.03, fwb)));
+        bCol = mix(bCol, vec3(0.08, 0.085, 0.10) * faceLight * dayLight + neonHaze * (0.03 + 0.05 * night), fr * (1.0 - smoothstep(0.4, 1.2, fwb)));
+      } else if (ftype == 4) {
+        float du = lineAA(abs(eU - 0.07), 0.016, fpU) + lineAA(abs(eU - 0.115), 0.01, fpU);
+        bCol = mix(bCol, vec3(0.075, 0.07, 0.065) * faceLight * dayLight, min(du, 1.0) * step(faceU, 0.5) * (1.0 - smoothstep(0.02, 0.06, fpU)));
+      }
 
       // Vertical neon edge strips on some towers (a gentle breath with the music)
-      if (fract(hitRnd * 13.7) > 0.5 - dShift) {
-        float edge = lineAA(min(faceU, 1.0 - faceU), 0.025, fpU);
+      if (ftype != 2 && fract(hitRnd * 13.7) > 0.5 - dShift) {
+        float edge = lineAA(eU, 0.025, fpU);
         bCol += neonPalette(hitRnd * 3.1) * edge * (1.0 + u_bass * 0.12) * neonK * winFade * 1.4;
       }
 
       // Holographic signs mounted on avenue facades
       float signChance = hashI2(hitCell + ivec2(43, 89));
-      if (signChance > 0.32 - dShift && abs(hitCell.x - u_cell.x) <= 4) {
-        float signMinV = 2.2 + fract(signChance * 5.7) * min(6.5, max(0.5, hitH - 4.5));
-        float signH = 2.0 + fract(signChance * 11.3) * 3.0;
+      if (hitKind < 0.5 && signChance > 0.32 - dShift && abs(hitCell.x - u_cell.x) <= 4) {
+        float signTop = hitB * 0.58 + 2.0;   // always below any setback
+        float signMinV = 2.2 + fract(signChance * 5.7) * min(6.5, max(0.5, signTop - 6.5));
+        float signH = min(2.0 + fract(signChance * 11.3) * 3.0, max(1.2, signTop - 3.0 - signMinV));
         float signU0 = 0.12 + fract(signChance * 3.1) * 0.28;
         float signW = 0.34 + fract(signChance * 7.9) * 0.28;
         vec3 sCol = neonPalette(signChance * 4.3);
@@ -554,13 +1002,14 @@ vec3 renderRainCorridor(vec2 uv) {
         bCol += sCol * exp(-dSpill * 2.2) * 0.2 * u_pA.w * neonK * (1.0 - inSign);
       }
 
-      // Rooftop rim glow, a slow red aviation lamp, and string lights in December
+      // Rooftop rim glow (stronger on crowns and tiers), a steady red aviation lamp, and string lights in December
       float top = hitH - faceV;
       if (top < 0.22) {
-        bCol += neonPalette(hitRnd * 7.1) * (0.2 * neonK * (1.0 + hitD * (hitD > 0.0 ? 0.3 : 0.6)));
-        float beacon = lineAA(abs(faceU - 0.5), 0.05, fpU) * step(top, 0.12);
-        float pulse = 0.4 + 0.6 * pow(0.5 + 0.5 * sin(u_time * 1.1 + hitRnd * 20.0), 3.0);
-        bCol += vec3(1.0, 0.18, 0.22) * beacon * pulse * 2.2;
+        float rimK = hitKind > 0.5 ? 1.7 : step(0.3, fract(hitRnd * 67.0));
+        bCol += neonPalette(hitRnd * 7.1) * (0.2 * neonK * rimK * (1.0 + hitD * (hitD > 0.0 ? 0.3 : 0.6)));
+        float beacon = lineAA(abs(faceU - 0.5), 0.05, fpU) * step(top, 0.12) * step(0.45, fract(hitRnd * 19.0));
+        float pulse = 0.82 + 0.18 * sin(u_time * 0.45 + hitRnd * 20.0);
+        bCol += vec3(1.0, 0.18, 0.22) * beacon * pulse * 1.8;
         int rowX = hitCell.x - u_cell.x;
         if (u_rcB.w > 11.5 && fract(hitRnd * 29.0) > 0.8 && (rowX == -3 || rowX == 2)) {
           float sv = hitH - 0.13 - 0.045 * sin(3.14159 * fract(faceU * 2.0));   // the strand sags between hooks
@@ -587,6 +1036,67 @@ vec3 renderRainCorridor(vec2 uv) {
     float fogAmt = 1.0 - exp(-hitT * fogK);
     fogCol = mix(haze, deep, smoothstep(2.0, -12.0, p.y));
     col = mix(bCol, fogCol, clamp(fogAmt, 0.0, 1.0));
+  } else {
+    col = skyDome(rd, false, 0.0) * 0.8;
+    float band = exp(-abs(rd.y + 0.02) * mix(7.0, 4.5, mist));
+    col = mix(col, haze, clamp(band * 0.85, 0.0, 1.0));
+    if (rd.y < 0.0) col = mix(col, deep, smoothstep(0.0, -0.35, rd.y));
+  }
+
+  // Antenna masts against the sky, and their steady tip lamps
+  if (mastA > 0.0) col = mix(col, vec3(0.03, 0.034, 0.044) * (0.9 + 2.6 * u_sky.z * (1.0 - night)), mastA);
+  col += vec3(1.0, 0.2, 0.22) * (beac * 1.5 * (0.55 + 0.45 * night));
+
+  // Skybridges: a glazed deck between two towers, crossing the canyon overhead
+  if (ro.y + rd.y * hitT > 8.5) {
+    int w0 = u_cell.y / 17;
+    float invZ = 1.0 / max(rd.z, 1e-3);
+    for (int j = 0; j < 3; j++) {
+      int w = w0 + j;
+      float zr = float(w * 17 + 8 - u_cell.y) + 0.5 - u_frac.y;
+      float tzN = (zr - 0.2 - ro.z) * invZ;
+      float tzF = (zr + 0.2 - ro.z) * invZ;
+      if (tzF < 0.5 || tzN > hitT) continue;
+      float yN = ro.y + rd.y * tzN;
+      float yF = ro.y + rd.y * tzF;
+      if (max(yN, yF) < 8.5 || min(yN, yF) > 14.3) continue;
+      float by = rcBridgeY(w);
+      if (by < 0.0) continue;
+      float iy = 1.0 / (abs(rd.y) > 1e-5 ? rd.y : 1e-5);
+      float ty0 = (by - ro.y) * iy;
+      float ty1 = (by + 0.4 - ro.y) * iy;
+      float tyN = min(ty0, ty1);
+      float tN = max(tzN, tyN);
+      float tF = min(tzF, max(ty0, ty1));
+      if (tN >= tF || tN < 0.5 || tN > hitT) continue;
+      vec3 q = ro + rd * tN;
+      if (abs(q.x) > 3.0) continue;
+      float fw = max(tN * pixA, 1e-4);
+      float cov = clamp((tF - tN) / (1.5 * fw), 0.0, 1.0) * (1.0 - smoothstep(27.0, 34.0, tN));
+      float hb = hashI(w * 13 + 7);
+      float nK = mix(0.5, 1.0, night) * (1.0 - 0.35 * quiet);
+      vec3 steel = vec3(0.034, 0.038, 0.048) * (0.9 + 2.6 * u_sky.z * (1.0 - night)) + u_skyMid * 0.06 * (1.0 - night);
+      vec3 bc = steel * 1.3 + neonHaze * 0.04;
+      vec3 bN = neonPalette(hb * 3.7) * nK;
+      if (tzN > tyN) {
+        // its long glazed side: a band of lit panels between two chords
+        float v = (q.y - by) * 2.5;
+        float fv = fw * 2.5;
+        float px = q.x * 4.0;
+        float pane = mix(boxAA(fract(px), 0.08, 0.92, fw * 4.0) * step(0.3, hashI2(ivec2(int(floor(px)), w))), 0.59, smoothstep(0.3, 0.9, fw * 4.0));
+        bc = mix(steel * 1.2, (hb < 0.5 ? vec3(1.0, 0.8, 0.55) : vec3(0.7, 0.9, 1.0)) * (0.42 + 0.2 * night), pane * boxAA(v, 0.28, 0.74, fv));
+        bc += bN * (lineAA(abs(v - 0.1), 0.05, fv) + lineAA(abs(v - 0.9), 0.05, fv)) * 0.3;
+      } else if (rd.y > 0.0) {
+        // from below: a line of small downlights along a neon keel
+        float dz = (q.z - zr) * 5.0;
+        float dx = (fract(q.x * 2.0) - 0.5) * 7.0;
+        float far2 = smoothstep(0.2, 0.7, fw * 2.0 / max(rd.y, 0.15));   // far away the dots merge into the keel line
+        bc += bN * exp(-dz * dz * 6.0 - dx * dx * (1.0 - far2)) * mix(1.0, 0.25, far2) * 0.9;
+      }
+      col = mix(col, mix(bc, haze, 1.0 - exp(-tN * fogK)), cov);
+      if (cov > 0.5) { hit = true; hitT = tN; }
+      break;
+    }
   }
 
 #ifndef RC_LOW
@@ -612,7 +1122,9 @@ vec3 renderRainCorridor(vec2 uv) {
 
 #endif
   // Embassy flag on a short pole at the roof edge, flying out over the canyon
-  {
+  // (it and the airship fly above the camera: only rays that climb that high need to look)
+  float skyY = ro.y + rd.y * hitT;
+  if (skyY > 7.7) {
     int ez = embassyZ(u_cell.y / 211);
     if (ez < u_cell.y) ez = embassyZ(u_cell.y / 211 + 1);
     int mz = ez - u_cell.y;
@@ -642,7 +1154,7 @@ vec3 renderRainCorridor(vec2 uv) {
   }
 
   // The rare airship
-  {
+  if (skyY > 9.4) {
     float tS;
     vec4 ship = evalAirship(ro, rd, hitT, pixA, tS);
     if (ship.w > 0.0) {
@@ -654,7 +1166,11 @@ vec3 renderRainCorridor(vec2 uv) {
   }
 
   float thin = 1.0 - 0.45 * quiet;
-  col += evalFlyers(ro, rd, hitT, pixA, thin) * mix(0.75, 1.0, night);
+  vec4 carB;
+  float carT;
+  vec3 carL = evalFlyers(ro, rd, hitT, pixA, thin, carB, carT);
+  if (carB.w > 0.0) col = mix(col, mix(carB.rgb, haze, 1.0 - exp(-carT * fogK)), carB.w);
+  col += carL * (mix(0.75, 1.0, night) * (1.0 - 0.6 * carB.w));
   if (!lowP) col += evalSearchlights(sp, hitT) * (0.5 + 0.5 * night) * (1.0 - 0.5 * starl) * u_rcEnv.z;
 
   return col * 1.12;
