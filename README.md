@@ -75,7 +75,7 @@ The default build uses relative paths, so it runs from any folder served with a 
 | `diplofi_station` | `station`, `via` (`button`, `keyboard`, `next`, `previous`, `tasking`, `daily`, `random`, `link`, `favorite`, `other`) | a station is picked |
 | `diplofi_tasking` | `tasking`, `station` | a tasking is picked |
 | `diplofi_world` | `world`, `station` | a backdrop world is chosen (sent once the choice settles for 4 s) |
-| `diplofi_setting` | `setting` (`pianoVoice`, `stationStyle`, `lowPower`, `ambienceMode`), `value`, `station` | a sound choice, Low Power or the background sound changes (settled, as above) |
+| `diplofi_setting` | `setting` (`pianoVoice`, `stationStyle`, `lowPower`, `ambienceMode`), `setting_value`, `station` | a sound choice, Low Power or the background sound changes (settled, as above) |
 | `diplofi_listen` | `minutes`, `station` | every 5 minutes of playback (muted counts, paused does not), plus the remainder of at least a minute on pause or when the page is hidden |
 | `diplofi_sprint_start`, `diplofi_sprint_complete` | `minutes`, `station` | a focus sprint starts / finishes |
 | `diplofi_share_copy`, `diplofi_favorite_save`, `diplofi_link_open` | `station` | a share link is copied, a favorite is sealed in the pouch, a shared link is opened |

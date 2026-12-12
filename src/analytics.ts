@@ -190,7 +190,7 @@ export function initAnalytics(store: Store, opts: { fromLink: boolean; audioRunn
       for (const k of SETTINGS) {
         if (changed.has(`config.${k}`) && settingValue(state.config, k) !== settingValue(before.config, k)) {
           const at = station(state);
-          changedTo(k, settingValue(before.config, k), settingValue(state.config, k), (value) => track('diplofi_setting', { setting: k, value, station: at }));
+          changedTo(k, settingValue(before.config, k), settingValue(state.config, k), (value) => track('diplofi_setting', { setting: k, setting_value: value, station: at }));
         }
       }
     }
