@@ -36,6 +36,11 @@ uniform vec4 u_pfState;
 uniform vec4 u_pfTrav;
 uniform vec4 u_pfTravB;
 uniform ivec2 u_pfTravRows[14]; // this frame, bottom row first: 10 px of 3 bits, 11-px outline mask
+// Encounters on the road (pfEncounter.ts): a 320x96 overlay anchored to the ground. x,y: screen
+// pixel of its texel (0,0); w: opacity, 0 when there is no encounter (then nothing is read).
+// Texel alpha: bit 7 in front of the courier, bit 6 glows past the palette (x3), bits 0-5 opacity.
+uniform vec4 u_pfEnc;
+uniform highp sampler2D u_pfEncTex;
 
 // 7x6 courier bird sprite rows, bottom up (bit x = column): two wing frames and its pouch
 const int PF_BIRD_UP[6] = int[6](0, 0, 0, 63, 12, 2);
@@ -624,6 +629,44 @@ vec3 renderPixelForest(vec2 uv) {
       }
       col = floor(clamp(col + glow * 1.12, 0.0, 1.0) * 22.0 + 0.5) / 22.0;
       col = mix(col, hot.rgb, hot.a);
+    }
+  }
+
+  // Encounter scenery (one texel, only while an encounter is on screen). Its back layer stays
+  // behind the courier: their sprite and lantern keep the pixel, their outline, shadow and
+  // lantern glow are laid over it again.
+  if (u_pfEnc.w > 0.0) {
+    ivec2 e = pfPx - ivec2(u_pfEnc.xy);
+    if (e.x >= 0 && e.y >= 0 && e.x < 320 && e.y < 96) {
+      vec4 et = texelFetch(u_pfEncTex, e, 0);
+      int ea = int(et.a * 255.0 + 0.5);
+      if (ea != 0) {
+        bool hotPx = (ea & 64) != 0;
+        vec4 ec = vec4(et.rgb * (hotPx ? 3.0 : 1.0), float(ea & 63) / 63.0 * u_pfEnc.w);
+        if ((ea & 128) != 0) col = mix(col, ec.rgb, ec.a);
+        else {
+          float lan = smoothstep(0.45, 0.75, night);
+          int lp = int(u_pfTravB.w);
+          ivec2 ld = d - ivec2((lp & 15) - 1, lp >> 4);
+          bool me = lan > 0.0 && ld.x == 0 && (ld.y == 0 || ld.y == 1);
+          bool edge = false;
+          if (d.x >= 0 && d.x <= 10 && d.y >= 0 && d.y <= 13) {
+            ivec2 rw = u_pfTravRows[d.y];
+            me = me || (d.x < 10 && ((rw.x >> (3 * d.x)) & 7) != 0);
+            edge = ((rw.y >> d.x) & 1) != 0;
+          }
+          if (!me) {
+            vec3 c = ec.rgb;
+            if (!hotPx) {
+              float g = lan > 0.0 ? max(0.0, floor((1.0 - length(vec2(ld)) / 7.0) * 3.0 + (dith - 0.5) * 0.5)) / 3.0 * 0.3 * lan : 0.0;
+              if (edge) c = mix(c, vec3(0.06, 0.05, 0.08), 0.55);
+              if (d.y == -1 && d.x >= 1 && d.x <= 8) c *= 0.72;
+              c = floor(clamp(c + vec3(1.0, 0.72, 0.32) * g * 1.12, 0.0, 1.0) * 22.0 + 0.5) / 22.0;
+            }
+            col = mix(col, c, ec.a);
+          }
+        }
+      }
     }
   }
 

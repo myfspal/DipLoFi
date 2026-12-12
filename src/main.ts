@@ -116,6 +116,7 @@ function bootstrap(): void {
   // ---- Store → engines -----------------------------------------------------
   let rcSprints = store.get().timer.completedSprints; // rainCorridor
   let pfSprints = store.get().timer.completedSprints; // pixelForest
+  renderer.pfOnEncounter((line) => { if (store.get().isPlaying && !document.hidden) store.updateUI({ dispatchLine: line }); }); // pfEncounter
   let cloudSeaSprints = store.get().timer.completedSprints; // cloudSea
   let dfSprints = store.get().timer.completedSprints; // deepField
   let poSprints = store.get().timer.completedSprints; // packout

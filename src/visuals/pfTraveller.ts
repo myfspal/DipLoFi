@@ -12,6 +12,7 @@
  * the walking pace the journey applies to the forest's scroll.
  */
 import { FOREST_LAYERS } from './glsl/pixelForest';
+import { EXTRA_FRAMES, PfEncounters } from './pfEncounter';
 
 // 10x13 frames, bottom row first, 3 bits per pixel (bit 3x = column x, facing right).
 // 1 boots/outline, 2 cloak, 3 cloak light, 4 skin, 5 strap, 6 pouch, 7 wax seal.
@@ -22,14 +23,15 @@ const FRAME_STAND = [2363904, 266752, 42542216, 323560944, 325670320, 40543360, 
 const FRAME_CROUCH = [19141120, 19145728, 38347912, 340338160, 325670320, 41231488, 11084800, 9511936, 3220480, 38347776, 4792320, 0, 0];
 const FRAME_SIT = [19211392, 38347912, 4793840, 594879920, 61416576, 9511936, 3220480, 38347776, 4792320, 0, 0, 0, 0];
 
-type Pose = 'walkA' | 'walkB' | 'walkC' | 'stand' | 'crouch' | 'sit';
+type Pose = string; // the frames below, plus the encounter poses (pfEncounter.ts)
 const FRAMES: Record<Pose, number[]> = {
   walkA: FRAME_WALK_A, walkB: FRAME_WALK_B, walkC: FRAME_WALK_C,
   stand: FRAME_STAND, crouch: FRAME_CROUCH, sit: FRAME_SIT,
+  ...EXTRA_FRAMES,
 };
-/** Where the lantern hangs (sprite column, row from the bottom of its 1x2 body). */
+/** Where the lantern hangs (sprite column, row from the bottom of its 1x2 body); encounter poses keep it at the belt. */
 const LANTERN: Record<Pose, [number, number]> = {
-  walkA: [9, 2], walkB: [7, 2], walkC: [7, 2], stand: [8, 2], crouch: [-1, 0], sit: [-1, 0],
+  walkA: [9, 2], walkB: [7, 2], walkC: [7, 2], stand: [8, 2], crouch: [-1, 0], sit: [-1, 0], none: [-1, 0],
 };
 
 const CELLS = 0x100000; // the journey's lattice wrap (2^20 cells)
@@ -64,6 +66,12 @@ export class PfTraveller {
   readonly travB = new Float32Array(4);
   /** Current frame, bottom row first: (3-bit pixels, outline mask) for 14 rows. */
   readonly rows = new Int32Array(28);
+  /** Encounters on the road (border posts, ferries, sheep...). */
+  readonly enc = new PfEncounters();
+  private night = 0;
+  private rain = false;
+  private low = false;
+  private deferRest = false; // a rest asked for during an encounter: taken once it is over
 
   private state: 'walk' | 'brake' | 'rest' | 'rise' = 'walk';
   private t = 0; // seconds in the current state
@@ -76,6 +84,13 @@ export class PfTraveller {
   private fireAt = 0; // forestX where the campfire was lit
   private fire = 0;
   private logs = 0; // the campfire's logs: laid when they sit, left behind (and fading) when they go
+
+  /** Sky and settings the encounters depend on (set each frame by the renderer). */
+  setEnv(night: number, rain: boolean, low: boolean): void {
+    this.night = night;
+    this.rain = rain;
+    this.low = low;
+  }
 
   /**
    * Advance one frame; returns the walking pace (0..1) for the journey's scroll.
@@ -95,6 +110,14 @@ export class PfTraveller {
     }
     if (this.breakOn && !this.wasBreak) want = true;
     this.wasBreak = this.breakOn;
+    // an encounter is never interrupted: the rest waits until the courier walks on
+    if (this.enc.busy) {
+      if (want) this.deferRest = true;
+      want = false;
+    } else if (this.deferRest) {
+      want = true;
+      this.deferRest = false;
+    }
     if (want && this.state === 'rest') this.restUntil = this.clock + REST_SEC;
 
     // ---- Screen geometry, as the shader derives it ----
@@ -131,6 +154,11 @@ export class PfTraveller {
       }
     }
 
+    // ---- Encounters: only while walking freely, never during a rest or a break ----
+    const foot = Math.floor(((0.108 - 0.27) * zoom + 0.315) * gy);
+    const walking = this.state === 'walk' && this.ramp >= 1 && !this.breakOn && !want;
+    const ctl = this.enc.update(dt, fx, p5, cx - 5, foot, walking, still, { night: this.night, rain: this.rain, low: this.low, rows: rowsW, right: Math.ceil(gx) - (cx - 5) });
+
     // ---- Pace ----
     let pace = smooth(0, 1, this.ramp);
     if (this.state === 'brake') {
@@ -157,9 +185,12 @@ export class PfTraveller {
       this.logs *= Math.exp(-dt / 8);
     }
 
+    if (ctl) pace = ctl.pace;
+
     // ---- Pose ----
     let pose: Pose;
-    if (this.state === 'rest') pose = this.t < 0.5 ? 'stand' : this.t < 1.1 ? 'crouch' : 'sit';
+    if (ctl && ctl.pose) pose = ctl.pose;
+    else if (this.state === 'rest') pose = this.t < 0.5 ? 'stand' : this.t < 1.1 ? 'crouch' : 'sit';
     else if (this.state === 'rise' && this.t < 1.2) pose = this.t < 0.6 ? 'crouch' : 'stand';
     else if (still) pose = 'stand';
     else {
@@ -167,7 +198,7 @@ export class PfTraveller {
       pose = step === 0 ? 'walkA' : step === 2 ? 'walkC' : 'walkB';
       if (pace < 0.02 && this.state === 'brake') pose = 'stand';
     }
-    const f = FRAMES[pose];
+    const f = FRAMES[pose] ?? FRAME_STAND;
     // the soft outline: clear pixels (columns 0..10, rows 0..13) next to a set one
     const occ = (y: number): number => {
       if (y < 0 || y > 12) return 0;
@@ -186,7 +217,7 @@ export class PfTraveller {
     const fireDx = FIRE_DX - (fx - this.fireAt) * L5.parallax * L5.freq * p5;
     if (this.state !== 'rest' && (fireDx < -cx - 30 || this.logs < 0.004)) this.fire = this.logs = 0;
     this.trav[0] = cx - 5;
-    this.trav[1] = Math.floor(((0.108 - 0.27) * zoom + 0.315) * gy); // feet on the path, clear of the player dock
+    this.trav[1] = foot; // feet on the path, clear of the player dock
     this.trav[2] = cx + Math.floor(fireDx);
     this.trav[3] = this.fire;
 
@@ -200,7 +231,8 @@ export class PfTraveller {
     this.travB[0] = glint * (still ? 0.7 : 0.55 + 0.45 * Math.sin(this.clock * 1.3));
     this.travB[1] = still ? 0 : Math.floor(this.clock * 1.6) & 1;
     this.travB[2] = this.logs;
-    this.travB[3] = LANTERN[pose][0] + 1 + 16 * LANTERN[pose][1];
+    const lan = LANTERN[pose] ?? LANTERN.stand;
+    this.travB[3] = lan[0] + 1 + 16 * lan[1];
     return pace;
   }
 
