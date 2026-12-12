@@ -11,6 +11,7 @@ import { mixSky, skyAt, SkyState, TOD_INDEX } from './sky';
 import { RainCorridorState } from './rainCorridorState'; // rainCorridor
 import { setRainCorridorLowPower } from './glsl/rainCorridor'; // rainCorridor
 import { VisaWindowDesk } from './visaWindowDesk'; // visaWindow
+import { DeskInboxHost } from './deskInboxHost'; // deskInbox
 
 const WORLD_INDEX: Record<WorldId, number> = {
   rainCorridor: 9,
@@ -26,6 +27,7 @@ const WORLD_INDEX: Record<WorldId, number> = {
   orbitalHorizon: 4,
   visaWindow: 11, // visaWindow
   residence: 13, // residence
+  deskInbox: 12, // deskInbox
 };
 
 /** Raymarched worlds: rendered at 30 FPS and a conservative starting resolution. */
@@ -210,6 +212,7 @@ export class WorldRenderer {
   private resToastAt = -1e9; // residence: when the last focus sprint ran to its end (ms)
   private resToast = 0; // residence: eased toast lift 0..1
   private resPlay = 0; // residence: eased 'the quartet is playing' 0..1
+  private desk: DeskInboxHost; // deskInbox: the readable desktop is DOM, loaded on first use
 
   // Transitions
   private activeWorld: number;
@@ -252,6 +255,8 @@ export class WorldRenderer {
     this.activeWeather = initialConfig.weather;
     this.getMetrics = getMetrics;
     this.activeWorld = WORLD_INDEX[initialConfig.world] ?? 0;
+    this.desk = new DeskInboxHost(initialConfig); // deskInbox
+    this.desk.setActive(this.activeWorld === 12); // deskInbox
     this.sky = skyAt(TOD_INDEX[initialConfig.timeOfDay] ?? 3);
     this.journey.setSeed(initialConfig.seed);
 
@@ -313,11 +318,13 @@ export class WorldRenderer {
     if (next.lowPower !== prev.lowPower) this.resetScale();
     if (next.lowPower !== prev.lowPower) this.rcRecompile(next.lowPower); // rainCorridor
     if (next.weather !== this.activeWeather) this.seedParticles(next.weather);
+    this.desk.setConfig(next); // deskInbox
   }
 
   private switchWorld(world: number): void {
     const profileChanged = HEAVY_WORLDS.has(world) !== HEAVY_WORLDS.has(this.activeWorld);
     this.activeWorld = world;
+    this.desk.setActive(world === 12); // deskInbox
     if (profileChanged) this.resetScale();
   }
 
@@ -338,6 +345,9 @@ export class WorldRenderer {
   vwSprintDone(): void { this.vwDesk.sprintDone(); } // visaWindow: a focus sprint ran to its end
   ntSprintDone(): void { if (this.activeWorld === 7) this.ntStop.sprintDone(); } // nightTrain: a focus sprint ran to its end
   ntBreak(endsAt: number | null): void { this.ntStop.breakEndsAt = endsAt; } // nightTrain: the train may stand until the break ends
+
+  deskSprintDone(): void { this.desk.sprintDone(); } // deskInbox: a focus sprint ran to its end
+  deskSetPlaying(on: boolean): void { this.desk.setPlaying(on); } // deskInbox: the story follows listening time
 
   rangeSprintDone(): void { this.rangeDoneAt = performance.now(); this.rangeHold = [-1, -1]; } // endlessRange
 
@@ -639,6 +649,7 @@ export class WorldRenderer {
   private targetMs(): number {
     if (this.reducedMotion) return 250;
     if (this.config.lowPower) return 50;
+    if (this.activeWorld === 12) return 33.3; // deskInbox: a still wallpaper behind the desk needs no more than 30 FPS
     return HEAVY_WORLDS.has(this.activeWorld) ? 33.3 : 16.7;
   }
 
@@ -832,6 +843,7 @@ export class WorldRenderer {
     this.rcSessionSec += dt; // rainCorridor
     if (this.activeWorld === 11) this.vwDesk.update(dt, motion, this.sky.night, this.config.weather, metrics.energy, intensity, this.worldCanvas.width / Math.max(1, this.worldCanvas.height)); else this.vwDesk.rest(dt); // visaWindow
     this.vwOverlay(k); // visaWindow
+    if (this.activeWorld === 12) this.desk.setNight(this.sky.night); // deskInbox: the screen dims with the sky
     if (this.activeWorld === 6) this.csStory.update(_now, this.journey.cloudSeaZ, this.reducedMotion, this.config.seed, this.journey.seedF[1], this.config.lowPower); // cloudSea
     this.rcQuiet += (this.rcQuietTarget - this.rcQuiet) * k * 0.1; // rainCorridor
     if (this.activeWorld === 13) this.resTick(dt, metrics.energy); // residence
@@ -1237,6 +1249,8 @@ export class WorldRenderer {
     if (this.vwIndoors === 1 && !sceneOnOverlay) { if (this.overlayDirty) { ctx.clearRect(0, 0, w, h); this.overlayDirty = false; } return; } // visaWindow: indoors, nothing falls
 
     const weather = this.config.weather;
+    if (this.activeWorld === 12 && this.fadeAlpha <= 0 && !sceneOnOverlay && !this.overlayDirty) return; // deskInbox: weather lives in the menu bar
+    if (this.activeWorld === 12 && this.fadeAlpha <= 0 && !sceneOnOverlay) { ctx.clearRect(0, 0, w, h); this.overlayDirty = false; return; } // deskInbox
     if (weather === 'clear' || this.particles.length === 0) {
       // Nothing to draw: clear once, then leave the canvas alone (v1 cleared a
       // full-screen canvas 60 times a second for nothing).

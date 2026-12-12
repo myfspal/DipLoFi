@@ -44,6 +44,7 @@ export type WorldId =
   | 'cascadeValley'
   | 'neonCity'
   | 'visaWindow' // visaWindow
+  | 'deskInbox' // deskInbox
   | 'orbitalHorizon';
 
 /** 'infinite' worlds are seed-generated and travel forever; 'postcard' worlds are the fixed v1 scenes. */
@@ -219,7 +220,7 @@ export const GENRES: Record<GenreId, GenreMeta> = {
     id: 'stutter', name: 'Stutter Electronic', shortName: 'Stutter', postTitle: 'Control Officer Cascade',
     tagline: 'Half-time snares, pitched vocal chops and supersaw chords that pump into big-sky drops.',
     defaultBpm: 150, bpmMin: 136, bpmMax: 164,
-    defaultWorld: 'cascadeValley', defaultTimeOfDay: 'golden', defaultWeather: 'starlight',
+    defaultWorld: 'deskInbox', defaultTimeOfDay: 'golden', defaultWeather: 'starlight', // deskInbox
     defaultMix: { vocals: 0.8, melody: 0.66, chords: 0.7, bass: 0.72, drumsLevel: 0.78, chiptune: 0.0, rain: 0.0, ambienceMode: 'rain', vinyl: 0.1, warmth: 0.7, energy: 0.75, journey: 0.75, drumPattern: 'auto' },
   },
   synthwave: {
@@ -319,6 +320,7 @@ export const WORLDS: Record<WorldId, { name: string; subtitle: string; kind: Wor
   orbitalHorizon: { name: 'Orbital Horizon', subtitle: 'Planetary starlight', kind: 'postcard' },
   visaWindow: { name: 'Visa Window', subtitle: 'Interview window, slow queue', kind: 'postcard' }, // visaWindow
   residence: { name: 'The Residence', subtitle: 'Reception room, quartet in the corner', kind: 'postcard' }, // residence
+  deskInbox: { name: 'Inbox Desk', subtitle: 'A very busy morning, forever', kind: 'postcard' }, // deskInbox
 };
 
 export const WORLD_ORDER: WorldId[] = [
@@ -335,6 +337,7 @@ export const WORLD_ORDER: WorldId[] = [
   'orbitalHorizon',
   'visaWindow', // visaWindow
   'residence', // residence
+  'deskInbox', // deskInbox
 ];
 
 export const DRUM_PATTERNS: Record<DrumPatternId, string> = {
@@ -458,7 +461,7 @@ export const TASKINGS: Tasking[] = [
   { id: 'talkers', label: 'Talking Points Sprint', blurb: 'Momentum, with a drop for every bullet.', genre: 'indie', patch: { energy: 0.8, journey: 0.8 } },
   { id: 'weekend', label: 'Staffer on Duty', blurb: 'On call from the beach. Do Not Disturb off. Vibes on.', genre: 'bossa', patch: { world: 'tropicalCoast', timeOfDay: 'golden', weather: 'clear', ambienceMode: 'surf', rain: 0.2 } },
   { id: 'longhaul', label: 'Long-Haul Flight', blurb: 'Fourteen hours, window seat, orbital calm.', genre: 'ambient', patch: { world: 'cloudSea', timeOfDay: 'twilight', weather: 'clear', skyDrift: true, journey: 0.72, ambienceMode: 'cabin', rain: 0.28 } },
-  { id: 'inbox', label: 'Inbox Zero Push', blurb: 'Triage at speed. Delete without remorse.', genre: 'stutter', patch: { energy: 0.75, journey: 0.5 } },
+  { id: 'inbox', label: 'Inbox Zero Push', blurb: 'Triage at speed. Delete without remorse.', genre: 'stutter', patch: { energy: 0.75, journey: 0.5, world: 'deskInbox' } }, // deskInbox
   { id: 'visaline', label: 'Visa Line Patience', blurb: 'The queue is long. You are calm.', genre: 'lofi', patch: { energy: 0.42, journey: 0.3, ambienceMode: 'rain', rain: 0.3, world: 'visaWindow' } },
   { id: 'decompress', label: 'Post-Briefing Decompression', blurb: 'The meeting is over. Breathe out.', genre: 'zen', patch: { energy: 0.3, world: 'cascadeValley', timeOfDay: 'dawn', weather: 'mist', ambienceMode: 'hearth', rain: 0.25 } },
   { id: 'reception', label: 'National Day Reception', blurb: 'Canapés, small talk, a quartet in the corner.', genre: 'jazz', patch: { energy: 0.45, world: 'residence', timeOfDay: 'twilight', weather: 'clear', ambienceMode: 'cafe', rain: 0.24 } }, // residence

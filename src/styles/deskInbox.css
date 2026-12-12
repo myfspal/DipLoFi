@@ -1,0 +1,658 @@
+/* Inbox Desk (world 12): the invented desktop drawn over the wallpaper shader. Never takes a click. */
+.dkx-root {
+  --dkx-win: rgba(250, 248, 244, 1);
+  --dkx-side: rgba(240, 237, 231, 1);
+  --dkx-bar: rgba(235, 232, 226, 1);
+  --dkx-line: rgba(60, 50, 40, 0.1);
+  --dkx-text: rgba(30, 32, 38, 1);
+  --dkx-sub: rgba(98, 100, 110, 1);
+  --dkx-acc: rgba(44, 104, 186, 1);
+  --dkx-sel: rgba(44, 104, 186, 0.11);
+  --dkx-menu: rgba(252, 250, 246, 0.62);
+  --dkx-menuText: rgba(22, 22, 28, 1);
+  --dkx-note: rgba(251, 233, 152, 1);
+  --dkx-noteText: rgba(64, 52, 22, 1);
+  --dkx-bubble: rgba(234, 238, 245, 1);
+  --dkx-shade: rgba(20, 16, 10, 0.2);
+  --dkx-label: rgba(255, 255, 255, 1);
+  --dkx-row: 54px;
+  --dkx-top: 92px;
+  --dkx-bot: 136px;
+  --dkx-l: max(32px, calc((100vw - 1440px) / 2 + 32px));
+  --dkx-col: clamp(250px, 26vw, 360px);
+  --dkx-chat-h: min(318px, 40vh);
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  user-select: none;
+  font-family: var(--font-sans);
+  color: var(--dkx-text);
+  opacity: 0;
+  visibility: hidden;
+  contain: layout paint;
+  transition: opacity 0.9s ease, visibility 0s linear 0.9s;
+}
+.dkx-root.is-on {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 0.9s ease;
+}
+.dkx-root.dkx-still *,
+.dkx-root.dkx-still *::before,
+.dkx-root.dkx-still *::after {
+  transition: none !important;
+  animation: none !important;
+}
+.dkx-root svg {
+  display: block;
+  width: 15px;
+  height: 15px;
+}
+.dkx-root i {
+  font-style: normal;
+}
+
+/* Menu bar */
+.dkx-menubar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 24px;
+  padding: 0 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12.5px;
+  background: var(--dkx-menu);
+  color: var(--dkx-menuText);
+}
+.dkx-menu-l,
+.dkx-menu-r,
+.dkx-wx {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.dkx-wx {
+  gap: 5px;
+}
+.dkx-menu-l b {
+  font-weight: 650;
+}
+.dkx-mark svg {
+  width: 14px;
+  height: 14px;
+}
+.dkx-batt svg {
+  width: 21px;
+  height: 11px;
+}
+.dkx-clock {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  font-weight: 500;
+  white-space: pre;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Windows */
+.dkx-win {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--dkx-win);
+  box-shadow: 0 0 0 1px var(--dkx-line), 0 18px 48px var(--dkx-shade);
+}
+.dkx-title {
+  flex: none;
+  height: 30px;
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--dkx-sub);
+  background: var(--dkx-bar);
+  border-bottom: 1px solid var(--dkx-line);
+}
+.dkx-more {
+  margin-left: auto;
+}
+.dkx-mail {
+  top: var(--dkx-top);
+  bottom: var(--dkx-bot);
+  left: var(--dkx-l);
+  right: calc(var(--dkx-l) + var(--dkx-col) + 28px);
+}
+.dkx-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.dkx-side {
+  flex: none;
+  width: 164px;
+  padding: 12px 8px;
+  font-size: 13px;
+  background: var(--dkx-side);
+  border-right: 1px solid var(--dkx-line);
+}
+.dkx-side ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dkx-side li {
+  height: 30px;
+  padding: 0 10px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  border-radius: 7px;
+}
+.dkx-side li svg {
+  color: var(--dkx-sub);
+}
+.dkx-side li.is-cur {
+  background: var(--dkx-sel);
+  font-weight: 600;
+}
+.dkx-side li.is-cur svg,
+.dkx-side li.is-cur em {
+  color: var(--dkx-acc);
+}
+.dkx-side em {
+  margin-left: auto;
+  font-style: normal;
+  font-size: 12px;
+  color: var(--dkx-sub);
+  font-variant-numeric: tabular-nums;
+}
+.dkx-side p {
+  margin: 18px 10px 6px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--dkx-sub);
+}
+.dkx-main {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.dkx-tools {
+  flex: none;
+  height: 44px;
+  padding: 0 14px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-bottom: 1px solid var(--dkx-line);
+  color: var(--dkx-sub);
+}
+.dkx-search {
+  flex: 1;
+  max-width: 300px;
+  height: 28px;
+  margin-right: auto;
+  padding: 0 10px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  border-radius: 8px;
+  background: var(--dkx-side);
+  white-space: nowrap;
+  overflow: hidden;
+}
+.dkx-tool {
+  width: 30px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+}
+.dkx-tool svg {
+  width: 16px;
+  height: 16px;
+}
+.dkx-head {
+  flex: none;
+  height: 44px;
+  padding: 13px 18px 0;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  white-space: nowrap;
+}
+.dkx-head b {
+  font-size: 18px;
+  font-weight: 650;
+}
+.dkx-count {
+  font-size: 12.5px;
+  color: var(--dkx-sub);
+  font-variant-numeric: tabular-nums;
+}
+.dkx-mclock {
+  display: none;
+  margin-left: auto;
+  font-size: 12.5px;
+  color: var(--dkx-sub);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The message list: rows are positioned by transform, so moving them never re-lays out the page */
+.dkx-list {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  border-top: 1px solid var(--dkx-line);
+}
+.dkx-row {
+  --x: 0px;
+  --y: 0px;
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--dkx-row);
+  padding: 8px 18px 0 30px;
+  border-bottom: 1px solid var(--dkx-line);
+  background: var(--dkx-win);
+  transform: translate3d(var(--x), var(--y), 0);
+  transition: transform 0.75s var(--ease-out), opacity 0.6s ease, background-color 0.6s ease;
+}
+.dkx-row.is-enter {
+  opacity: 0;
+  transition: none;
+}
+.dkx-row.is-del {
+  --x: -70px;
+  opacity: 0;
+}
+.dkx-row.is-arch {
+  --x: 70px;
+  opacity: 0;
+}
+.dkx-row.is-below {
+  opacity: 0;
+}
+.dkx-row.is-sel {
+  background: color-mix(in srgb, var(--dkx-acc) 12%, var(--dkx-win));
+}
+.dkx-list.is-swept .dkx-row {
+  --x: 90px;
+  opacity: 0;
+  transition-delay: calc(var(--i) * 70ms);
+}
+.dkx-dot {
+  position: absolute;
+  left: 12px;
+  top: 14px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--dkx-acc);
+  opacity: 0;
+  transform: scale(0.5);
+  transition: opacity 0.6s ease, transform 0.6s ease;
+}
+.dkx-row.is-unread .dkx-dot {
+  opacity: 1;
+  transform: none;
+}
+.dkx-l1 {
+  height: 20px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  white-space: nowrap;
+}
+.dkx-from {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+}
+.dkx-ic {
+  margin-left: auto;
+  display: flex;
+  gap: 5px;
+  color: var(--dkx-sub);
+}
+.dkx-ic svg {
+  width: 13px;
+  height: 13px;
+}
+.dkx-rep,
+.dkx-flag {
+  opacity: 0;
+  transform: scale(0.4);
+  transition: opacity 0.5s ease, transform 0.6s var(--ease-out);
+}
+.dkx-row.is-replied .dkx-rep {
+  opacity: 1;
+  transform: none;
+  color: var(--dkx-acc);
+}
+.dkx-row.is-flagged .dkx-flag {
+  opacity: 1;
+  transform: none;
+  color: #d0683f;
+}
+.dkx-time {
+  flex: none;
+  font-size: 12px;
+  color: var(--dkx-sub);
+  font-variant-numeric: tabular-nums;
+}
+.dkx-l2 {
+  margin-top: 3px;
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--dkx-sub);
+}
+.dkx-subj {
+  color: var(--dkx-text);
+}
+.dkx-row:not(.is-unread) .dkx-subj {
+  color: color-mix(in srgb, var(--dkx-text) 78%, var(--dkx-win));
+}
+
+/* Inbox zero, and the sprint moment */
+.dkx-empty {
+  position: absolute;
+  inset: 120px 0 26px 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  text-align: center;
+  opacity: 0;
+  transition: opacity 0.9s ease 0.3s;
+}
+.dkx-empty.is-on {
+  opacity: 1;
+}
+.dkx-empty b {
+  font-family: var(--font-display);
+  font-size: 30px;
+  font-weight: 500;
+}
+.dkx-empty span {
+  font-size: 13px;
+  color: var(--dkx-sub);
+}
+.dkx-z-n,
+.dkx-z-s,
+.dkx-empty.is-sprint .dkx-e-n,
+.dkx-empty.is-sprint .dkx-e-s {
+  display: none;
+}
+.dkx-empty.is-sprint .dkx-z-n,
+.dkx-empty.is-sprint .dkx-z-s {
+  display: block;
+}
+.dkx-status {
+  flex: none;
+  height: 26px;
+  padding: 0 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  font-size: 11.5px;
+  color: var(--dkx-sub);
+  background: var(--dkx-bar);
+  border-top: 1px solid var(--dkx-line);
+  white-space: nowrap;
+}
+.dkx-status-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dkx-fade {
+  animation: dkx-fade 0.7s ease;
+}
+@keyframes dkx-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Pings */
+.dkx-chat {
+  top: var(--dkx-top);
+  right: var(--dkx-l);
+  width: var(--dkx-col);
+  height: var(--dkx-chat-h);
+}
+.dkx-pings {
+  flex: 1;
+  min-height: 0;
+  padding: 12px 12px 4px;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 6px, #000 46px);
+  mask-image: linear-gradient(to bottom, transparent 6px, #000 46px);
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 10px;
+  overflow: hidden;
+}
+.dkx-ping {
+  flex: none;
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  transition: transform 0.7s var(--ease-out), opacity 0.6s ease;
+}
+.dkx-av {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 10px;
+  font-weight: 700;
+  color: #fff;
+  background: hsl(var(--h) 34% 50%);
+}
+.dkx-pb {
+  min-width: 0;
+  padding: 6px 10px 7px;
+  font-size: 13px;
+  line-height: 1.35;
+  border-radius: 4px 12px 12px 12px;
+  background: var(--dkx-bubble);
+}
+.dkx-pb b {
+  display: block;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--dkx-sub);
+}
+.dkx-typing {
+  flex: none;
+  height: 24px;
+  padding: 0 14px 6px 47px;
+  font-size: 11.5px;
+  color: var(--dkx-sub);
+  opacity: 0;
+  transition: opacity 0.4s ease;
+  white-space: nowrap;
+}
+.dkx-typing.is-on {
+  opacity: 1;
+}
+.dkx-typing i {
+  display: inline-block;
+  width: 3px;
+  height: 3px;
+  margin-left: 3px;
+  border-radius: 50%;
+  background: currentColor;
+  vertical-align: middle;
+}
+.dkx-typing.is-on i {
+  animation: dkx-dot 1.4s ease-in-out infinite alternate;
+}
+.dkx-typing.is-on i + i {
+  animation-delay: 0.25s;
+}
+.dkx-typing.is-on i + i + i {
+  animation-delay: 0.5s;
+}
+@keyframes dkx-dot {
+  from {
+    opacity: 0.25;
+  }
+}
+
+/* Sticky note and desktop icons */
+.dkx-note {
+  position: absolute;
+  top: calc(var(--dkx-top) + var(--dkx-chat-h) + 30px);
+  right: calc(var(--dkx-l) + var(--dkx-col) - 172px);
+  width: 172px;
+  min-height: 136px;
+  padding: 18px 16px 14px;
+  font-family: var(--font-display);
+  font-size: 15.5px;
+  line-height: 1.35;
+  white-space: pre-line;
+  color: var(--dkx-noteText);
+  background: var(--dkx-note);
+  border-radius: 2px;
+  box-shadow: 0 10px 24px var(--dkx-shade);
+  transform: rotate(-1.6deg);
+}
+.dkx-note::before {
+  content: '';
+  position: absolute;
+  top: -8px;
+  left: 50%;
+  width: 56px;
+  height: 16px;
+  margin-left: -28px;
+  background: rgba(255, 255, 255, 0.42);
+  transform: rotate(2deg);
+}
+.dkx-icons {
+  position: absolute;
+  top: calc(var(--dkx-top) + var(--dkx-chat-h) + 28px);
+  right: var(--dkx-l);
+  display: grid;
+  grid-template-columns: repeat(2, 78px);
+  gap: 12px 4px;
+}
+.dkx-icons figure {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.dkx-icons svg {
+  width: 44px;
+  height: 44px;
+}
+.dkx-icons figcaption {
+  margin-top: 4px;
+  font-size: 11.5px;
+  line-height: 1.25;
+  text-align: center;
+  color: var(--dkx-label);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.65);
+}
+
+@media (max-height: 740px) {
+  .dkx-icons {
+    display: none;
+  }
+}
+@media (max-width: 980px) {
+  .dkx-icons {
+    display: none;
+  }
+}
+
+/* Phones: the mail list above, the latest pings below it, both clear of the dock */
+@media (max-width: 640px) {
+  .dkx-menubar,
+  .dkx-side,
+  .dkx-tools,
+  .dkx-note,
+  .dkx-snip i {
+    display: none;
+  }
+  .dkx-l2 span {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .dkx-snip {
+    margin-top: 1px;
+    font-size: 12.5px;
+  }
+  .dkx-mail {
+    top: 104px;
+    left: 10px;
+    right: 10px;
+    bottom: 280px;
+  }
+  .dkx-mclock {
+    display: block;
+  }
+  .dkx-head {
+    height: 40px;
+    padding: 11px 14px 0;
+  }
+  .dkx-head b {
+    font-size: 16px;
+  }
+  .dkx-row {
+    padding: 7px 14px 0 26px;
+  }
+  .dkx-dot {
+    left: 10px;
+    top: 13px;
+  }
+  .dkx-empty {
+    inset: 70px 0 26px 0;
+  }
+  .dkx-chat {
+    top: auto;
+    left: 10px;
+    right: 10px;
+    bottom: 140px;
+    width: auto;
+    height: 128px;
+  }
+  .dkx-chat .dkx-title {
+    height: 26px;
+  }
+  .dkx-pings {
+    padding: 8px 10px 2px;
+    gap: 8px;
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 14px);
+    mask-image: linear-gradient(to bottom, transparent 0, #000 14px);
+  }
+  .dkx-typing {
+    height: 18px;
+    padding-bottom: 2px;
+  }
+}
