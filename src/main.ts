@@ -118,6 +118,7 @@ function bootstrap(): void {
   let pfSprints = store.get().timer.completedSprints; // pixelForest
   let cloudSeaSprints = store.get().timer.completedSprints; // cloudSea
   let dfSprints = store.get().timer.completedSprints; // deepField
+  let poSprints = store.get().timer.completedSprints; // packout
   // deepField: the first landmark of each kind filed under a code gets one quiet whisper line, nothing more
   onFieldLogFiled((e) => { if (e.announce && store.get().config.seed === e.code) store.updateUI({ dispatchLine: fieldLogWhisper(e) }); }); // deepField
   store.subscribe((state) => setFieldLogWatch(state.hasEntered)); // deepField: nothing is filed behind the welcome screen
@@ -164,6 +165,8 @@ function bootstrap(): void {
       if (t.completedSprints > dfSprints) renderer.dfSprintDone(); dfSprints = t.completedSprints; // deepField
       if (t.completedSprints > resSprints) renderer.resSprintDone(); resSprints = t.completedSprints; // residence
       if (t.completedSprints > dkSprints) renderer.deskSprintDone(); dkSprints = t.completedSprints; // deskInbox
+      if (t.completedSprints > poSprints) renderer.poSprintDone(); // packout
+      poSprints = t.completedSprints; // packout
     }
   });
 

@@ -6,6 +6,7 @@ import { AmbienceBed, createNoiseBuffers, NoiseBuffers, playMallet, SampleBank }
 import { Sequencer } from './sequencer';
 import { grandRendering } from './grandPiano';
 import { pumpSlices, slicesPending } from './slices';
+import { packoutRendering } from './stations/packout'; // packout
 
 /**
  * Live engine: owns the AudioContext, the lookahead clock and the mixer, and
@@ -70,6 +71,7 @@ export const STATION_MIX_DB: Record<GenreId, Record<MixLayer, number>> = {
   chiptune: { drums: -10.5, bass: -10.8, chords: 7.4, melody: 8.9, vocals: 1.0 },
   jazz: { drums: 7.9, bass: -2.8, chords: 3.4, melody: -1.7, vocals: -8.5 },
   downtempo: { drums: -14.2, bass: -8.4, chords: -9.8, melody: 12.2, vocals: -3.8 },
+  packout: { drums: -3.6, bass: -6.7, chords: 7.4, melody: 12, vocals: -11.2 }, // packout
 };
 
 const SLIDER_OF: Record<MixLayer, 'drumsLevel' | 'bass' | 'chords' | 'melody' | 'vocals'> = {
@@ -96,6 +98,8 @@ const GRAND_HOLD_SLICE_MS = 12;
 const GRAND_HOLD_LEAD = 0.12;
 /** The wait ran out with keys still missing: the first bar starts this far ahead (s), room for one rendered on the spot. */
 const GRAND_LATE_LEAD = 0.4;
+/** PCS Packout renders its guitar and bass strings in idle moments; meanwhile the scheduler works further ahead. */ // packout
+const PACKOUT_BRACE_MS = 4000; // packout
 
 const SLIDER_LAYERS: Array<[keyof DipLoFiConfig, LayerName]> = [
   ['vocals', 'vocals'],
@@ -349,6 +353,7 @@ export class DipLoFiAudioEngine {
     this.sequencer.nextTime = ctx.currentTime + 0.08;
     this.applyRealtimeParams();
     this.startClock();
+    if (this.config.genre === 'packout' && packoutRendering(ctx)) this.brace(PACKOUT_BRACE_MS); // packout
   }
 
   pause(): void {
@@ -387,6 +392,7 @@ export class DipLoFiAudioEngine {
     const structural = compositionChanged(prev, next);
     if (structural) this.clearPendingUiTimers();
     this.sequencer.setConfig(next);
+    if (next.genre === 'packout' && this.ctx && packoutRendering(this.ctx)) this.brace(PACKOUT_BRACE_MS); // packout: its strings render in idle moments
     if (!structural) {
       for (const [key, layer] of SLIDER_LAYERS) {
         if ((next[key] as number) > (prev[key] as number) + 0.02) this.sequencer.touch(layer);

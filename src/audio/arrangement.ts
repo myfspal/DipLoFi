@@ -36,6 +36,7 @@ export interface Section {
 }
 
 export type FormId = 'song' | 'house' | 'drift'
+  | 'packout' // packout
   | 'scene' // downtempo
   | 'bossa'
   | 'dnb'
@@ -80,6 +81,12 @@ const FORMS: Record<FormId, Array<[SectionType, number]>> = {
     ['intro', 24], ['grooveA', 38], ['peak', 42], ['breakdown', 26],
     ['grooveB', 38], ['peak2', 44], ['outro', 24],
   ],
+  // packout: one guitar alone for two phrases, the band joins, a short lift, a peak, the "box count" breakdown, // packout
+  // the band again, a second lift and peak, and the guitar alone to close. // packout
+  packout: [ // packout
+    ['intro', 22], ['grooveA', 32], ['build', 11], ['peak', 32], ['breakdown', 22], // packout
+    ['grooveB', 28], ['build2', 11], ['peak2', 34], ['outro', 22], // packout
+  ], // packout
 };
 
 /** Default section intensity targets (0 = silent, 1 = everything the station has). */
@@ -97,6 +104,11 @@ const TARGETS: Record<SectionType, Intensities> = {
 
 /** Per-form target overrides so acoustic/dub/dnb genres never get forced into EDM cutouts. */
 const FORM_OVERRIDES: Partial<Record<FormId, Partial<Record<SectionType, Partial<Intensities>>>>> = {
+  packout: { // packout: the breakdown keeps a knock on a box (drums), the intro and outro a tune // packout
+    intro: { drums: 0.1, bass: 0.0, chords: 0.6, melody: 0.42, vocals: 0.2 }, // packout
+    breakdown: { drums: 0.44, bass: 0.1, chords: 0.6, melody: 0.5, vocals: 0.85 }, // packout
+    outro: { drums: 0.3, bass: 0.36, chords: 0.6, melody: 0.38, vocals: 0.4 }, // packout
+  }, // packout
   bossa: {
     intro: { drums: 0.28, bass: 0.24, chords: 0.68, melody: 0.32, vocals: 0.15 },
     breakdown: { drums: 0.36, bass: 0.58, chords: 0.74, melody: 0.55, vocals: 0.45 },

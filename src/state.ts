@@ -2,6 +2,7 @@ import { generateDiplomaticSeed, SeededRng } from './audio/prng';
 import { pickDispatch } from './dispatches';
 
 export type GenreId =
+  | 'packout' // packout
   | 'lofi'
   | 'piano'
   | 'bossa'
@@ -32,6 +33,7 @@ export type DrumPatternId =
 export type AmbienceModeId = 'rain' | 'brown' | 'cabin' | 'hearth' | 'cafe' | 'surf';
 
 export type WorldId =
+  | 'packout' // packout
   | 'rainCorridor'
   | 'pixelForest'
   | 'endlessRange'
@@ -286,6 +288,13 @@ export const GENRES: Record<GenreId, GenreMeta> = {
     defaultWorld: 'nightTrain', defaultTimeOfDay: 'midnight', defaultWeather: 'mist',
     defaultMix: { vocals: 0.42, melody: 0.64, chords: 0.72, bass: 0.74, drumsLevel: 0.74, chiptune: 0, rain: 0.12, ambienceMode: 'brown', vinyl: 0.08, warmth: 0.55, energy: 0.5, journey: 0.6, drumPattern: 'auto' },
   },
+  packout: { // packout
+    id: 'packout', name: 'PCS Packout', shortName: 'Packout', postTitle: 'Last Night at Post', // packout
+    tagline: 'Fingerpicked steel strings, a cajón on bare floorboards and a half-packed house that rings a little.', // packout
+    defaultBpm: 88, bpmMin: 76, bpmMax: 104, // packout
+    defaultWorld: 'packout', defaultTimeOfDay: 'golden', defaultWeather: 'clear', // packout
+    defaultMix: { vocals: 0.0, melody: 0.66, chords: 0.74, bass: 0.62, drumsLevel: 0.56, chiptune: 0, rain: 0.1, ambienceMode: 'rain', vinyl: 0.05, warmth: 0.6, energy: 0.5, journey: 0.6, drumPattern: 'auto' }, // packout
+  }, // packout
 };
 
 export const GENRE_ORDER: GenreId[] = [
@@ -304,6 +313,7 @@ export const GENRE_ORDER: GenreId[] = [
   'chiptune',
   'jazz',
   'downtempo',
+  'packout', // packout
 ];
 
 export const WORLDS: Record<WorldId, { name: string; subtitle: string; kind: WorldKind }> = {
@@ -321,6 +331,7 @@ export const WORLDS: Record<WorldId, { name: string; subtitle: string; kind: Wor
   visaWindow: { name: 'Visa Window', subtitle: 'Interview window, slow queue', kind: 'postcard' }, // visaWindow
   residence: { name: 'The Residence', subtitle: 'Reception room, quartet in the corner', kind: 'postcard' }, // residence
   deskInbox: { name: 'Inbox Desk', subtitle: 'A very busy morning, forever', kind: 'postcard' }, // deskInbox
+  packout: { name: 'Packout Day', subtitle: 'Boxes, tape, one last look', kind: 'postcard' }, // packout
 };
 
 export const WORLD_ORDER: WorldId[] = [
@@ -338,6 +349,7 @@ export const WORLD_ORDER: WorldId[] = [
   'visaWindow', // visaWindow
   'residence', // residence
   'deskInbox', // deskInbox
+  'packout', // packout
 ];
 
 export const DRUM_PATTERNS: Record<DrumPatternId, string> = {
@@ -466,6 +478,7 @@ export const TASKINGS: Tasking[] = [
   { id: 'decompress', label: 'Post-Briefing Decompression', blurb: 'The meeting is over. Breathe out.', genre: 'zen', patch: { energy: 0.3, world: 'cascadeValley', timeOfDay: 'dawn', weather: 'mist', ambienceMode: 'hearth', rain: 0.25 } },
   { id: 'reception', label: 'National Day Reception', blurb: 'Canapés, small talk, a quartet in the corner.', genre: 'jazz', patch: { energy: 0.45, world: 'residence', timeOfDay: 'twilight', weather: 'clear', ambienceMode: 'cafe', rain: 0.24 } }, // residence
   { id: 'codel', label: 'Surprise CODEL', blurb: 'Wheels down in ninety minutes. Nobody panic.', genre: 'downtempo', patch: { energy: 0.58, journey: 0.5, world: 'studyWindow', timeOfDay: 'twilight', weather: 'rain', ambienceMode: 'rain', rain: 0.22 } },
+  { id: 'packout', label: 'PCS Packout', blurb: 'The movers arrive at eight. The coffee maker is already in a crate.', genre: 'packout', patch: { energy: 0.5, journey: 0.6, world: 'packout', timeOfDay: 'dawn', weather: 'clear', ambienceMode: 'rain', rain: 0.08 } }, // packout
 ];
 
 /* ---------------------------------------------------------------------------

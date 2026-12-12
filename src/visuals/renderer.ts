@@ -12,6 +12,7 @@ import { RainCorridorState } from './rainCorridorState'; // rainCorridor
 import { setRainCorridorLowPower } from './glsl/rainCorridor'; // rainCorridor
 import { VisaWindowDesk } from './visaWindowDesk'; // visaWindow
 import { DeskInboxHost } from './deskInboxHost'; // deskInbox
+import { PackoutState } from './packoutState'; // packout
 
 const WORLD_INDEX: Record<WorldId, number> = {
   rainCorridor: 9,
@@ -28,6 +29,7 @@ const WORLD_INDEX: Record<WorldId, number> = {
   visaWindow: 11, // visaWindow
   residence: 13, // residence
   deskInbox: 12, // deskInbox
+  packout: 14, // packout
 };
 
 /** Raymarched worlds: rendered at 30 FPS and a conservative starting resolution. */
@@ -93,6 +95,12 @@ const UNIFORM_NAMES = [
   'u_resA', // residence
   'u_resB', // residence
   'u_resC', // residence
+  'u_poA', // packout
+  'u_poB', // packout
+  'u_poT', // packout
+  'u_poS', // packout
+  'u_poC', // packout
+  'u_poD', // packout
 ] as const;
 
 type UniformMap = Record<string, WebGLUniformLocation | null>;
@@ -213,6 +221,7 @@ export class WorldRenderer {
   private resToast = 0; // residence: eased toast lift 0..1
   private resPlay = 0; // residence: eased 'the quartet is playing' 0..1
   private desk: DeskInboxHost; // deskInbox: the readable desktop is DOM, loaded on first use
+  private po = new PackoutState(); // packout: time-of-day props, the box clock, the sprint box
 
   // Transitions
   private activeWorld: number;
@@ -325,6 +334,7 @@ export class WorldRenderer {
     const profileChanged = HEAVY_WORLDS.has(world) !== HEAVY_WORLDS.has(this.activeWorld);
     this.activeWorld = world;
     this.desk.setActive(world === 12); // deskInbox
+    if (world === 14) this.po.resettle(); // packout: props snap to the current time of day
     if (profileChanged) this.resetScale();
   }
 
@@ -340,6 +350,7 @@ export class WorldRenderer {
     if (progress === null && this.sprintProgress !== null) this.rangeHold = [this.sprintProgress, performance.now()]; // endlessRange
     this.dfNoteSprint(progress); // deepField
     this.sprintProgress = progress === null ? null : Math.max(0, Math.min(1, progress));
+    this.po.sprint(progress); // packout: a new sprint opens the next box
   }
 
   vwSprintDone(): void { this.vwDesk.sprintDone(); } // visaWindow: a focus sprint ran to its end
@@ -348,6 +359,7 @@ export class WorldRenderer {
 
   deskSprintDone(): void { this.desk.sprintDone(); } // deskInbox: a focus sprint ran to its end
   deskSetPlaying(on: boolean): void { this.desk.setPlaying(on); } // deskInbox: the story follows listening time
+  poSprintDone(): void { this.po.sprintDone(); } // packout: a focus sprint ran to its end: tape the box, tick the list
 
   rangeSprintDone(): void { this.rangeDoneAt = performance.now(); this.rangeHold = [-1, -1]; } // endlessRange
 
@@ -443,6 +455,7 @@ export class WorldRenderer {
     this.journey.skip(seconds);
     this.simTime += seconds;
     this.rcSessionSec += seconds; // rainCorridor
+    this.po.skip(seconds); // packout
     if (this.config.skyDrift) this.driftSec += seconds;
     this.wrapClock(false);
   }
@@ -450,6 +463,7 @@ export class WorldRenderer {
   /** Test hook: draw one frame immediately (bypasses rAF pacing). */
   debugRenderNow(settleSky = true): void {
     if (settleSky) this.sky = this.targetSky();
+    if (settleSky) this.po.resettle(); // packout
     this.fadeAlpha = 0;
     this.renderFrame(0, performance.now());
   }
@@ -816,6 +830,13 @@ export class WorldRenderer {
     return skyAt(tod);
   }
 
+  /** packout: the same time-of-day position targetSky() uses, for the room's props. */ // packout
+  private poTod(): number { // packout
+    const base = TOD_INDEX[this.config.timeOfDay] ?? 3; // packout
+    if (this.config.skyDrift) return base + (this.driftSec / FULL_CYCLE_SEC) * 4; // packout
+    return this.sprintProgress !== null && base < 3 ? base + this.sprintProgress : base; // packout
+  } // packout
+
   /** Keep u_time small so sin()/fract() phases stay precise for days. */
   private wrapClock(allowFade: boolean): void {
     const LIMIT = 4 * 3600;
@@ -839,6 +860,7 @@ export class WorldRenderer {
     // Selected time of day / drift / sprint ease in over ~2 s instead of cutting.
     const k = dt <= 0 ? 0 : 1 - Math.exp(-dt / 0.55);
     this.sky = mixSky(this.sky, this.targetSky(), k);
+    if (this.activeWorld === 14) this.po.update(this.poTod(), k, dt, this.reducedMotion); // packout
     this.onCall += (this.onCallTarget - this.onCall) * k;
     this.rcSessionSec += dt; // rainCorridor
     if (this.activeWorld === 11) this.vwDesk.update(dt, motion, this.sky.night, this.config.weather, metrics.energy, intensity, this.worldCanvas.width / Math.max(1, this.worldCanvas.height)); else this.vwDesk.rest(dt); // visaWindow
@@ -1003,6 +1025,8 @@ export class WorldRenderer {
       gl.uniform2iv(u.u_pfTravRows, this.pfWalker.rows); // pixelForest
     } else if (world === 11) { // visaWindow
       this.vwDesk.upload(gl, u, this.config.lowPower, this.config.weather === 'starlight'); // visaWindow
+    } else if (world === 14) { // packout
+      this.po.upload(gl, u, this.config.lowPower, this.reducedMotion, this.sprintProgress, performance.now()); // packout
     }
 
     if (world === 13) this.resUniforms(u); // residence

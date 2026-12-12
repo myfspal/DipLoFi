@@ -66,7 +66,7 @@ const GENERAL: readonly string[] = [
   'Peace through superior chord voicings.',
   'Open skies. Closed tabs.',
   'Sanctions imposed on the “reply all” button.',
-  'Multilateral by design: fifteen stations, one consensus.',
+  'Multilateral by design: sixteen stations, one consensus.',
   'Exequatur granted to this melody.',
   'Note verbale, delivered at a reasonable volume.',
   'Plenipotentiary powers delegated to the hi-hat.',
@@ -391,6 +391,21 @@ const BY_GENRE: Record<GenreId, readonly string[]> = {
     'Motorcade route rehearsed twice. So was the snare.',
     'Advance team is at the airport. The delegation has not yet boarded.',
   ],
+  packout: [ // packout
+    'HHE goes by sea, UAB goes by air, storage gets the winter coats. The good scissors go missing.', // packout
+    'Inventory item 47: “box, misc.” Nobody will ever know what is in box 47.', // packout
+    'The hand-carry suitcase holds the passports, the orders and one stuffed rabbit. Non-negotiable.', // packout
+    'The tape gun has been issued. It will not be returned.', // packout
+    'The kids have labelled their toys DO NOT PACK. The movers have been briefed.', // packout
+    'Every room echoes now. The guitar has never sounded better in this house.', // packout
+    'Somewhere at the next post, a welcome kit with two plates and a kettle is waiting for you.', // packout
+    'The cat has inspected the travel crate and filed a formal objection.', // packout
+    'Last night at post: an air mattress, a borrowed lamp and the whole place to yourself.', // packout
+    'The movers wrapped a single spoon in three layers of paper. Thoroughness noted.', // packout
+    'Weight allowance check: the books are over. The books are always over.', // packout
+    'myStuff has the inventory list. You have the one box that matters: the one with the kettle.', // packout
+    'The PCS Planner has one task left for today: say goodbye to the house.', // packout
+  ], // packout
 };
 
 const BY_SECTION: Record<string, readonly string[]> = {
@@ -525,7 +540,7 @@ const WIRE_DECK: readonly string[] = [
   'Proximity talks between you and the deadline.',
   'Open skies. Closed tabs.',
   'Sanctions imposed on the “reply all” button.',
-  'Multilateral by design: fifteen stations, one consensus.',
+  'Multilateral by design: sixteen stations, one consensus.',
   'Article 22: the premises of your concentration shall be inviolable.',
   'Dress code: headphones. Black tie optional.',
   'RSVP: regrets only, and only to meetings.',
