@@ -443,7 +443,10 @@ export function buildDailyCableConfig(date = new Date()): { config: DipLoFiConfi
   const rng = new SeededRng(`DIPLOFI-DAILY:${dayStr}`);
   const dailyGenres: GenreId[] = [...GENRE_ORDER];
   const genre = rng.pick(dailyGenres);
-  const seed = `DUTY-${m}${d}-${rng.int(100, 999)}`;
+  // YY-DUTY-MMDD, in the cable-number style of every other code (e.g. 26-DUTY-1212). The old code drew a number here;
+  // it is still drawn, unused, so the day's station and tempo stay the same.
+  rng.int(100, 999);
+  const seed = `${String(y % 100).padStart(2, '0')}-DUTY-${m}${d}`;
   const cfg = createDefaultConfig(genre, seed);
   const meta = GENRES[genre];
   cfg.bpm = Math.round(meta.defaultBpm + rng.int(-3, 3));

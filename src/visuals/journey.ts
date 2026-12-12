@@ -10,7 +10,7 @@ import { FOREST_LAYERS } from './glsl/pixelForest';
  * in a pinned tab) as in the first second — v1 fed raw seconds-since-load into
  * the shader, which slowly quantises.
  *
- * The cable code ("GENEVA-4821") is hashed into four floats and a handful of
+ * The cable code ("26-GENEVA-4821") is hashed into four floats and a handful of
  * integer lattice offsets: every code is a different place, and the same code
  * is the same place on every machine.
  */

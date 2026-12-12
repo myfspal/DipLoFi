@@ -114,8 +114,14 @@ export class ShuffleBag<T> {
   }
 }
 
-export function generateDiplomaticSeed(): string {
+/**
+ * A new cable code in the style of a real cable number, YY-POST-NNNN: the two-digit year it was made, the post, and a
+ * number in that post's sequence (e.g. 26-DUBLIN-3592). Any text is still a valid code, so older codes without the
+ * year (DUBLIN-3592) and every saved or shared mix keep playing exactly as before.
+ */
+export function generateDiplomaticSeed(now = new Date()): string {
+  const yy = String(now.getFullYear() % 100).padStart(2, '0');
   const post = DIPLOMATIC_POSTS[Math.floor(Math.random() * DIPLOMATIC_POSTS.length)];
   const code = Math.floor(1000 + Math.random() * 9000);
-  return `${post}-${code}`;
+  return `${yy}-${post}-${code}`;
 }
