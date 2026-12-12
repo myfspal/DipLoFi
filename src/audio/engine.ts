@@ -56,21 +56,21 @@ type MixLayer = 'drums' | 'bass' | 'chords' | 'melody' | 'vocals';
  * at 100 % and reports how far it lands from the target loudness.
  */
 export const STATION_MIX_DB: Record<GenreId, Record<MixLayer, number>> = {
-  lofi: { drums: 0.2, bass: -11.5, chords: 3.3, melody: 1.0, vocals: -15.6 },
-  piano: { drums: -6.2, bass: 3.0, chords: 2.9, melody: 4.3, vocals: -8.4 },
-  bossa: { drums: -0.6, bass: -9.5, chords: 4.0, melody: 8.5, vocals: -11.3 },
-  tropical: { drums: -10.3, bass: -6.3, chords: -2.8, melody: 7.5, vocals: -6.8 },
-  indie: { drums: -5.0, bass: -8.3, chords: -1.2, melody: 12.9, vocals: -10.7 },
-  stutter: { drums: 1.3, bass: -12.8, chords: -6.1, melody: 13.2, vocals: -4.2 },
-  synthwave: { drums: -7.3, bass: -10.5, chords: -7.2, melody: 8.8, vocals: -8.4 },
+  lofi: { drums: 0.2, bass: -12.3, chords: 4.1, melody: -0.2, vocals: -16.9 },
+  piano: { drums: -7.2, bass: 3.0, chords: 2.4, melody: 4.8, vocals: -10.1 },
+  bossa: { drums: -3.3, bass: -10.0, chords: 4.9, melody: 7.1, vocals: -12.5 },
+  tropical: { drums: -10.3, bass: -6.3, chords: -2.8, melody: 6.3, vocals: -8.6 },
+  indie: { drums: -5.0, bass: -8.3, chords: -1.2, melody: 13.5, vocals: -12.1 },
+  stutter: { drums: 1.3, bass: -13.3, chords: -6.1, melody: 13.2, vocals: -5.9 },
+  synthwave: { drums: -7.3, bass: -10.5, chords: -7.2, melody: 7.7, vocals: -9.0 },
   liquid: { drums: -2.2, bass: -10.5, chords: -6.6, melody: 5.6, vocals: -12.0 },
-  garage: { drums: -5.5, bass: -14.3, chords: -12.1, melody: 6.4, vocals: -10.9 },
-  dub: { drums: -7.6, bass: -7.6, chords: 11.3, melody: 22.7, vocals: -1.6 },
-  ambient: { drums: -1.7, bass: -10.2, chords: -8.6, melody: 5.1, vocals: -9.9 },
-  zen: { drums: -1.0, bass: -6.4, chords: 10.3, melody: 16.8, vocals: -8.0 },
-  chiptune: { drums: -10.5, bass: -10.8, chords: 7.4, melody: 8.9, vocals: 1.0 },
+  garage: { drums: -5.5, bass: -14.3, chords: -12.1, melody: 5.8, vocals: -13.4 },
+  dub: { drums: -7.6, bass: -7.6, chords: 11.3, melody: 22.7, vocals: -3.1 },
+  ambient: { drums: -1.1, bass: -10.2, chords: -9.1, melody: 4.2, vocals: -11.5 },
+  zen: { drums: -0.2, bass: -5.6, chords: 11.8, melody: 15.1, vocals: -10.2 },
+  chiptune: { drums: -10.5, bass: -10.8, chords: 7.4, melody: 8.4, vocals: 1.0 },
   jazz: { drums: 7.9, bass: -2.8, chords: 3.4, melody: -1.7, vocals: -8.5 },
-  downtempo: { drums: -14.2, bass: -8.4, chords: -9.8, melody: 12.2, vocals: -3.8 },
+  downtempo: { drums: -14.7, bass: -8.4, chords: -9.8, melody: 12.2, vocals: -3.8 },
   packout: { drums: -3.6, bass: -6.7, chords: 7.4, melody: 12, vocals: -11.2 }, // packout
 };
 
