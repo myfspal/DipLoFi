@@ -1,6 +1,6 @@
 # DipLoFi
 
-> **Zero-bandwidth procedural focus radio for diplomats, students, and deep work.**
+> **Near-zero-bandwidth procedural focus radio for diplomats, students, and deep work.**
 > No streaming. No ads. No subscriptions. Everything you see and hear is synthesized live in your browser. The standalone app makes no third-party requests and sends nothing anywhere; the copy on myfspal.com counts anonymous usage (see [Privacy and analytics](#privacy-and-analytics)).
 
 Listen at **[www.myfspal.com/diplofi](https://www.myfspal.com/diplofi)** (a copy also runs on GitHub Pages; it points search engines to that address).

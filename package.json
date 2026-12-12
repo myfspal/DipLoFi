@@ -1,7 +1,7 @@
 {
   "name": "diplofi",
   "version": "1.0.0",
-  "description": "Zero-bandwidth procedural choose-your-own-adventure focus music generator for diplomats, students, and deep work.",
+  "description": "Near-zero-bandwidth procedural choose-your-own-adventure focus music generator for diplomats, students, and deep work.",
   "type": "module",
   "scripts": {
     "dev": "vite",
