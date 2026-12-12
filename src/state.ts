@@ -79,14 +79,6 @@ export const STATION_MODES: Partial<Record<GenreId, StationModeSpec>> = {
       { value: 'grand', label: 'Grand', sub: 'Concert piano, sustain pedal', toast: 'Piano: Grand. The concert piano takes over in a bar or two.' },
     ],
   },
-  jazz: {
-    heading: 'Rhythm section',
-    key: 'stationStyle',
-    options: [
-      { value: 'classic', label: 'Brushes', sub: 'Intimate lounge quartet', toast: 'Jazz: Brushes. Intimate corner quartet.' },
-      { value: 'alt', label: 'Sticks & Ride', sub: 'Swinging club bronze ride', toast: 'Jazz: Sticks & Ride. Swinging club ride cymbal.' },
-    ],
-  },
   bossa: {
     heading: 'Comping',
     key: 'stationStyle',
@@ -284,7 +276,7 @@ export const GENRES: Record<GenreId, GenreMeta> = {
     tagline: 'Brushes on the snare, a walking bass, and a different soloist working the room each set.',
     defaultBpm: 100, bpmMin: 84, bpmMax: 116,
     defaultWorld: 'residence', defaultTimeOfDay: 'twilight', defaultWeather: 'clear', // residence
-    defaultMix: { vocals: 0.0, melody: 0.7, chords: 0.66, bass: 0.72, drumsLevel: 0.62, chiptune: 0, rain: 0.2, ambienceMode: 'cafe', vinyl: 0.06, warmth: 0.58, energy: 0.5, journey: 0.55, drumPattern: 'auto' },
+    defaultMix: { vocals: 0.0, melody: 0.7, chords: 0.66, bass: 0.72, drumsLevel: 0.36, chiptune: 0, rain: 0.2, ambienceMode: 'cafe', vinyl: 0.06, warmth: 0.58, energy: 0.5, journey: 0.55, drumPattern: 'auto' },
   },
   downtempo: {
     id: 'downtempo', name: 'Downtempo', shortName: 'Downtempo', postTitle: 'Surprise CODEL',
@@ -592,7 +584,8 @@ export function decodeConfigFromHash(hash: string): DipLoFiConfig | null {
       skyDrift: f.sd === 1 || f.sd === true,
       // Links from before the option existed carry no `pv`/`sv`: they open on the classic voice.
       pianoVoice: f.pv === 'grand' ? 'grand' : 'felt',
-      stationStyle: f.sv === 'alt' ? 'alt' : 'classic',
+      // A station without a second sound (Café Jazz had one once) opens on its only one.
+      stationStyle: f.sv === 'alt' && STATION_MODES[genre]?.key === 'stationStyle' ? 'alt' : 'classic',
     };
   } catch {
     return null;

@@ -422,6 +422,7 @@ export class Sequencer {
       section: b.section.type, barInSection: b.barInSection, sectionBars: b.section.bars, barInPhrase: b.barInPhrase,
       phraseBars: this.chapter.phraseBars, chartBank: b.section.bank, progA: this.chapter.progA, progB: this.chapter.progB,
       seeds: effectiveSeeds(this.cfg), mem: this.comboMem,
+      ambience: this.bus.ambienceIn, // jazz: the room's applause goes out with the background
     });
   } // jazz
 
