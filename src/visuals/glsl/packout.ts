@@ -49,6 +49,7 @@ const GLYPHS: Record<string, string> = {
   T: 'a1 a2 i l',
   U: 'b c d1 d2 e f',
   X: 'h j k m',
+  W: 'b c e f k m',
   Y: 'h j l',
 };
 const CODES = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ ';
@@ -72,6 +73,12 @@ const TEXTS = [
   'HAND CARRY', // 11
   'MISC', // 12
   'BOX LIST', // 13
+  'SEND THIS TO', // 14
+  'THE OPPOSITE', // 15
+  'SIDE OF THE', // 16
+  'WORLD', // 17
+  'MOLD', // 18
+  'GOES HERE', // 19
 ];
 const starts: number[] = [];
 const codes: number[] = [];
@@ -81,16 +88,19 @@ for (const s of TEXTS) {
 }
 const glslInts = (name: string, xs: number[]) => `const int ${name}[${xs.length}] = int[${xs.length}](${xs.join(', ')});`;
 
-/** Box labels: first line, second line (-1 none), ink (0 black, 1 red, 2 blue), big letters. */
+/** Box labels: up to four lines (-1 none), ink (0 black, 1 red, 2 blue), big letters. 0-7 are dealt at random;
+ * 8 and 9 go on every tenth box (stickers 2, 12, 22… and 3, 13, 23…), so one of each is always in the stacks. */
 const LABELS = [
-  [0, -1, 0, 0],
-  [1, -1, 1, 0],
-  [2, -1, 0, 1],
-  [3, -1, 0, 1],
-  [4, -1, 0, 0],
-  [5, 6, 1, 0],
-  [7, 8, 2, 0],
-  [9, 10, 0, 0],
+  [0, -1, -1, -1, 0, 0],
+  [1, -1, -1, -1, 1, 0],
+  [2, -1, -1, -1, 0, 1],
+  [3, -1, -1, -1, 0, 1],
+  [4, -1, -1, -1, 0, 0],
+  [5, 6, -1, -1, 1, 0],
+  [7, 8, -1, -1, 2, 0],
+  [9, 10, -1, -1, 0, 0],
+  [14, 15, 16, 17, 0, 0], // 8: SEND THIS TO / THE OPPOSITE / SIDE OF THE / WORLD
+  [18, 19, -1, -1, 1, 0], // 9: MOLD / GOES HERE
 ];
 
 const TABLES = [
@@ -100,8 +110,10 @@ const TABLES = [
   glslInts('PO_TL', TEXTS.map((s) => s.length)),
   glslInts('PO_L1', LABELS.map((l) => l[0])),
   glslInts('PO_L2', LABELS.map((l) => l[1])),
-  glslInts('PO_INK', LABELS.map((l) => l[2])),
-  glslInts('PO_BIG', LABELS.map((l) => l[3])),
+  glslInts('PO_L3', LABELS.map((l) => l[2])),
+  glslInts('PO_L4', LABELS.map((l) => l[3])),
+  glslInts('PO_INK', LABELS.map((l) => l[4])),
+  glslInts('PO_BIG', LABELS.map((l) => l[5])),
 ].join('\n');
 
 export const PACKOUT = `
@@ -205,14 +217,28 @@ vec4 poNumberCell(vec2 p, int n, float h, float seed, float px) {
   return vec4(c.xy, -1.0 - float((n / div) % 10), h * 0.5 / px);
 }
 
-// A box label (one or two lines) centred at p, fitted to width wMax.
-vec4 poLabelCell(vec2 p, int id, float wMax, float seed, float px) {
-  int a = PO_L1[id], b = PO_L2[id];
-  int len = b < 0 ? PO_TL[a] : max(PO_TL[a], PO_TL[b]);
+// A box label of one to four lines, fitted to width wMax. p is measured from the face's bottom centre;
+// one or two lines sit centred 0.034 up, longer labels fill the face below the inventory sticker (height hMax).
+vec4 poLabelCell(vec2 p, int id, float wMax, float hMax, float seed, float px) {
+  int a = PO_L1[id], b = PO_L2[id], c = PO_L3[id], d = PO_L4[id];
+  int nl = b < 0 ? 1 : c < 0 ? 2 : d < 0 ? 3 : 4;
+  int len = PO_TL[a];
+  if (b >= 0) len = max(len, PO_TL[b]);
+  if (c >= 0) len = max(len, PO_TL[c]);
+  if (d >= 0) len = max(len, PO_TL[d]);
   float h = min(PO_BIG[id] == 1 ? 0.032 : 0.019, wMax / (0.8 * float(len)));
-  if (b < 0) return poTextCell(p, a, h, seed, px);
-  float lh = h * 0.72;
-  return p.y > 0.0 ? poTextCell(p - vec2(0.0, lh), a, h, seed, px) : poTextCell(p + vec2(0.0, lh), b, h, seed + 3.0, px); // one line per pixel
+  float pitch = h * 1.44;
+  float cy = 0.034;
+  if (nl > 2) {
+    h = min(wMax * 1.07 / (0.8 * float(len)), hMax / (float(nl - 1) * 1.25 + 1.0)); // a long label uses the whole face
+    pitch = h * 1.25;
+    cy = 0.006 + (float(nl - 1) * pitch + h) * 0.5;
+  }
+  p.y -= cy;
+  // one line per pixel
+  int i = clamp(int(floor((float(nl - 1) * 0.5 * pitch - p.y) / pitch + 0.5)), 0, nl - 1);
+  int t = i == 0 ? a : i == 1 ? b : i == 2 ? c : d;
+  return poTextCell(p - vec2(0.0, (float(nl - 1) * 0.5 - float(i)) * pitch), t, h, seed + 3.0 * float(i), px);
 }
 
 void poWrite(vec4 cell, vec3 ink, float amt) {
@@ -255,7 +281,7 @@ vec3 poBoxFace(vec2 lp, vec2 sz, int n, int label, float px, float low, out vec4
     amt = st;
   }
   // marker label
-  vec4 lc = poLabelCell(lp - vec2(sz.x * 0.5, 0.034), label, sz.x * 0.84, float(n) * 2.3, px);
+  vec4 lc = poLabelCell(lp - vec2(sz.x * 0.5, 0.0), label, sz.x * 0.84, sz.y - 0.037, float(n) * 2.3, px);
   if (lc.z > -100.0) { cell = lc; ink = poInkCol(PO_INK[label]); amt = 0.92; }
   // edges
   float e = min(min(lp.x, sz.x - lp.x), min(lp.y, sz.y - lp.y));
@@ -575,7 +601,8 @@ vec3 renderPackout(vec2 uv) {
             if (l >= count) break;
             int n = 3 * gS + l;
             float h1 = hash11(float(n) * 5.13 + 0.7), h2 = hash11(float(n) * 2.71 + 3.1), h3 = hash11(float(n) * 9.17 + 1.9);
-            vec2 sz = vec2(0.118 + 0.016 * h1, 0.084 + 0.016 * h2);
+            int label = n % 10 == 1 ? 8 : n % 10 == 2 ? 9 : int(hash11(float(n) * 4.47 + 2.2) * 8.0); // a far-flung box and a moldy one in every ten
+            vec2 sz = label == 8 ? vec2(0.134, 0.1) : vec2(0.118 + 0.016 * h1, 0.084 + 0.016 * h2); // the long label gets the biggest box
             float age = (clock - float(n + 1)) * ${(4 * 60).toFixed(1)};
             float drop = (1.0 - smoothstep(0.0, 3.0, age)) * 0.02 * (1.0 - still);
             float x0 = cx + (h3 - 0.5) * 0.01 - sz.x * 0.5;
@@ -585,7 +612,6 @@ vec3 renderPackout(vec2 uv) {
             vec2 lp = q - vec2(x0, y0);
             if (lp.x > -0.002 && lp.x < sz.x + 0.002 && lp.y > -0.002 && lp.y < sz.y + tf + 0.002) {
               float vis = (stackVis + (s == 0 && l < 2 ? wT : 0.0)) * oldA * smoothstep(0.0, 4.0, age);
-              int label = int(hash11(float(n) * 4.47 + 2.2) * 8.0);
               float m;
               if (lp.y <= sz.y) {
                 m = poFill(poRect(lp, sz * 0.5, sz * 0.5), px);
