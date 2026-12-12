@@ -117,6 +117,8 @@ function bootstrap(): void {
   onFieldLogFiled((e) => { if (e.announce && store.get().config.seed === e.code) store.updateUI({ dispatchLine: fieldLogWhisper(e) }); }); // deepField
   store.subscribe((state) => setFieldLogWatch(state.hasEntered)); // deepField: nothing is filed behind the welcome screen
   let ntSprints = store.get().timer.completedSprints; // nightTrain
+  let vwSprints = store.get().timer.completedSprints; // visaWindow
+  renderer.vwDesk.onButton = (line) => view.showToast(line, 5200); // visaWindow: the red button is for decoration, and says so
   store.subscribe((state, changed) => {
     if (changed.has('config')) {
       if (changed.has('config.world') || changed.has('config.lowPower')) audio.brace(); // a world's program may be built next
@@ -146,6 +148,7 @@ function bootstrap(): void {
       cloudSeaSprints = t.completedSprints; // cloudSea
       if (t.completedSprints > ntSprints) renderer.ntSprintDone(); // nightTrain
       ntSprints = t.completedSprints; // nightTrain
+      if (t.completedSprints > vwSprints) renderer.vwSprintDone(); vwSprints = t.completedSprints; // visaWindow
       renderer.ntBreak(t.running && t.mode === 'break' ? t.endsAt : null); // nightTrain
       audio.setSprintEndTime(focusRunning && t.handoverNote ? t.endsAt : null);
       if (t.completedSprints > rangeSprints) renderer.rangeSprintDone(); // endlessRange

@@ -7,10 +7,11 @@ import { NIGHT_TRAIN } from './nightTrain';
 import { PIXEL_FOREST } from './pixelForest';
 import { POSTCARD_FN, POSTCARDS } from './postcards';
 import { RANGE } from './range';
+import { VISA_WINDOW } from './visaWindow'; // visaWindow
 
 export { BLIT_FRAGMENT, VERTEX_SHADER } from './common';
 
-export const WORLD_COUNT = 11;
+export const WORLD_COUNT = 12;
 
 /** Assembles the fragment shader for a single world (index as in WORLD_INDEX). */
 export function buildFragmentShader(world: number): string {
@@ -21,5 +22,6 @@ export function buildFragmentShader(world: number): string {
   if (world === 8) return COMMON + DEEP_FIELD + MAIN('renderDeepField');
   if (world === 9) return COMMON + rainCorridorDefines() + RAIN_CORRIDOR + MAIN('renderRainCorridor'); // rainCorridor: Low Power variant
   if (world === 9) return COMMON + RAIN_CORRIDOR + MAIN('renderRainCorridor');
+  if (world === 11) return COMMON + VISA_WINDOW + MAIN('renderVisaWindow'); // visaWindow
   return COMMON + PIXEL_FOREST + MAIN('renderPixelForest');
 }
