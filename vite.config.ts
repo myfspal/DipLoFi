@@ -31,11 +31,15 @@ const CSP = [
  *   DIPLOFI_NOINDEX=1        ask search engines not to list the page
  *   DIPLOFI_URL=https://example.org/radio   the page's public address: adds a canonical link and share-card tags
  *                            (og:/twitter:) with an absolute image URL. Without it only the title and description tags are added.
+ *   DIPLOFI_ANALYTICS=site   the copy served on www.myfspal.com: anonymous usage events go to the host page's Google tag
+ *                            (src/analytics.ts) and the landing footnote links the site's cookie settings and privacy policy.
+ *                            Any other value, or none, builds the standalone app, which contains no analytics code at all.
  */
 const BASE = process.env.DIPLOFI_BASE || './';
 const PAGE = process.env.DIPLOFI_PAGE || '';
 const NOINDEX = process.env.DIPLOFI_NOINDEX === '1';
 const SITE_URL = process.env.DIPLOFI_URL || '';
+const ANALYTICS = process.env.DIPLOFI_ANALYTICS === 'site';
 
 const esc = (s: string) => s.replace(/&(?!amp;)/g, '&amp;').replace(/"/g, '&quot;');
 
@@ -132,9 +136,16 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+// The app's own files live next to this worker. Anything else the page asks for (on a host site: its analytics loader,
+// cookie script or /api/ answers) goes straight to the network and is never stored here.
+const FILES = new URL('./', self.location.href).href;
+const ownFile = (url) => url.href.startsWith(FILES) || url.origin + url.pathname === PAGE;
+
 self.addEventListener('fetch', (event) => {
   const request = event.request;
-  if (request.method !== 'GET' || new URL(request.url).origin !== self.location.origin) return;
+  if (request.method !== 'GET') return;
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin) return;
   if (request.mode === 'navigate') {
     // Network-first with a short timeout so online visitors always get new deploys immediately,
     // while offline or packet-dropping embassy links fall back cleanly to the cached page.
@@ -162,6 +173,7 @@ self.addEventListener('fetch', (event) => {
     );
     return;
   }
+  if (!ownFile(url)) return;
   event.respondWith(
     // ignoreVary: static hosts answer with "Vary: Origin" / "Accept-Encoding", which would make the
     // precached copy miss for module scripts and leave a blank page when offline.
@@ -204,7 +216,7 @@ export default defineConfig({
   // Relative base ensures the build works on GitHub Pages subpaths
   // (e.g. myfspal.github.io/DipLoFi/), custom domains, and local static servers.
   base: BASE,
-  define: { __DIPLOFI_PAGE__: JSON.stringify(PAGE) },
+  define: { __DIPLOFI_PAGE__: JSON.stringify(PAGE), __DIPLOFI_ANALYTICS__: JSON.stringify(ANALYTICS) },
   plugins: [contentSecurityPolicy(), offlineServiceWorker(), manifestStartUrl()],
   build: {
     target: 'es2022',

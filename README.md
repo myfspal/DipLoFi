@@ -1,7 +1,7 @@
 # DipLoFi
 
 > **Zero-bandwidth procedural focus radio for diplomats, students, and deep work.**
-> No streaming. No ads. No subscriptions. No third-party requests. Everything you see and hear is synthesized live in your browser.
+> No streaming. No ads. No subscriptions. Everything you see and hear is synthesized live in your browser. The standalone app makes no third-party requests and sends nothing anywhere; the copy on myfspal.com counts anonymous usage (see [Privacy and analytics](#privacy-and-analytics)).
 
 Listen at **[www.myfspal.com/diplofi](https://www.myfspal.com/diplofi)** (a copy also runs on GitHub Pages; it points search engines to that address).
 
@@ -58,6 +58,26 @@ The default build uses relative paths, so it runs from any folder served with a 
 | `DIPLOFI_PAGE` | `/radio` | Address of the page itself when the host serves it without a trailing slash. The host must then send `Service-Worker-Allowed: /radio` on `sw.js` for offline use |
 | `DIPLOFI_NOINDEX` | `1` | Adds a `noindex, nofollow, noarchive` robots tag |
 | `DIPLOFI_URL` | `https://example.org/radio` | The page's public address: adds a canonical link and share-card tags with an absolute link to `og-card.png` |
+| `DIPLOFI_ANALYTICS` | `site` | Only for the copy on www.myfspal.com: sends the anonymous events below to that page's Google tag and puts "Cookie settings" and "Privacy" in the landing footnote. Leave it unset everywhere else |
+
+## Privacy and analytics
+
+**The standalone app sends nothing.** The normal build (`npm run build`, GitHub Pages, local development) contains no analytics code at all, makes no requests to any other site, and its page says *No accounts, ads or trackers*. The music is made in your browser; nothing you hear is sent anywhere.
+
+**The copy on [www.myfspal.com/diplofi](https://www.myfspal.com/diplofi)** is built with `DIPLOFI_ANALYTICS=site` and uses that site's Google Analytics (the same property as the rest of the site, through its own first-party address) with the site's cookie banner and consent rules: visitors in the EU, the rest of the EEA, the UK and Switzerland are asked first and nothing is sent until they accept; anyone can switch it off with *Cookie settings* in the landing footnote. The site adds the Google tag and the banner to the page when it copies the build in; this app only calls `window.gtag` if the page provides it (`src/analytics.ts`). It counts one page view per visit (the page address without the `#v=…` mix) and these anonymous events:
+
+| Event | Parameters | When |
+|---|---|---|
+| `diplofi_play` | `station` | first play of a visit |
+| `diplofi_station` | `station`, `via` (`button`, `keyboard`, `next`, `previous`, `tasking`, `daily`, `random`, `link`, `favorite`, `other`) | a station is picked |
+| `diplofi_tasking` | `tasking`, `station` | a tasking is picked |
+| `diplofi_world` | `world`, `station` | a backdrop world is chosen (sent once the choice settles for 4 s) |
+| `diplofi_setting` | `setting` (`pianoVoice`, `stationStyle`, `lowPower`, `ambienceMode`), `value`, `station` | a sound choice, Low Power or the background sound changes (settled, as above) |
+| `diplofi_listen` | `minutes`, `station` | every 5 minutes of playback (muted counts, paused does not), plus the remainder of at least a minute on pause or when the page is hidden |
+| `diplofi_sprint_start`, `diplofi_sprint_complete` | `minutes`, `station` | a focus sprint starts / finishes |
+| `diplofi_share_copy`, `diplofi_favorite_save`, `diplofi_link_open` | `station` | a share link is copied, a favorite is sealed in the pouch, a shared link is opened |
+
+Never sent: cable codes, share links or their `#v=…` part, pouch names or anything else typed in.
 
 ## Measuring the audio
 
