@@ -85,6 +85,8 @@ const UNIFORM_NAMES = [
   'u_pfTrav', // pixelForest
   'u_pfTravB', // pixelForest
   'u_pfTravRows', // pixelForest
+  'u_pfEnc', // pfEncounter
+  'u_pfEncTex', // pfEncounter
   'u_rangeX', // endlessRange
   'u_rangeY', // endlessRange
   'u_ntHalt', // nightTrain
@@ -349,6 +351,7 @@ export class WorldRenderer {
 
   pfSprintDone(): void { this.pfSprintDoneAt = performance.now(); } // pixelForest: a focus sprint ran to completion
   pfSetBreak(on: boolean): void { this.pfWalker.breakOn = on; } // pixelForest: a timer break is running (the courier rests)
+  pfOnEncounter(fn: (line: string) => void): void { this.pfWalker.enc.onLine = fn; } // pfEncounter: one quiet ticker line per encounter on the road
   /**
    * Optional: tie the sky to a focus sprint. Pass 0..1 as the sprint elapses and
    * the selected time of day deepens toward the next one (golden hour slides
@@ -865,6 +868,7 @@ export class WorldRenderer {
     if (this.config.skyDrift) this.driftSec += dt;
     if (this.activeWorld === 7) this.journey.ntSpeed = this.ntStop.update(dt, this.journey.ntPoles(), intensity, this.worldCanvas.width / Math.max(1, this.worldCanvas.height), this.reducedMotion); // nightTrain
     this.journey.advance(dt, this.activeWorld, intensity, motion);
+    if (this.activeWorld === 10) this.pfWalker.setEnv(this.sky.night, this.config.weather === 'rain', this.config.lowPower); // pfEncounter
     if (this.activeWorld === 10) this.journey.pfPace = this.pfWalker.step(dt, this.journey.pfRef(), this.worldCanvas.width, this.worldCanvas.height, this.pfSprintDoneAt, this.reducedMotion); // pixelForest
 
     // Selected time of day / drift / sprint ease in over ~2 s instead of cutting.
@@ -1034,6 +1038,7 @@ export class WorldRenderer {
       gl.uniform4fv(u.u_pfTrav, this.pfWalker.trav); // pixelForest
       gl.uniform4fv(u.u_pfTravB, this.pfWalker.travB); // pixelForest
       gl.uniform2iv(u.u_pfTravRows, this.pfWalker.rows); // pixelForest
+      this.pfWalker.enc.upload(gl, u); // pfEncounter: the encounter overlay (nothing bound or read between encounters)
     } else if (world === 11) { // visaWindow
       this.vwDesk.upload(gl, u, this.config.lowPower, this.config.weather === 'starlight'); // visaWindow
     } else if (world === 14) { // packout
