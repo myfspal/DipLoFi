@@ -968,3 +968,6 @@ vec3 renderPackout(vec2 uv) {
   return col;
 }
 `;
+
+/** The marker hand's stroke mask for a character (used by the strays that drift through space, glsl/spaceDrift.ts). */ // spaceDrift
+export const poGlyphMask = mask; // spaceDrift

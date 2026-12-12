@@ -20,6 +20,12 @@ const GLYPHS: Record<FieldKind, string> = {
   3: '<rect x="1.4" y="8.6" width="15.2" height=".8" fill="#7d8796"/><rect x="2" y="7.6" width="3.4" height="2.8" rx=".4" fill="#2b3f78"/><rect x="12.6" y="7.6" width="3.4" height="2.8" rx=".4" fill="#2b3f78"/><rect x="5.8" y="7.2" width="6.4" height="3.6" rx="1" fill="#59606b"/><rect x="10.7" y="3.8" width=".7" height="3.4" fill="#7d8796"/><path d="M11.4 3.6h3.2v2.2h-3.2z" fill="#d6a948"/><path d="M11.4 3.6h3.2l-3.2 2.2z" fill="#2f9d9b"/><circle cx="8.2" cy="9" r=".9" fill="#ffb35c"/>',
   // kindled protostar: an ember in a dark globule, with faint jets
   4: '<circle cx="9" cy="9" r="6.4" fill="#4a2a2e" opacity=".55"/><path d="M4.6 13.4l8.8-8.8" stroke="#ffcf9a" stroke-width=".7" opacity=".55"/><circle cx="9" cy="9" r="2.6" fill="#ff9a6a" opacity=".35"/><circle cx="9" cy="9" r="1.3" fill="#fff0dc"/>',
+  // spaceDrift: a moving box, its marker label in black
+  5: '<path d="M4 6.6h10v6.6H4z" fill="#a37a4c"/><path d="M4 6.6l1.6-1.8h10L14 6.6z" fill="#c2955f"/><path d="M14 6.6l1.6-1.8v6.6L14 13.2z" fill="#7e5c38"/><path d="M8.6 4.8h1.2L9.4 6.6H8.2z" fill="#e0c79a"/><path d="M5.6 8.8h6.4M5.6 10.4h6.4M5.6 12h3.6" stroke="#1b1a1c" stroke-width=".7"/>', // spaceDrift
+  // spaceDrift: the moldy one, in red marker
+  6: '<path d="M4 6.6h10v6.6H4z" fill="#a37a4c"/><path d="M4 6.6l1.6-1.8h10L14 6.6z" fill="#c2955f"/><path d="M14 6.6l1.6-1.8v6.6L14 13.2z" fill="#7e5c38"/><path d="M8.6 4.8h1.2L9.4 6.6H8.2z" fill="#e0c79a"/><path d="M6 9.4h6M6 11.2h6" stroke="#a51d16" stroke-width=".8"/>', // spaceDrift
+  // spaceDrift: the teal hand-carry suitcase, handle up
+  7: '<path d="M7.6 6.2V3.6h2.8v2.6" fill="none" stroke="#9a9ca0" stroke-width=".7"/><rect x="5.6" y="6" width="6.8" height="8.6" rx="1.2" fill="#22404f"/><rect x="5.6" y="9.4" width="6.8" height="1.5" fill="#dccaa0"/>', // spaceDrift
 };
 
 function glyph(kind: FieldKind): string {

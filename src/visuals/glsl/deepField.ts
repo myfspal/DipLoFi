@@ -15,7 +15,7 @@
  *   u_cell.x / u_frac.x = zoom wraps / zoom fraction      u_frac.y = roll angle
  *   u_cell.yz           = lattice offset from the cable code
  *   u_pA = (hue bias, nebula density, dust, galaxy presence)
- *   u_pB.x = travel since the page loaded (zoom octaves), drives the courier
+ *   u_pB.x = travel since the page loaded (zoom octaves)
  *   u_dfA = (sprint progress or -1, finished-star presence 1..0, low power, completion bloom 0..1)
  */
 
@@ -96,25 +96,6 @@ vec4 dfLandmark(vec2 u, float kind, float h, float aa) {
   float lit = exp(-dot(u - vec2(-0.1, 0.0), u - vec2(-0.1, 0.0)) / (aa * aa * 2.0 + 0.0016));
   float cover = max(max(mHull, mWing), max(mThin, mFlag));
   return vec4(c + vec3(0.25, 0.3, 0.38) * port * 0.3 + vec3(1.0, 0.7, 0.36) * lit * 1.4, cover);
-}
-
-// The diplomatic pouch: a sealed canvas bag with a brass seal, tumbling very slowly.
-vec4 dfPouch(vec2 u, float aa) {
-  float body = dfBox(u, vec2(0.52, 0.36)) - 0.08;
-  float handle = abs(length((u - vec2(0.0, 0.44)) * vec2(1.0, 1.4)) - 0.2) - 0.035;
-  handle = max(handle, 0.44 - u.y);
-  // the flap: a V from the top corners down to the seal
-  float flap = max(body + 0.03, 0.44 - 0.62 * (0.6 - abs(u.x)) - u.y);
-  float mB = smoothstep(aa, -aa, body);
-  float mH = smoothstep(aa, -aa, handle);
-  float mF = smoothstep(aa, -aa, flap);
-  float seal = smoothstep(aa, -aa, length(u - vec2(0.0, 0.07)) - 0.1);
-  float lightSide = 0.65 + 0.6 * smoothstep(-0.5, 0.5, u.y + u.x * 0.4);
-  vec3 c = vec3(0.25, 0.21, 0.16) * lightSide * mB + vec3(0.16, 0.13, 0.1) * mH * (1.0 - mB);
-  c = mix(c, vec3(0.15, 0.12, 0.1) * lightSide, mF);
-  float glint = exp(-dot(u - vec2(-0.03, 0.1), u - vec2(-0.03, 0.1)) * 120.0);   // a catch-light on the brass
-  c = mix(c, vec3(0.78, 0.6, 0.28) + vec3(0.5, 0.42, 0.26) * glint, seal);
-  return vec4(c, max(mB, mH));
 }
 
 vec3 renderDeepField(vec2 uv) {
@@ -319,27 +300,7 @@ vec3 renderDeepField(vec2 uv) {
     col += ember * on * (core * (0.25 + 0.9 * heat) + halo * (0.05 + 0.2 * heat + 0.25 * bloom) + jet * smoothstep(0.66, 1.0, prog) * 0.12);
   }
 
-  // --- long sessions: after ~40 min, a diplomatic pouch drifts across now and then
-  float T = u_pB.x * 45.5;                                    // ~seconds of travel since the page opened
-  if (T > 2400.0) {
-    float slot = floor((T - 2400.0) / 3300.0);
-    int ps0 = int(slot) * 3 + u_cell.y;
-    float lt = T - 2400.0 - slot * 3300.0 - hashI(ps0 + 9001) * 1500.0;
-    if (lt > 0.0 && lt < 170.0) {
-      float dir = hashI(ps0 + 9002) < 0.5 ? -1.0 : 1.0;
-      float y0 = -0.18 + 0.4 * hashI(ps0 + 9003);
-      float span = asp * 0.5 + 0.08;
-      vec2 pc = vec2(dir * mix(-span, span, lt / 170.0), y0 + 0.05 * (lt / 170.0 - 0.5));
-      vec2 pu = ps - pc;
-      float s = 0.032;
-      if (dot(pu, pu) < s * s * 4.0) {
-        float a2 = lt * 0.03 + slot;
-        pu = mat2(cos(a2), sin(a2), -sin(a2), cos(a2)) * pu / s;
-        vec4 pc4 = dfPouch(pu, 1.0 / (s * u_resolution.y));
-        col = mix(col, pc4.rgb, pc4.a * smoothstep(0.0, 8.0, lt) * smoothstep(170.0, 162.0, lt));
-      }
-    }
-  }
+  // (now and then a stray from moving day drifts through: drawn over the frame by visuals/spaceDrift.ts)
   return col * 1.35;
 }
 `;

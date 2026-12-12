@@ -13,6 +13,7 @@ import { setRainCorridorLowPower } from './glsl/rainCorridor'; // rainCorridor
 import { VisaWindowDesk } from './visaWindowDesk'; // visaWindow
 import { DeskInboxHost } from './deskInboxHost'; // deskInbox
 import { PackoutState } from './packoutState'; // packout
+import { SpaceDrift } from './spaceDrift'; // spaceDrift
 
 const WORLD_INDEX: Record<WorldId, number> = {
   rainCorridor: 9,
@@ -229,6 +230,7 @@ export class WorldRenderer {
   private resPlay = 0; // residence: eased 'the quartet is playing' 0..1
   private desk: DeskInboxHost; // deskInbox: the readable desktop is DOM, loaded on first use
   private po = new PackoutState(); // packout: time-of-day props, the box clock, the sprint box
+  private sd = new SpaceDrift(); // spaceDrift: now and then something drifts past in Orbital Horizon and Deep Field
 
   // Transitions
   private activeWorld: number;
@@ -649,6 +651,7 @@ export class WorldRenderer {
     this.programs.clear();
     this.building.clear();
     this.csStory.drop(); // cloudSea
+    this.sd.drop(); // spaceDrift
     this.blit = null;
     this.fadeAlpha = 0;
   };
@@ -868,6 +871,7 @@ export class WorldRenderer {
     const k = dt <= 0 ? 0 : 1 - Math.exp(-dt / 0.55);
     this.sky = mixSky(this.sky, this.targetSky(), k);
     if (this.activeWorld === 14) this.po.update(this.poTod(), k, dt, this.reducedMotion, this.config.weather); // packout: the weather shows through its window
+    if (this.activeWorld === 4 || this.activeWorld === 8) this.sd.update(_now, this.activeWorld, this.sky.night, this.reducedMotion, this.config.lowPower, this.worldCanvas.width / Math.max(1, this.worldCanvas.height), this.config.seed, [this.pointerX, this.pointerY]); // spaceDrift: strays seen in Deep Field go in its field log
     this.onCall += (this.onCallTarget - this.onCall) * k;
     this.rcSessionSec += dt; // rainCorridor
     if (this.activeWorld === 11) this.vwDesk.update(dt, motion, this.sky.night, this.config.weather, metrics.energy, intensity, this.worldCanvas.width / Math.max(1, this.worldCanvas.height)); else this.vwDesk.rest(dt); // visaWindow
@@ -1039,6 +1043,7 @@ export class WorldRenderer {
     if (world === 13) this.resUniforms(u); // residence
     gl.drawArrays(gl.TRIANGLES, 0, 6);
     if (world === 9) this.rcState.drawLens(gl, w, h, this.config.weather === 'mist'); // rainCorridor: drops on the lens, over the finished frame
+    if (world === 4 || world === 8) this.sd.draw(gl, w, h, this.simTime, this.config.weather === 'rain' ? Math.max(0.5, this.config.rain) : this.config.rain, s); // spaceDrift: a passing object, over the finished frame
   }
 
   /** Visa Window is indoors: rain, mist and motes on the overlay fade out there (the weather shows in its small exterior window). */ // visaWindow

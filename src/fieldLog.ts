@@ -18,10 +18,15 @@ export const FIELD_KINDS = [
   { prefix: 'SPR', label: 'Grand spiral' },
   { prefix: 'LGN', label: 'Lit outpost' },
   { prefix: 'KDL', label: 'Kindled protostar' },
+  { prefix: 'PCS', label: 'Item: moving box, cardboard. Destination: the opposite side of the world. Status: overshot.' }, // spaceDrift
+  { prefix: 'MLD', label: 'Item: moving box, marked for mold. Destination: wherever mold goes. Status: still looking.' }, // spaceDrift
+  { prefix: 'HHC', label: 'Item: suitcase, hand carry. Destination: a hand to carry it. Status: travelling light.' }, // spaceDrift
 ] as const;
 
-export type FieldKind = 0 | 1 | 2 | 3 | 4;
+export type FieldKind = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7; // spaceDrift: 5-7 are strays from moving day (visuals/spaceDrift.ts)
 export const KIND_PROTOSTAR: FieldKind = 4;
+/** spaceDrift: strays are filed at every sighting, numbered in order, like protostars. */ // spaceDrift
+export const isStray = (k: FieldKind): boolean => k >= 5; // spaceDrift
 
 export interface FieldEntry {
   /** kind index into FIELD_KINDS */
@@ -43,6 +48,8 @@ interface CodeLog {
   kinds: number;
   /** protostars kindled under this code so far */
   stars: number;
+  /** spaceDrift: strays sighted under this code so far */
+  strays?: number;
   /** last write, for evicting old codes */
   touched: number;
 }
@@ -85,13 +92,15 @@ function parseLog(raw: unknown): CodeLog | null {
     }
   }
   const seen = Array.isArray(r.seen) ? r.seen.filter((d): d is number => int(d, 0, 1e7) !== null).slice(0, MAX_SEEN) : [];
-  let kinds = int(r.kinds, 0, 31) ?? 0;
+  let kinds = int(r.kinds, 0, 255) ?? 0; // spaceDrift: eight kinds
   for (const e of entries) kinds |= 1 << e.kind;
   const total = Math.max(int(r.total, 0, 1e7) ?? 0, entries.length);
   const touched = typeof r.touched === 'number' && Number.isFinite(r.touched) ? r.touched : 0;
   let stars = int(r.stars, 0, 1e7) ?? 0;
   for (const e of entries) if (e.kind === KIND_PROTOSTAR) stars = Math.max(stars, e.depth);
-  return { total, entries, seen, kinds, stars, touched };
+  let strays = int(r.strays, 0, 1e7) ?? 0; // spaceDrift
+  for (const e of entries) if (isStray(e.kind)) strays = Math.max(strays, e.depth); // spaceDrift
+  return { total, entries, seen, kinds, stars, strays, touched };
 }
 
 function load(): Book {
@@ -138,6 +147,8 @@ export function fileFieldObject(code: string, kind: FieldKind, depth: number): v
   const log = b[code] ?? (b[code] = { total: 0, entries: [], seen: [], kinds: 0, stars: 0, touched: 0 });
   if (kind === KIND_PROTOSTAR) {
     depth = ++log.stars;
+  } else if (isStray(kind)) { // spaceDrift
+    depth = log.strays = (log.strays ?? 0) + 1; // spaceDrift
   } else {
     if (log.seen.includes(depth)) return;
     log.seen.unshift(depth);
@@ -181,6 +192,7 @@ export function catalogueName(code: string, e: FieldEntry): string {
 
 /** The whisper line for the first landmark of a kind under a code: at most four times per code, ever. */
 export function fieldLogWhisper(e: FiledEvent): string {
+  if (isStray(e.entry.kind)) return `Field log: ${FIELD_KINDS[e.entry.kind].label.replace(/^Item: /, '')}`; // spaceDrift
   const label = FIELD_KINDS[e.entry.kind].label.toLowerCase();
   return `Field log: ${label}, ${catalogueName(e.code, e.entry)}.`;
 }
