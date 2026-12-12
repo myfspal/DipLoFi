@@ -358,7 +358,7 @@ const BY_GENRE: Record<GenreId, readonly string[]> = {
     'The bass is walking. Protocol says you may remain seated.',
     'Trading fours: the drummer has the floor for four bars, then yields graciously.',
     'The bridge changes key. The conversation does not.',
-    'The brushes keep time so the Ambassador does not have to.',
+    'The drummer keeps time so the Ambassador does not have to.',
     'A two-five-one: the most reliable resolution in the building.',
     'Canapé update: the trumpet player took the last one.',
     'Protocol note: you may nod along, provided you do not spill the sparkling water.',

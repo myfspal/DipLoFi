@@ -1,4 +1,3 @@
-import { playBronzeHat, playWoodRim } from '../acoustic';
 import type { Intensities, SectionType } from '../arrangement';
 import type { Mix } from '../effects';
 import { playVocalChop, StationVoice as Voice, type NoiseBuffers, type SampleBank } from '../instruments';
@@ -16,10 +15,15 @@ import { isBlues, jazzInfo, type JazzChordInfo } from './jazzChart';
  * swing-eighth positions, because jazz swings the eighth note against a triplet, which the app's
  * straight 16-step grid cannot express.
  *
- *  - Drums are brushes: a continuous circular swish on a coated snare head (one circle every two
- *    beats, swelling into 2 and 4, alternating direction), a brush pat on 2 and 4 with the ride
- *    rhythm tapped lightly around it, a feathered bass drum and a soft hi-hat foot. A brushed ride
- *    swell is only a colour at the loudest peak. The drummer trades fours with brushes and mallets.
+ *  - Drums are brushes, and the brushes are not always playing. When they play: a quiet circular
+ *    swish on a coated snare head (one circle every two beats, swelling into 2 and 4, alternating
+ *    direction), a brush pat on 2 and 4 with the ride rhythm tapped lightly around it, a feathered
+ *    bass drum and a soft hi-hat foot. When they rest (intros, the quiet chorus, a piano, guitar or
+ *    vibraphone solo, most of a ballad, the last phrase of the tune) the walking bass and the hi-hat
+ *    foot on 2 and 4 keep the time. The drummer comes in with a soft sweep into a phrase's downbeat
+ *    and leaves at a phrase end (brushesWanted). The drummer trades fours with brushes and mallets.
+ *  - Cymbals are rare: a few bars of soft ride at the very top of the set, and a mallet swell into
+ *    the last chord. Nothing else.
  *  - Bass: a walking upright with a woody finger pluck and body, slides into some notes, and a
  *    two-feel for the quiet sections and the ballads.
  *  - The line-up rotates per chapter (and per cable code): a breathy tenor saxophone, a muted
@@ -29,6 +33,10 @@ import { isBlues, jazzInfo, type JazzChordInfo } from './jazzChart';
  *    five when the Voices slider adds a wordless "oo".
  *  - Some chapters are ballads: about three quarters of the tempo, the bass in two, slow sweeps.
  *  - Everything sits in a small warm room (a few early reflections) before the shared reverb.
+ *  - The room answers, but only when the listener's background is the Café murmur: a dozen pairs
+ *    of hands applaud a solo now and then and the end of every tune, and a glass or a cup is heard
+ *    once in a while. It goes out with the background (not through a music layer), as loud as the
+ *    murmur slider says, and is gone when that slider is at zero or another background is chosen.
  *
  * Tones are additive or noise-excited and rendered once per audio context: a stiff-string piano
  * with detuned unisons and a two-stage decay, a plucked upright with body modes, a flatwound archtop,
@@ -63,7 +71,13 @@ export interface ComboStep {
   progA: Progression;
   progB: Progression;
   seeds: { chords: string; drums: string; melody: string };
-  /** Per-sequencer memory (the audit renders several sequencers at once, so no module state). */
+  /** Where the room's own sounds go: the background path, beside the music's master chain (the effects layer if absent). */
+  ambience?: AudioNode;
+  /**
+   * Per-sequencer memory (the audit renders several sequencers at once, so no module state).
+   * An audit may put an array at `mem.jazzLog`: every bar then adds a line (section, bar, brushes
+   * playing or resting), and every bar of ride or cymbal swell, every round of applause and every glass adds one.
+   */
   mem: Record<string, unknown>;
 }
 
@@ -265,7 +279,8 @@ function room(ctx: BaseAudioContext, out: AudioNode, amount: number): AudioNode 
 /**
  * Wire brush on a coated snare head: hundreds of wires scraping a rough surface. A dense crackle of
  * tiny scrapes (not smooth hiss), band-limited to the head's "shh", with a faint snare-wire sizzle
- * and the head itself murmuring underneath.
+ * and the head itself murmuring underneath. It is a background texture: kept dark, and no single
+ * scrape is allowed to jump out of it.
  */
 function swishBuffer(ctx: BaseAudioContext): AudioBuffer {
   return cached(ctx, 'swish', () => {
@@ -282,28 +297,31 @@ function swishBuffer(ctx: BaseAudioContext): AudioBuffer {
       slow += 0.0009 * (rnd() - slow);
       const dens = 0.55 + 2.2 * Math.abs(slow);
       // Scrapes: sparse impulses of random size, each ringing for a fraction of a millisecond.
-      if (Math.random() < 0.09 * dens) scr += (rnd() * 0.5 + (rnd() > 0 ? 0.5 : -0.5)) * 1.4;
+      if (Math.random() < 0.09 * dens) scr += (rnd() * 0.5 + (rnd() > 0 ? 0.5 : -0.5)) * 1.1;
       scr *= 0.82;
       out[i] = w * 0.35 * dens + scr;
     }
     const wires = new Float32Array(out);
     filterInPlace(out, sr, 'hp', 520, 0.6);
     filterInPlace(out, sr, 'hp', 650, 0.7);
-    filterInPlace(out, sr, 'lp', 4300, 0.6);
-    filterInPlace(out, sr, 'lp', 5600, 0.7);
-    filterInPlace(out, sr, 'peak', 2300, 0.9, 3.5);
+    filterInPlace(out, sr, 'lp', 3700, 0.6);
+    filterInPlace(out, sr, 'lp', 4800, 0.7);
+    filterInPlace(out, sr, 'peak', 2000, 0.9, 3.5);
     // Snare wires answer the head with a faint, buzzy sizzle; the head murmurs in its low modes.
     const head = new Float32Array(wires);
-    filterInPlace(wires, sr, 'bp', 3400, 2.2);
-    filterInPlace(wires, sr, 'bp', 3400, 2.2);
+    filterInPlace(wires, sr, 'bp', 3000, 2.2);
+    filterInPlace(wires, sr, 'bp', 3000, 2.2);
     filterInPlace(head, sr, 'bp', 205, 4);
-    let rms = 0;
-    for (let i = 0; i < len; i++) {
-      out[i] += wires[i] * 0.55 + head[i] * 0.35;
-      rms += out[i] * out[i];
-    }
-    rms = Math.sqrt(rms / len);
-    scale(out, 0.22 / rms);
+    const level = (): number => {
+      let sum = 0;
+      for (let i = 0; i < len; i++) sum += out[i] * out[i];
+      return Math.sqrt(sum / len);
+    };
+    for (let i = 0; i < len; i++) out[i] += wires[i] * 0.4 + head[i] * 0.35;
+    scale(out, 0.22 / level());
+    // The loudest scrapes are rounded off (about three times the average level), then the level is set again.
+    for (let i = 0; i < len; i++) out[i] = 0.62 * Math.tanh(out[i] / 0.62);
+    scale(out, 0.22 / level());
     edges(out, sr, 0.02, 0.05);
     return buffer;
   });
@@ -421,7 +439,7 @@ function tomBuffer(ctx: BaseAudioContext, high: boolean): AudioBuffer {
   });
 }
 
-/** Ride cymbal stroked with a brush: inharmonic modes in the upper mids, no stick ping, a slow wash. */
+/** Ride cymbal touched with a brush or a soft mallet: inharmonic modes in the upper mids, no stick ping, a slow wash. */
 function rideBuffer(ctx: BaseAudioContext): AudioBuffer {
   return cached(ctx, 'ride', () => {
     const sr = ctx.sampleRate;
@@ -477,7 +495,7 @@ function hit(ctx: BaseAudioContext, out: AudioNode, buf: AudioBuffer, time: numb
  */
 function brushSwish(
   ctx: BaseAudioContext, out: AudioNode, t0: number, beat: number, at: (b: number) => number, level: number,
-  swirlBeats: number, flip: boolean
+  swirlBeats: number, flip: boolean, leaving = false
 ): void {
   if (level <= 0.004) return;
   const v = new Voice(ctx);
@@ -517,9 +535,11 @@ function brushSwish(
     let e = va + (vb - va) * (0.5 - 0.5 * Math.cos(Math.PI * x));
     // Bar edges: brief crossfade with the neighbouring bars' circles.
     e *= Math.min(1, t / 0.05) * Math.min(1, Math.max(0, dur - t) / 0.1);
+    // The last bar before the brushes rest: the circles get lighter until the hand lifts.
+    if (leaving) e *= 1 - 0.8 * Math.pow(clamp(t / (beat * 4), 0, 1), 1.3);
     env[i] = Math.max(0.0001, e * level);
     // The stroke away from the player is brighter than the return.
-    tone[i] = 2300 + 1700 * e;
+    tone[i] = 1900 + 1500 * e;
     const cyc = (t / (beat * swirlBeats)) % 1;
     const sweep = Math.sin(2 * Math.PI * cyc);
     pan[i] = (flip ? -1 : 1) * 0.22 * sweep;
@@ -535,8 +555,8 @@ function brushSwish(
   src.connect(lp).connect(amp).connect(p).connect(v.to(out));
 }
 
-/** A single long sweep (end of a phrase, a fill, the last chord). */
-function sweepOnce(ctx: BaseAudioContext, out: AudioNode, time: number, dur: number, level: number, pan: number): void {
+/** A single long sweep (end of a phrase, a fill, the brushes coming in). `crest` is where in the sweep it is strongest. */
+function sweepOnce(ctx: BaseAudioContext, out: AudioNode, time: number, dur: number, level: number, pan: number, crest = 0.6): void {
   if (level <= 0.004) return;
   const v = new Voice(ctx);
   const buf = swishBuffer(ctx);
@@ -546,13 +566,57 @@ function sweepOnce(ctx: BaseAudioContext, out: AudioNode, time: number, dur: num
   src.stop(time + dur + 0.05);
   const amp = ctx.createGain();
   amp.gain.setValueAtTime(0.0001, time);
-  amp.gain.linearRampToValueAtTime(level, time + dur * 0.6);
+  amp.gain.linearRampToValueAtTime(level, time + dur * crest);
   amp.gain.linearRampToValueAtTime(0.0001, time + dur);
   const lp = ctx.createBiquadFilter();
   lp.type = 'lowpass';
-  lp.frequency.setValueAtTime(2400, time);
-  lp.frequency.linearRampToValueAtTime(4000, time + dur * 0.6);
+  lp.frequency.setValueAtTime(2000, time);
+  lp.frequency.linearRampToValueAtTime(3400, time + dur * crest);
   src.connect(lp).connect(amp).connect(v.to(out, pan));
+}
+
+/** One light stroke on the ride with a brush: the wash is cut short so strokes do not pile up. */
+function rideTap(ctx: BaseAudioContext, out: AudioNode, time: number, level: number, pan: number): void {
+  if (level <= 0.004) return;
+  const v = new Voice(ctx);
+  const src = play(ctx, v, rideBuffer(ctx), time, jitter(0.01));
+  const amp = ctx.createGain();
+  amp.gain.setValueAtTime(level, time);
+  amp.gain.setTargetAtTime(level * 0.22, time + 0.03, 0.22);
+  amp.gain.setTargetAtTime(0.0001, time + 0.75, 0.3);
+  const lp = ctx.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.frequency.value = 3800;
+  lp.Q.value = 0.5;
+  src.connect(lp).connect(amp).connect(v.to(out, pan));
+}
+
+/**
+ * Soft mallets on a cymbal: a roll that grows over `rise` seconds and crests at `crest` with one
+ * light stroke that is left to ring. Dark and quiet; it is heard as a swell, not as a crash.
+ */
+function cymbalSwell(ctx: BaseAudioContext, out: AudioNode, crest: number, rise: number, level: number, pan: number): void {
+  if (level <= 0.004) return;
+  const buf = rideBuffer(ctx);
+  const strokes = Math.max(4, Math.round(rise / 0.085));
+  const sink = new Voice(ctx);
+  const lp = ctx.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.Q.value = 0.5;
+  lp.frequency.setValueAtTime(2200, Math.max(0, crest - rise));
+  lp.frequency.linearRampToValueAtTime(4200, crest);
+  lp.connect(sink.to(out, pan));
+  for (let k = 0; k <= strokes; k++) {
+    const x = k / strokes;
+    const t = crest - rise * (1 - x) + (k < strokes ? (Math.random() - 0.5) * 0.012 : 0);
+    const src = play(ctx, sink, buf, Math.max(0, t), jitter(0.015));
+    const amp = ctx.createGain();
+    // The roll's strokes are short and overlap; the last one rings out.
+    const lv = level * (k === strokes ? 1 : 0.1 + 0.5 * Math.pow(x, 1.7));
+    amp.gain.setValueAtTime(lv, Math.max(0, t));
+    if (k < strokes) amp.gain.setTargetAtTime(0.0001, t + 0.12, 0.16);
+    src.connect(amp).connect(lp);
+  }
 }
 
 /* =========================================================================
@@ -1027,6 +1091,14 @@ interface Band {
   lastComp: number;
   accentNext: boolean;
   swirlFlip: boolean;
+  /** The brushes are playing this phrase (false: they rest, and the hi-hat foot keeps time with the bass). */
+  brushOn: boolean;
+  /** Decided in the last bar of a phrase for the next one, so the drummer can sweep in or lift off in time. */
+  brushPlan: { bar: number; section: SectionType; on: boolean } | null;
+  /** The hands still clapping (a round of applause is scheduled a sixteenth at a time). */
+  clappers: Clapper[];
+  /** When the last glass was heard (s); NaN before the first bar. */
+  lastClink: number;
   /** When the last wind phrase stopped (s), so a line can carry over the bar line. */
   windEnd: number;
   heads: Map<string, HeadNote[][]>;
@@ -1039,7 +1111,7 @@ function band(s: ComboStep): Band {
       chapter: -1, ballad: false, lineup: LINEUPS[0], lastLead: null, motor: { rate: 4.6, depth: 0.3 }, bassLast: 38,
       lead: { last: 70, dir: 1, phraseLeft: 0, restLeft: 2, next: null },
       second: { last: 70, dir: 1, phraseLeft: 0, restLeft: 2, next: null },
-      pianoTied: false, lastComp: -1, accentNext: false, swirlFlip: false, windEnd: -1, heads: new Map(),
+      pianoTied: false, lastComp: -1, accentNext: false, swirlFlip: false, brushOn: false, brushPlan: null, clappers: [], lastClink: NaN, windEnd: -1, heads: new Map(),
     };
     s.mem.jazz = b;
     // The piano's comping and solo range, rendered in idle moments on a live context.
@@ -1227,12 +1299,18 @@ function improviseBar(
   // Motivic recall: ~30% of the time after playing a 2-5 note phrase, answer or sequence that same
   // rhythmic contour over the new chord (transposed cleanly onto the new chord's guide tones).
   if (st.lastMotif && st.lastMotif.length >= 2 && st.lastMotif.length <= 5 && !st.motifEchoed && st.restLeft === 0 && rng.chance(0.32)) {
-    const shift = rng.pick([-3, -2, 2, 3, 4]);
-    const echoed: LineNote[] = st.lastMotif.map((m, idx) => {
+    // The answer starts within reach of where the line stopped (no leap of more than a sixth over the bar line).
+    const motif = st.lastMotif;
+    const shifts = [-3, -2, 2, 3, 4].filter((d) => Math.abs(clamp(motif[0].midi + d, lo, hi) - st.last) <= 8);
+    const shift = rng.pick(shifts.length ? shifts : [-3, -2, 2, 3, 4]);
+    let prev = -1;
+    const echoed: LineNote[] = motif.map((m, idx) => {
       const info = chordAt(m.at);
       const want = clamp(m.midi + shift, lo, hi);
-      const pool = idx === 0 || idx === st.lastMotif!.length - 1 ? info.targets : info.scale;
-      const midi = nearestIn(pool, want, lo, hi);
+      const pool = idx === 0 || idx === motif.length - 1 ? info.targets : info.scale;
+      // Two different notes of the motif stay two different notes.
+      const midi = nearestIn(pool, want, lo, hi, idx > 0 && motif[idx - 1].midi !== m.midi ? prev : undefined);
+      prev = midi;
       return { at: m.at, dur: m.dur, midi, vel: clamp(m.vel * (0.94 + idx * 0.03), 0.25, 1) };
     });
     st.last = echoed[echoed.length - 1].midi;
@@ -1453,12 +1531,242 @@ function guitarShell(chord: ChordStep): number[] {
 }
 
 /* =========================================================================
+ * Drums: when the brushes play and when they rest
+ * ========================================================================= */
+
+/** The order of the sections in a chapter (the 'song' form), to look one bar ahead across a section change. */
+const NEXT_SECTION: Record<SectionType, SectionType> = {
+  intro: 'grooveA', grooveA: 'build', build: 'peak', peak: 'breakdown', breakdown: 'grooveB',
+  grooveB: 'build2', build2: 'peak2', peak2: 'outro', outro: 'intro',
+};
+
+const isHorn = (inst: Lead): boolean => inst === 'tenor' || inst === 'trumpet' || inst === 'clarinet' || inst === 'flute';
+
+/**
+ * Whether the brushes play the phrase that starts at `barInSection`. A drummer in a room like this
+ * lays out a good part of the evening: the bass and a hi-hat foot on 2 and 4 are enough for the
+ * intro, the quiet chorus, a piano, guitar or vibraphone solo, and most of a ballad.
+ *
+ *  - Medium tempo: in for the tune (the head, in and out) and for the horn solos, the peaks and the
+ *    fours. Out for the intro and the quiet chorus, behind the second soloist unless it is a horn
+ *    (at high Energy they come back for the second half of that solo), behind the first chorus of
+ *    a piano solo on a 32-bar tune, and for the last phrase of the tune, which is left to the
+ *    bass and the hi-hat before the final chord.
+ *  - Low Energy: the first solo choruses stroll too (the brushes come back for the peaks).
+ *  - Ballads: the tune itself is played without them (in and out); very soft brushes come in for
+ *    the solo choruses on either side of the quiet middle.
+ *
+ * `sectionBars` is null when the phrase opens the next section, whose length is not known yet.
+ */
+function brushesWanted(
+  section: SectionType, barInSection: number, sectionBars: number | null, phraseLen: number, tuneBars: number,
+  ballad: boolean, lineup: LineUp, energy: number
+): boolean {
+  if (ballad) return section === 'build' || section === 'peak' || section === 'build2' || section === 'peak2';
+  switch (section) {
+    case 'intro':
+    case 'breakdown':
+      return false;
+    case 'build':
+      return energy >= 0.25 && !(lineup.lead === 'piano' && tuneBars >= 24);
+    case 'build2':
+      return energy >= 0.25;
+    case 'grooveB':
+      if (isHorn(lineup.second)) return true;
+      return energy >= 0.8 && sectionBars !== null && barInSection >= sectionBars / 2;
+    case 'outro':
+      return sectionBars === null || barInSection < sectionBars - phraseLen;
+    default:
+      return true;
+  }
+}
+
+/* =========================================================================
  * Drums: triplet cells for the drummer's fours
  * ========================================================================= */
 
-/** Three triplet partials per beat. S brush slap, s ghost tap, W short sweep, H/L toms, K bass drum, C brushed ride. */
-const SOLO_CELLS = ['S..', 'S.s', 's.S', 'SsS', 'K.S', 'S.H', 'H.L', 'L..', '.sS', 'S.K', 'HHL', 'sss', 'K..', 'W..', 'W.S', 'C..'];
+/** Three triplet partials per beat. S brush slap, s ghost tap, W short sweep, H/L toms, K bass drum. No cymbals. */
+const SOLO_CELLS = ['S..', 'S.s', 's.S', 'SsS', 'K.S', 'S.H', 'H.L', 'L..', '.sS', 'S.K', 'HHL', 'sss', 'K..', 'W..', 'W.S', 's..'];
 const SOLO_BUILD = ['SsS', 'HHL', 'SSS', 'S.L', 'sSS', 'LLK'];
+
+/* =========================================================================
+ * The room: polite applause and the odd glass, with the Café murmur
+ * ========================================================================= */
+
+/** Below this murmur level the room is silent. */
+const CROWD_MIN = 0.03;
+/**
+ * The room can never be louder than this (linear, about -22 dBFS): the background joins the music
+ * after the master limiter, so what it adds has to fit in the room the limiter leaves under the ceiling.
+ */
+const CROWD_CEILING = 0.08;
+
+/** One pair of hands heard from across a small room: a short burst through the hollow of the palms, and the room ringing after it. */
+function clapBuffer(ctx: BaseAudioContext, variant: number): AudioBuffer {
+  return cached(ctx, `clap:${variant}`, () => {
+    const sr = ctx.sampleRate;
+    const len = Math.floor(sr * 0.36);
+    const buffer = ctx.createBuffer(1, len, sr);
+    const out = buffer.getChannelData(0);
+    const rnd = noiseGen(4201 + variant * 733);
+    // Cupped hands are lower and rounder, flat hands higher and drier.
+    const cup = (variant % 5) / 4;
+    const tau = 0.007 + 0.005 * cup;
+    for (let i = 0; i < len; i++) {
+      const t = i / sr;
+      out[i] = rnd() * Math.min(1, t / 0.0015) * (Math.exp(-t / tau) + 0.34 * Math.exp(-t / 0.05) + 0.1 * Math.exp(-t / 0.11));
+    }
+    filterInPlace(out, sr, 'bp', 1950 - 950 * cup + (variant >= 5 ? 170 : 0), 1.1);
+    filterInPlace(out, sr, 'hp', 420, 0.7);
+    // Heard across the room the crack of a clap is gone: round its top off, so that a dozen hands
+    // make a soft patter and not a row of spikes.
+    scale(out, 1 / peakOf(out));
+    for (let i = 0; i < len; i++) out[i] = Math.tanh(out[i] * 3.2);
+    filterInPlace(out, sr, 'lp', 3400, 0.6);
+    edges(out, sr, 0.001, 0.04);
+    scale(out, 0.9 / peakOf(out));
+    return buffer;
+  });
+}
+
+/** A glass touched against another, or a cup set down on its saucer. Small and far away. */
+function clinkBuffer(ctx: BaseAudioContext, kind: 'glass' | 'saucer', variant: number): AudioBuffer {
+  return cached(ctx, `clink:${kind}:${variant}`, () => {
+    const sr = ctx.sampleRate;
+    const len = Math.floor(sr * (kind === 'glass' ? 0.6 : 0.3));
+    const buffer = ctx.createBuffer(1, len, sr);
+    const out = buffer.getChannelData(0);
+    const rng = new SeededRng(`jazz:clink:${kind}:${variant}`);
+    if (kind === 'glass') {
+      // Two thin bowls ring for a moment: a few inharmonic partials each, the second glass a shade sharper and a hair later.
+      const f0 = 2250 + variant * 420;
+      for (const [f, at, g] of [[f0, 0, 1], [f0 * 1.19, 0.011, 0.6]]) {
+        [1, 2.32, 4.25].forEach((ratio, k) => addMode(out, sr, f * ratio, g * [1, 0.4, 0.14][k], [0.11, 0.065, 0.035][k] * (0.85 + rng.next() * 0.3), rng.next() * 6.283, Math.floor(at * sr)));
+      }
+    } else {
+      // Glazed china: duller, damped by the hand; the cup settles a moment after it lands.
+      for (const [at, g] of [[0, 1], [0.062 + variant * 0.012, 0.42]]) {
+        const from = Math.floor(at * sr);
+        [1480, 2390, 3610, 4900].forEach((f, k) => addMode(out, sr, f * (1 + variant * 0.06), g * [1, 0.6, 0.3, 0.1][k], [0.03, 0.022, 0.014, 0.009][k], rng.next() * 6.283, from));
+        addMode(out, sr, 430, g * 0.5, 0.012, 0, from);
+      }
+    }
+    filterInPlace(out, sr, 'lp', 6000, 0.6);
+    edges(out, sr, 0.0008, 0.05);
+    scale(out, 0.9 / peakOf(out));
+    return buffer;
+  });
+}
+
+/** Ten pairs of hands, two glasses, two cups. */
+const ROOM_SOUNDS = 14;
+
+function roomSound(ctx: BaseAudioContext, k: number): AudioBuffer {
+  return k < 10 ? clapBuffer(ctx, k) : clinkBuffer(ctx, k < 12 ? 'glass' : 'saucer', k % 2);
+}
+
+/** One person applauding: when the next clap falls, how fast, until when. */
+interface Clapper { next: number; period: number; stop: number; level: number; pan: number; variant: number; rate: number; count: number; }
+
+interface CrowdNodes { input: AudioNode; out: GainNode; level: number; warmed: number; }
+
+const CROWDS = new WeakMap<AudioNode, CrowdNodes>();
+
+/**
+ * The room's output: its own early reflections, a gain that follows the murmur slider, and a soft
+ * ceiling a long way below the music's, so that nothing the room does can reach the master's limit.
+ */
+function crowdNodes(ctx: BaseAudioContext, dest: AudioNode): CrowdNodes {
+  let c = CROWDS.get(dest);
+  if (!c) {
+    const out = ctx.createGain();
+    out.gain.value = 0;
+    const ceiling = ctx.createWaveShaper();
+    const curve = new Float32Array(1025);
+    for (let i = 0; i < curve.length; i++) curve[i] = CROWD_CEILING * Math.tanh((i / 512 - 1) / CROWD_CEILING);
+    ceiling.curve = curve;
+    out.connect(ceiling).connect(dest);
+    c = { input: room(ctx, out, 0.8), out, level: 0, warmed: 0 };
+    CROWDS.set(dest, c);
+  }
+  return c;
+}
+
+/**
+ * Every sixteenth: the room's level follows the Café murmur slider, and the claps that fall before
+ * the next sixteenth are scheduled (so a round of applause stops with the band if the station is
+ * changed, and no long buffer is ever built). Returns whether the room is to be heard at all.
+ */
+function roomStep(s: ComboStep, b: Band): boolean {
+  const on = s.cfg.ambienceMode === 'cafe' && s.cfg.rain > CROWD_MIN;
+  const dest = s.ambience ?? s.mix.fx;
+  if (!on && !CROWDS.has(dest)) return false;
+  const nodes = crowdNodes(s.ctx, dest);
+  // Less steep than the murmur itself, so applause never jumps out when the slider is pushed up.
+  const level = on ? Math.pow(s.cfg.rain, 0.6) : 0;
+  if (level !== nodes.level) {
+    nodes.level = level;
+    nodes.out.gain.setTargetAtTime(level, Math.max(0, s.time), 0.05);
+  }
+  if (!on) {
+    b.clappers.length = 0;
+    return false;
+  }
+  // The room's few short sounds are made one at a time, long before the first applause: in idle
+  // moments on a live context, and in an audit on sixteenths where the band plans nothing.
+  if (nodes.warmed < ROOM_SOUNDS) {
+    const ctx = s.ctx;
+    if (typeof window !== 'undefined' && typeof AudioContext !== 'undefined' && ctx instanceof AudioContext) {
+      let k = nodes.warmed;
+      nodes.warmed = ROOM_SOUNDS;
+      const idle = (window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
+      const next = (): void => {
+        if (k >= ROOM_SOUNDS) return;
+        roomSound(ctx, k++);
+        if (idle) idle(next, { timeout: 600 });
+        else window.setTimeout(next, 40);
+      };
+      window.setTimeout(next, 120);
+    } else if (s.step % 2 === 1) roomSound(ctx, nodes.warmed++);
+  }
+  const until = s.time + s.six * 1.4;
+  for (const c of b.clappers) {
+    while (c.next < until && c.next < c.stop) {
+      // People ease in over their first claps and tire over their last ones.
+      const left = (c.stop - c.next) / c.period;
+      const touch = (c.count === 0 ? 0.5 : c.count === 1 ? 0.78 : 1) * (left < 3 ? 0.45 + 0.18 * left : 1);
+      hit(s.ctx, nodes.input, clapBuffer(s.ctx, c.variant), Math.max(0, c.next), c.level * touch * jitter(0.14), c.pan, c.rate);
+      c.count++;
+      c.next += c.period * (1 + (Math.random() - 0.5) * 0.14);
+      c.period *= 1.006;
+    }
+  }
+  b.clappers = b.clappers.filter((c) => c.next < c.stop);
+  return true;
+}
+
+/**
+ * A round of applause: `hands` people join within half a second of `start`, most stop around
+ * `bodyEnd`, and two or three carry on for up to `tail` seconds more.
+ */
+function applaud(b: Band, start: number, bodyEnd: number, tail: number, hands: number, level: number, warm: boolean): void {
+  b.clappers.length = 0;
+  for (let i = 0; i < hands; i++) {
+    const lingers = i < 3;
+    const stop = lingers ? bodyEnd + tail * (0.5 + 0.5 * Math.random()) : bodyEnd - 0.35 + 0.5 * Math.random();
+    b.clappers.push({
+      next: start + (i < 2 ? i * 0.09 : 0.12 + Math.pow(Math.random(), 1.4) * 0.6),
+      period: 1 / (3.4 + Math.random() * 1.1),
+      stop,
+      level: level * (0.5 + 0.5 * Math.random()) * (lingers ? 0.8 : 1),
+      pan: (Math.random() * 2 - 1) * 0.8,
+      // A warmer round has more cupped hands in it.
+      variant: warm && Math.random() < 0.6 ? 2 + Math.floor(Math.random() * 3) + (Math.random() < 0.5 ? 5 : 0) : Math.floor(Math.random() * 10),
+      rate: (warm ? 0.93 : 1) * (0.95 + Math.random() * 0.1),
+      count: 0,
+    });
+  }
+}
 
 /* =========================================================================
  * The bar
@@ -1466,8 +1774,9 @@ const SOLO_BUILD = ['SsS', 'HHL', 'SSS', 'S.L', 'sSS', 'LLK'];
 
 /** The station's hook (StyleSpec.combo). Plans and schedules a whole bar on its downbeat. */
 export function jazzStep(s: ComboStep): void {
-  if (s.step !== 0) return;
   const b = band(s);
+  const roomOn = roomStep(s, b);
+  if (s.step !== 0) return;
   const { ctx, mix, buffers, I } = s;
   const beat = s.six * 4;
   const bpm = 60 / beat;
@@ -1495,14 +1804,34 @@ export function jazzStep(s: ComboStep): void {
   const auto = s.cfg.drumPattern === 'auto';
   const lastBarOfSection = s.barInSection === s.sectionBars - 1;
   const ending = sec === 'outro' && lastBarOfSection;
-  const phraseEnd = blues ? barInChorus % 4 === 3 : barInChorus % 8 === 7;
+  const phraseLen = blues ? 4 : 8;
+  const phraseEnd = barInChorus % phraseLen === phraseLen - 1;
+
+  // Brushes or rest, one phrase at a time. The choice for the next phrase is made in the last bar
+  // of this one, so the drummer can sweep in (or lighten up and lift off) on time, and it never
+  // changes inside a phrase, whatever the sliders do.
+  const wanted = (section: SectionType, bar: number, len: number | null): boolean =>
+    brushesWanted(section, bar, len, phraseLen, bars, ballad, b.lineup, s.cfg.energy);
+  if (barInChorus % phraseLen === 0) {
+    const plan = b.brushPlan;
+    b.brushOn = plan && plan.bar === s.absBar && plan.section === sec ? plan.on : wanted(sec, s.barInSection, s.sectionBars);
+  }
+  let brushNext = b.brushOn;
+  if (phraseEnd) {
+    const nextSec = lastBarOfSection ? NEXT_SECTION[sec] : sec;
+    // The next chapter is another tune, perhaps a ballad, but every tune opens without brushes.
+    brushNext = lastBarOfSection ? nextSec !== 'intro' && wanted(nextSec, 0, null) : wanted(sec, s.barInSection + 1, s.sectionBars);
+    b.brushPlan = { bar: s.absBar + 1, section: nextSec, on: brushNext };
+  }
+  const brushOn = b.brushOn;
+  const jlog = s.mem.jazzLog as Array<Record<string, unknown>> | undefined;
 
   let role: 'head' | 'solo' | 'trade' | 'second' =
     sec === 'intro' || sec === 'grooveA' || sec === 'outro' ? 'head'
       : sec === 'breakdown' || sec === 'grooveB' ? 'second'
         : sec === 'peak2' ? (choruses >= 2 && chorus === choruses - 1 ? 'head' : 'trade')
           : 'solo';
-  if (role === 'trade' && (!auto || s.tier === 0 || ballad)) role = 'solo';
+  if (role === 'trade' && (!auto || s.tier === 0 || ballad || !brushOn)) role = 'solo';
   // A 32-bar tune is not stated twice by the same voice: the piano plays the first chorus of the
   // head (in two, over its own left hand) and the lead takes the tune when the band starts walking.
   const introHead = sec === 'intro' && !blues && leadInst !== compInst;
@@ -1572,6 +1901,47 @@ export function jazzStep(s: ComboStep): void {
     }
   };
 
+  /* ---------------- The room: applause and the odd glass (only with the Café murmur up) ---------------- */
+  if (roomOn) {
+    const barEnd = t0 + beat * 4;
+    const rR = rng(`${s.seeds.melody}:room`);
+    if (ending) {
+      // The tune is over: a warm round as the last chord rings, thinning out as the next tune begins
+      // (sooner if that one is a ballad, whose opening is left alone).
+      const start = t0 + beat * (ballad ? 1.2 : 0.8);
+      const tail = balladChapter(s.seeds.chords, s.chapterIndex + 1) ? 0.5 : 0.9;
+      const hands = 14 + rR.int(0, 3);
+      applaud(b, start, barEnd + 0.25, tail, hands, ballad ? 0.2 : 0.24, true);
+      jlog?.push({ ev: 'crowd', kind: 'applauseEnd', t: +start.toFixed(2), end: +(barEnd + 0.25 + tail).toFixed(2), hands, ch: s.chapterIndex, sec, ballad });
+    } else if (lastBarOfSection && I.melody > 0.02 && role !== 'head') {
+      // A solo has just ended. Not every one is applauded: the lead's big chorus most often, the
+      // second soloist and the fours now and then. A ballad's last solo runs into its quiet head, so
+      // that one never is.
+      const p = sec === 'peak' ? (ballad ? 0.4 : 0.6) : sec === 'grooveB' ? (ballad ? 0.25 : 0.3) : sec === 'peak2' && !ballad ? 0.32 : 0;
+      if (rR.chance(p)) {
+        // Begun over the soloist's last notes and all but over a beat into the next chorus.
+        const start = Math.max(t0 + beat * 0.5, barEnd - 1.9 - rR.range(0, 0.3));
+        const tail = Math.min(beat, 0.75);
+        const hands = 10 + rR.int(0, 3) + (sec === 'peak' ? 2 : 0);
+        applaud(b, start, barEnd + 0.1, tail, hands, (ballad ? 0.2 : 0.25) * (sec === 'peak' ? 1 : 0.88), false);
+        jlog?.push({ ev: 'crowd', kind: 'applause', t: +start.toFixed(2), end: +(barEnd + 0.1 + tail).toFixed(2), hands, ch: s.chapterIndex, sec, ballad });
+      }
+    }
+    // A glass now and then: a few in ten minutes, never close together, and placed off the beat,
+    // off the swung off-beat and off the triplets, so that it cannot be taken for the drummer.
+    if (Number.isNaN(b.lastClink)) b.lastClink = t0 - rR.range(0, 20);
+    if (t0 - b.lastClink > 28 && rR.chance((beat * 4) / 150)) {
+      const saucer = rR.chance(0.45);
+      const variant = rR.int(0, 1);
+      const [lo, hi] = rR.pick([[0.14, 0.26], [0.41, 0.55], [0.75, 0.88]]);
+      const when = t0 + beat * (rR.int(0, 3) + rR.range(lo, hi));
+      const pan = (rR.chance(0.5) ? -1 : 1) * rR.range(0.45, 0.8);
+      hit(ctx, crowdNodes(ctx, s.ambience ?? mix.fx).input, clinkBuffer(ctx, saucer ? 'saucer' : 'glass', variant), when, (saucer ? 0.11 : 0.12) * rR.range(0.7, 1), pan, rR.range(0.96, 1.05));
+      b.lastClink = when;
+      jlog?.push({ ev: 'crowd', kind: 'clink', what: saucer ? 'saucer' : 'glass', t: +when.toFixed(2), pan: +pan.toFixed(2), ch: s.chapterIndex, sec });
+    }
+  }
+
   /* ---------------- Ending: one held chord ---------------- */
   if (ending) {
     const key = s.progA.rootKey;
@@ -1594,32 +1964,44 @@ export function jazzStep(s: ComboStep): void {
       if (leadInst === 'vibes') voicing.map((n) => n + 12).forEach((n, i) => playVibe(ctx, melodyOut, n, t0 + i * beat / 6, beat * 3.6 - i * beat / 6, 0.5 - i * 0.04, (i - 1.5) * 0.15, b.motor, 0.4, LEAD_GAIN.vibes));
       else playLine(leadInst, [{ at: 0, dur: 3.6, midi: clamp(top, RANGE[leadInst].lo, RANGE[leadInst].hi + 4), vel: 0.62 }], 1, leadPan, false);
     }
-    if (auto && s.tier > 0) {
-      sweepOnce(ctx, drumsOut, t0, beat * 3, 0.32, 0.1);
-      hit(ctx, drumsOut, kickBuffer(ctx), t0, 0.2);
-      if (!ballad) hit(ctx, drumsOut, rideBuffer(ctx), t0 + 0.01, 0.16, 0.3);
-    }
+    // The mallet swell that began in the bar before crests here and rings over the chord.
+    if (auto && s.tier > 0) hit(ctx, drumsOut, kickBuffer(ctx), t0, 0.18);
+    jlog?.push({ ev: 'bar', t: +t0.toFixed(2), dur: +(beat * 4).toFixed(3), ch: s.chapterIndex, sec, bar: s.barInSection, of: s.sectionBars, tier: s.tier, ballad, kit: auto && s.tier > 0, brush: false, role: 'ending' });
     b.pianoTied = false;
     return;
   }
 
-  /* ---------------- Drums: brushes (or swinging Sticks & Ride) ---------------- */
-  if (auto && s.tier > 0) {
+  /* ---------------- Drums: brushes, or the hi-hat foot alone while they rest ---------------- */
+  const introWait = sec === 'intro' && chorus === 0 && barInChorus < (blues ? 4 : 8);
+  const kit = auto && s.tier > 0;
+  jlog?.push({
+    ev: 'bar', t: +t0.toFixed(2), dur: +(beat * 4).toFixed(3), ch: s.chapterIndex, sec, bar: s.barInSection, of: s.sectionBars, tier: s.tier, ballad,
+    kit, brush: kit && brushOn, role, soloist, tune: bars,
+  });
+  if (kit) {
     const out = drumsOut;
     const dyn = (0.82 + I.drums * 0.18) * jitter(0.05);
     const tier = s.tier;
-    const sticksMode = s.cfg.stationStyle === 'alt' && !ballad;
-    const peakRide = !sticksMode && !ballad && sec === 'peak2' && tier >= 4;
-    const fill = !drumBreak && tier >= 2 && (lastBarOfSection ? !quiet : phraseEnd && rD.chance(0.45));
+    const leaving = brushOn && !brushNext;
+    const fill = brushOn && !leaving && !drumBreak && tier >= 2 && (lastBarOfSection ? !quiet : phraseEnd && rD.chance(0.45));
     const pat = (time: number, level: number, pan = 0.04): void => hit(ctx, out, patBuffer(ctx, rD.int(0, 3)), time, level, pan, 1, Math.min(1, level * 1.6));
     const kick = (time: number, level: number): void => hit(ctx, out, kickBuffer(ctx), time, level, 0, 1);
     const hat = (time: number, level: number): void => hit(ctx, out, hatBuffer(ctx), time, level, -0.25);
-    if (drumBreak) {
+    if (!brushOn) {
+      // The brushes rest. The hi-hat foot on 2 and 4 keeps the time with the bass (and waits with it
+      // while the piano opens the tune alone).
+      if (!introWait) for (const bt of [1, 3]) hat(at(bt) + human(3), (ballad ? 0.17 : 0.22) * dyn * jitter(0.1));
+      if (brushNext) {
+        // Coming in: one soft sweep across the head that swells into the downbeat of the next phrase.
+        sweepOnce(ctx, out, at(3) - beat * 0.15, beat * 1.3, (ballad ? 0.15 : 0.21) * dyn, -0.1, 0.85);
+        b.accentNext = lastBarOfSection && !ballad;
+      }
+    } else if (drumBreak) {
       // Trading fours: four bars of brushes and mallets alone, built from triplet cells, rising to the band's return.
       const barOf4 = barInChorus % 4;
-      brushSwish(ctx, out, t0, beat, at, 0.32 * dyn, 2, b.swirlFlip);
+      brushSwish(ctx, out, t0, beat, at, 0.13 * dyn, 2, b.swirlFlip);
       for (let bt = 0; bt < 4; bt++) {
-        const cell = barOf4 === 3 && bt >= 2 ? rD.pick(SOLO_BUILD) : barOf4 === 0 && bt === 0 ? rD.pick(['C..', 'K.S', 'S..', 'W..']) : rD.pick(SOLO_CELLS);
+        const cell = barOf4 === 3 && bt >= 2 ? rD.pick(SOLO_BUILD) : barOf4 === 0 && bt === 0 ? rD.pick(['K.S', 'S..', 'W..']) : rD.pick(SOLO_CELLS);
         const lift = 0.8 + barOf4 * 0.05 + bt * 0.015;
         for (let k = 0; k < 3; k++) {
           const ch = cell[k];
@@ -1627,86 +2009,58 @@ export function jazzStep(s: ComboStep): void {
           const v = lift * dyn * jitter(0.08);
           if (ch === 'S') pat(tt, 0.62 * v);
           else if (ch === 's') pat(tt, 0.24 * v);
-          else if (ch === 'W') sweepOnce(ctx, out, tt, beat * 0.66, 0.5 * v, rD.chance(0.5) ? 0.2 : -0.2);
+          else if (ch === 'W') sweepOnce(ctx, out, tt, beat * 0.66, 0.3 * v, rD.chance(0.5) ? 0.2 : -0.2);
           else if (ch === 'H') hit(ctx, out, tomBuffer(ctx, true), tt, 0.5 * v, -0.15);
           else if (ch === 'L') hit(ctx, out, tomBuffer(ctx, false), tt, 0.55 * v, 0.25);
           else if (ch === 'K') kick(tt, 0.4 * v);
-          else if (ch === 'C') hit(ctx, out, rideBuffer(ctx), tt, 0.22 * v, 0.3);
         }
         if (bt % 2 === 1) hat(at(bt), 0.3 * dyn);
       }
       b.accentNext = barOf4 === 3;
-    } else if (sticksMode) {
-      // Swinging club Sticks & Ride mode: bronze stick ride ("spang-a-lang"), hi-hat foot on 2 & 4,
-      // feathered kick, and conversational left-hand snare/rim comping.
-      const accent = b.accentNext;
-      b.accentNext = false;
-      const rideLvl = (quiet ? 0.46 : 0.66 + 0.06 * (tier - 2)) * dyn;
-      for (let bt = 0; bt < 4; bt++) {
-        if (fill && bt === 3) continue;
-        const beatAcc = bt % 2 === 1 ? 1.0 : bt === 0 && accent ? 1.15 : 0.84;
-        playBronzeHat(ctx, out, at(bt) + human(4), rideLvl * beatAcc, 'stickRide', 0.28);
-        // Classic jazz skip-note on the swung "and" of 2 and 4
-        if (bt % 2 === 1 && !(fill && bt >= 2) && (tier >= 2 || rD.chance(0.65))) {
-          playBronzeHat(ctx, out, at(bt + 0.5) + human(5), rideLvl * 0.68, 'stickRide', 0.3);
-        }
-        kick(at(bt) + human(4), 0.1 * dyn * jitter(0.15));
-        if (bt % 2 === 1) hat(at(bt) + human(3), (quiet ? 0.22 : 0.32) * dyn * jitter(0.1));
-      }
-      if (accent) kick(at(0), 0.3 * dyn);
-      // Conversational left-hand comping: rim clicks on quiet sections, crisp pat/snare comps in grooves & peaks
-      const compCount = quiet ? (rD.chance(0.55) ? 1 : 0) : tier >= 4 ? 2 : 1;
-      for (let k = 0; k < compCount; k++) {
-        const pos = rD.weighted([1.5, 2.5, 3 + 2 / 3, 0.5, 3.5], [3, 2, 1.8, 1.4, 1.2]);
-        if (fill && pos >= 3) continue;
-        if (quiet && rD.chance(0.6)) playWoodRim(ctx, out, at(pos) + human(5), 0.36 * dyn, -0.08);
-        else pat(at(pos) + human(5), (0.3 + rD.next() * 0.2) * dyn, -0.04);
-      }
-      if (fill) {
-        for (let k = 0; k < 3; k++) {
-          const tt = at(3 + k / 3) + human(4);
-          if (k > 0 && rD.chance(0.4)) hit(ctx, out, tomBuffer(ctx, k === 1), tt, (0.36 + k * 0.08) * dyn, k === 1 ? -0.15 : 0.25);
-          else pat(tt, (0.36 + k * 0.1) * dyn);
-        }
-        b.accentNext = true;
-      }
     } else {
-      // Left hand: the circles. Ballads take a whole bar for one circle.
-      const swirl = (quiet ? 0.36 : 0.42 + 0.06 * (tier - 2)) * dyn * (ballad ? 0.8 : 1);
-      brushSwish(ctx, out, t0, beat, at, swirl, ballad ? 4 : 2, b.swirlFlip);
+      // Left hand: the circles, well under the taps. Ballads take a whole bar for one circle.
+      const swirl = (quiet ? 0.14 : 0.16 + 0.02 * (tier - 2)) * dyn * (ballad ? 0.7 : 1);
+      brushSwish(ctx, out, t0, beat, at, swirl, ballad ? 4 : 2, b.swirlFlip, leaving);
       b.swirlFlip = !b.swirlFlip;
+      // The very top of the set: for the last four bars the band plays in the final peak, the right
+      // hand moves to the ride cymbal, lightly. A few bars, never a whole section, never in a ballad.
+      const lastGroup = bars / 4 - 1;
+      const rideGroup = role === 'trade' && lastGroup % 2 === 1 ? lastGroup - 1 : lastGroup;
+      const topRide = !ballad && sec === 'peak2' && tier >= 3 && chorus === choruses - 1 && Math.floor(barInChorus / 4) === rideGroup;
+      if (topRide) jlog?.push({ ev: 'cymbal', kind: 'ride', t: +t0.toFixed(2), ch: s.chapterIndex, sec, bar: s.barInSection });
+      const rideLvl = (barInChorus % 4 === 0 ? 0.1 : 0.13) * dyn;
       // Right hand: a slap on 2 and 4, the ride rhythm tapped lightly around it.
       const accent = b.accentNext;
       b.accentNext = false;
-      const patLvl = (quiet ? 0.26 : ballad ? 0.3 : 0.36 + 0.04 * (tier - 2)) * dyn;
+      const patLvl = (quiet ? 0.26 : ballad ? 0.24 : 0.36 + 0.04 * (tier - 2)) * dyn;
       for (let bt = 0; bt < 4; bt++) {
         if (fill && bt === 3) continue;
-        if (bt % 2 === 1) pat(at(bt) + human(4), patLvl * jitter(0.08));
-        else if (!ballad && tier >= 2) pat(at(bt) + human(5), patLvl * (accent && bt === 0 ? 0.9 : 0.32) * jitter(0.12), -0.05);
-        // The skip note of the ride rhythm, on the swung "and" of 2 and 4.
-        if (!ballad && bt % 2 === 1 && tier >= 2 && !(fill && bt >= 2) && rD.chance(0.7)) pat(at(bt + 0.5) + human(5), patLvl * 0.28 * jitter(0.15), 0.08);
-        // Gentle brushed-ride energy lift at uptempo peak2 so final choruses open up naturally.
-        if (peakRide) {
-          playBronzeHat(ctx, out, at(bt) + human(4), 0.32 * dyn * (bt % 2 === 1 ? 1 : 0.78), 'ride', 0.28);
-          if (bt % 2 === 1 && !(fill && bt >= 2)) playBronzeHat(ctx, out, at(bt + 0.5) + human(5), 0.24 * dyn, 'ride', 0.3);
+        const skip = !ballad && bt % 2 === 1 && tier >= 2 && !(fill && bt >= 2) && rD.chance(0.7);
+        if (topRide) {
+          rideTap(ctx, out, at(bt) + human(4), rideLvl * (bt % 2 === 1 ? 1 : 0.8) * jitter(0.1), 0.28);
+          if (skip) rideTap(ctx, out, at(bt + 0.5) + human(5), rideLvl * 0.62 * jitter(0.12), 0.3);
+          if (bt % 2 === 1) pat(at(bt) + human(4), patLvl * 0.6 * jitter(0.08));
+        } else {
+          if (bt % 2 === 1) pat(at(bt) + human(4), patLvl * jitter(0.08));
+          else if (!ballad && tier >= 2) pat(at(bt) + human(5), patLvl * (accent && bt === 0 ? 0.9 : 0.32) * jitter(0.12), -0.05);
+          // The skip note of the ride rhythm, on the swung "and" of 2 and 4.
+          if (skip) pat(at(bt + 0.5) + human(5), patLvl * 0.28 * jitter(0.15), 0.08);
         }
         // Feathered bass drum: felt more than heard.
         kick(at(bt) + human(4), (ballad ? (bt % 2 ? 0 : 0.06) : 0.075) * dyn * jitter(0.15));
-        if (bt % 2 === 1) hat(at(bt) + human(3), (quiet ? 0.16 : 0.24) * dyn * jitter(0.1));
+        if (bt % 2 === 1) hat(at(bt) + human(3), (quiet || ballad ? 0.16 : 0.24) * dyn * jitter(0.1));
       }
       if (accent) kick(at(0), 0.26 * dyn);
       // A soft comment from the snare hand now and then (more in the peaks).
-      const drops = tier >= 4 ? 1 + (rD.chance(0.35) ? 1 : 0) : tier >= 3 ? (rD.chance(0.6) ? 1 : 0) : 0;
+      const drops = leaving ? 0 : tier >= 4 ? 1 + (rD.chance(0.35) ? 1 : 0) : tier >= 3 ? (rD.chance(0.6) ? 1 : 0) : 0;
       for (let k = 0; k < drops; k++) {
         const pos = rD.weighted([1.5, 2.5, 3 + 2 / 3, 0.5, 2 + 2 / 3], [3, 2, 1.5, 1.5, 1]);
         if (fill && pos >= 3) continue;
         pat(at(pos) + human(5), patLvl * (0.45 + rD.next() * 0.25), rD.chance(0.5) ? 0.1 : -0.02);
       }
-      // A brushed ride swell: colour at the top of a chorus in the loudest peak only.
-      if (tier >= 4 && !ballad && barInChorus === 0 && (sec === 'peak' || sec === 'peak2')) hit(ctx, out, rideBuffer(ctx), at(0), 0.2 * dyn, 0.3);
       if (fill) {
         // Into the next phrase: a sweep that swells into a triplet of slaps (or slap-to-toms).
-        sweepOnce(ctx, out, at(3), beat * 0.8, 0.4 * dyn, -0.1);
+        sweepOnce(ctx, out, at(3), beat * 0.8, 0.26 * dyn, -0.1);
         const toms = rD.chance(0.3);
         const lv = [0.32, 0.4, 0.5];
         for (let k = 0; k < 3; k++) {
@@ -1717,10 +2071,15 @@ export function jazzStep(s: ComboStep): void {
         b.accentNext = true;
       }
     }
+    // The end of the tune: soft mallets swell on a cymbal through the last two beats and crest on
+    // the final chord (the brushes have been resting since the phrase began). Softer still in a ballad.
+    if (sec === 'outro' && s.barInSection === s.sectionBars - 2) {
+      cymbalSwell(ctx, out, at(4), beat * (ballad ? 2.2 : 1.8), (ballad ? 0.1 : 0.14) * dyn, 0.3);
+      jlog?.push({ ev: 'cymbal', kind: 'swell', t: +at(4).toFixed(2), ch: s.chapterIndex, sec, bar: s.barInSection + 1 });
+    }
   }
 
   /* ---------------- Bass ---------------- */
-  const introWait = sec === 'intro' && chorus === 0 && barInChorus < (blues ? 4 : 8);
   if (I.bass > 0.02 && !drumBreak && !introWait) {
     // Ballads stay in two except at the peaks; medium tunes walk once the band is in.
     const walking = ballad ? (sec === 'peak' || sec === 'peak2') && I.bass >= 0.5 : !quiet && I.bass >= 0.25;
