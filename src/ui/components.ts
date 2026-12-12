@@ -593,6 +593,7 @@ export class DipLoFiUI {
             <div class="shortcut-row"><span>Start / pause sprint</span><kbd>T</kbd></div>
             <div class="shortcut-row"><span>Customize drawer</span><kbd>C</kbd></div>
             <div class="shortcut-row"><span>Zen mode (hide controls)</span><kbd>H</kbd></div>
+            <div class="shortcut-row"><span>Replay the opening (on 8-Bit Quest)</span><kbd>Q</kbd></div><!-- questIntro -->
             <div class="shortcut-row"><span>This list</span><kbd>?</kbd></div>
           </div>
         </div>

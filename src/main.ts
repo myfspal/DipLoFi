@@ -8,6 +8,7 @@ import { createDefaultConfig, decodeConfigFromHash, GENRE_ORDER, GENRES, loadPre
 import { DipLoFiUI, sectionLabel } from './ui/components';
 import { WorldRenderer } from './visuals/renderer';
 import { fieldLogWhisper, onFieldLogFiled, setFieldLogWatch } from './fieldLog'; // deepField
+import { initQuestIntro } from './ui/questIntro'; // questIntro
 
 /**
  * A silent, looping <audio> element played alongside the Web Audio graph.
@@ -84,6 +85,7 @@ function bootstrap(): void {
   const appRoot = document.getElementById('app') as HTMLElement;
   ui = new DipLoFiUI(appRoot, store, audio, { resumed: !fromHash && !!fromLast });
   const view = ui;
+  initQuestIntro(store); // questIntro: the once-a-day opening screen on 8-Bit Quest
 
   // ---- Hardware media keys / lock-screen controls ---------------------------
   const anchor = createSilentAnchor();
