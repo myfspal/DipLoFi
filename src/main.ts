@@ -117,6 +117,7 @@ function bootstrap(): void {
   onFieldLogFiled((e) => { if (e.announce && store.get().config.seed === e.code) store.updateUI({ dispatchLine: fieldLogWhisper(e) }); }); // deepField
   store.subscribe((state) => setFieldLogWatch(state.hasEntered)); // deepField: nothing is filed behind the welcome screen
   let ntSprints = store.get().timer.completedSprints; // nightTrain
+  let dkSprints = store.get().timer.completedSprints; // deskInbox
   store.subscribe((state, changed) => {
     if (changed.has('config')) {
       if (changed.has('config.world') || changed.has('config.lowPower')) audio.brace(); // a world's program may be built next
@@ -127,6 +128,7 @@ function bootstrap(): void {
     if (changed.has('onCall')) renderer.setOnCall(state.onCall);
     if (changed.has('quietHours')) renderer.setRainCorridorQuiet(state.quietHours.active); // rainCorridor
     if (changed.has('isPlaying') || changed.has('muted')) renderer.setRainCorridorPlaying(state.isPlaying && !state.muted); // rainCorridor
+    if (changed.has('isPlaying') || changed.has('muted')) renderer.deskSetPlaying(state.isPlaying && !state.muted); // deskInbox
     if (changed.has('volume') || changed.has('muted')) audio.setVolume(state.volume, state.muted);
     if (changed.has('isPlaying')) {
       if (state.isPlaying) anchor?.play().catch(() => undefined);
@@ -151,6 +153,7 @@ function bootstrap(): void {
       if (t.completedSprints > rangeSprints) renderer.rangeSprintDone(); // endlessRange
       rangeSprints = t.completedSprints; // endlessRange
       if (t.completedSprints > dfSprints) renderer.dfSprintDone(); dfSprints = t.completedSprints; // deepField
+      if (t.completedSprints > dkSprints) renderer.deskSprintDone(); dkSprints = t.completedSprints; // deskInbox
     }
   });
 

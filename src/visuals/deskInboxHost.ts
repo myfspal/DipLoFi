@@ -1,0 +1,66 @@
+import type { DipLoFiConfig } from '../state';
+import type { DeskInbox } from './deskInbox';
+
+/**
+ * Inbox Desk (world 12) seen from the renderer: a few lines of glue that keep
+ * the desk's script, styles and DOM out of the main bundle until someone
+ * actually picks the scene (or its station or tasking).
+ */
+export class DeskInboxHost {
+  private desk: DeskInbox | null = null;
+  private loading = false;
+  private active = false;
+  private playing = false;
+  private night = 0;
+  private cfg: DipLoFiConfig;
+
+  constructor(cfg: DipLoFiConfig) {
+    this.cfg = cfg;
+    if (cfg.world === 'deskInbox') this.load();
+  }
+
+  private load(): void {
+    if (this.loading) return;
+    this.loading = true;
+    import('./deskInbox').then(
+      (m) => {
+        const d = new m.DeskInbox({ seed: this.cfg.seed, lowPower: this.cfg.lowPower, weather: this.cfg.weather });
+        this.desk = d;
+        d.setOptions(this.cfg.lowPower, this.cfg.weather);
+        d.setNight(this.night);
+        d.setPlaying(this.playing);
+        d.setActive(this.active);
+      },
+      () => {
+        this.loading = false; // offline before the chunk was ever cached: try again next time
+      }
+    );
+  }
+
+  /** The renderer switched worlds (after the dissolve has started). */
+  setActive(on: boolean): void {
+    this.active = on;
+    if (on) this.load();
+    this.desk?.setActive(on);
+  }
+
+  setConfig(cfg: DipLoFiConfig): void {
+    this.cfg = cfg;
+    if (cfg.world === 'deskInbox') this.load(); // fetch while the wallpaper shader builds
+    this.desk?.setOptions(cfg.lowPower, cfg.weather);
+  }
+
+  setPlaying(on: boolean): void {
+    this.playing = on;
+    this.desk?.setPlaying(on);
+  }
+
+  setNight(night: number): void {
+    this.night = night;
+    this.desk?.setNight(night);
+  }
+
+  sprintDone(): void {
+    this.desk?.sprintDone();
+  }
+}
