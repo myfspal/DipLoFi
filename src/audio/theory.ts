@@ -328,6 +328,25 @@ const HARMONY: Record<GenreId, HarmonySpec> = {
       [[0, 'min7'], [10, 'maj'], [8, 'maj'], [7, 'dom7']],
     ],
   },
+  packout: { // packout
+    // Open-string guitar keys, a chord a bar: I, IV, V and vi with add9 and sus colours, and the // packout
+    // borrowed chords that make leaving sound like leaving: the minor iv (as iv6), the flat seven, the flat six. // packout
+    scale: 'major', melodyScale: 'majPent', keys: [7, 2, 0, 9, 4], barsPerChord: 1, // packout
+    A: [ // packout
+      [[0, 'add9'], [7, 'sus4'], [9, 'min7'], [5, 'add9']], // packout
+      [[0, 'maj'], [5, 'add9'], [5, 'min6'], [0, 'sus2']], // packout
+      [[0, 'add9'], [10, 'maj'], [5, 'add9'], [0, 'sus4']], // packout
+      [[9, 'min7'], [5, 'maj7'], [0, 'add9'], [7, 'sus4']], // packout
+      [[0, 'maj7'], [4, 'min7'], [5, 'add9'], [5, 'min6']], // packout
+    ], // packout
+    B: [ // packout
+      [[5, 'add9'], [0, 'add9'], [7, 'maj'], [9, 'min7']], // packout
+      [[9, 'min7'], [7, 'sus4'], [5, 'maj7'], [5, 'min6']], // packout
+      [[5, 'maj7'], [5, 'min6'], [0, 'add9'], [10, 'add9']], // packout
+      [[2, 'min7'], [5, 'add9'], [0, 'sus2'], [7, 'sus4']], // packout
+      [[8, 'maj7'], [10, 'add9'], [0, 'add9'], [0, 'sus4']], // packout
+    ], // packout
+  }, // packout
 };
 
 export function harmonyFor(genre: GenreId): HarmonySpec {

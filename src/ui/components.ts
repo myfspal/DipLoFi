@@ -260,7 +260,7 @@ export class DipLoFiUI {
           <div class="brand-mark">${ICONS.globe}<span>Embassy Focus Frequency</span></div>
           <h1 class="landing-title">DipLoFi</h1>
           <p class="landing-subtitle">
-            Focus music that composes itself in your browser — fifteen stations, endless worlds,
+            Focus music that composes itself in your browser — sixteen stations, endless worlds,
             nothing streamed. Pick a tasking or a station and press play.
           </p>
           <div class="landing-wire" id="landing-wire" aria-hidden="true">

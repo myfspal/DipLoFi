@@ -16,6 +16,7 @@ import { AMBIENT_HOOKS } from './stations/ambient'; // ambient
 import { CHIP_GRID, CHIP_VOICES } from './stations/chiptune'; // chiptune
 import { jazzChapterTempo, jazzStep, type ComboStep } from './stations/jazz'; // jazz
 import { DOWNTEMPO_HOOKS, DOWNTEMPO_VOICES, NOIR_GRID, playNoirVoice } from './stations/downtempo'; // downtempo
+import { packoutStep } from './stations/packout'; // packout
 
 /**
  * Station definitions. Each station is data: its own drum grid and kit, bass
@@ -713,4 +714,18 @@ export const STYLES: Record<GenreId, StyleSpec> = {
     },
     station: DOWNTEMPO_HOOKS,
   },
+
+  packout: { // packout
+    // Fingerstyle steel-string guitar in a half-packed house; the station plays every part itself (stations/packout.ts). // packout
+    grid: 'none', // packout
+    kit: { kick: 'soft', snare: 'brush', hat: 'shaker', open: 'open', p: 'rim', q: 'shaker', clapTail: 0.1 }, // packout
+    swing: 0.04, humanize: 0.006, lateSnare: 0, form: 'packout', fill: 'none', riser: false, duck: 0, delayFeel: 'dotted', // packout
+    routing: route([0.12, 0, 0], [0.02, 0, 0], [0.2, 0.03, 0], [0.24, 0.07, 0], [0.42, 0.12, 0]), // packout
+    bass: { tones: ['upright'], lo: 'R...............', hi: 'R.......R.......', legato: 0.9 }, // packout
+    chords: [], // packout
+    lead: { tones: ['steelGuitar'], profile: { lo: 64, hi: 79, slots: [0, 8], count: [0, 0], durs: [4] } }, // packout
+    vocal: { profile: { lo: 55, hi: 67, slots: [0, 8], count: [0, 0], durs: [4], chordOnly: true }, stutter: 0, oohs: 2, vowels: [['oo', 'oo']] }, // packout
+    station: { ownSectionFx: true }, // packout
+    combo: packoutStep, // packout
+  }, // packout
 };

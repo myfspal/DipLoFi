@@ -5,6 +5,7 @@ import { AudioEffectsBus, createEffectsBus, LayerId } from './effects';
 import { AmbienceBed, createNoiseBuffers, NoiseBuffers, playMallet, SampleBank } from './instruments';
 import { Sequencer } from './sequencer';
 import { grandRendering } from './stations/piano'; // piano
+import { packoutRendering } from './stations/packout'; // packout
 
 /**
  * Live engine: owns the AudioContext, the lookahead clock and the mixer, and
@@ -69,6 +70,7 @@ export const STATION_MIX_DB: Record<GenreId, Record<MixLayer, number>> = {
   chiptune: { drums: -10.5, bass: -10.8, chords: 7.4, melody: 8.9, vocals: 1.0 },
   jazz: { drums: 4.0, bass: -1.4, chords: 4.3, melody: 1.4, vocals: -4.4 },
   downtempo: { drums: -14.2, bass: -8.4, chords: -9.8, melody: 12.2, vocals: -3.8 },
+  packout: { drums: -3.6, bass: -6.7, chords: 7.4, melody: 12, vocals: -11.2 }, // packout
 };
 
 const SLIDER_OF: Record<MixLayer, 'drumsLevel' | 'bass' | 'chords' | 'melody' | 'vocals'> = {
@@ -89,6 +91,8 @@ export function applyMixer(bus: AudioEffectsBus, cfg: DipLoFiConfig): void {
 /** Felt Piano station playing (or about to play) its grand: its keys are being rendered in the background. */ // piano
 const grandPianoWanted = (cfg: DipLoFiConfig): boolean => cfg.genre === 'piano' && cfg.pianoVoice === 'grand'; // piano
 const GRAND_BRACE_MS = 10000; // piano
+/** PCS Packout renders its guitar and bass strings in idle moments; meanwhile the scheduler works further ahead. */ // packout
+const PACKOUT_BRACE_MS = 4000; // packout
 
 const SLIDER_LAYERS: Array<[keyof DipLoFiConfig, LayerName]> = [
   ['vocals', 'vocals'],
@@ -320,6 +324,7 @@ export class DipLoFiAudioEngine {
     this.applyRealtimeParams();
     this.startClock();
     if (grandPianoWanted(this.config) && grandRendering(ctx)) this.brace(GRAND_BRACE_MS); // piano
+    if (this.config.genre === 'packout' && packoutRendering(ctx)) this.brace(PACKOUT_BRACE_MS); // packout
   }
 
   pause(): void {
@@ -360,6 +365,7 @@ export class DipLoFiAudioEngine {
     this.sequencer.setConfig(next);
     // piano: the grand's keys are rendered in idle moments for a few seconds; schedule well ahead meanwhile.
     if (grandPianoWanted(next) && this.ctx && grandRendering(this.ctx)) this.brace(GRAND_BRACE_MS); // piano
+    if (next.genre === 'packout' && this.ctx && packoutRendering(this.ctx)) this.brace(PACKOUT_BRACE_MS); // packout: its strings render in idle moments
     if (!structural) {
       for (const [key, layer] of SLIDER_LAYERS) {
         if ((next[key] as number) > (prev[key] as number) + 0.02) this.sequencer.touch(layer);
