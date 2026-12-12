@@ -9,6 +9,7 @@ import { DipLoFiUI, sectionLabel } from './ui/components';
 import { WorldRenderer } from './visuals/renderer';
 import { fieldLogWhisper, onFieldLogFiled, setFieldLogWatch } from './fieldLog'; // deepField
 import { initQuestIntro } from './ui/questIntro'; // questIntro
+import { applySiteFootnote, initAnalytics, setVia } from './analytics'; // analytics
 
 /**
  * A silent, looping <audio> element played alongside the Web Audio graph.
@@ -86,6 +87,8 @@ function bootstrap(): void {
   ui = new DipLoFiUI(appRoot, store, audio, { resumed: !fromHash && !!fromLast });
   const view = ui;
   initQuestIntro(store); // questIntro: the once-a-day opening screen on 8-Bit Quest
+  applySiteFootnote(appRoot); // analytics
+  initAnalytics(store, { fromLink: !!fromHash, audioRunning: () => audio.playing }); // analytics
 
   // ---- Hardware media keys / lock-screen controls ---------------------------
   const anchor = createSilentAnchor();
@@ -213,6 +216,7 @@ function bootstrap(): void {
       const plain = /^[0-9]$/.test(e.key);
       const digit = plain ? e.key : e.code.slice(5);
       const genre = GENRE_ORDER[(digit === '0' ? 9 : Number(digit) - 1) + (plain ? 0 : 10)];
+      if (genre) setVia('keyboard'); // analytics
       if (genre) view.selectStation(genre);
     }
   });
@@ -220,6 +224,7 @@ function bootstrap(): void {
   // A pasted or navigated-to link replaces the mix but never the listener's own hardware choice.
   window.addEventListener('hashchange', () => {
     const decoded = decodeConfigFromHash(window.location.hash);
+    if (decoded) setVia('link'); // analytics
     if (decoded) store.updateConfig({ ...decoded, lowPower: store.get().config.lowPower }, false);
   });
 

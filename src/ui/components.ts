@@ -29,6 +29,7 @@ import {
   WorldId,
 } from '../state';
 import { ICONS } from './icons';
+import { setVia, track } from '../analytics'; // analytics
 import { fieldLogSection, renderFieldLog } from './fieldLogView'; // deepField
 
 function formatClock(totalSeconds: number): string {
@@ -619,11 +620,13 @@ export class DipLoFiUI {
 
     $('btn-tune-in').addEventListener('click', () => void this.enterAndPlay());
     $('btn-landing-daily').addEventListener('click', () => {
+      setVia('daily'); // analytics
       const label = this.store.applyDailyCable();
       void this.enterAndPlay();
       this.showToast(`Selected by today’s Duty Officer: ${label}`, 3600);
     });
     $('btn-landing-random').addEventListener('click', () => {
+      setVia('random'); // analytics
       this.store.randomizeAll();
       void this.enterAndPlay();
     });
@@ -631,6 +634,7 @@ export class DipLoFiUI {
     this.root.querySelectorAll<HTMLButtonElement>('[data-genre]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const fromLanding = !this.store.get().hasEntered;
+        setVia('button'); // analytics
         this.selectStation(btn.dataset.genre as GenreId);
         if (fromLanding) void this.enterAndPlay();
       });
@@ -641,6 +645,7 @@ export class DipLoFiUI {
         const tasking = TASKINGS.find((t) => t.id === btn.dataset.tasking);
         if (!tasking) return;
         const entered = this.store.get().hasEntered;
+        setVia('tasking', tasking.id); // analytics
         this.store.applyTasking(tasking);
         if (entered) this.showToast(`${tasking.label} — ${GENRES[tasking.genre].name}`);
         else void this.enterAndPlay();
@@ -686,6 +691,7 @@ export class DipLoFiUI {
     $('btn-share-code').addEventListener('click', () => void this.copyShareUrl());
     $('btn-copy-link').addEventListener('click', () => void this.copyShareUrl());
     $('btn-drawer-daily').addEventListener('click', () => {
+      setVia('daily'); // analytics
       const label = this.store.applyDailyCable();
       this.showToast(`Selected by today’s Duty Officer: ${label}`, 3600);
     });
@@ -804,6 +810,7 @@ export class DipLoFiUI {
       const cfg = this.store.get().config;
       const name = input.value.trim() || `${GENRES[cfg.genre].shortName} · ${cfg.seed}`;
       if (this.store.savePouch(name)) {
+        track('diplofi_favorite_save', { station: cfg.genre }); // analytics
         input.value = '';
         if (!this.milestone('firstPouch', `Sealed: ${name.slice(0, 32)}. `)) {
           this.showToast(`Sealed in the pouch: ${name.slice(0, 32)}. Courier departs on your next visit.`, 3600);
@@ -825,6 +832,7 @@ export class DipLoFiUI {
       }
       const cfg = decodeConfigFromHash(pouch.hash);
       if (!cfg) return;
+      setVia('favorite'); // analytics
       this.store.updateConfig({ ...cfg, lowPower: this.store.get().config.lowPower });
       this.showToast(`Pouch opened: ${pouch.name}. Contents as declared.`, 3200);
     });
@@ -946,6 +954,7 @@ export class DipLoFiUI {
   }
 
   stepStation(delta: number): void {
+    setVia(delta > 0 ? 'next' : 'previous'); // analytics
     const i = GENRE_ORDER.indexOf(this.store.get().config.genre);
     this.selectStation(GENRE_ORDER[(i + delta + GENRE_ORDER.length) % GENRE_ORDER.length]);
   }
@@ -966,6 +975,7 @@ export class DipLoFiUI {
   }
 
   randomDispatch(): void {
+    setVia('random'); // analytics
     this.store.randomizeAll();
     const s = this.store.get();
     if (!s.hasEntered) void this.enterAndPlay();
@@ -1086,6 +1096,7 @@ export class DipLoFiUI {
     const url = `${window.location.origin}${window.location.pathname}${encodeConfigToHash(cfg)}`;
     try {
       await navigator.clipboard.writeText(url);
+      track('diplofi_share_copy', { station: cfg.genre }); // analytics
       if (!this.milestone('firstLink', `Link copied — ${cfg.seed}. `)) {
         this.showToast(`Link copied — ${cfg.seed}. Share it through official channels.`, 3200);
       }
