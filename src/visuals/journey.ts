@@ -127,6 +127,7 @@ export class Journey {
   private grid = 0;
   private morph = 0;
   ntSpeed = 1; // nightTrain: travel-speed factor, eased to 0 while the train stands at a halt
+  resT = 0; // residence: seconds of (unhurried) camera drift in the reception room
 
   setSeed(seed: string): void {
     const rnd = mulberry(hashSeed(`${seed}:world`));
@@ -150,6 +151,7 @@ export class Journey {
     else if (world === 10) this.forestX += push * 0.15; // pixelForest: an unhurried walking pace
     else if (world === 3) this.grid = (this.grid + dt * motion * 1.85) % 1;
     if (world === 10) this.forestX -= push * 0.15 * (1 - this.pfPace); // pixelForest: the courier rests
+    if (world === 13) this.resT += dt * motion; // residence: the camera's slow drift clock
   }
 
   /** Test hook: jump every journey forward as if `seconds` of flight had passed. */

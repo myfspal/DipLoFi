@@ -124,6 +124,7 @@ function bootstrap(): void {
   let ntSprints = store.get().timer.completedSprints; // nightTrain
   let vwSprints = store.get().timer.completedSprints; // visaWindow
   renderer.vwDesk.onButton = (line) => view.showToast(line, 5200); // visaWindow: the red button is for decoration, and says so
+  let resSprints = store.get().timer.completedSprints; // residence
   store.subscribe((state, changed) => {
     if (changed.has('config')) {
       if (changed.has('config.world') || changed.has('config.lowPower')) audio.brace(); // a world's program may be built next
@@ -159,6 +160,7 @@ function bootstrap(): void {
       if (t.completedSprints > rangeSprints) renderer.rangeSprintDone(); // endlessRange
       rangeSprints = t.completedSprints; // endlessRange
       if (t.completedSprints > dfSprints) renderer.dfSprintDone(); dfSprints = t.completedSprints; // deepField
+      if (t.completedSprints > resSprints) renderer.resSprintDone(); resSprints = t.completedSprints; // residence
     }
   });
 

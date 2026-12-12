@@ -39,6 +39,7 @@ export type WorldId =
   | 'nightTrain'
   | 'deepField'
   | 'studyWindow'
+  | 'residence' // residence
   | 'tropicalCoast'
   | 'cascadeValley'
   | 'neonCity'
@@ -282,7 +283,7 @@ export const GENRES: Record<GenreId, GenreMeta> = {
     id: 'jazz', name: 'Café Jazz', shortName: 'Jazz', postTitle: 'National Day Reception',
     tagline: 'Brushes on the snare, a walking bass, and a different soloist working the room each set.',
     defaultBpm: 100, bpmMin: 84, bpmMax: 116,
-    defaultWorld: 'studyWindow', defaultTimeOfDay: 'twilight', defaultWeather: 'clear',
+    defaultWorld: 'residence', defaultTimeOfDay: 'twilight', defaultWeather: 'clear', // residence
     defaultMix: { vocals: 0.0, melody: 0.7, chords: 0.66, bass: 0.72, drumsLevel: 0.62, chiptune: 0, rain: 0.2, ambienceMode: 'cafe', vinyl: 0.06, warmth: 0.58, energy: 0.5, journey: 0.55, drumPattern: 'auto' },
   },
   downtempo: {
@@ -325,6 +326,7 @@ export const WORLDS: Record<WorldId, { name: string; subtitle: string; kind: Wor
   neonCity: { name: 'Neon Grid City', subtitle: 'Retro-future horizon', kind: 'postcard' },
   orbitalHorizon: { name: 'Orbital Horizon', subtitle: 'Planetary starlight', kind: 'postcard' },
   visaWindow: { name: 'Visa Window', subtitle: 'Interview window, slow queue', kind: 'postcard' }, // visaWindow
+  residence: { name: 'The Residence', subtitle: 'Reception room, quartet in the corner', kind: 'postcard' }, // residence
 };
 
 export const WORLD_ORDER: WorldId[] = [
@@ -340,6 +342,7 @@ export const WORLD_ORDER: WorldId[] = [
   'neonCity',
   'orbitalHorizon',
   'visaWindow', // visaWindow
+  'residence', // residence
 ];
 
 export const DRUM_PATTERNS: Record<DrumPatternId, string> = {
@@ -466,7 +469,7 @@ export const TASKINGS: Tasking[] = [
   { id: 'inbox', label: 'Inbox Zero Push', blurb: 'Triage at speed. Delete without remorse.', genre: 'stutter', patch: { energy: 0.75, journey: 0.5 } },
   { id: 'visaline', label: 'Visa Line Patience', blurb: 'The queue is long. You are calm.', genre: 'lofi', patch: { energy: 0.42, journey: 0.3, ambienceMode: 'rain', rain: 0.3, world: 'visaWindow' } },
   { id: 'decompress', label: 'Post-Briefing Decompression', blurb: 'The meeting is over. Breathe out.', genre: 'zen', patch: { energy: 0.3, world: 'cascadeValley', timeOfDay: 'dawn', weather: 'mist', ambienceMode: 'hearth', rain: 0.25 } },
-  { id: 'reception', label: 'National Day Reception', blurb: 'Canapés, small talk, a quartet in the corner.', genre: 'jazz', patch: { energy: 0.45, world: 'studyWindow', timeOfDay: 'twilight', weather: 'clear', ambienceMode: 'cafe', rain: 0.24 } },
+  { id: 'reception', label: 'National Day Reception', blurb: 'Canapés, small talk, a quartet in the corner.', genre: 'jazz', patch: { energy: 0.45, world: 'residence', timeOfDay: 'twilight', weather: 'clear', ambienceMode: 'cafe', rain: 0.24 } }, // residence
   { id: 'codel', label: 'Surprise CODEL', blurb: 'Wheels down in ninety minutes. Nobody panic.', genre: 'downtempo', patch: { energy: 0.58, journey: 0.5, world: 'studyWindow', timeOfDay: 'twilight', weather: 'rain', ambienceMode: 'rain', rain: 0.22 } },
 ];
 

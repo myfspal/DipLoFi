@@ -8,13 +8,15 @@ import { PIXEL_FOREST } from './pixelForest';
 import { POSTCARD_FN, POSTCARDS } from './postcards';
 import { RANGE } from './range';
 import { VISA_WINDOW } from './visaWindow'; // visaWindow
+import { RESIDENCE } from './residence'; // residence
 
 export { BLIT_FRAGMENT, VERTEX_SHADER } from './common';
 
-export const WORLD_COUNT = 12;
+export const WORLD_COUNT = 14;
 
 /** Assembles the fragment shader for a single world (index as in WORLD_INDEX). */
 export function buildFragmentShader(world: number): string {
+  if (world === 13) return COMMON + RESIDENCE + MAIN('renderResidence'); // residence
   if (world >= 0 && world < 5) return COMMON + POSTCARDS[world] + MAIN(POSTCARD_FN[world]);
   if (world === 5) return COMMON + RANGE + MAIN('renderRange');
   if (world === 6) return COMMON + CLOUD_SEA + MAIN('renderCloudSea');

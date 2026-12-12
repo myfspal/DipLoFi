@@ -25,6 +25,7 @@ const WORLD_INDEX: Record<WorldId, number> = {
   neonCity: 3,
   orbitalHorizon: 4,
   visaWindow: 11, // visaWindow
+  residence: 13, // residence
 };
 
 /** Raymarched worlds: rendered at 30 FPS and a conservative starting resolution. */
@@ -87,6 +88,9 @@ const UNIFORM_NAMES = [
   'u_vwB', // visaWindow
   'u_vwC', // visaWindow
   'u_vwFig', // visaWindow
+  'u_resA', // residence
+  'u_resB', // residence
+  'u_resC', // residence
 ] as const;
 
 type UniformMap = Record<string, WebGLUniformLocation | null>;
@@ -202,6 +206,10 @@ export class WorldRenderer {
   private dfSpotter = new DeepFieldSpotter(); // deepField: files landmarks that were really on screen
   readonly vwDesk = new VisaWindowDesk(); // visaWindow: the queue, the ticket number and the red button
   private vwIndoors = 0; // visaWindow: 1 while the scene is indoors (the weather overlay stays outside)
+  private resW = [0, 0, 1, 0]; // residence: eased weights of the morning after, setup, reception, winding down
+  private resToastAt = -1e9; // residence: when the last focus sprint ran to its end (ms)
+  private resToast = 0; // residence: eased toast lift 0..1
+  private resPlay = 0; // residence: eased 'the quartet is playing' 0..1
 
   // Transitions
   private activeWorld: number;
@@ -343,6 +351,37 @@ export class WorldRenderer {
     this.dfSprintDoneAt = performance.now(); // deepField
     if (this.activeWorld === 8) this.dfSpotter.fileProtostar(this.config.seed); // deepField: file it in the field log
   } // deepField
+
+  /** The Residence: a focus sprint really completed: the room raises a toast. */ // residence
+  resSprintDone(): void { this.resToastAt = performance.now(); } // residence
+  /** The Residence: ease the room's state (time of day, toast, music) toward its targets. */ // residence
+  private resTick(dt: number, energy: number): void { // residence
+    const base = TOD_INDEX[this.config.timeOfDay] ?? 3; // residence
+    let tod = base; // residence
+    if (this.config.skyDrift) tod = base + (this.driftSec / FULL_CYCLE_SEC) * 4; // residence
+    else if (this.sprintProgress !== null && base < 3) tod = base + this.sprintProgress; // residence
+    tod = ((tod % 4) + 4) % 4; // residence
+    const k = dt <= 0 ? 1 : 1 - Math.exp(-dt / 1.4); // residence
+    for (let i = 0; i < 4; i++) { // residence
+      const d = Math.abs(tod - i); // residence
+      const want = Math.max(0, 1 - Math.min(d, 4 - d)); // residence: linear between neighbouring times of day
+      this.resW[i] += (want - this.resW[i]) * k; // residence
+    } // residence
+    const since = (performance.now() - this.resToastAt) / 1000; // residence
+    const lift = since < 0 || since > 11 ? 0 : Math.min(1, since / 2.5) * Math.min(1, Math.max(0, (11 - since) / 3.5)); // residence
+    this.resToast = lift * lift * (3 - 2 * lift); // residence
+    const kp = dt <= 0 ? 1 : 1 - Math.exp(-dt / 2.2); // residence
+    this.resPlay += ((energy > 0.015 ? 1 : 0) - this.resPlay) * kp; // residence
+  } // residence
+  /** The Residence uniforms: room state, low power + weather + toast + music, camera drift. */ // residence
+  private resUniforms(u: UniformMap): void { // residence
+    const gl = this.gl!; // residence
+    const calm = this.reducedMotion ? 0 : 1; // residence
+    const wx = { clear: 0, rain: 1, mist: 2, starlight: 3 }[this.config.weather] ?? 0; // residence
+    gl.uniform4f(u.u_resA, this.resW[0], this.resW[1], this.resW[2], this.resW[3]); // residence
+    gl.uniform4f(u.u_resB, this.config.lowPower ? 1 : 0, wx, this.resToast * calm, this.resPlay); // residence
+    gl.uniform4f(u.u_resC, this.journey.resT, this.resToast, calm, 0); // residence
+  } // residence
 
   /** Staffer on Duty: the beach scene shows the work laptop and phone (fades in and out). */
   setOnCall(on: boolean): void {
@@ -795,6 +834,7 @@ export class WorldRenderer {
     this.vwOverlay(k); // visaWindow
     if (this.activeWorld === 6) this.csStory.update(_now, this.journey.cloudSeaZ, this.reducedMotion, this.config.seed, this.journey.seedF[1], this.config.lowPower); // cloudSea
     this.rcQuiet += (this.rcQuietTarget - this.rcQuiet) * k * 0.1; // rainCorridor
+    if (this.activeWorld === 13) this.resTick(dt, metrics.energy); // residence
     if (this.activeWorld === 9) {
       this.rcState.tick(dt, { weather: this.config.weather, lowPower: this.config.lowPower, reducedMotion: this.reducedMotion, journey: this.config.journey, aspect: this.worldCanvas.width / Math.max(1, this.worldCanvas.height) }); // rainCorridor
     }
@@ -953,6 +993,7 @@ export class WorldRenderer {
       this.vwDesk.upload(gl, u, this.config.lowPower, this.config.weather === 'starlight'); // visaWindow
     }
 
+    if (world === 13) this.resUniforms(u); // residence
     gl.drawArrays(gl.TRIANGLES, 0, 6);
     if (world === 9) this.rcState.drawLens(gl, w, h, this.config.weather === 'mist'); // rainCorridor: drops on the lens, over the finished frame
   }
@@ -1205,6 +1246,7 @@ export class WorldRenderer {
       }
       return;
     }
+    if (this.activeWorld === 13 && this.programs.get(13) && !this.contextLost) { if (this.overlayDirty) ctx.clearRect(0, 0, w, h); this.overlayDirty = false; return; } // residence: indoors, the weather shows in the windows only
     if (!sceneOnOverlay) ctx.clearRect(0, 0, w, h);
     this.overlayDirty = true;
 
