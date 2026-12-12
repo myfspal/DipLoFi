@@ -255,6 +255,13 @@ export interface StyleSpec {
   };
   extra?: 'shimmer' | 'chimes';
   drone?: boolean;
+  /**
+   * The 'grand' tone (chords and leads through the sequencer) plays the piano's dry keys on this
+   * station instead of its pedal-down ones (dampers lifted, a halo of sympathetic strings). One
+   * setting per station: each key is then rendered once (src/audio/grandPiano.ts), not once per
+   * pedal state. Default: pedal down.
+   */
+  grandDry?: boolean;
   /** Phrase-level rubato depth (0 = metronomic). */ // piano
   rubato?: number; // piano
   /** Station-owned voices scheduled every step, opt-in (only Bossa Nova uses it). */ // bossa
@@ -424,13 +431,13 @@ export const STYLES: Record<GenreId, StyleSpec> = {
   },
 
   stutter: {
-    // Future bass / chillstep: half-time, punchy 808 glide bass, acoustic grand piano intros/breakdowns
+    // Future bass / chillstep: half-time, punchy glide sub bass, acoustic grand piano intros/breakdowns
     // contrasting huge supersaw drop stacks that scoop, pump and wobble, and pitched vocal chops.
     grid: 'futureHalf',
     kit: { kick: 'punch', snare: 'big', hat: 'closed', open: 'open', p: 'rim', q: 'tomMid', clapTail: 0.75 },
     swing: 0, humanize: 0.003, lateSnare: 0, form: 'song', fill: 'none', riser: true, duck: 0.8, delayFeel: 'dotted',
     routing: route([0.12, 0, 0], [0, 0, 0.75], [0.3, 0.08, 0.85], [0.32, 0.3, 0.3], [0.42, 0.38, 0.35]),
-    bass: { tones: ['808'], lo: 'R...............', hi: ['R.........r.....', 'R......r..r.....'], legato: 1, glide: true, sustain: true },
+    bass: { tones: ['glideSub'], lo: 'R...............', hi: ['R.........r.....', 'R......r..r.....'], legato: 1, glide: true, sustain: true },
     chords: [
       // Below 0.62 the 'future' layer plays expressive grand piano chords over a softly tucked pad.
       { mode: 'future', min: 0, max: 0.62, gain: 0.68 },
@@ -451,7 +458,7 @@ export const STYLES: Record<GenreId, StyleSpec> = {
 
   synthwave: {
     // 80s night drive: rock backbeat -> 4/4 peaks, gated-reverb snare, driving 8th/16th octave bass,
-    // chorus pads, DX7 crystal EP in intros/breakdowns, arps into dotted-8th echoes, and Neon Synth
+    // chorus pads, FM crystal electric piano in intros/breakdowns, arps into dotted-8th echoes, and Neon Synth
     // (or Midnight Sax) leads.
     grid: 'neon',
     kit: { kick: 'punch', snare: 'neonGate', hat: 'closed', open: 'open', p: 'shaker', q: 'tomMid', clapTail: 0.15 },
@@ -526,7 +533,7 @@ export const STYLES: Record<GenreId, StyleSpec> = {
   },
 
   bossa: {
-    // Classic Rio acoustic bossa: wood-body nylon guitar (or Warm Rhodes), physical upright bass,
+    // Classic Rio acoustic bossa: wood-body nylon guitar (or warm electric piano), physical upright bass,
     // feathered felt surdo, granular ganzá shaker, brushes, subtone tenor sax / concert flute / vibes,
     // and an authentic acoustic bossa song form (never cuts drums to zero!).
     grid: 'bossaNova',
@@ -571,10 +578,12 @@ export const STYLES: Record<GenreId, StyleSpec> = {
 
   liquid: {
     // 174 BPM rolling two-step breaks, modal bronze ride cymbal in drops, warm sub, lush grand piano
-    // & Rhodes chords, bowed acoustic strings, and authentic DnB drop/breakdown architecture.
+    // & electric piano chords, bowed acoustic strings, and authentic DnB drop/breakdown architecture.
     grid: 'liquid',
     kit: { kick: 'punch', snare: 'liquid', hat: 'closed', open: 'ride', p: 'shaker', q: 'tick', clapTail: 0.3 },
     swing: 0.05, humanize: 0.003, lateSnare: 0.002, form: 'dnb', fill: 'snare', riser: true, duck: 0.4, delayFeel: 'dotted',
+    // The piano's notes are short at this tempo (all of the lead, most of the chords): dry keys, the hall does the rest.
+    grandDry: true,
     routing: route([0.12, 0, 0], [0, 0, 0.4], [0.5, 0.18, 0.45], [0.44, 0.34, 0.2], [0.6, 0.42, 0.25]),
     bass: { tones: ['liquid'], lo: 'R.........r.....', hi: ['R.........r..f..', 'R.....o...r..a..'], legato: 0.96, glide: true },
     chords: [
@@ -595,7 +604,7 @@ export const STYLES: Record<GenreId, StyleSpec> = {
 
   garage: {
     // 2-step at 132 BPM with organic foley micro-percussion, deep sub + filtered reese,
-    // reverb-drenched felt/grand piano & Rhodes fragments, and reversed vocal swells.
+    // reverb-drenched felt/grand piano & electric piano fragments, and reversed vocal swells.
     grid: 'twoStep',
     kit: { kick: 'deep', snare: 'tight', hat: 'closed', open: 'open', p: 'rim', q: 'shaker', clapTail: 0.75 },
     swing: 0.14, humanize: 0.006, lateSnare: 0, form: 'song', fill: 'none', riser: false, duck: 0.5, delayFeel: 'dotted',
@@ -689,7 +698,7 @@ export const STYLES: Record<GenreId, StyleSpec> = {
 
   downtempo: {
     // Slow trip-hop under suspense: heavy slow break, sliding mono sub, dark strings, celesta,
-    // and smoky noir leads rotating across chapters (spring twang guitar, muted trumpet, warm Rhodes).
+    // and smoky noir leads rotating across chapters (spring twang guitar, muted trumpet, warm electric piano).
     grid: 'noirBreak',
     kit: { kick: 'deep', snare: 'big', hat: 'closed', open: 'open', p: 'rim', q: 'shaker', clapTail: 0.2 },
     swing: 0.06, humanize: 0.006, lateSnare: 0.008, form: 'scene', fill: 'snare', riser: false, duck: 0.3, delayFeel: 'quarter',

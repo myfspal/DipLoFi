@@ -35,21 +35,51 @@ export function kBiquad(ctx: Ctx, type: BiquadFilterType, freq: number, q = 0.70
  * Per-context buffer & PeriodicWave caches
  * ========================================================================= */
 
-const BUF_CACHE = new WeakMap<Ctx, Map<string, AudioBuffer>>();
+/**
+ * Most audio the rendered instrument buffers of one context may hold, in seconds (all mono
+ * float32: 21 MB at 48 kHz). Guitars are rendered per note (2-3 s each), so a long session across
+ * many stations would otherwise grow without limit. The least recently played buffer goes first;
+ * a station's own kit and current chords are played constantly and stay. The largest single set
+ * is Bossa on its nylon guitar with every layer up (about 95 s): it must fit whole, or that
+ * station would keep rebuilding its own notes.
+ */
+export const ACOUSTIC_CACHE_SECONDS = 110;
+
+interface BufCache { map: Map<string, AudioBuffer>; seconds: number; built: number; evicted: number }
+const BUF_CACHE = new WeakMap<Ctx, BufCache>();
 const WAVE_CACHE = new WeakMap<Ctx, Map<string, PeriodicWave>>();
 
 function cachedBuf(ctx: Ctx, key: string, make: () => AudioBuffer): AudioBuffer {
-  let m = BUF_CACHE.get(ctx);
-  if (!m) {
-    m = new Map();
-    BUF_CACHE.set(ctx, m);
+  let c = BUF_CACHE.get(ctx);
+  if (!c) {
+    c = { map: new Map(), seconds: 0, built: 0, evicted: 0 };
+    BUF_CACHE.set(ctx, c);
   }
-  let b = m.get(key);
-  if (!b) {
-    b = make();
-    m.set(key, b);
+  let b = c.map.get(key);
+  if (b) {
+    // Most recently used last (a Map iterates in insertion order).
+    c.map.delete(key);
+    c.map.set(key, b);
+    return b;
+  }
+  b = make();
+  c.built++;
+  c.map.set(key, b);
+  c.seconds += b.duration * b.numberOfChannels;
+  for (const [k, old] of c.map) {
+    if (c.seconds <= ACOUSTIC_CACHE_SECONDS) break;
+    if (k === key) continue;
+    c.map.delete(k);
+    c.evicted++;
+    c.seconds -= old.duration * old.numberOfChannels;
   }
   return b;
+}
+
+/** Seconds of audio and number of buffers the instrument cache of this context holds, and how many were built and dropped (for tests). */
+export function acousticCacheStats(ctx: Ctx): { seconds: number; buffers: number; built: number; evicted: number } {
+  const c = BUF_CACHE.get(ctx);
+  return { seconds: c?.seconds ?? 0, buffers: c?.map.size ?? 0, built: c?.built ?? 0, evicted: c?.evicted ?? 0 };
 }
 
 function cachedWave(ctx: Ctx, key: string, make: () => PeriodicWave): PeriodicWave {
@@ -96,8 +126,8 @@ export function addMode(out: Float32Array, sr: number, freq: number, amp: number
   }
 }
 
-/** Second-order RBJ biquad applied in place to a Float32Array. */
-export function filterInPlace(x: Float32Array, sr: number, type: 'lp' | 'hp' | 'bp' | 'peak', f: number, q: number, gainDb = 0): void {
+/** Normalised RBJ biquad coefficients [b0, b1, b2, a1, a2]. */
+function biquadCoeffs(sr: number, type: 'lp' | 'hp' | 'bp' | 'peak', f: number, q: number, gainDb: number): [number, number, number, number, number] {
   const w0 = (2 * Math.PI * Math.min(f, sr * 0.45)) / sr;
   const cw = Math.cos(w0);
   const alpha = Math.sin(w0) / (2 * q);
@@ -109,13 +139,39 @@ export function filterInPlace(x: Float32Array, sr: number, type: 'lp' | 'hp' | '
     const A = Math.pow(10, gainDb / 40);
     [b0, b1, b2, a0, a1, a2] = [1 + alpha * A, -2 * cw, 1 - alpha * A, 1 + alpha / A, -2 * cw, 1 - alpha / A];
   }
-  b0 /= a0; b1 /= a0; b2 /= a0; a1 /= a0; a2 /= a0;
+  return [b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0];
+}
+
+/** Second-order RBJ biquad applied in place to a Float32Array. */
+export function filterInPlace(x: Float32Array, sr: number, type: 'lp' | 'hp' | 'bp' | 'peak', f: number, q: number, gainDb = 0): void {
+  const [b0, b1, b2, a1, a2] = biquadCoeffs(sr, type, f, q, gainDb);
   let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
   for (let i = 0; i < x.length; i++) {
     const x0 = x[i];
     const y0 = b0 * x0 + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
     x2 = x1; x1 = x0; y2 = y1; y1 = y0;
     x[i] = y0;
+  }
+}
+
+/**
+ * `filterInPlace` for long buffers built in the background (src/audio/slices.ts): the same
+ * arithmetic, sample for sample, yielding every `chunk` samples.
+ */
+export function* filterInPlaceSliced(
+  x: Float32Array, sr: number, type: 'lp' | 'hp' | 'bp' | 'peak', f: number, q: number, gainDb = 0, chunk = 32768
+): Generator<void, void, void> {
+  const [b0, b1, b2, a1, a2] = biquadCoeffs(sr, type, f, q, gainDb);
+  let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+  for (let from = 0; from < x.length; from += chunk) {
+    const to = Math.min(x.length, from + chunk);
+    for (let i = from; i < to; i++) {
+      const x0 = x[i];
+      const y0 = b0 * x0 + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+      x2 = x1; x1 = x0; y2 = y1; y1 = y0;
+      x[i] = y0;
+    }
+    yield;
   }
 }
 
@@ -778,10 +834,13 @@ export function playAcousticWind(
   const airBP = kBiquad(ctx, 'bandpass', spec.breathHz, spec.breathQ);
   const airG = ctx.createGain();
   const airBase = Math.max(0.0001, peak * spec.breath * 1.9);
+  // The puff settles to the breath level within the note: on a very short note (under 0.11 s) a later
+  // ramp end would override the release, and the air would hang at its level until the voice stops.
+  const settle = Math.max(0.01, Math.min(0.11, duration));
   airG.gain.setValueAtTime(0.0001, time);
-  airG.gain.linearRampToValueAtTime(peak * (spec.breath + spec.puff) * 2.1, time + 0.018);
-  airG.gain.exponentialRampToValueAtTime(airBase, time + 0.11);
-  airG.gain.setTargetAtTime(0.0001, time + duration, rel / 3);
+  airG.gain.linearRampToValueAtTime(peak * (spec.breath + spec.puff) * 2.1, time + Math.min(0.018, settle * 0.5));
+  airG.gain.exponentialRampToValueAtTime(airBase, time + settle);
+  airG.gain.setTargetAtTime(0.0001, time + Math.max(duration, settle), rel / 3);
 
   const dest = v.to(out, pan);
   osc.connect(lp).connect(amp).connect(dest);
@@ -794,10 +853,10 @@ export function playAcousticWind(
 }
 
 /* =========================================================================
- * 6. ELECTRONIC SPECIALTY VOICES (DX7 Crystal EP, 808 Glide Bass)
+ * 6. ELECTRONIC SPECIALTY VOICES (FM Crystal EP, Glide Sub Bass)
  * ========================================================================= */
 
-/** 80s DX7 Crystal Electric Piano (crystalline bell-tine transient + warm tine body) for Synthwave. */
+/** 80s FM crystal electric piano (crystalline bell-tine transient + warm tine body) for Synthwave. */
 export function playCrystalEp(
   ctx: Ctx, out: AudioNode, midi: number, time: number, dur: number, vel: number, pan = 0
 ): void {
@@ -815,7 +874,7 @@ export function playCrystalEp(
   idx1.gain.exponentialRampToValueAtTime(f * 0.15, time + 0.45);
   m1.connect(idx1).connect(c1.frequency);
 
-  // Crystalline 14:1 tine shimmer (signature DX7 E.PIANO 1 sparkle)
+  // Crystalline 14:1 tine shimmer (the glassy sparkle of an 80s FM electric piano)
   const c2 = v.src(ctx.createOscillator());
   c2.frequency.setValueAtTime(f * 2, time);
   c2.detune.value = 5;
@@ -845,21 +904,21 @@ export function playCrystalEp(
   }
 }
 
-let satCurve808: Float32Array<ArrayBuffer> | null = null;
-function get808Curve(): Float32Array<ArrayBuffer> {
-  if (!satCurve808) {
+let glideSatCurve: Float32Array<ArrayBuffer> | null = null;
+function glideBassCurve(): Float32Array<ArrayBuffer> {
+  if (!glideSatCurve) {
     const n = 512;
-    satCurve808 = new Float32Array(new ArrayBuffer(n * 4));
+    glideSatCurve = new Float32Array(new ArrayBuffer(n * 4));
     for (let i = 0; i < n; i++) {
       const x = (i * 2) / (n - 1) - 1;
-      satCurve808[i] = Math.tanh(x * 2.15) / Math.tanh(2.15);
+      glideSatCurve[i] = Math.tanh(x * 2.15) / Math.tanh(2.15);
     }
   }
-  return satCurve808;
+  return glideSatCurve;
 }
 
-/** Punchy 808 glide bass with fast pitch-drop transient and warm harmonic saturation for Stutter Electronic. */
-export function play808Bass(
+/** Punchy glide sub bass (a long sine kick-bass) with fast pitch-drop transient and warm harmonic saturation for Stutter Electronic. */
+export function playGlideBass(
   ctx: Ctx, out: AudioNode, midi: number, time: number, dur: number, vel: number, glideFrom?: number
 ): void {
   const v = new Voice(ctx);
@@ -873,7 +932,7 @@ export function play808Bass(
     osc.frequency.setValueAtTime(from, time);
     osc.frequency.exponentialRampToValueAtTime(f, time + 0.11);
   } else {
-    // Classic 808 knock transient on fresh attacks
+    // Classic drum-machine knock transient on fresh attacks
     osc.frequency.setValueAtTime(f * 2.3, time);
     osc.frequency.exponentialRampToValueAtTime(f, time + 0.032);
   }
@@ -881,7 +940,7 @@ export function play808Bass(
   const drive = ctx.createGain();
   drive.gain.value = 1.45;
   const shaper = ctx.createWaveShaper();
-  shaper.curve = get808Curve();
+  shaper.curve = glideBassCurve();
   const lp = kBiquad(ctx, 'lowpass', 360 + vel * 240, 0.7);
 
   const amp = ctx.createGain();

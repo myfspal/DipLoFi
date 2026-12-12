@@ -4,7 +4,8 @@ import type { LayerName, SectionType } from './arrangement';
 import { AudioEffectsBus, createEffectsBus, LayerId } from './effects';
 import { AmbienceBed, createNoiseBuffers, NoiseBuffers, playMallet, SampleBank } from './instruments';
 import { Sequencer } from './sequencer';
-import { grandRendering } from './stations/piano'; // piano
+import { grandRendering } from './grandPiano';
+import { pumpSlices, slicesPending } from './slices';
 
 /**
  * Live engine: owns the AudioContext, the lookahead clock and the mixer, and
@@ -86,9 +87,15 @@ export function applyMixer(bus: AudioEffectsBus, cfg: DipLoFiConfig): void {
   bus.setTapeGrit(cfg.vinyl);
 }
 
-/** Felt Piano station playing (or about to play) its grand: its keys are being rendered in the background. */ // piano
-const grandPianoWanted = (cfg: DipLoFiConfig): boolean => cfg.genre === 'piano' && cfg.pianoVoice === 'grand'; // piano
-const GRAND_BRACE_MS = 10000; // piano
+/** While grand piano keys are being rendered in the background the music is scheduled this far ahead (s), like `brace`. */
+const GRAND_LOOKAHEAD = 1.2;
+/** ...but a tick that is already past the ordinary lookahead stops after this much work (ms) and carries on next tick. */
+const GRAND_TICK_MS = 10;
+/** While a piece waits for its first grand keys: rendering done per clock tick (ms), and how far ahead its first bar is kept (s). */
+const GRAND_HOLD_SLICE_MS = 12;
+const GRAND_HOLD_LEAD = 0.12;
+/** The wait ran out with keys still missing: the first bar starts this far ahead (s), room for one rendered on the spot. */
+const GRAND_LATE_LEAD = 0.4;
 
 const SLIDER_LAYERS: Array<[keyof DipLoFiConfig, LayerName]> = [
   ['vocals', 'vocals'],
@@ -259,13 +266,36 @@ export class DipLoFiAudioEngine {
     const gap = nowMs - this.lastTickMs;
     this.lastTickMs = nowMs;
     this.tickGapMs = Math.max(gap, this.tickGapMs * 0.7);
-    const braced = nowMs < this.braceUntilMs ? 1.2 : 0;
-    const lookahead = Math.min(2.6, Math.max(0.16, braced, (this.tickGapMs / 1000) * 2.4));
+    // Any station that plays the grand piano: its keys are rendered in the background (a few
+    // milliseconds at a time) after a station or chapter change; schedule well ahead meanwhile.
+    const grand = grandRendering(ctx);
+    const bracedNow = nowMs < this.braceUntilMs;
+    const needed = Math.min(2.6, Math.max(0.16, (this.tickGapMs / 1000) * 2.4));
+    const lookahead = Math.min(2.6, Math.max(needed, bracedNow ? 1.2 : grand ? GRAND_LOOKAHEAD : 0));
+
+    // A piece that opens on the grand waits (briefly) for its first keys instead of starting late.
+    // Nothing is scheduled meanwhile, so this tick's time goes to rendering them.
+    if (seq.holding()) {
+      pumpSlices(GRAND_HOLD_SLICE_MS);
+      if (seq.nextTime < ctx.currentTime + GRAND_HOLD_LEAD) seq.nextTime = ctx.currentTime + GRAND_HOLD_LEAD;
+      return;
+    }
+    if (seq.openingGaveUp() && seq.nextTime < ctx.currentTime + GRAND_LATE_LEAD) seq.nextTime = ctx.currentTime + GRAND_LATE_LEAD;
+
+    // A hidden tab gets no idle moments and one timer a second, but this clock still ticks: do the background rendering here.
+    if (typeof document !== 'undefined' && document.hidden && slicesPending()) pumpSlices(10);
 
     if (seq.nextTime < ctx.currentTime - 0.25) seq.nextTime = ctx.currentTime + 0.05;
 
+    // The longer horizon while keys render is reached over several ticks, not in one long one (which
+    // would itself make the first notes late): past the ordinary lookahead, a tick stops after
+    // `GRAND_TICK_MS` of work. An explicit `brace` still fills its whole horizon at once.
+    const paced = grand && !bracedNow;
     let guard = 0;
-    while (seq.nextTime < ctx.currentTime + lookahead && guard++ < 256) seq.scheduleNext();
+    while (seq.nextTime < ctx.currentTime + lookahead && guard++ < 256) {
+      seq.scheduleNext();
+      if (paced && seq.nextTime >= ctx.currentTime + needed && performance.now() - nowMs > GRAND_TICK_MS) break;
+    }
   }
 
   /* ----------------------------------------------------------------------- *
@@ -319,7 +349,6 @@ export class DipLoFiAudioEngine {
     this.sequencer.nextTime = ctx.currentTime + 0.08;
     this.applyRealtimeParams();
     this.startClock();
-    if (grandPianoWanted(this.config) && grandRendering(ctx)) this.brace(GRAND_BRACE_MS); // piano
   }
 
   pause(): void {
@@ -358,8 +387,6 @@ export class DipLoFiAudioEngine {
     const structural = compositionChanged(prev, next);
     if (structural) this.clearPendingUiTimers();
     this.sequencer.setConfig(next);
-    // piano: the grand's keys are rendered in idle moments for a few seconds; schedule well ahead meanwhile.
-    if (grandPianoWanted(next) && this.ctx && grandRendering(this.ctx)) this.brace(GRAND_BRACE_MS); // piano
     if (!structural) {
       for (const [key, layer] of SLIDER_LAYERS) {
         if ((next[key] as number) > (prev[key] as number) + 0.02) this.sequencer.touch(layer);

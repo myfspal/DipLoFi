@@ -166,8 +166,13 @@ export interface MotifNote {
   rank: number;   // 0..1 — played only when the layer intensity is at least this
 }
 
-/** One list of notes per bar of the phrase. */
+/** One list of notes per bar of the phrase (or of two phrases: a heroic eight-bar theme over four-bar chords). */
 export type Motif = MotifNote[][];
+
+/** The motif's bar for a bar of a section: phrase by phrase, or across phrases when the motif is longer than one. */
+export function motifBar(motif: Motif, phraseBars: number, barInSection: number): MotifNote[] {
+  return (motif.length > phraseBars ? motif[barInSection % motif.length] : motif[barInSection % phraseBars]) ?? [];
+}
 
 export interface MelodyProfile {
   lo: number;
@@ -257,7 +262,10 @@ function realise(
 export function buildMotif(
   rng: SeededRng, prog: Progression, profile: MelodyProfile, melodyScale: readonly number[]
 ): Motif {
-  const phraseBars = prog.chords.length * prog.barsPerChord;
+  const progBars = prog.chords.length * prog.barsPerChord;
+  // A heroic theme is eight bars long. Over a four-bar progression (all of 8-Bit Quest's) it spans
+  // two passes of the chords, so the motif is twice as long as the phrase (see `motifBar`).
+  const phraseBars = profile.heroic && prog.barsPerChord === 1 && progBars === 4 ? 8 : progBars;
   const ladder = scaleLadder(prog.rootKey, melodyScale, profile.lo, profile.hi);
   const mid = (profile.lo + profile.hi) / 2;
   const a = makeCell(rng, profile);
