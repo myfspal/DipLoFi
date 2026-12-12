@@ -32,6 +32,13 @@ const WORLD_INDEX: Record<WorldId, number> = {
   packout: 14, // packout
 };
 
+/**
+ * Worlds where rain, mist and motes must not fall across the whole screen: indoors (the weather shows in
+ * their windows, if anywhere), in space, and above the cloud sea (its shader draws the storms below).
+ * Visa Window (11) and Inbox Desk (12) have their own handling.
+ */
+const SHELTERED_WORLDS = new Set([4, 6, 8, 13, 14]); // orbitalHorizon, cloudSea, deepField, residence, packout
+
 /** Raymarched worlds: rendered at 30 FPS and a conservative starting resolution. */
 const HEAVY_WORLDS = new Set([5, 6, 9]);
 
@@ -1284,7 +1291,7 @@ export class WorldRenderer {
       }
       return;
     }
-    if (this.activeWorld === 13 && this.programs.get(13) && !this.contextLost) { if (this.overlayDirty) ctx.clearRect(0, 0, w, h); this.overlayDirty = false; return; } // residence: indoors, the weather shows in the windows only
+    if (SHELTERED_WORLDS.has(this.activeWorld) && this.programs.get(this.activeWorld) && !this.contextLost) { if (this.overlayDirty) ctx.clearRect(0, 0, w, h); this.overlayDirty = false; return; } // nothing falls indoors, in space or above the clouds
     if (!sceneOnOverlay) ctx.clearRect(0, 0, w, h);
     this.overlayDirty = true;
 
