@@ -59,7 +59,7 @@ export type DrawerTab = 'sound' | 'backdrop' | 'timer';
 /** Felt Piano station's instrument: the felt-muted upright (default) or the concert grand. */
 export type PianoVoiceId = 'felt' | 'grand';
 
-/** Contextual per-station timbre/ensemble character toggle (e.g. Brushes vs Ride in Jazz, Nylon vs Rhodes in Bossa). */
+/** Contextual per-station timbre/ensemble character toggle (e.g. Brushes vs Ride in Jazz, Nylon vs electric piano in Bossa). */
 export type StationStyleId = 'classic' | 'alt';
 
 export interface StationModeSpec {
@@ -85,7 +85,7 @@ export const STATION_MODES: Partial<Record<GenreId, StationModeSpec>> = {
     key: 'stationStyle',
     options: [
       { value: 'classic', label: 'Nylon Guitar', sub: 'Classic Rio acoustic rhythm', toast: 'Bossa: Nylon Guitar. Classic Rio acoustic comping.' },
-      { value: 'alt', label: 'Warm Rhodes', sub: 'Late-night electric keys', toast: 'Bossa: Warm Rhodes. Late-night lounge keys.' },
+      { value: 'alt', label: 'Warm Electric Piano', sub: 'Late-night electric keys', toast: 'Bossa: Warm Electric Piano. Late-night lounge keys.' },
     ],
   },
   synthwave: {
@@ -100,7 +100,7 @@ export const STATION_MODES: Partial<Record<GenreId, StationModeSpec>> = {
     heading: 'Texture',
     key: 'stationStyle',
     options: [
-      { value: 'classic', label: 'Dusty Keys', sub: 'Worn Rhodes & upright piano', toast: 'Lo-Fi: Dusty Keys. Worn Rhodes & upright piano.' },
+      { value: 'classic', label: 'Dusty Keys', sub: 'Worn electric piano & upright', toast: 'Lo-Fi: Dusty Keys. Worn electric piano & upright.' },
       { value: 'alt', label: 'Jazz Guitar', sub: 'Warm hollow-body archtop', toast: 'Lo-Fi: Jazz Guitar. Warm hollow-body archtop.' },
     ],
   },
@@ -379,7 +379,7 @@ export interface DipLoFiConfig {
   skyDrift: boolean;
   /** Felt Piano station only: which piano plays. A listener preference, kept across stations. */
   pianoVoice: PianoVoiceId;
-  /** Per-station alternate character (e.g. Brushes vs Ride in Jazz, Nylon vs Rhodes in Bossa). */
+  /** Per-station alternate character (e.g. Brushes vs Ride in Jazz, Nylon vs electric piano in Bossa). */
   stationStyle: StationStyleId;
 }
 

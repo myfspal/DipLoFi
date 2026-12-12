@@ -19,10 +19,20 @@
  *    slow-blooming halo of the note's partials and a soundboard wash), baked into a pedal layer.
  *
  * Cost per note: 5 audio nodes (source, low-pass, gain, panner, voice sink) plus 2 for the damper
- * felt when a damped key is released. A buffer is built the first time a key/layer is needed
- * (see `prewarmGrand` to do that ahead of time).
+ * felt when a damped key is released.
+ *
+ * Rendering a key is 40-200 ms of arithmetic, far too long for the scheduler. On a live context a
+ * station therefore says ahead of time which keys it will play (`grandWant`), and they are rendered
+ * in the background a few milliseconds at a time (src/audio/slices.ts) while the engine schedules
+ * further ahead (`grandRendering`). A note whose key is not ready yet borrows the nearest rendered
+ * one (another hammer layer or pedal state of the same key, or a key up to two whole tones away,
+ * repitched) and its own key jumps the queue; only when nothing is in reach is a key rendered on
+ * the spot. Offline (audit) contexts always render the exact key on first use.
+ *
+ * Rendered keys are kept, least recently used first out, up to `GRAND_CACHE_SECONDS` of audio.
  */
 import { StationVoice as Voice } from './instruments';
+import { runNow, runSliced, slicesChanged, type SliceJob } from './slices';
 
 type Ctx = BaseAudioContext;
 
@@ -94,16 +104,66 @@ function stretchCents(midi: number): number {
   return d >= 0 ? 6 * Math.pow(d, 2.2) : -9 * Math.pow(-d, 2.2);
 }
 
-interface GrandCache { notes: Map<string, AudioBuffer>; damper?: AudioBuffer; }
+/** One buffer of the grand: a key (any MIDI note; rendered on the two-semitone grid), a hammer layer, a pedal state. */
+export interface GrandKey { midi: number; hard: boolean; pedal: boolean }
+
+/**
+ * Most audio the rendered keys of one context may hold, in seconds of mono float32 (59 MiB at
+ * 48 kHz, 54 MiB at 44.1 kHz). The largest single set is the Felt Piano station's grand: up to
+ * about 52 pedal-down buffers (both hammer layers in the middle of the keyboard), 290-305 s over
+ * ten minutes of play depending on the cable code. It must fit whole, with a little room, or that
+ * station would keep re-rendering its own keys. Together with the instrument cache
+ * (`ACOUSTIC_CACHE_SECONDS` in acoustic.ts) this stays under 80 MiB.
+ */
+export const GRAND_CACHE_SECONDS = 320;
+
+interface Job { base: number; hard: boolean; pedal: boolean }
+
+interface GrandCache {
+  /** Rendered keys; iteration order is least recently used first. */
+  notes: Map<string, AudioBuffer>;
+  /** Seconds of audio held in `notes`. */
+  seconds: number;
+  damper?: AudioBuffer;
+  /** A live context: keys are rendered in the background and notes never wait for one that is close enough. */
+  background: boolean;
+  /** Keys still to render, most wanted first. */
+  queue: Job[];
+  /** The key being rendered in slices right now. */
+  current: { key: string; steps: Generator<void, AudioBuffer, void> } | null;
+  working: boolean;
+  /** Keys the music is waiting for (rendered back to back, not in idle moments) until `rushUntil` (performance.now ms). */
+  rush: string[];
+  rushUntil: number;
+  stats: { rendered: number; atNoteTime: number; borrowed: number; evicted: number };
+}
 const CACHE = new WeakMap<Ctx, GrandCache>();
 
 function cache(ctx: Ctx): GrandCache {
   let c = CACHE.get(ctx);
   if (!c) {
-    c = { notes: new Map() };
+    const background = typeof window !== 'undefined' && typeof AudioContext !== 'undefined' && ctx instanceof AudioContext;
+    c = { notes: new Map(), seconds: 0, background, queue: [], current: null, working: false, rush: [], rushUntil: 0, stats: { rendered: 0, atNoteTime: 0, borrowed: 0, evicted: 0 } };
     CACHE.set(ctx, c);
   }
   return c;
+}
+
+const baseOf = (midi: number): number => clamp(Math.round(clamp(Math.round(midi), 21, 108) / 2) * 2, 22, 108);
+const keyOf = (base: number, hard: boolean, pedal: boolean): string => `${base}:${hard ? 1 : 0}:${pedal ? 1 : 0}`;
+
+/** Keeps a rendered key, and lets go of the least recently used ones above the memory cap. */
+function store(c: GrandCache, key: string, buffer: AudioBuffer): void {
+  c.notes.set(key, buffer);
+  c.seconds += buffer.duration;
+  c.stats.rendered++;
+  for (const [k, b] of c.notes) {
+    if (c.seconds <= GRAND_CACHE_SECONDS) break;
+    if (k === key) continue;
+    c.notes.delete(k);
+    c.seconds -= b.duration;
+    c.stats.evicted++;
+  }
 }
 
 /** Seconds a key's buffer lasts: long in the bass, short in the treble, longer with the pedal down. */
@@ -113,12 +173,17 @@ function lengthFor(base: number, pedal: boolean): number {
   return clamp(pedal ? s * 1.45 : s, 1.4, pedal ? 9 : 7);
 }
 
-function renderKey(ctx: Ctx, base: number, hard: boolean, pedal: boolean): AudioBuffer {
+/**
+ * Renders one key. A generator, so a live context can do it a slice at a time: it yields after
+ * every millisecond or two of work (one partial with all its strings) and returns the buffer.
+ */
+function* renderKey(ctx: Ctx, base: number, hard: boolean, pedal: boolean): Generator<void, AudioBuffer, void> {
   const sr = ctx.sampleRate;
   const f0 = midiToHz(base) * Math.pow(2, (stretchCents(base) + keyHash(base, 1) * 0.8) / 1200);
   const len = Math.floor(sr * lengthFor(base, pedal));
   const buf = ctx.createBuffer(1, len, sr);
   const out = buf.getChannelData(0);
+  yield;
   // Inharmonicity: about 1e-4 in the low tenor, rising steeply into the treble (and in the shortest bass strings).
   const B = clamp(0.00028 * Math.pow(2, (base - 60) / 16), 0.00006, 0.006) + (base < 33 ? 0.0002 * (33 - base) / 12 : 0);
   // Aftersound time constant: many seconds in the bass, under a second at the top.
@@ -147,17 +212,23 @@ function renderKey(ctx: Ctx, base: number, hard: boolean, pedal: boolean): Audio
     // (All strings for the lowest five partials, where the beating is heard; two above that, one from the 11th.)
     const n = k <= 5 ? detunes.length : k <= 10 ? Math.min(2, detunes.length) : 1;
     const lv = n === detunes.length ? levels : n === 2 ? [0.56, 0.44] : [1];
-    for (let i = 0; i < n; i++) addMode(out, sr, fk * Math.pow(2, detunes[i] / 1200), amp * 0.22 * lv[i], tauK * (1 + i * 0.08), k * 1.7 + i * 2.3);
+    for (let i = 0; i < n; i++) {
+      addMode(out, sr, fk * Math.pow(2, detunes[i] / 1200), amp * 0.22 * lv[i], tauK * (1 + i * 0.08), k * 1.7 + i * 2.3);
+      // (One long string of a low key is 1-3 ms of work: a step of its own.)
+      if (len > sr * 3) yield;
+    }
     if (pedal && k <= 8) {
       // Sympathy: undamped strings whose partials coincide join in softly, a hair out of tune, and bloom.
       const sym = amp * 0.05 * (k === 1 ? 0.5 : 1);
       addMode(out, sr, fk * Math.pow(2, (keyHash(base + k, 5) * 3) / 1200), sym, tauK * 1.4, k * 0.9, 0, 0.06);
     }
+    yield;
   }
   let peak = 1e-9;
   for (let i = 0; i < Math.min(len, sr * 0.25); i++) peak = Math.max(peak, Math.abs(out[i]));
   const norm = 0.8 / peak;
   for (let i = 0; i < len; i++) out[i] *= norm;
+  yield;
   // The hammer: harder blows start faster.
   const rise = Math.floor(sr * (hard ? 0.0011 : 0.0026));
   for (let i = 0; i < rise; i++) out[i] *= 0.5 - 0.5 * Math.cos((Math.PI * i) / rise);
@@ -169,10 +240,12 @@ function renderKey(ctx: Ctx, base: number, hard: boolean, pedal: boolean): Audio
   onePole(thud, sr, hard ? 3200 : 1800);
   const tg = (hard ? 0.2 : 0.13) * (base > 80 ? 1.2 : 1);
   for (let i = 0; i < thud.length; i++) out[i] += thud[i] * tg;
+  yield;
   // Soundboard and case: a few low body modes knocked by the blow.
   for (const [bf, ba, bt] of [[92, 0.05, 0.1], [168, 0.04, 0.07], [262, 0.03, 0.05], [415, 0.02, 0.04], [690, 0.012, 0.03]] as const) {
     addMode(out, sr, bf * (1 + keyHash(base, 3) * 0.02), ba * (hard ? 1.3 : 1), bt, bf);
   }
+  yield;
   if (pedal) {
     // Lifted dampers: the whole soundboard rings faintly with the blow (a soft, dark wash).
     const wash = new Float32Array(Math.floor(sr * 1.2));
@@ -180,6 +253,7 @@ function renderKey(ctx: Ctx, base: number, hard: boolean, pedal: boolean): Audio
     onePole(wash, sr, 900);
     onePole(wash, sr, 1400);
     for (let i = 0; i < wash.length; i++) out[i] += wash[i] * 0.05;
+    yield;
   }
   const fade = Math.floor(sr * Math.min(0.5, lengthFor(base, pedal) * 0.15));
   for (let i = len - fade; i < len; i++) out[i] *= (len - i) / fade;
@@ -202,48 +276,199 @@ function damperBuffer(ctx: Ctx): AudioBuffer {
   return c.damper;
 }
 
+/** Renders a key right now (finishing the slices already done if it is the one in progress) and keeps it. */
+function renderNow(ctx: Ctx, c: GrandCache, base: number, hard: boolean, pedal: boolean): AudioBuffer {
+  const key = keyOf(base, hard, pedal);
+  let steps: Generator<void, AudioBuffer, void>;
+  if (c.current?.key === key) {
+    steps = c.current.steps;
+    c.current = null;
+  } else steps = renderKey(ctx, base, hard, pedal);
+  const buffer = runNow(steps);
+  const at = c.queue.findIndex((j) => keyOf(j.base, j.hard, j.pedal) === key);
+  if (at >= 0) c.queue.splice(at, 1);
+  store(c, key, buffer);
+  return buffer;
+}
+
+/** The background job of one context: renders the queue, one key after another, a slice at a time. */
+function* worker(ctx: Ctx, c: GrandCache): SliceJob {
+  for (;;) {
+    const job = c.queue.shift();
+    if (!job) break;
+    const key = keyOf(job.base, job.hard, job.pedal);
+    if (c.notes.has(key)) continue;
+    const steps = renderKey(ctx, job.base, job.hard, job.pedal);
+    c.current = { key, steps };
+    for (;;) {
+      // (A note that could not wait may have finished these steps itself: then there is nothing left to keep.)
+      const r = steps.next();
+      if (r.done) {
+        if (r.value && c.current?.key === key) store(c, key, r.value);
+        break;
+      }
+      yield;
+    }
+    if (c.current?.key === key) c.current = null;
+  }
+  c.working = false;
+}
+
+const rushing = (c: GrandCache): boolean => {
+  if (!c.rush.length) return false;
+  if (performance.now() > c.rushUntil || c.rush.every((k) => c.notes.has(k))) {
+    c.rush = [];
+    return false;
+  }
+  return true;
+};
+
+function startWorker(ctx: Ctx, c: GrandCache): void {
+  if (!c.working && c.queue.length) {
+    c.working = true;
+    runSliced(worker(ctx, c), { urgent: () => (rushing(c) ? 2 : 0) });
+  } else slicesChanged();
+}
+
+/** Adds keys to the background queue (at the front when `first`), skipping what is rendered or queued already. */
+function enqueue(c: GrandCache, jobs: Job[], first: boolean): void {
+  const fresh: Job[] = [];
+  const seen = new Set<string>();
+  for (const j of jobs) {
+    const key = keyOf(j.base, j.hard, j.pedal);
+    if (seen.has(key) || c.notes.has(key) || c.current?.key === key) continue;
+    seen.add(key);
+    fresh.push(j);
+  }
+  if (!fresh.length) return;
+  if (first) c.queue = [...fresh, ...c.queue.filter((j) => !seen.has(keyOf(j.base, j.hard, j.pedal)))];
+  else {
+    const queued = new Set(c.queue.map((j) => keyOf(j.base, j.hard, j.pedal)));
+    for (const j of fresh) if (!queued.has(keyOf(j.base, j.hard, j.pedal))) c.queue.push(j);
+  }
+}
+
+/** The nearest rendered buffer that can stand in for a key that is not ready: same key first, then up to two keys away. */
+function borrow(c: GrandCache, base: number, hard: boolean, pedal: boolean): { buffer: AudioBuffer; base: number } | null {
+  for (const d of [0, 2, -2, 4, -4]) {
+    const nb = base + d;
+    if (nb < 22 || nb > 108) continue;
+    for (const [h, p] of [[hard, pedal], [!hard, pedal], [hard, !pedal], [!hard, !pedal]]) {
+      const key = keyOf(nb, h, p);
+      const buffer = c.notes.get(key);
+      // (A stand-in keeps its place in the cache order: a station that keeps borrowing another
+      // station's keys must not hold them in memory ahead of its own.)
+      if (buffer) return { buffer, base: nb };
+    }
+  }
+  return null;
+}
+
 function grandBuffer(ctx: Ctx, midi: number, hard: boolean, pedal: boolean): { buffer: AudioBuffer; rate: number } {
-  const m = clamp(Math.round(midi), 21, 108);
-  const base = clamp(Math.round(m / 2) * 2, 22, 108);
-  const key = `${base}:${hard ? 1 : 0}:${pedal ? 1 : 0}`;
+  const base = baseOf(midi);
+  const key = keyOf(base, hard, pedal);
   const c = cache(ctx);
   let buffer = c.notes.get(key);
-  if (!buffer) {
-    buffer = renderKey(ctx, base, hard, pedal);
+  if (buffer) {
+    // Most recently used last.
+    c.notes.delete(key);
     c.notes.set(key, buffer);
+    return { buffer, rate: Math.pow(2, (midi - base) / 12) };
   }
+  if (c.background) {
+    const near = borrow(c, base, hard, pedal);
+    if (near) {
+      c.stats.borrowed++;
+      enqueue(c, [{ base, hard, pedal }], true);
+      startWorker(ctx, c);
+      return { buffer: near.buffer, rate: Math.pow(2, (midi - near.base) / 12) };
+    }
+    c.stats.atNoteTime++;
+  }
+  buffer = renderNow(ctx, c, base, hard, pedal);
   return { buffer, rate: Math.pow(2, (midi - base) / 12) };
 }
 
+/** Which hammer layer a note uses: the hard one from about mezzo-forte up (a brighter hammer sooner). */
+export const grandHard = (velocity: number, bright = 0.5): boolean => clamp(velocity, 0.04, 1) + (clamp(bright, 0, 1) - 0.5) * 0.4 > 0.6;
+
 /** True when this key's buffer (hammer layer, pedal state) has been rendered on this context already. Read-only. */
 export function grandCached(ctx: Ctx, midi: number, hard: boolean, pedal: boolean): boolean {
-  const base = clamp(Math.round(clamp(Math.round(midi), 21, 108) / 2) * 2, 22, 108);
-  return !!CACHE.get(ctx)?.notes.has(`${base}:${hard ? 1 : 0}:${pedal ? 1 : 0}`);
+  return !!CACHE.get(ctx)?.notes.has(keyOf(baseOf(midi), hard, pedal));
 }
 
-/** Renders the buffers for these keys now (e.g. while a station is quiet), so the first notes cost nothing. */
+/** True when every one of these keys is rendered (or the context renders on first use anyway: offline). */
+export function grandReady(ctx: Ctx, keys: GrandKey[]): boolean {
+  const c = cache(ctx);
+  return !c.background || keys.every((k) => c.notes.has(keyOf(baseOf(k.midi), k.hard, k.pedal)));
+}
+
+/** Renders the buffers for these keys now, in one go (before a station's clock starts, or offline). */
 export function prewarmGrand(ctx: Ctx, midis: number[], opts: { hard?: boolean[]; pedal?: boolean } = {}): void {
-  for (const m of midis) for (const h of opts.hard ?? [false, true]) grandBuffer(ctx, m, h, !!opts.pedal);
+  const c = cache(ctx);
+  for (const m of midis) for (const h of opts.hard ?? [false, true]) {
+    if (!c.notes.has(keyOf(baseOf(m), h, !!opts.pedal))) renderNow(ctx, c, baseOf(m), h, !!opts.pedal);
+  }
 }
 
 /**
- * Renders these keys in the background on a live context, one buffer per idle moment, so a station
- * can ask early for the range it will play and never stall the scheduler on a first note. Offline
- * (audit) contexts render on first use instead.
+ * A station's keys, most wanted first, to be rendered in the background on a live context (an
+ * offline one renders on first use, and this does nothing).
+ *  - `replace`: forget what was queued before (another station's keys);
+ *  - `first`: put these ahead of what is queued;
+ *  - `rush`: the music is waiting for the first `rush` keys: they are rendered back to back, in
+ *    short slices, for at most `rushMs` (default 1500), instead of in idle moments.
+ */
+export function grandWant(ctx: Ctx, keys: GrandKey[], opts: { replace?: boolean; first?: boolean; rush?: number; rushMs?: number } = {}): void {
+  const c = cache(ctx);
+  if (!c.background) return;
+  if (opts.replace) {
+    c.queue.length = 0;
+    c.rush = [];
+  }
+  const jobs = keys.map((k) => ({ base: baseOf(k.midi), hard: k.hard, pedal: k.pedal }));
+  enqueue(c, jobs, !!opts.first || !!opts.rush);
+  if (opts.rush) {
+    c.rush = jobs.slice(0, opts.rush).map((j) => keyOf(j.base, j.hard, j.pedal)).filter((k) => !c.notes.has(k));
+    c.rushUntil = performance.now() + (opts.rushMs ?? 1500);
+  }
+  startWorker(ctx, c);
+}
+
+/** Drops the keys still waiting to be rendered (the station that wanted them is no longer on). */
+export function grandForget(ctx: Ctx): void {
+  const c = CACHE.get(ctx);
+  if (!c) return;
+  c.queue.length = 0;
+  c.rush = [];
+}
+
+/**
+ * Renders these keys in the background on a live context, a few milliseconds per idle moment, so a
+ * station can ask early for the range it will play and never stall the scheduler on a first note.
+ * Offline (audit) contexts render on first use instead.
  */
 export function prewarmGrandIdle(ctx: Ctx, midis: number[], opts: { hard?: boolean[]; pedal?: boolean } = {}): void {
-  if (typeof window === 'undefined' || !(ctx instanceof AudioContext)) return;
-  const jobs: Array<[number, boolean]> = [];
-  for (const m of midis) for (const h of opts.hard ?? [false, true]) jobs.push([m, h]);
-  const idle = (window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
-  const next = (): void => {
-    const job = jobs.shift();
-    if (!job) return;
-    grandBuffer(ctx, job[0], job[1], !!opts.pedal);
-    if (idle) idle(next, { timeout: 400 });
-    else window.setTimeout(next, 30);
-  };
-  window.setTimeout(next, 50);
+  const keys: GrandKey[] = [];
+  for (const m of midis) for (const h of opts.hard ?? [false, true]) keys.push({ midi: m, hard: h, pedal: !!opts.pedal });
+  grandWant(ctx, keys);
+}
+
+/** True while keys are still being rendered in the background on this context (the engine schedules further ahead meanwhile). */
+export function grandRendering(ctx: Ctx): boolean {
+  const c = CACHE.get(ctx);
+  return !!c && (c.queue.length > 0 || c.current !== null);
+}
+
+/** Counters for tests and the console: keys rendered, how many of them at note time, notes that borrowed a neighbour, memory. */
+export function grandStats(ctx: Ctx): { rendered: number; atNoteTime: number; borrowed: number; evicted: number; cached: number; bytes: number; queued: number } {
+  const c = cache(ctx);
+  return { ...c.stats, cached: c.notes.size, bytes: Math.round(c.seconds * ctx.sampleRate * 4), queued: c.queue.length + (c.current ? 1 : 0) };
+}
+
+/** Tests only: make an offline context behave like a live one (background rendering, borrowing), or back. */
+export function grandBackground(ctx: Ctx, on: boolean): void {
+  cache(ctx).background = on;
 }
 
 /** Pan for a key at a given stereo spread (player's view: bass left, treble right). */
@@ -259,7 +484,7 @@ export function playGrand(ctx: Ctx, out: AudioNode, midi: number, time: number, 
   const vel = clamp(velocity, 0.04, 1);
   const bright = clamp(opts.bright ?? 0.5, 0, 1);
   const pedal = !!opts.pedal;
-  const hard = vel + (bright - 0.5) * 0.4 > 0.6;
+  const hard = grandHard(vel, bright);
   const { buffer, rate } = grandBuffer(ctx, midi, hard, pedal);
   const src = v.src(ctx.createBufferSource());
   src.buffer = buffer;

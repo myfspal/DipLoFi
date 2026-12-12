@@ -96,14 +96,14 @@ function guitar(s: StationStep): void {
   const gain = 0.66 + I * 0.34;
   const quiet = s.section === 'intro' || s.section === 'outro' || s.section === 'breakdown';
   const compTone: Tone = s.cfg.stationStyle === 'alt' ? 'rhodes' : 'nylon';
-  const rhodesComp = compTone === 'rhodes';
+  const epComp = compTone === 'rhodes';
 
   // Thumb: half notes of the feel (steps 0, 4, 8, 12), root then fifth.
   if (step % 4 === 0 && !(quiet && step % 8 !== 0 && I < 0.5)) {
     const n = thumbNote(s.chord, step % 8 === 4);
     // With the upright in, the thumb steps back ~3 dB so the two don't stack into one thick low line.
     const under = s.I.bass >= 0.2 ? 0.7 : 1;
-    s.tone(compTone, mix.chords, n + (rhodesComp ? 12 : 0), s.time, six * 3.6, (step === 0 ? 0.78 : 0.66) * gain * under * (rhodesComp ? 0.72 : 1), -0.06, true);
+    s.tone(compTone, mix.chords, n + (epComp ? 12 : 0), s.time, six * 3.6, (step === 0 ? 0.78 : 0.66) * gain * under * (epComp ? 0.72 : 1), -0.06, true);
   }
 
   // Fingers: one figure per four bars, chosen per chapter so a long session drifts between them.
@@ -118,11 +118,11 @@ function guitar(s: StationStep): void {
   // Plucks on the last three eighths push the next chord in early.
   const target = step >= 13 ? s.nextChord : s.chord;
   const notes = fingerVoicing(target, I > 0.45);
-  const vel = (ch === 'x' ? 0.56 : 0.4) * (step >= 13 ? 1.08 : 1) * gain * (rhodesComp ? 0.88 : 1);
-  const dur = Math.min(gap, 3) * six * (rhodesComp ? 1.08 : 0.86);
+  const vel = (ch === 'x' ? 0.56 : 0.4) * (step >= 13 ? 1.08 : 1) * gain * (epComp ? 0.88 : 1);
+  const dur = Math.min(gap, 3) * six * (epComp ? 1.08 : 0.86);
   const t0 = s.time + 0.004 + Math.random() * 0.006;
   notes.forEach((n, i) => {
-    s.tone(compTone, mix.chords, n, t0 + i * (rhodesComp ? 0.009 : 0.0035), dur, (vel * 1.5) / Math.sqrt(notes.length), 0.06 + (n - 62) * 0.012, !rhodesComp);
+    s.tone(compTone, mix.chords, n, t0 + i * (epComp ? 0.009 : 0.0035), dur, (vel * 1.5) / Math.sqrt(notes.length), 0.06 + (n - 62) * 0.012, !epComp);
   });
 }
 

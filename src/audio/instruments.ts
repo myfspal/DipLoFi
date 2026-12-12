@@ -3,11 +3,12 @@ import { midiToFreq } from './theory';
 import { playRollingBass } from './stations/indie'; // indie
 import { playNeonSnare } from './stations/synthwave'; // synthwave
 import { playLiquidAirPad, playLiquidBass, playLiquidSnare } from './stations/liquid'; // liquid
+import { runNow, runSliced } from './slices';
 import {
   addMode,
-  filterInPlace,
+  filterInPlaceSliced,
   noiseGen,
-  play808Bass,
+  playGlideBass,
   playAcousticConga,
   playAcousticMarimba,
   playAcousticSteelpan,
@@ -58,7 +59,14 @@ function xfadeLoop(d: Float32Array, xf: number): void {
   }
 }
 
-function makeCafeBuffers(ctx: Ctx): { cafeMurmur: AudioBuffer; cafeDetail: AudioBuffer } {
+/** Samples per step of the two generators below: a millisecond or two of work each (src/audio/slices.ts). */
+const BED_CHUNK = 8192;
+
+/**
+ * Café Murmur loops. A generator: on a live context it is run a few milliseconds at a time in the
+ * background (all of it at once took 400-470 ms of the main thread and dropped audio).
+ */
+function* makeCafeBuffers(ctx: Ctx): Generator<void, { cafeMurmur: AudioBuffer; cafeDetail: AudioBuffer }, void> {
   const sr = ctx.sampleRate;
   // 12 s stereo café room murmur: warm room air + 6 overlapping indistinct conversational
   // formant bands turning asynchronously (no intelligible speech, no mechanical LFO pulsing).
@@ -72,15 +80,19 @@ function makeCafeBuffers(ctx: Ctx): { cafeMurmur: AudioBuffer; cafeDetail: Audio
   for (let ch = 0; ch < 2; ch++) {
     const dst = ch === 0 ? mL : mR;
     let b0 = 0, b1 = 0, b2 = 0;
-    for (let i = 0; i < mLen; i++) {
-      const w = rnd();
-      b0 = 0.996 * b0 + w * 0.06;
-      b1 = 0.975 * b1 + w * 0.14;
-      b2 = 0.91 * b2 + w * 0.25;
-      dst[i] = (b0 + b1 + b2) * 0.12;
+    for (let from = 0; from < mLen; from += BED_CHUNK) {
+      const to = Math.min(mLen, from + BED_CHUNK);
+      for (let i = from; i < to; i++) {
+        const w = rnd();
+        b0 = 0.996 * b0 + w * 0.06;
+        b1 = 0.975 * b1 + w * 0.14;
+        b2 = 0.91 * b2 + w * 0.25;
+        dst[i] = (b0 + b1 + b2) * 0.12;
+      }
+      yield;
     }
-    filterInPlace(dst, sr, 'hp', 120, 0.7);
-    filterInPlace(dst, sr, 'lp', 680, 0.65);
+    yield* filterInPlaceSliced(dst, sr, 'hp', 120, 0.7);
+    yield* filterInPlaceSliced(dst, sr, 'lp', 680, 0.65);
   }
 
   // 6 distant muffled voice-formant beds at different chest/vowel bands and stereo positions
@@ -100,19 +112,24 @@ function makeCafeBuffers(ctx: Ctx): { cafeMurmur: AudioBuffer; cafeDetail: Audio
     const turnW = (2 * Math.PI * Math.max(1, Math.round(tb.turnHz * 12))) / mLen;
     const syllW = (2 * Math.PI * Math.max(1, Math.round(tb.syllHz * 12))) / mLen;
     const syllW2 = (2 * Math.PI * Math.max(1, Math.round((tb.syllHz * 0.63) * 12))) / mLen;
-    for (let i = 0; i < mLen; i++) {
-      const turn = Math.pow(0.5 + 0.5 * Math.sin(i * turnW + tb.ph), 1.6);
-      const syll = 0.48 + 0.32 * Math.sin(i * syllW + tb.ph * 2.1) + 0.2 * Math.sin(i * syllW2 + tb.ph * 0.7);
-      scratch[i] = trnd() * (0.28 + 0.72 * turn) * Math.max(0.15, syll);
+    for (let from = 0; from < mLen; from += BED_CHUNK) {
+      const to = Math.min(mLen, from + BED_CHUNK);
+      for (let i = from; i < to; i++) {
+        const turn = Math.pow(0.5 + 0.5 * Math.sin(i * turnW + tb.ph), 1.6);
+        const syll = 0.48 + 0.32 * Math.sin(i * syllW + tb.ph * 2.1) + 0.2 * Math.sin(i * syllW2 + tb.ph * 0.7);
+        scratch[i] = trnd() * (0.28 + 0.72 * turn) * Math.max(0.15, syll);
+      }
+      yield;
     }
-    filterInPlace(scratch, sr, 'bp', tb.f, tb.q);
-    filterInPlace(scratch, sr, 'lp', 2150, 0.7); // strip consonants so speech stays warm & indistinct
+    yield* filterInPlaceSliced(scratch, sr, 'bp', tb.f, tb.q);
+    yield* filterInPlaceSliced(scratch, sr, 'lp', 2150, 0.7); // strip consonants so speech stays warm & indistinct
     const gL = Math.cos(((tb.pan + 1) * Math.PI) / 4) * tb.lvl;
     const gR = Math.sin(((tb.pan + 1) * Math.PI) / 4) * tb.lvl;
     for (let i = 0; i < mLen; i++) {
       mL[i] += scratch[i] * gL;
       mR[i] += scratch[i] * gR;
     }
+    yield;
   }
   const xfM = Math.floor(sr * 0.18);
   xfadeLoop(mL, xfM);
@@ -144,25 +161,31 @@ function makeCafeBuffers(ctx: Ctx): { cafeMurmur: AudioBuffer; cafeDetail: Audio
       addMode(dL, sr, cl.f2 * 1.48, a * 0.25 * gL, 0.015, 2.3, idx);
       addMode(dR, sr, cl.f2 * 1.48, a * 0.25 * gR, 0.015, 2.3, idx);
     });
+    yield;
   }
   // Distant quiet espresso steam wand sigh at 9.2 s (softly panned right)
   const steamStart = Math.floor(9.2 * sr);
   const steamLen = Math.floor(1.55 * sr);
   const steam = new Float32Array(steamLen);
   const srnd = noiseGen(9911);
-  for (let i = 0; i < steamLen; i++) {
-    const u = i / steamLen;
-    const env = Math.sin(Math.PI * Math.pow(u, 0.72));
-    steam[i] = srnd() * env;
+  for (let from = 0; from < steamLen; from += BED_CHUNK) {
+    const to = Math.min(steamLen, from + BED_CHUNK);
+    for (let i = from; i < to; i++) {
+      const u = i / steamLen;
+      const env = Math.sin(Math.PI * Math.pow(u, 0.72));
+      steam[i] = srnd() * env;
+    }
+    yield;
   }
-  filterInPlace(steam, sr, 'bp', 2600, 1.1);
-  filterInPlace(steam, sr, 'lp', 4200, 0.7);
+  yield* filterInPlaceSliced(steam, sr, 'bp', 2600, 1.1);
+  yield* filterInPlaceSliced(steam, sr, 'lp', 4200, 0.7);
   for (let i = 0; i < steamLen && steamStart + i < dLen; i++) {
     dL[steamStart + i] += steam[i] * 0.032;
     dR[steamStart + i] += steam[i] * 0.058;
   }
-  filterInPlace(dL, sr, 'lp', 5600, 0.65);
-  filterInPlace(dR, sr, 'lp', 5600, 0.65);
+  yield;
+  yield* filterInPlaceSliced(dL, sr, 'lp', 5600, 0.65);
+  yield* filterInPlaceSliced(dR, sr, 'lp', 5600, 0.65);
   const xfD = Math.floor(sr * 0.12);
   xfadeLoop(dL, xfD);
   xfadeLoop(dR, xfD);
@@ -170,7 +193,8 @@ function makeCafeBuffers(ctx: Ctx): { cafeMurmur: AudioBuffer; cafeDetail: Audio
   return { cafeMurmur, cafeDetail };
 }
 
-function makeSurfBuffer(ctx: Ctx, seconds: number, seed: number, panDrift: number): AudioBuffer {
+/** One Coastal Surf loop (a generator, like `makeCafeBuffers`: built in the background on a live context). */
+function* makeSurfBuffer(ctx: Ctx, seconds: number, seed: number, panDrift: number): Generator<void, AudioBuffer, void> {
   const sr = ctx.sampleRate;
   const len = Math.floor(sr * seconds);
   const buf = ctx.createBuffer(2, len, sr);
@@ -205,27 +229,33 @@ function makeSurfBuffer(ctx: Ctx, seconds: number, seed: number, panDrift: numbe
     let b0 = 0, b1 = 0, b2 = 0, b3 = 0;
     const stereoShift = ch === 0 ? 0 : panDrift; // shoreline wave rolls gently across stereo field
 
-    for (let i = 0; i < len; i++) {
-      const w = rnd();
-      brown = (brown + 0.026 * w) / 1.026;
-      b0 = 0.997 * b0 + w * 0.055;
-      b1 = 0.98 * b1 + w * 0.12;
-      b2 = 0.92 * b2 + w * 0.22;
-      b3 = 0.72 * b3 + w * 0.35;
-      const pink = (b0 + b1 + b2 + b3) * 0.16;
+    for (let from = 0; from < len; from += BED_CHUNK) {
+      const to = Math.min(len, from + BED_CHUNK);
+      for (let i = from; i < to; i++) {
+        const w = rnd();
+        brown = (brown + 0.026 * w) / 1.026;
+        b0 = 0.997 * b0 + w * 0.055;
+        b1 = 0.98 * b1 + w * 0.12;
+        b2 = 0.92 * b2 + w * 0.22;
+        b3 = 0.72 * b3 + w * 0.35;
+        const pink = (b0 + b1 + b2 + b3) * 0.16;
 
-      const u = i / len + stereoShift;
-      const e = waveEnv(u);
-      lowArr[i] = brown * (0.28 + 1.85 * e.swell);
-      midArr[i] = pink * (0.14 + 1.05 * e.crest + 0.42 * e.swell);
-      hiArr[i] = pink * (0.04 + 0.58 * e.fizz);
+        const u = i / len + stereoShift;
+        const e = waveEnv(u);
+        lowArr[i] = brown * (0.28 + 1.85 * e.swell);
+        midArr[i] = pink * (0.14 + 1.05 * e.crest + 0.42 * e.swell);
+        hiArr[i] = pink * (0.04 + 0.58 * e.fizz);
+      }
+      yield;
     }
-    filterInPlace(lowArr, sr, 'lp', 240, 0.6);
-    filterInPlace(midArr, sr, 'bp', 780, 0.65);
-    filterInPlace(hiArr, sr, 'hp', 2100, 0.7);
-    filterInPlace(hiArr, sr, 'lp', 6400, 0.65);
-    for (let i = 0; i < len; i++) {
-      dst[i] = lowArr[i] * 0.85 + midArr[i] * 0.52 + hiArr[i] * 0.24;
+    yield* filterInPlaceSliced(lowArr, sr, 'lp', 240, 0.6);
+    yield* filterInPlaceSliced(midArr, sr, 'bp', 780, 0.65);
+    yield* filterInPlaceSliced(hiArr, sr, 'hp', 2100, 0.7);
+    yield* filterInPlaceSliced(hiArr, sr, 'lp', 6400, 0.65);
+    for (let from = 0; from < len; from += BED_CHUNK * 4) {
+      const to = Math.min(len, from + BED_CHUNK * 4);
+      for (let i = from; i < to; i++) dst[i] = lowArr[i] * 0.85 + midArr[i] * 0.52 + hiArr[i] * 0.24;
+      yield;
     }
     xfadeLoop(dst, Math.floor(sr * 0.2));
   }
@@ -638,12 +668,31 @@ export class SampleBank {
  * AMBIENCE BED (rain / surf / vinyl)
  * ========================================================================= */
 
+type LazyBed = 'cafe' | 'surf';
+
+interface LazyBedState {
+  /** The finished loops (café: murmur, detail; surf: main break, wash). */
+  buffers: AudioBuffer[] | null;
+  /** Drops the background build while it is running. */
+  cancel: (() => void) | null;
+  /** Everything connected for the running loops, and the loops themselves. */
+  nodes: AudioNode[];
+  sources: AudioBufferSourceNode[];
+  stopTimer: number | null;
+  /** The bed's current target gain, and whether it is the chosen bed right now. */
+  level: number;
+  wanted?: boolean;
+}
+
 export class AmbienceBed {
   private bedGains: Record<AmbienceModeId, GainNode>;
   private vinylGain: GainNode;
   private sources: AudioScheduledSourceNode[] = [];
-  private cafeStarted = false;
-  private surfStarted = false;
+  /** Café Murmur and Coastal Surf are built on first selection, in the background, and stopped when not in use. */
+  private lazy: Record<LazyBed, LazyBedState> = {
+    cafe: { buffers: null, cancel: null, nodes: [], sources: [], stopTimer: null, level: 0.0001 },
+    surf: { buffers: null, cancel: null, nodes: [], sources: [], stopTimer: null, level: 0.0001 },
+  };
 
   constructor(ctx: Ctx, bus: AudioEffectsBus, buffers: NoiseBuffers) {
     // 1. Rain (stereo pink with dual incommensurate gust LFOs)
@@ -747,7 +796,7 @@ export class AmbienceBed {
     hearthLP.connect(hearthGain);
     hearthGain.connect(bus.ambienceIn);
 
-    // 5. Café Murmur & 6. Coastal Surf (lazily synthesized on first selection so startup stays instant)
+    // 5. Café Murmur & 6. Coastal Surf (synthesized in the background on first selection, see `wantBed`)
     const cafeGain = ctx.createGain();
     cafeGain.gain.value = 0.0001;
     cafeGain.connect(bus.ambienceIn);
@@ -781,73 +830,143 @@ export class AmbienceBed {
     }
   }
 
-  private ensureModeStarted(ctx: Ctx, mode: AmbienceModeId): void {
-    if (mode === 'cafe' && !this.cafeStarted) {
-      this.cafeStarted = true;
-      const { cafeMurmur, cafeDetail } = makeCafeBuffers(ctx);
-      const mSrc = ctx.createBufferSource();
-      mSrc.buffer = cafeMurmur;
-      mSrc.loop = true;
-      mSrc.loopEnd = cafeMurmur.duration - 0.18;
-      const mLP = biquad(ctx);
-      mLP.type = 'lowpass';
-      mLP.frequency.value = 2600;
-      mSrc.connect(mLP);
-      mLP.connect(this.bedGains.cafe);
-
-      const dSrc = ctx.createBufferSource();
-      dSrc.buffer = cafeDetail;
-      dSrc.loop = true;
-      dSrc.loopEnd = cafeDetail.duration - 0.12;
-      const dGain = ctx.createGain();
-      dGain.gain.value = 0.65;
-      dSrc.connect(dGain);
-      dGain.connect(this.bedGains.cafe);
-
-      mSrc.start();
-      dSrc.start();
-      this.sources.push(mSrc, dSrc);
-    } else if (mode === 'surf' && !this.surfStarted) {
-      this.surfStarted = true;
+  /** Starts a lazy bed's loops from its finished buffers and fades the bed in. */
+  private startBed(ctx: Ctx, mode: LazyBed): void {
+    const bed = this.lazy[mode];
+    const out = this.bedGains[mode];
+    if (!bed.buffers || bed.sources.length) return;
+    const loop = (buffer: AudioBuffer, tail: number, gain: number | null, lowpass: number | null, offset = 0): void => {
+      const src = ctx.createBufferSource();
+      src.buffer = buffer;
+      src.loop = true;
+      src.loopEnd = buffer.duration - tail;
+      let node: AudioNode = src;
+      if (lowpass !== null) {
+        const lp = biquad(ctx);
+        lp.type = 'lowpass';
+        lp.frequency.value = lowpass;
+        node = node.connect(lp);
+        bed.nodes.push(lp);
+      }
+      if (gain !== null) {
+        const g = ctx.createGain();
+        g.gain.value = gain;
+        node = node.connect(g);
+        bed.nodes.push(g);
+      }
+      node.connect(out);
+      bed.nodes.push(src);
+      src.start(0, offset);
+      bed.sources.push(src);
+    };
+    if (mode === 'cafe') {
+      loop(bed.buffers[0], 0.18, null, 2600);
+      loop(bed.buffers[1], 0.12, 0.65, null);
+    } else {
       // Dual asynchronous asymmetric ocean wave sets (11 s + 17 s -> 187 s interference cycle)
-      const surfMain = makeSurfBuffer(ctx, 11, 5171, 0.045);
-      const surfWash = makeSurfBuffer(ctx, 17, 9241, -0.055);
-      const s1 = ctx.createBufferSource();
-      s1.buffer = surfMain;
-      s1.loop = true;
-      s1.loopEnd = surfMain.duration - 0.2;
-      const g1 = ctx.createGain();
-      g1.gain.value = 0.68;
-      s1.connect(g1);
-      g1.connect(this.bedGains.surf);
-
-      const s2 = ctx.createBufferSource();
-      s2.buffer = surfWash;
-      s2.loop = true;
-      s2.loopEnd = surfWash.duration - 0.2;
-      const g2 = ctx.createGain();
-      g2.gain.value = 0.56;
-      s2.connect(g2);
-      g2.connect(this.bedGains.surf);
-
-      s1.start();
-      s2.start(0, 4.7); // offset secondary shore break so waves overlap naturally from second 0
-      this.sources.push(s1, s2);
+      loop(bed.buffers[0], 0.2, 0.68, null);
+      loop(bed.buffers[1], 0.2, 0.56, null, 4.7); // offset secondary shore break so waves overlap naturally from second 0
     }
+    // The bed's gain has been sitting at its level with nothing playing: fade in from silence.
+    const now = ctx.currentTime;
+    out.gain.cancelScheduledValues(now);
+    out.gain.setValueAtTime(0.0001, now);
+    out.gain.setTargetAtTime(bed.level, now, 0.35);
+  }
+
+  /** Stops a lazy bed's loops (after its fade) so they do not keep running in silence. */
+  private stopBed(mode: LazyBed): void {
+    const bed = this.lazy[mode];
+    for (const src of bed.sources) {
+      try {
+        src.stop();
+      } catch {
+        /* never started */
+      }
+    }
+    for (const n of bed.nodes) n.disconnect();
+    bed.sources = [];
+    bed.nodes = [];
+  }
+
+  /** Café / surf is wanted: build it if needed (in the background on a live context) and start it. */
+  private wantBed(ctx: Ctx, mode: LazyBed): void {
+    const bed = this.lazy[mode];
+    if (bed.stopTimer !== null) {
+      clearTimeout(bed.stopTimer);
+      bed.stopTimer = null;
+    }
+    if (bed.sources.length || bed.cancel) return;
+    if (bed.buffers) {
+      this.startBed(ctx, mode);
+      return;
+    }
+    // Only one of the two beds (about 11 MB each) is kept: the other is rebuilt if it is chosen again.
+    const other = this.lazy[mode === 'cafe' ? 'surf' : 'cafe'];
+    other.cancel?.();
+    other.cancel = null;
+    if (!other.sources.length) other.buffers = null;
+    const build = function* (): Generator<void, AudioBuffer[], void> {
+      if (mode === 'cafe') {
+        const { cafeMurmur, cafeDetail } = yield* makeCafeBuffers(ctx);
+        return [cafeMurmur, cafeDetail];
+      }
+      return [yield* makeSurfBuffer(ctx, 11, 5171, 0.045), yield* makeSurfBuffer(ctx, 17, 9241, -0.055)];
+    };
+    const live = typeof window !== 'undefined' && typeof AudioContext !== 'undefined' && ctx instanceof AudioContext;
+    if (!live) {
+      // Offline render: nothing is waiting on this thread.
+      bed.buffers = runNow(build());
+      this.startBed(ctx, mode);
+      return;
+    }
+    const job = build();
+    bed.cancel = runSliced((function* (): Generator<void, void, void> {
+      bed.buffers = yield* job;
+    })(), {
+      // Just chosen: built back to back in 6 ms slices (about half a second), not at idle pace (several seconds).
+      urgent: () => (bed.wanted ? 1 : 0),
+      done: () => {
+        bed.cancel = null;
+        if (bed.wanted) this.startBed(ctx, mode);
+      },
+    });
   }
 
   setLevels(ctx: Ctx, level: number, vinyl: number, active: boolean, mode: AmbienceModeId = 'rain'): void {
-    if (active && level > 0.01) this.ensureModeStarted(ctx, mode);
     const scales: Record<AmbienceModeId, number> = { rain: 0.5, brown: 0.44, cabin: 0.52, hearth: 0.56, cafe: 0.62, surf: 0.58 };
     for (const key of ['rain', 'brown', 'cabin', 'hearth', 'cafe', 'surf'] as const) {
       const target = active && key === mode ? Math.max(0.0001, level * level * scales[key]) : 0.0001;
       this.bedGains[key].gain.setTargetAtTime(target, ctx.currentTime, 0.18);
+      if (key !== 'cafe' && key !== 'surf') continue;
+      const bed = this.lazy[key];
+      bed.level = target;
+      bed.wanted = active && key === mode && level > 0.01;
+      if (bed.wanted) this.wantBed(ctx, key);
+      else if (bed.sources.length && bed.stopTimer === null) {
+        // Faded out (five time constants and a margin): stop the loops. Chosen again before that, they just carry on.
+        const stop = (): void => {
+          bed.stopTimer = null;
+          if (!bed.wanted) this.stopBed(key);
+        };
+        if (typeof window === 'undefined') stop();
+        else bed.stopTimer = window.setTimeout(stop, 1200);
+      }
     }
     const vTarget = active ? Math.max(0.0001, vinyl * vinyl * 0.42) : 0.0001;
     this.vinylGain.gain.setTargetAtTime(vTarget, ctx.currentTime, 0.14);
   }
 
   dispose(): void {
+    for (const key of ['cafe', 'surf'] as const) {
+      const bed = this.lazy[key];
+      bed.wanted = false;
+      bed.cancel?.();
+      bed.cancel = null;
+      if (bed.stopTimer !== null) clearTimeout(bed.stopTimer);
+      bed.stopTimer = null;
+      this.stopBed(key);
+    }
     for (const s of this.sources) {
       try {
         s.stop();
@@ -1594,7 +1713,7 @@ export function playFlute(
  * BASS
  * ========================================================================= */
 
-export type BassStyle = 'sub' | 'moog' | 'octave' | 'reese' | 'upright' | 'chip' | 'pluck' | '808'
+export type BassStyle = 'sub' | 'moog' | 'octave' | 'reese' | 'upright' | 'chip' | 'pluck' | 'glideSub'
   | 'feltBass' // piano
   | 'rolling' // indie
   | 'liquid'; // liquid
@@ -1611,7 +1730,7 @@ export function playBass(
   if (style === 'rolling') return playRollingBass(ctx, out, midi, time, duration, velocity); // indie
   if (style === 'liquid') return playLiquidBass(ctx, out, midi, time, duration, velocity, glideFrom); // liquid
   if (style === 'upright') return playAcousticUpright(ctx, out, midi, time, duration, velocity, glideFrom);
-  if (style === '808') return play808Bass(ctx, out, midi, time, duration, velocity, glideFrom);
+  if (style === 'glideSub') return playGlideBass(ctx, out, midi, time, duration, velocity, glideFrom);
   const v = new Voice(ctx);
   const freq = midiToFreq(midi);
   const from = glideFrom !== undefined ? midiToFreq(glideFrom) : freq;

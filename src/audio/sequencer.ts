@@ -8,6 +8,8 @@ import {
   journeyContrast,
   layerIntensities,
   LayerName,
+  motifBar,
+  MotifNote,
   Section,
   sectionAt,
   sectionEnergy,
@@ -49,15 +51,15 @@ import {
   withVoiceGain,
 } from './instruments';
 import { playAcousticGuitar, playAcousticWind, playArchtopGuitar, playCrystalEp } from './acoustic';
-import { playGrand } from './grandPiano';
+import { grandForget, grandHard, grandReady, grandWant, playGrand, type GrandKey } from './grandPiano';
 import { SeededRng } from './prng';
 import { ChordLayer, DRUM_GRIDS, GridId, Lane, LaneKey, STYLES, StyleSpec, Tone } from './styles';
 import { ChordStep, foldInto, Progression } from './theory';
 import { lofiKeysStep } from './stations/lofi'; // lofi
-import { feltLeftHand, feltRubato, pianoAway, pianoBar, pianoVoice, playFeltBass, playFeltTone } from './stations/piano'; // piano
+import { feltLeftHand, feltRubato, pianoBar, pianoVoice, playFeltBass, playFeltTone } from './stations/piano'; // piano
 import { playIslandSax, playPanFlute } from './stations/tropical'; // tropical
 import { houseArpNote, houseLift, houseRoll, houseSweep, houseTop, playHouseArp, playHousePad, playHouseTop } from './stations/indie'; // indie
-import { futureChordStep } from './stations/stutter'; // stutter
+import { futureChordStep, futureGrandKeys } from './stations/stutter'; // stutter
 import { playNeonLead, playNeonPad, playNeonToms, setNeonSixteenth } from './stations/synthwave'; // synthwave
 import { dubEchoStep } from './stations/dub'; // dub
 import { gardenStep, playMokugyo, playZenBass, playZenKoto, playZenShaku } from './stations/zen'; // zen
@@ -91,6 +93,17 @@ export const TONE_TRIM: Record<Tone, number> = {
   chipPulse12: 1, chipPulse25: 1, chipPulse50: 1, // chiptune
   noirTwang: 1, // downtempo
 };
+
+/** Hammer tone and trim of the sequencer's grand piano (the 'grand' tone in chords and leads). */
+const GRAND_BRIGHT = 0.48;
+const GRAND_GAIN = 1.05;
+/** Longest a piece that opens on the grand waits for its first keys to be rendered (ms); see `Sequencer.holding`. */
+const GRAND_HOLD_MS = 1500;
+/** Bars before a chapter ends at which the next chapter's grand keys start rendering in the background. */
+const GRAND_AHEAD_BARS = 8;
+
+/** A form without drops: long sustained chords and bass notes carry across bars instead of being re-struck. */
+const sustainedForm = (form: StyleSpec['form']): boolean => form === 'drift' || form === 'intimate';
 
 /** Handover Note: how long before a sprint's end the layers thin out, and how long they take to return. */
 const HANDOVER_SECONDS = 28;
@@ -174,6 +187,10 @@ export class Sequencer {
   private lastBass: number | null = null;
   private boostUntil: Record<LayerName, number> = { drums: -1, bass: -1, chords: -1, melody: -1, vocals: -1 };
   private audition = new Set<LayerName>();
+  /** Grand piano keys the first bar needs that are still being rendered, and until when (ms) the piece waits for them. */
+  private opening: GrandKey[] = [];
+  private openingUntil = 0;
+  private gaveUp = false;
   private comboMem: Record<string, unknown> = {}; // jazz
   /** Chapter tempo factor (StyleSpec.chapterTempo); 1 for every other station. */ // jazz
   private tempoScale = 1; // jazz
@@ -211,6 +228,35 @@ export class Sequencer {
       this.bus.setDelayTimeForBpm(next.bpm, this.style.delayFeel);
     }
     if (!structural && next.genre === 'piano' && next.pianoVoice !== prev.pianoVoice) pianoVoice(this.ctx, next.pianoVoice, null); // piano
+    // The Chiptune blend swaps an acoustic lead for a synth one above 0.5: back below it, a grand lead needs its keys.
+    if (!structural && (prev.chiptune > 0.5) !== (next.chiptune > 0.5)) this.wantGrand(this.chapter, this.palette, false);
+  }
+
+  /**
+   * True while a piece that opens on the grand piano waits for its first keys (a live context
+   * renders them in the background, in a few tenths of a second; see grandPiano.ts). The engine
+   * does not schedule meanwhile, so the first bar starts a moment later instead of stalling the
+   * scheduler and starting late. Gives up after `GRAND_HOLD_MS`.
+   */
+  holding(): boolean {
+    if (!this.opening.length) return false;
+    const ready = grandReady(this.ctx, this.opening);
+    if (ready || performance.now() > this.openingUntil) {
+      this.opening = [];
+      this.gaveUp = !ready;
+      return false;
+    }
+    return true;
+  }
+
+  /**
+   * True once after `holding` gave up waiting (a slow or very busy device): the first bar may still
+   * have to render a key on the spot, so the engine starts it a little further ahead.
+   */
+  openingGaveUp(): boolean {
+    const g = this.gaveUp;
+    this.gaveUp = false;
+    return g;
   }
 
   touch(layer: LayerName): void {
@@ -225,7 +271,10 @@ export class Sequencer {
     this.arpPos = 0;
     this.lastBass = null;
     this.comboMem = {}; // jazz
-    this.loadChapter();
+    // Grand piano keys another station was still waiting for are dropped; this one asks for its own.
+    grandForget(this.ctx);
+    this.opening = [];
+    this.loadChapter(true);
     this.bus.setRouting(this.style.routing);
     this.bus.setDelayTimeForBpm(this.cfg.bpm, this.style.delayFeel);
     if (this.cfg.genre === 'piano') { // piano
@@ -233,21 +282,156 @@ export class Sequencer {
       pianoVoice(this.ctx, this.cfg.pianoVoice ?? 'felt', (first.bank === 'A' ? this.chapter.progA : this.chapter.progB).chords[0]); // piano
       // The grand renders its opening keys right here; a piece that starts mid-play starts after that, not late. // piano
       if (this.cfg.pianoVoice === 'grand' && this.nextTime > 0 && this.nextTime < this.ctx.currentTime + 0.05) this.nextTime = this.ctx.currentTime + 0.05; // piano
-    } else pianoAway(this.ctx); // piano
+    }
   }
 
-  private loadChapter(): void {
+  /** The chapter at `index` and the instruments it picks (the same every time for a cable code). */
+  private chapterAt(index: number): { chapter: Chapter; palette: Palette; tempoScale: number } {
     const seeds = effectiveSeeds(this.cfg);
     const spec = { form: this.style.form, lead: this.style.lead.profile, vocal: this.style.vocal.profile };
-    this.tempoScale = this.style.chapterTempo ? this.style.chapterTempo(seeds, this.chapterIndex) : 1; // jazz
-    this.chapter = buildChapter(seeds, this.cfg.genre, this.chapterIndex, spec, this.cfg.bpm * this.tempoScale, this.cfg.journey);
-    this.palette = {
-      lead: this.chapter.melodyRng.pick(this.style.lead.tones),
-      bass: this.chapter.rng.pick(this.style.bass.tones),
-      chordTones: this.style.chords.map((l) => (l.tones ? this.chapter.rng.pick(l.tones) : 'rhodes')),
-      variant: this.chapter.drumsRng.int(0, 1),
+    const tempoScale = this.style.chapterTempo ? this.style.chapterTempo(seeds, index) : 1; // jazz
+    const chapter = buildChapter(seeds, this.cfg.genre, index, spec, this.cfg.bpm * tempoScale, this.cfg.journey);
+    const palette: Palette = {
+      lead: chapter.melodyRng.pick(this.style.lead.tones),
+      bass: chapter.rng.pick(this.style.bass.tones),
+      chordTones: this.style.chords.map((l) => (l.tones ? chapter.rng.pick(l.tones) : 'rhodes')),
+      variant: chapter.drumsRng.int(0, 1),
     };
+    return { chapter, palette, tempoScale };
+  }
+
+  private loadChapter(opening = false): void {
+    const seeds = effectiveSeeds(this.cfg);
+    const next = this.chapterAt(this.chapterIndex);
+    this.tempoScale = next.tempoScale; // jazz
+    this.chapter = next.chapter;
+    this.palette = next.palette;
     this.rng = new SeededRng(`${seeds.melody}:${this.cfg.genre}:live:${this.chapterIndex}`);
+    this.wantGrand(this.chapter, this.palette, opening, true);
+  }
+
+  /* ---------------------------------------------------------------------
+   * Grand piano keys, rendered ahead of the music (live contexts; see grandPiano.ts)
+   * ------------------------------------------------------------------- */
+
+  /** True when this station can play the shared grand through the sequencer (chords, stutter's piano, or the lead). */
+  private get grandStation(): boolean {
+    const s = this.style;
+    return s.lead.tones.includes('grand') || s.chords.some((l) => l.mode === 'future' || !!l.tones?.includes('grand'));
+  }
+
+  /**
+   * Every grand piano key (and hammer layer) a chapter can ask for, in the order the music reaches
+   * them; the first `opening` of them are needed by the very first bar. It mirrors the velocities
+   * of `chords` (modes roll, stabs, comp, broken; stutter's own piano) and `melody` below: a key
+   * is listed in the hard layer only where a note can be struck that hard.
+   */
+  private grandKeys(chapter: Chapter, palette: Palette): { keys: GrandKey[]; opening: number } {
+    const { style, cfg } = this;
+    const keys: GrandKey[] = [];
+    if (!this.grandStation) return { keys, opening: 0 };
+    const pedal = !style.grandDry;
+    const seen = new Set<string>();
+    const add = (midi: number, hard: boolean, ped = pedal): void => {
+      const id = `${Math.round(midi / 2)}:${hard}:${ped}`;
+      if (seen.has(id)) return;
+      seen.add(id);
+      keys.push({ midi, hard, pedal: ped });
+    };
+    /** Hammer layers a note needs when its velocity lies between `lo` and `hi`. */
+    const layers = (lo: number, hi: number): boolean[] => {
+      const a = grandHard(Math.min(1.3, lo), GRAND_BRIGHT);
+      const b = grandHard(Math.min(1.3, hi), GRAND_BRIGHT);
+      return a === b ? [a] : [false, true];
+    };
+    const first = chapter.sections[0];
+    const I0 = layerIntensities(first.type, cfg.journey, cfg.energy, 0, style.form);
+    const chords0 = cfg.chords < 0.02 ? 0 : I0.chords;
+    const melody0 = cfg.melody < 0.02 ? 0 : Math.min(1, I0.melody * (0.6 + cfg.melody * 0.8));
+
+    /** One chord's keys: every grand layer (`at0`: only the layers sounding at the first bar's intensity). */
+    const chordKeys = (chord: ChordStep, at0: boolean): void => {
+      style.chords.forEach((layer, li) => {
+        if (at0 && (chords0 <= 0.02 || chords0 < layer.min || (layer.max !== undefined && chords0 >= layer.max))) return;
+        if (layer.mode === 'future') { // stutter
+          if (!at0 || chords0 < 0.62) for (const k of futureGrandKeys(chord.voicing)) add(k.midi, k.hard, k.pedal);
+          return;
+        }
+        if (palette.chordTones[li] !== 'grand' || !layer.pattern) return;
+        const oct = layer.octave ?? 0;
+        const gLo = (layer.gain ?? 1) * (0.66 + Math.max(0.02, layer.min) * 0.34);
+        const gHi = (layer.gain ?? 1) * (0.66 + (layer.max ?? 1) * 0.34);
+        const chars = new Set((typeof layer.pattern === 'string' ? layer.pattern : layer.pattern.join('')).replace(/\./g, ''));
+        const voicing = chord.voicing;
+        for (const ch of chars) {
+          if (layer.mode === 'roll') {
+            const full = ch === 'X';
+            const notes = full ? voicing : voicing.slice(-2);
+            const v = (full ? 0.85 : 0.55) / Math.sqrt(notes.length / 2);
+            for (const hard of layers(v * gLo * 0.9, v * gHi * 1.1)) for (const n of notes) add(n + oct, hard);
+          } else if (layer.mode === 'stabs' || layer.mode === 'comp') {
+            const notes = layer.mode === 'stabs' ? voicing.slice(-3) : voicing;
+            const v = ((VELOCITY[ch] ?? 0.7) * 1.5) / Math.sqrt(notes.length);
+            for (const hard of layers(v * gLo, v * gHi)) for (const n of notes) add(n + oct, hard);
+          } else if (layer.mode === 'broken') {
+            const notes = [chord.rootMidi + 12, ...voicing.map((n) => n + oct)].map((n) => foldInto(n, 40, 64));
+            for (const hard of layers(0.48 * gLo * 0.85, 0.8 * gHi * 1.15)) for (const n of notes) add(n, hard);
+          }
+        }
+      });
+    };
+
+    // The lead, when this chapter's is the grand (and the Chiptune blend has not swapped it for a synth).
+    const grandLead = palette.lead === 'grand' && !(cfg.chiptune > 0.5 && cfg.genre !== 'chiptune') && !(cfg.genre === 'synthwave' && cfg.stationStyle === 'alt');
+    const leadGain = style.lead.gain ?? 1;
+    const hasPeak2 = chapter.sections.some((sec) => sec.type === 'peak2');
+    const leadKeys = (bar: MotifNote[], at0: boolean): void => {
+      for (const note of bar) {
+        if (at0 && (melody0 <= 0.02 || note.rank > melody0)) continue;
+        for (const hard of layers(note.vel * 0.75 * leadGain, note.vel * leadGain)) {
+          add(note.midi, hard);
+          // The octave lift in the peaks.
+          if (!at0 && (style.lead.peakOctave || hasPeak2) && note.midi + 12 <= 93) add(note.midi + 12, hard);
+        }
+      }
+    };
+
+    // 1. The very first bar.
+    const prog0 = first.bank === 'A' ? chapter.progA : chapter.progB;
+    chordKeys(prog0.chords[0], true);
+    if (grandLead) leadKeys((first.motif === 'A' ? chapter.motifA : chapter.motifB)[0] ?? [], true);
+    const opening = keys.length;
+    // 2. Every chord and melody note of the chapter, bank by bank as the form reaches them.
+    const banks = [...new Set(chapter.sections.map((sec) => sec.bank))];
+    for (const bank of banks) {
+      const prog = bank === 'A' ? chapter.progA : chapter.progB;
+      for (const chord of prog.chords) chordKeys(chord, false);
+      if (grandLead) for (const bar of bank === 'A' ? chapter.motifA : chapter.motifB) leadKeys(bar, false);
+    }
+    // 3. The quiet harmony a third or so under the strongest melody notes in the last peak.
+    if (grandLead && hasPeak2) {
+      for (const motif of [chapter.motifA, chapter.motifB]) for (const bar of motif) for (const note of bar) {
+        if (note.rank < 0.35) for (const d of [3, 4, 5]) add(note.midi - d, false);
+      }
+    }
+    return { keys, opening };
+  }
+
+  /**
+   * Asks for a chapter's grand piano keys. `opening`: a new piece starts on this chapter, so the
+   * first bar's keys are rendered at once and the piece waits for them (see `holding`).
+   * `replace`: forget keys queued for an earlier chapter.
+   */
+  private wantGrand(chapter: Chapter, palette: Palette, opening: boolean, replace = false): void {
+    if (!this.grandStation) return;
+    const plan = this.grandKeys(chapter, palette);
+    if (!plan.keys.length) return;
+    const rush = opening ? plan.opening : 0;
+    grandWant(this.ctx, plan.keys, { replace, rush, rushMs: GRAND_HOLD_MS });
+    if (rush > 0 && !grandReady(this.ctx, plan.keys.slice(0, rush))) {
+      this.opening = plan.keys.slice(0, rush);
+      this.openingUntil = performance.now() + GRAND_HOLD_MS;
+    }
   }
 
   scheduleNext(): void {
@@ -336,6 +520,12 @@ export class Sequencer {
       I, tier, fillBar,
       lastBarOfBuild: isLastBar && isBuild && contrast > 0.3,
     };
+
+    // The next chapter is near: its grand piano keys (a new key, new chords) start rendering behind this one's.
+    if (this.bar === Math.max(1, chapter.totalBars - GRAND_AHEAD_BARS) && this.grandStation) {
+      const next = this.chapterAt(this.chapterIndex + 1);
+      this.wantGrand(next.chapter, next.palette, false);
+    }
 
     this.sectionNow = section.type;
     this.energyNow = sectionEnergy(section.type, cfg.journey, cfg.energy);
@@ -549,7 +739,7 @@ export class Sequencer {
     const str = typeof lane === 'string' ? lane : lane[(this.absBar + this.palette.variant) % 2];
     const ch = str[this.step];
     if (!ch || ch === '.') return;
-    if (style.bass.sustain && str.trim().replace(/\./g, '').length <= 1 && !b.isChordStart && style.form === 'drift') return;
+    if (style.bass.sustain && str.trim().replace(/\./g, '').length <= 1 && !b.isChordStart && sustainedForm(style.form)) return;
 
     let gap = 1;
     while (this.step + gap < 16 && str[this.step + gap] === '.') gap++;
@@ -606,7 +796,7 @@ export class Sequencer {
           if (step === 0 && b.isChordStart) {
             playPad(ctx, out, this.bank, voicing.map((n) => n + oct), time, chordSec * 0.98, gain, {
               type: layer.pad, attack: layer.attack, brightness: (layer.bright ?? 0.5) * (0.6 + bright * 0.6),
-              release: style.form === 'drift' ? 2.6 : 0.7,
+              release: sustainedForm(style.form) ? 2.6 : 0.7,
             });
           }
           break;
@@ -772,12 +962,14 @@ export class Sequencer {
     const I = b.I.melody;
     if (I <= 0.02) return;
     const motif = b.section.motif === 'A' ? chapter.motifA : chapter.motifB;
-    const notes = motif[b.barInPhrase] ?? [];
+    const notes = motifBar(motif, chapter.phraseBars, b.barInSection);
     const peak = b.section.type === 'peak' || b.section.type === 'peak2';
+    // Every other pass of the melody is thinned a little; an eight-bar theme over four-bar chords counts as one pass.
+    const pass = motif.length > chapter.phraseBars ? Math.floor(b.barInSection / motif.length) : b.phraseIndex;
     let played = false;
     for (const note of notes) {
       if (note.step !== step) continue;
-      const thin = b.phraseIndex % 2 === 1 && !peak ? 0.12 : 0;
+      const thin = pass % 2 === 1 && !peak ? 0.12 : 0;
       if (note.rank > I - thin) continue;
       if (!peak && style.leadFocus && note.rank > I - style.leadFocus) continue; // indie
       let midi = note.midi;
@@ -935,13 +1127,13 @@ export class Sequencer {
   }
 
   private tone(tone: Tone, out: AudioNode, midi: number, time: number, dur: number, velocity: number, pan = 0, damp = false): void {
-    playTone(this.ctx, out, this.bank, this.buffers, tone, midi, time, dur, velocity, pan, damp, this.cfg.vinyl, this.cfg.chiptune);
+    playTone(this.ctx, out, this.bank, this.buffers, tone, midi, time, dur, velocity, pan, damp, this.cfg.vinyl, this.cfg.chiptune, !this.style.grandDry);
   }
 }
 
 export function playTone(
   ctx: BaseAudioContext, out: AudioNode, bank: SampleBank, buffers: NoiseBuffers, tone: Tone, midi: number,
-  time: number, dur: number, velocity: number, pan = 0, damp = false, vinyl = 0.2, chiptune = 0
+  time: number, dur: number, velocity: number, pan = 0, damp = false, vinyl = 0.2, chiptune = 0, grandPedal = true
 ): void {
   const vel = Math.min(1.3, velocity);
   withVoiceGain(TONE_TRIM[tone], () => {
@@ -953,7 +1145,8 @@ export function playTone(
         playPiano(ctx, out, bank, midi, time, dur, vel, pan);
         break;
       case 'grand':
-        playGrand(ctx, out, midi, time, dur, vel, { pan, pedal: dur > 0.65, bright: 0.48, gain: 1.05 });
+        // One pedal state per station (StyleSpec.grandDry), so each key is rendered once, not twice.
+        playGrand(ctx, out, midi, time, dur, vel, { pan, pedal: grandPedal, bright: GRAND_BRIGHT, gain: GRAND_GAIN });
         break;
       case 'nylon':
       case 'koto':

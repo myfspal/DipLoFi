@@ -752,7 +752,7 @@ export class DipLoFiUI {
       });
     });
 
-    // Contextual station character (Felt/Grand on Piano, Nylon/Rhodes on Bossa, etc.)
+    // Contextual station character (Felt/Grand on Piano, Nylon/Electric Piano on Bossa, etc.)
     this.root.querySelectorAll<HTMLButtonElement>('[data-station-mode]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const idx = Number(btn.dataset.stationMode) as 0 | 1;

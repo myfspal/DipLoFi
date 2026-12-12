@@ -16,7 +16,7 @@
  * "Piano: Grand" (config.pianoVoice) plays the same music on the shared concert grand
  * (src/audio/grandPiano.ts) instead: see the Grand section at the end of this file.
  */
-import { grandCached, grandPan, playGrand, prewarmGrand } from '../grandPiano';
+import { grandCached, grandForget, grandPan, grandWant, playGrand, prewarmGrand, type GrandKey } from '../grandPiano';
 import { voiceGainNow } from '../instruments';
 import { midiToFreq } from '../theory';
 import type { ChordStep } from '../theory';
@@ -508,7 +508,7 @@ const GRAND_TOP_LO = 60;
 /**
  * Keys that are ever struck hard enough for the grand's hard hammer layer: the bass octave and the
  * melody. The tenor left hand stays soft (renders measured over three cable codes at two energies),
- * so its hard layer is not rendered ahead (a stray one renders on first use, ~50 ms).
+ * so its hard layer is not rendered ahead (a stray one borrows the soft layer and is rendered in the background).
  */
 const hardKey = (m: number): boolean => m <= 40 || m >= 66;
 
@@ -522,10 +522,7 @@ interface GrandState {
   pedalUp: number;
   /** Notes held by the pedal, one group per output layer. */
   groups: Map<AudioNode, PedalGroup>;
-  /** Keys still to render ([midi, hard hammer]); always pedal-down buffers. */
-  queue: Array<[number, boolean]>;
-  busy: boolean;
-  /** A live context renders ahead in idle time; an offline one (the audit) renders on first use. */
+  /** A live context renders ahead in the background (the shared queue in grandPiano.ts); an offline one (the audit) renders on first use. */
   live: boolean;
   pedalNoise?: AudioBuffer;
 }
@@ -536,7 +533,7 @@ function grandState(ctx: Ctx): GrandState {
   let g = GRAND.get(ctx);
   if (!g) {
     const live = typeof window !== 'undefined' && typeof AudioContext !== 'undefined' && ctx instanceof AudioContext;
-    g = { want: 'felt', now: 'felt', pedalUp: -1, groups: new Map(), queue: [], busy: false, live };
+    g = { want: 'felt', now: 'felt', pedalUp: -1, groups: new Map(), live };
     GRAND.set(ctx, g);
   }
   return g;
@@ -667,57 +664,24 @@ function grandReady(ctx: Ctx, g: GrandState, chord: ChordStep): boolean {
   return chordKeys(chord).every((m) => keyCached(ctx, m));
 }
 
-/** Everything the station can play that is not rendered yet: the right hand's register first, then the bass and tenor. */
-function fillQueue(ctx: Ctx, g: GrandState): void {
-  g.queue.length = 0;
+/** Everything the station can play that is not rendered yet (always pedal-down buffers): the right hand's register first, then the bass and tenor. */
+function wantAll(ctx: Ctx): void {
+  const keys: GrandKey[] = [];
   const add = (m: number, hard: boolean): void => {
-    if ((!hard || hardKey(m)) && !grandCached(ctx, m, hard, true)) g.queue.push([m, hard]);
+    if ((!hard || hardKey(m)) && !grandCached(ctx, m, hard, true)) keys.push({ midi: m, hard, pedal: true });
   };
   for (let m = GRAND_TOP_LO; m <= GRAND_HI; m += 2) {
     add(m, false);
     add(m, true);
   }
   for (const hard of [false, true]) for (let m = GRAND_LO; m < GRAND_TOP_LO; m += 2) add(m, hard);
+  // Rendered a few milliseconds at a time by the shared queue; the engine schedules further ahead meanwhile.
+  grandWant(ctx, keys, { replace: true });
 }
 
 /** The piano playing right now on this context (it follows the listener's choice at a bar line). */
 export function pianoVoiceNow(ctx: Ctx): PianoVoice {
   return GRAND.get(ctx)?.now ?? 'felt';
-}
-
-/** True while the grand's keys are still being rendered in the background on this context. */
-export function grandRendering(ctx: Ctx): boolean {
-  const g = GRAND.get(ctx);
-  return !!g && g.queue.length > 0;
-}
-
-/** Renders queued keys in idle moments, a few milliseconds' worth (at least one key) per moment. */
-function runQueue(ctx: Ctx, g: GrandState): void {
-  if (g.busy || !g.live) return;
-  g.busy = true;
-  type Deadline = { timeRemaining(): number; didTimeout?: boolean };
-  type Idle = (cb: (d: Deadline) => void, o?: { timeout: number }) => number;
-  const idle = (window as Window & { requestIdleCallback?: Idle }).requestIdleCallback;
-  const next = (): void => {
-    if (idle) idle(work, { timeout: 120 });
-    else window.setTimeout(() => work(null), 20);
-  };
-  const work = (deadline: Deadline | null): void => {
-    const t0 = performance.now();
-    for (;;) {
-      const job = g.queue.shift();
-      if (!job) {
-        g.busy = false;
-        return;
-      }
-      if (grandCached(ctx, job[0], job[1], true)) continue;
-      prewarmGrand(ctx, [job[0]], { hard: [job[1]], pedal: true });
-      // About a dozen milliseconds per moment (always at least one key), less when the frame needs the time back.
-      if (performance.now() - t0 > 12 || (deadline && !deadline.didTimeout && deadline.timeRemaining() < 4)) break;
-    }
-    next();
-  };
-  next();
 }
 
 /**
@@ -734,7 +698,7 @@ export function pianoVoice(ctx: Ctx, voice: PianoVoice, firstChord: ChordStep | 
     g.pedalUp = -1;
   }
   if (voice === 'felt') {
-    g.queue.length = 0;
+    grandForget(ctx);
     return;
   }
   if (!g.live) return;
@@ -742,14 +706,7 @@ export function pianoVoice(ctx: Ctx, voice: PianoVoice, firstChord: ChordStep | 
     // Before the clock starts: the first bar's bass and left-hand keys, so the opening is the grand.
     for (const m of chordKeys(firstChord)) prewarmGrand(ctx, [m], { pedal: true, hard: hardKey(m) ? [false, true] : [false] });
   }
-  fillQueue(ctx, g);
-  runQueue(ctx, g);
-}
-
-/** Another station is on: the grand stops rendering ahead (it starts again when this station comes back). */
-export function pianoAway(ctx: Ctx): void {
-  const g = GRAND.get(ctx);
-  if (g) g.queue.length = 0;
+  wantAll(ctx);
 }
 
 export interface PianoBar {
@@ -786,8 +743,7 @@ export function pianoBar(ctx: Ctx, time: number, six: number, b: PianoBar): void
   }
   // Not rendered yet: this chord's and the next chord's keys jump the queue.
   const urgent = [...chordKeys(b.chord), ...chordKeys(b.nextChord)]
-    .flatMap((m): Array<[number, boolean]> => (hardKey(m) ? [[m, false], [m, true]] : [[m, false]]))
-    .filter(([m, hard]) => !grandCached(ctx, m, hard, true));
-  g.queue.unshift(...urgent);
-  runQueue(ctx, g);
+    .flatMap((m): GrandKey[] => (hardKey(m) ? [{ midi: m, hard: false, pedal: true }, { midi: m, hard: true, pedal: true }] : [{ midi: m, hard: false, pedal: true }]))
+    .filter((k) => !grandCached(ctx, k.midi, k.hard, true));
+  grandWant(ctx, urgent, { first: true });
 }

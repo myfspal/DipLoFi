@@ -1,4 +1,4 @@
-import { playGrand } from '../grandPiano';
+import { playGrand, type GrandKey } from '../grandPiano';
 import type { SectionType } from '../arrangement';
 import type { Mix } from '../effects';
 import { playHat } from '../instruments';
@@ -183,6 +183,14 @@ export interface FutureChordArgs {
   gain: number;
   isChordStart: boolean;
   chordSec: number;
+}
+
+/**
+ * The grand piano keys the quiet sections play on a chord, so they can be rendered ahead of the
+ * music: always pedal down, and always the soft hammer (the velocities below stay under 0.35).
+ */
+export function futureGrandKeys(voicing: number[]): GrandKey[] {
+  return voicing.map((midi) => ({ midi, hard: false, pedal: true }));
 }
 
 /** One 16th of the station's signature chord layer. */
