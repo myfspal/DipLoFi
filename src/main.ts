@@ -117,6 +117,7 @@ function bootstrap(): void {
   onFieldLogFiled((e) => { if (e.announce && store.get().config.seed === e.code) store.updateUI({ dispatchLine: fieldLogWhisper(e) }); }); // deepField
   store.subscribe((state) => setFieldLogWatch(state.hasEntered)); // deepField: nothing is filed behind the welcome screen
   let ntSprints = store.get().timer.completedSprints; // nightTrain
+  let resSprints = store.get().timer.completedSprints; // residence
   store.subscribe((state, changed) => {
     if (changed.has('config')) {
       if (changed.has('config.world') || changed.has('config.lowPower')) audio.brace(); // a world's program may be built next
@@ -151,6 +152,7 @@ function bootstrap(): void {
       if (t.completedSprints > rangeSprints) renderer.rangeSprintDone(); // endlessRange
       rangeSprints = t.completedSprints; // endlessRange
       if (t.completedSprints > dfSprints) renderer.dfSprintDone(); dfSprints = t.completedSprints; // deepField
+      if (t.completedSprints > resSprints) renderer.resSprintDone(); resSprints = t.completedSprints; // residence
     }
   });
 
