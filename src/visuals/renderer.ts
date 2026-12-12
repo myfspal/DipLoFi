@@ -867,7 +867,7 @@ export class WorldRenderer {
     // Selected time of day / drift / sprint ease in over ~2 s instead of cutting.
     const k = dt <= 0 ? 0 : 1 - Math.exp(-dt / 0.55);
     this.sky = mixSky(this.sky, this.targetSky(), k);
-    if (this.activeWorld === 14) this.po.update(this.poTod(), k, dt, this.reducedMotion); // packout
+    if (this.activeWorld === 14) this.po.update(this.poTod(), k, dt, this.reducedMotion, this.config.weather); // packout: the weather shows through its window
     this.onCall += (this.onCallTarget - this.onCall) * k;
     this.rcSessionSec += dt; // rainCorridor
     if (this.activeWorld === 11) this.vwDesk.update(dt, motion, this.sky.night, this.config.weather, metrics.energy, intensity, this.worldCanvas.width / Math.max(1, this.worldCanvas.height)); else this.vwDesk.rest(dt); // visaWindow

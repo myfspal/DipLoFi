@@ -108,9 +108,9 @@ export const PACKOUT = `
 uniform vec4 u_poA; // x: flags (1 Low Power, 2 reduced motion), y: box clock (boxes since start), z: sprint progress (-1 none), w: minutes on the scene
 uniform vec4 u_poB; // x: sprint box closed 0..1, y: its number, z: sprints ticked off, w: seconds since the last tick
 uniform vec4 u_poT; // time-of-day weights: dawn, golden, twilight, midnight
-uniform vec4 u_poS; // x: tan(sun elevation), y: tan(sun azimuth), z: floor lamp 0..1
+uniform vec4 u_poS; // x: tan(sun elevation), y: tan(sun azimuth), z: floor lamp 0..1, w: rain outside 0..1
 uniform vec4 u_poC; // rgb: sunbeam colour x strength, a: light shaft strength
-uniform vec4 u_poD; // light shaft: xy 1 / (floor patch centre - glass centre), computed on the CPU (packoutState.ts)
+uniform vec4 u_poD; // light shaft: xy 1 / (floor patch centre - glass centre), computed on the CPU (packoutState.ts); z: mist outside 0..1
 
 ${TABLES}
 
@@ -315,6 +315,64 @@ vec3 poCity(vec2 cv, float low) {
   return col;
 }
 
+// Weather through the glass. cv: 0..1 across the glass; gw: glass width in screen units; t: frozen under reduced motion.
+vec3 poWeather(vec3 view, vec2 cv, float px, float gw, float t, float low) {
+  float wet = u_poS.w, haze = u_poD.z;
+  float night = u_sky.x;
+  float lum = dot(view, vec3(0.3, 0.55, 0.15));
+  // overcast: a flat grey sky, the far hills fading into it
+  vec3 grey = mix(vec3(0.55, 0.58, 0.62), vec3(0.08, 0.09, 0.11), night) * (0.75 + 0.25 * smoothstep(0.2, 0.9, cv.y));
+  view = mix(view, mix(vec3(lum), grey, 0.55), wet * 0.6);
+  view = mix(view, mix(vec3(0.78, 0.78, 0.76), vec3(0.16, 0.17, 0.19), night), haze * (0.35 + 0.35 * smoothstep(0.15, 0.6, cv.y)));
+  if (wet < 0.01) return view;
+  vec2 g = cv * vec2(1.0, gw / 0.386); // square units across the glass (it is 0.266 wide, 0.386 tall)
+  float ppx = px / gw; // one pixel in glass units
+  vec3 streakCol = mix(vec3(0.8, 0.82, 0.86), vec3(0.45, 0.5, 0.6), night);
+  // falling rain beyond the glass: thin slanted streaks in two depths
+  float rain = 0.0;
+  for (int l = 0; l < 2; l++) {
+    if (low > 0.5 && l == 1) break;
+    float fl = float(l);
+    float n = 34.0 + fl * 22.0;
+    vec2 r = vec2(g.x + g.y * 0.08, g.y) * n;
+    float col = floor(r.x);
+    float h = hash11(col * 1.7 + fl * 31.0);
+    float y = fract(r.y * 0.12 + t * (1.1 + h * 0.6 - fl * 0.3) + h * 7.0);
+    float len = 0.3 + 0.2 * h;
+    float seg = smoothstep(0.0, 0.05, y) * smoothstep(len, len - 0.1, y) * step(y, len);
+    float wid = max(0.06, ppx * n * 0.7);
+    rain += seg * smoothstep(wid, 0.0, abs(fract(r.x) - 0.5)) * (0.55 - fl * 0.2) * step(0.35, h);
+  }
+  view = mix(view, streakCol, clamp(rain, 0.0, 1.0) * wet * 0.55);
+  if (low > 0.5) return view;
+  // beads on the pane, a few sliding down slowly
+  vec2 bg = g * 30.0;
+  vec2 bc = floor(bg);
+  float bh = hash21(bc);
+  vec2 bf = fract(bg) - 0.5 - (vec2(hash21(bc + 7.0), hash21(bc + 3.0)) - 0.5) * 0.5;
+  float rr = 0.12 + 0.12 * hash21(bc + 1.0);
+  float d = length(bf);
+  float bead = smoothstep(rr, rr - 0.06, d) * step(0.55, bh);
+  vec3 refr = mix(view, view * 1.25 + 0.04, 0.6); // a bead lenses the brighter sky above it
+  view = mix(view, refr, bead * 0.7 * wet);
+  view += vec3(0.25) * smoothstep(rr * 0.5, 0.0, length(bf - vec2(-0.05, 0.06))) * bead * wet * (1.0 - night * 0.6);
+  // slow rivulets: a few wavering trails with a drop at the head
+  float rv = g.x * 9.0;
+  float ri = floor(rv);
+  float rh = hash11(ri * 5.3 + 2.0);
+  if (rh > 0.6) {
+    float head = 1.2 - fract(t * (0.025 + rh * 0.02) + rh * 3.0) * 1.6;
+    float xc = 0.5 + 0.18 * sin(g.y * 14.0 + rh * 20.0) + 0.08 * sin(g.y * 31.0 + rh * 5.0);
+    float dx = abs(fract(rv) - xc);
+    float w2 = max(0.03, ppx * 9.0 * 1.4);
+    float trail = smoothstep(w2, 0.0, dx) * step(head, g.y) * smoothstep(head + 0.5, head, g.y);
+    float hd = length(vec2((fract(rv) - xc) / 9.0, g.y - head) * vec2(1.0, 1.3));
+    float drop = smoothstep(0.012, 0.007, hd);
+    view = mix(view, view * 1.2 + 0.05, (trail * 0.45 + drop * 0.8) * wet);
+  }
+  return view;
+}
+
 // Window light reaching floor point q (screen coords treated as on the floor).
 float poBeam(vec2 q, float px) {
   float Z = 1.0 / max(PO_EY - q.y, 0.05);
@@ -446,6 +504,7 @@ vec3 renderPackout(vec2 uv) {
     float sill = poRect(q, vec2(gc.x, PO_GL.y - 0.016), vec2(gh.x + 0.026, 0.006));
     if (dg < 0.0) {
       vec3 view = poCity((q - PO_GL.xy) / (PO_GL.zw - PO_GL.xy), low);
+      if (u_poS.w + u_poD.z > 0.01) view = poWeather(view, (q - PO_GL.xy) / (PO_GL.zw - PO_GL.xy), px, PO_GL.z - PO_GL.x, still > 0.5 ? 0.0 : t, low);
       view += vec3(0.05) * smoothstep(0.02, 0.0, abs(q.x - q.y * 0.4 - 0.06 + 0.2)); // faint glass sheen
       float mull = max(poFill(abs(q.x - PO_MUL.x) - 0.004, px), poFill(abs(q.y - PO_MUL.y) - 0.004, px));
       emi = view * (1.0 - mull);

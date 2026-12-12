@@ -40,6 +40,9 @@ export class PackoutState {
   private closeTarget = 0;
   private close = 0;
   private settled = false;
+  /** Eased weather seen through the window: rain 0..1, mist 0..1. */
+  private wet = 0;
+  private haze = 0;
 
   /** A focus sprint really completed: tape the box shut and tick it off. */
   sprintDone(now = performance.now()): void {
@@ -54,7 +57,10 @@ export class PackoutState {
   }
 
   /** tod: 0 dawn .. 3 midnight (wrapping float, as in sky.ts); k: the sky's easing factor this frame. */
-  update(tod: number, k: number, dt: number, reduced = false): void {
+  update(tod: number, k: number, dt: number, reduced = false, weather = 'clear'): void {
+    const wetT = weather === 'rain' ? 1 : 0, hazeT = weather === 'mist' ? 1 : 0;
+    this.wet = this.settled ? this.wet + (wetT - this.wet) * k : wetT;
+    this.haze = this.settled ? this.haze + (hazeT - this.haze) * k : hazeT;
     const wv = ((tod % 4) + 4) % 4;
     const i = Math.floor(wv);
     const e = smooth(wv - i);
@@ -92,6 +98,10 @@ export class PackoutState {
       lamp += L.lamp * w[j];
       for (let c = 0; c < 3; c++) beam[c] += L.beam[c] * w[j];
     }
+    // Rain clouds all but put out the sunbeam and its shaft; mist softens them.
+    const sun = 1 - 0.85 * this.wet - 0.5 * this.haze;
+    for (let c = 0; c < 3; c++) beam[c] *= sun;
+    sh *= sun;
     // The light walks slowly across the floor over the session (frozen under reduced motion).
     if (!reduced) az += 0.14 * Math.sin((min / 95) * TAU);
     const tickAge = this.ticks > 0 ? Math.min(1e4, (now - this.doneAt) / 1000) : 1e4;
@@ -99,7 +109,7 @@ export class PackoutState {
     gl.uniform4f(u.u_poA, (lowPower ? 1 : 0) + (reduced ? 2 : 0), min / BOX_MIN, sprintProgress ?? -1, min);
     gl.uniform4f(u.u_poB, this.close, boxNo, this.ticks, tickAge);
     gl.uniform4f(u.u_poT, w[0], w[1], w[2], w[3]);
-    gl.uniform4f(u.u_poS, e, az, lamp, 0);
+    gl.uniform4f(u.u_poS, e, az, lamp, this.wet);
     gl.uniform4f(u.u_poC, beam[0], beam[1], beam[2], sh);
     // The shaft runs from the glass to the sunlit patch on the floor: project the glass centre through the sun.
     const Zw = 1 / (EY - FY);
@@ -108,6 +118,6 @@ export class PackoutState {
     let dx = VX + ((GL_C[0] - VX) * Zw + dz * az) / Z - GL_C[0];
     const dy = EY - 1 / Z - GL_C[1];
     if (Math.abs(dx) < 1e-4) dx = 1e-4;
-    gl.uniform4f(u.u_poD, 1 / dx, 1 / dy, 0, 0);
+    gl.uniform4f(u.u_poD, 1 / dx, 1 / dy, this.haze, 0);
   }
 }
