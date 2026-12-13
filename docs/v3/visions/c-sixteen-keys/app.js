@@ -191,7 +191,7 @@
   function readout(mode) {
     const s = cur();
     const line = mode === 'lowered'
-      ? `<p class="r-line">${state.paused ? 'Paused. The delegation is taking tea.' : DISPATCH}</p>`
+      ? `<p class="r-line">${state.paused ? 'Paused. Talks have paused for consultations with capitals.' : DISPATCH}</p>`
       : `<p class="r-line r-tag">${s.tag}</p>`;
     const sprint = mode === 'arrive' ? '' : `<div class="r-num"><span class="silk">Sprint</span>${seg('18:42')}<span class="unit">min left</span></div>`;
     return `<div class="read" role="status" aria-live="polite">
@@ -468,6 +468,7 @@
           <span>Kept only in this browser.</span>
           <button class="burn" type="button" data-act="burn">${ICON.flame}<span>Burn bag: erase this passport</span></button>
         </footer>
+        <button class="turn only-p" type="button" data-act="turn">${ICON.page}<span>Turn back: the bearer page</span></button>
       </section>
     </main>
     <div class="strip dock only-p">${compactStrip()}</div>`;
