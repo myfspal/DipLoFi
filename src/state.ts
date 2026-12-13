@@ -58,6 +58,9 @@ export type WeatherId = 'clear' | 'rain' | 'mist' | 'starlight';
 
 export type DrawerTab = 'sound' | 'backdrop' | 'timer';
 
+/** The three lists in the stations panel. */
+export type StationsView = 'station' | 'tasking' | 'pouch';
+
 /** Felt Piano station's instrument: the felt-muted upright (default) or the concert grand. */
 export type PianoVoiceId = 'felt' | 'grand';
 
@@ -316,6 +319,14 @@ export const GENRE_ORDER: GenreId[] = [
   'packout', // packout
 ];
 
+/** The stations panel lists the sixteen in four groups of four, named from the music itself. */
+export const STATION_GROUPS: Array<{ name: string; note: string; ids: GenreId[] }> = [
+  { name: 'Unhurried', note: 'little or no drums', ids: ['piano', 'zen', 'ambient', 'packout'] },
+  { name: 'Steady', note: 'an easy backbeat', ids: ['lofi', 'bossa', 'jazz', 'downtempo'] },
+  { name: 'Moving', note: 'a pulse you can lean on', ids: ['tropical', 'indie', 'dub', 'garage'] },
+  { name: 'Driving', note: 'fast and bright', ids: ['synthwave', 'stutter', 'liquid', 'chiptune'] },
+];
+
 export const WORLDS: Record<WorldId, { name: string; subtitle: string; kind: WorldKind }> = {
   rainCorridor: { name: 'Rain Corridor', subtitle: 'Endless megacity & sky traffic', kind: 'infinite' },
   pixelForest: { name: '8-Bit Woods', subtitle: 'Procedural pixel RPG forest', kind: 'infinite' },
@@ -479,10 +490,23 @@ export const TASKINGS: Tasking[] = [
   { id: 'inbox', label: 'Inbox Zero Push', blurb: 'Triage at speed. Delete without remorse.', genre: 'stutter', patch: { energy: 0.75, journey: 0.5, world: 'deskInbox' } }, // deskInbox
   { id: 'visaline', label: 'Visa Line Patience', blurb: 'The queue is long. You are calm.', genre: 'lofi', patch: { energy: 0.42, journey: 0.3, ambienceMode: 'rain', rain: 0.3, world: 'visaWindow' } },
   { id: 'decompress', label: 'Post-Briefing Decompression', blurb: 'The meeting is over. Breathe out.', genre: 'zen', patch: { energy: 0.3, world: 'cascadeValley', timeOfDay: 'dawn', weather: 'mist', ambienceMode: 'hearth', rain: 0.25 } },
-  { id: 'reception', label: 'National Day Reception', blurb: 'Canapés, small talk, a quartet in the corner.', genre: 'jazz', patch: { energy: 0.45, world: 'residence', timeOfDay: 'twilight', weather: 'clear', ambienceMode: 'cafe', rain: 0.24 } }, // residence
-  { id: 'codel', label: 'Surprise CODEL', blurb: 'Wheels down in ninety minutes. Nobody panic.', genre: 'downtempo', patch: { energy: 0.58, journey: 0.5, world: 'studyWindow', timeOfDay: 'twilight', weather: 'rain', ambienceMode: 'rain', rain: 0.22 } },
-  { id: 'packout', label: 'PCS Packout', blurb: 'The movers arrive at eight. The coffee maker is already in a crate.', genre: 'packout', patch: { energy: 0.5, journey: 0.6, world: 'packout', timeOfDay: 'dawn', weather: 'clear', ambienceMode: 'rain', rain: 0.08 } }, // packout
+  { id: 'reception', label: 'Evening Reception', blurb: 'Canapés, small talk, a quartet in the corner.', genre: 'jazz', patch: { energy: 0.45, world: 'residence', timeOfDay: 'twilight', weather: 'clear', ambienceMode: 'cafe', rain: 0.24 } }, // residence
+  { id: 'codel', label: 'CODEL Inbound', blurb: 'Wheels down in ninety minutes. Nobody panic.', genre: 'downtempo', patch: { energy: 0.58, journey: 0.5, world: 'studyWindow', timeOfDay: 'twilight', weather: 'rain', ambienceMode: 'rain', rain: 0.22 } },
+  { id: 'packout', label: 'Packout Morning', blurb: 'The movers arrive at eight. The coffee maker is already in a crate.', genre: 'packout', patch: { energy: 0.5, journey: 0.6, world: 'packout', timeOfDay: 'dawn', weather: 'clear', ambienceMode: 'rain', rain: 0.08 } }, // packout
 ];
+
+/** The four taskings offered on the welcome screen; the rest are one step away. */
+export const FEATURED_TASKINGS = ['urgent', 'analysis', 'language', 'nightshift'];
+
+/** The stations panel lists taskings by the kind of day it is. */
+export const TASKING_GROUPS: Array<{ name: string; ids: string[] }> = [
+  { name: 'Against the clock', ids: ['urgent', 'talkers', 'inbox', 'codel'] },
+  { name: 'One long thought', ids: ['analysis', 'language', 'nightshift', 'longhaul'] },
+  { name: 'Holding the line', ids: ['visaline', 'weekend', 'packout'] },
+  { name: 'Standing down', ids: ['decompress', 'reception'] },
+];
+
+export const POUCH_LIMIT = 12;
 
 /* ---------------------------------------------------------------------------
  * Shareable URL hash:  #v=<base64url json>
@@ -638,6 +662,8 @@ export interface Prefs {
   /** Stations listened to at least once, for the every-post note. */
   stationsHeard: GenreId[];
   questIntroDate: string; // questIntro: the local day the 8-Bit Quest opening was last shown
+  /** The tasking the last mix was picked by, if it still stood when the page closed. Absent in older saved data. */
+  lastTasking: string;
 }
 
 const PREFS_KEY = 'diplofi:v2';
@@ -656,6 +682,7 @@ export function loadPrefs(): Prefs {
     focusMinutes: 25, breakMinutes: 5, sprintDate: todayKey(), sprintCount: 0, pouches: [],
     lifetimeSprints: 0, milestones: [], stationsHeard: [],
     questIntroDate: '', // questIntro
+    lastTasking: '',
   };
   try {
     const raw = window.localStorage.getItem(PREFS_KEY);
@@ -678,7 +705,7 @@ export function loadPrefs(): Prefs {
       pouches: Array.isArray(p.pouches)
         ? p.pouches
             .filter((x): x is Pouch => !!x && typeof x.name === 'string' && typeof x.hash === 'string')
-            .slice(0, 12)
+            .slice(0, POUCH_LIMIT)
             .map((x) => ({ name: x.name.slice(0, 32), hash: x.hash.slice(0, 2048) }))
         : [],
       // Saved data from before these fields existed: start from what is known, so a
@@ -696,6 +723,7 @@ export function loadPrefs(): Prefs {
         ? p.stationsHeard.filter((x): x is GenreId => own(GENRES, x))
         : [],
       questIntroDate: typeof p.questIntroDate === 'string' ? p.questIntroDate.slice(0, 10) : '', // questIntro
+      lastTasking: TASKINGS.some((t) => t.id === p.lastTasking) ? (p.lastTasking as string) : '',
     };
   } catch {
     return defaults;
@@ -740,6 +768,11 @@ export interface AppState {
   volume: number;
   drawerOpen: boolean;
   drawerTab: DrawerTab;
+  /** The stations panel (stations, taskings, saved mixes), opened from the station name. */
+  stationsOpen: boolean;
+  stationsView: StationsView;
+  /** The "More" menu in the playing bar. */
+  menuOpen: boolean;
   zenMode: boolean;
   shortcutsOpen: boolean;
   followStation: boolean;
@@ -751,6 +784,16 @@ export interface AppState {
   pouches: Pouch[];
   /** The "Staffer on Duty" tasking is active: the beach scene shows the work laptop and phone. */
   onCall: boolean;
+  /** The tasking the current mix was picked by. Cleared as soon as the listener leaves its station. */
+  taskingId: string | null;
+}
+
+/** Everything one "Undo" puts back: the whole mix and what it was picked by. */
+export interface MixSnapshot {
+  config: DipLoFiConfig;
+  onCall: boolean;
+  taskingId: string | null;
+  dispatchLine: string;
 }
 
 type Listener = (state: AppState, changedKeys: Set<string>) => void;
@@ -761,8 +804,10 @@ export class Store {
   private prefs: Prefs;
   private saveTimer: number | null = null;
 
-  constructor(initialConfig: DipLoFiConfig, prefs: Prefs) {
+  /** `resumeTasking`: the opening mix is the last visit's, so the tasking it was picked by still stands. */
+  constructor(initialConfig: DipLoFiConfig, prefs: Prefs, resumeTasking = false) {
     this.prefs = prefs;
+    const tasking = resumeTasking ? TASKINGS.find((t) => t.id === prefs.lastTasking && t.genre === initialConfig.genre) : undefined;
     this.state = {
       config: { ...initialConfig, lowPower: prefs.lowPower },
       isPlaying: false,
@@ -771,6 +816,9 @@ export class Store {
       volume: prefs.volume,
       drawerOpen: false,
       drawerTab: 'sound',
+      stationsOpen: false,
+      stationsView: 'station',
+      menuOpen: false,
       zenMode: false,
       shortcutsOpen: false,
       followStation: !prefs.keepBackdrop,
@@ -797,7 +845,8 @@ export class Store {
       sectionLabel: '',
       dispatchLine: pickDispatch({ genre: initialConfig.genre }),
       pouches: prefs.pouches,
-      onCall: false,
+      onCall: tasking?.id === ON_CALL_TASKING,
+      taskingId: tasking?.id ?? null,
     };
   }
 
@@ -834,6 +883,7 @@ export class Store {
         milestones: this.prefs.milestones,
         stationsHeard: this.prefs.stationsHeard,
         questIntroDate: this.prefs.questIntroDate, // questIntro
+        lastTasking: s.taskingId ?? '',
       };
       savePrefs(this.prefs);
     }, 400);
@@ -931,9 +981,9 @@ export class Store {
       next.weather = cur.weather;
       next.crt = cur.crt;
     }
-    this.state = { ...this.state, onCall: false, dispatchLine: pickDispatch({ genre }) };
+    this.state = { ...this.state, onCall: false, taskingId: null, dispatchLine: pickDispatch({ genre }) };
     this.updateConfig(next, true);
-    this.emit(['dispatchLine', 'onCall']);
+    this.emit(['dispatchLine', 'onCall', 'taskingId']);
   }
 
   applyTasking(tasking: Tasking): void {
@@ -947,9 +997,9 @@ export class Store {
       next.weather = cur.weather;
       next.crt = cur.crt;
     }
-    this.state = { ...this.state, onCall: tasking.id === ON_CALL_TASKING, dispatchLine: pickDispatch({ genre: tasking.genre }) };
+    this.state = { ...this.state, onCall: tasking.id === ON_CALL_TASKING, taskingId: tasking.id, dispatchLine: pickDispatch({ genre: tasking.genre }) };
     this.updateConfig(next, true);
-    this.emit(['dispatchLine', 'onCall']);
+    this.emit(['dispatchLine', 'onCall', 'taskingId']);
   }
 
   applyDailyCable(): string {
@@ -957,9 +1007,9 @@ export class Store {
     const { config, label } = buildDailyCableConfig();
     config.lowPower = cur.lowPower;
     config.pianoVoice = cur.pianoVoice;
-    this.state = { ...this.state, onCall: false, dispatchLine: `Selected by today’s Duty Officer (${label}) — same broadcast across all posts today.` };
+    this.state = { ...this.state, onCall: false, taskingId: null, dispatchLine: `Selected by today’s Duty Officer (${label}) — same broadcast across all posts today.` };
     this.updateConfig(config, true);
-    this.emit(['dispatchLine', 'onCall']);
+    this.emit(['dispatchLine', 'onCall', 'taskingId']);
     return label;
   }
 
@@ -975,7 +1025,7 @@ export class Store {
     const chipEligible = genre === 'chiptune' || genre === 'synthwave' || genre === 'stutter';
 
     const weather = follow ? (Math.random() < 0.6 ? meta.defaultWeather : pick(WEATHERS)) : cur.weather;
-    this.state = { ...this.state, onCall: false, dispatchLine: pickDispatch({ genre }) };
+    this.state = { ...this.state, onCall: false, taskingId: null, dispatchLine: pickDispatch({ genre }) };
     this.updateConfig(
       {
         seed: generateDiplomaticSeed(),
@@ -1004,12 +1054,34 @@ export class Store {
       },
       true
     );
-    this.emit(['dispatchLine', 'onCall']);
+    this.emit(['dispatchLine', 'onCall', 'taskingId']);
+  }
+
+  /**
+   * Replaces the whole mix with one from somewhere else (a saved mix, a pasted link, a station reset).
+   * Whatever tasking was set no longer describes it.
+   */
+  loadMix(config: Partial<DipLoFiConfig>, syncUrl = true): void {
+    this.state = { ...this.state, onCall: false, taskingId: null };
+    this.updateConfig(config, syncUrl);
+    this.emit(['onCall', 'taskingId']);
+  }
+
+  snapshotMix(): MixSnapshot {
+    const s = this.state;
+    return { config: s.config, onCall: s.onCall, taskingId: s.taskingId, dispatchLine: s.dispatchLine };
+  }
+
+  /** Puts a snapshot back exactly: station, sliders, locks, cable code and backdrop. */
+  restoreMix(snap: MixSnapshot): void {
+    this.state = { ...this.state, onCall: snap.onCall, taskingId: snap.taskingId, dispatchLine: snap.dispatchLine };
+    this.updateConfig(snap.config, true);
+    this.emit(['dispatchLine', 'onCall', 'taskingId']);
   }
 
   updateUI(patch: Partial<Omit<AppState, 'config' | 'timer' | 'quietHours'>>): void {
     this.state = { ...this.state, ...patch };
-    if ('volume' in patch || 'followStation' in patch || 'pouches' in patch) this.persist();
+    if ('volume' in patch || 'followStation' in patch || 'pouches' in patch || 'taskingId' in patch) this.persist();
     this.emit(Object.keys(patch));
   }
 
@@ -1025,12 +1097,17 @@ export class Store {
   }
 
   savePouch(name: string): boolean {
-    const clean = name.replace(/[<>]/g, '').trim().slice(0, 32);
+    const clean = Store.pouchName(name);
     if (!clean) return false;
     const hash = encodeConfigToHash(this.state.config);
     const rest = this.state.pouches.filter((p) => p.name !== clean);
-    this.updateUI({ pouches: [{ name: clean, hash }, ...rest].slice(0, 12) });
+    this.updateUI({ pouches: [{ name: clean, hash }, ...rest].slice(0, POUCH_LIMIT) });
     return true;
+  }
+
+  /** The name a mix would be saved under, as savePouch cleans it. */
+  static pouchName(name: string): string {
+    return name.replace(/[<>]/g, '').trim().slice(0, 32);
   }
 
   deletePouch(name: string): void {
