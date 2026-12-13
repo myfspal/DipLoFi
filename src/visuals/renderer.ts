@@ -43,6 +43,12 @@ const SHELTERED_WORLDS = new Set([4, 6, 8, 13, 14]); // orbitalHorizon, cloudSea
 /** Raymarched worlds: rendered at 30 FPS and a conservative starting resolution. */
 const HEAVY_WORLDS = new Set([5, 6, 9]);
 
+/**
+ * Calm indoor rooms with long shaders: 30 FPS is plenty for them. Only the frame rate is capped; unlike
+ * HEAVY_WORLDS they keep full resolution (Visa Window's ticket text must stay sharp).
+ */
+const CALM_WORLDS = new Set([11, 13, 14]); // visaWindow, residence, packout
+
 const UNIFORM_NAMES = [
   'u_resolution',
   'u_time',
@@ -736,6 +742,7 @@ export class WorldRenderer {
     if (this.reducedMotion) return 250;
     if (this.config.lowPower) return 50;
     if (this.activeWorld === 12) return 33.3; // deskInbox: a still wallpaper behind the desk needs no more than 30 FPS
+    if (CALM_WORLDS.has(this.activeWorld)) return 33.3;
     return HEAVY_WORLDS.has(this.activeWorld) ? 33.3 : 16.7;
   }
 
