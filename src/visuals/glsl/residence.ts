@@ -899,8 +899,8 @@ vec3 renderResidence(vec2 uv) {
     vec4 wp = vec4(wxp, wz, wk, 0.0);
     float wa = wOn;
     float walk = wk * 45.0 * u_resC.z;
-    if (setup > 0.01 && abs(p.x + 0.31) < 0.05) { wp = vec4(-0.31, 0.79, -1.0, 1.0); wa = setup; walk = 0.0; }
-    if (setup > 0.01 && abs(p.x + 0.07) < 0.045) { wp = vec4(-0.07, 0.9, 0.2, 1.0); wa = setup; walk = 0.0; }
+    if (setup > 0.01 && p.x + 0.31 > -0.05 && p.x + 0.31 < 0.072) { wp = vec4(-0.31, 0.79, -1.0, 1.0); wa = setup; walk = 0.0; }
+    if (setup > 0.01 && p.x + 0.07 > -0.045 && p.x + 0.07 < 0.064) { wp = vec4(-0.07, 0.9, 0.2, 1.0); wa = setup; walk = 0.0; }
     if (wa > 0.0) {
       vec4 wc = rsWaiter(p, px, wp.x, wp.y, wp.z, wp.w, walk);
       col = mix(col, wc.rgb, wc.a * wa);
