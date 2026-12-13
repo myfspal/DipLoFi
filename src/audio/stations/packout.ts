@@ -29,7 +29,7 @@ import type { DipLoFiConfig } from '../../state';
  *  - Room: an empty house, a little roomy: a set of early reflections before the shared reverb.
  *
  * Guitar and bass strings are rendered once per audio context (a two-polarisation plucked string
- * with a body), in idle moments, ahead of need (see `packoutWarm`). Everything else is oscillators
+ * with a body), in idle moments, ahead of need (see `warmAll`). Everything else is oscillators
  * and the shared noise buffers.
  */
 
@@ -963,7 +963,6 @@ interface Band {
   lineup: Lineup;
   rings: Map<string, Ring>;
   lastShape: Shape | null;
-  lastMel: number;
 }
 
 function band(s: PackoutStep): Band {
@@ -984,7 +983,7 @@ function band(s: PackoutStep): Band {
     pick: r.pick([0, 1, 2] as const),
     palm: r.chance(0.7),
   };
-  const next: Band = { chapter: s.chapterIndex, lineup, rings: b?.rings ?? new Map(), lastShape: b?.lastShape ?? null, lastMel: b?.lastMel ?? 69 };
+  const next: Band = { chapter: s.chapterIndex, lineup, rings: b?.rings ?? new Map(), lastShape: b?.lastShape ?? null };
   mem.packout = next;
   warmAll(s.ctx, lineup.upright);
   return next;
@@ -1372,9 +1371,12 @@ export function packoutStep(s: PackoutStep): void {
   }
 
   /* ---------------- The tune ---------------- */
+  // Worked out once a bar, for the tune and for the humming (it has its own dice: the same notes either way).
+  let tuneNotes: MelNote[] | null = null;
+  const tuneOf = (): MelNote[] => (tuneNotes ??= tuneBar(s, bankB));
   if (I.melody > 0.02) {
     const mv = 0.62 + 0.38 * I.melody;
-    const tune = tuneBar(s, bankB);
+    const tune = tuneOf();
     const thresh = clamp(I.melody * 1.15, 0, 1);
     const kept = tune.filter((n) => n.rank <= thresh);
     const guitarTune = (oct: number, level: number): void => {
@@ -1385,7 +1387,6 @@ export function packoutStep(s: PackoutStep): void {
           ring: Math.max(beat * 0.6, (n.len / 2) * beat * 1.1), bright: 0.62, pan: -0.08,
           slideFrom: slide ? m - 2 : undefined, slideDur: beat * 0.16,
         });
-        b.lastMel = m;
       });
     };
     const guestLine = (g: Exclude<Guest, 'guitar'>, level: number): void => {
@@ -1438,7 +1439,7 @@ export function packoutStep(s: PackoutStep): void {
   /* ---------------- Humming in the next room ---------------- */
   if (I.vocals > 0.08 && !intro && (bd || sec === 'grooveB' || sec === 'peak2' || sec === 'grooveA' || (outro && phrase === 0) || build)) {
     const hv = 0.3 + 0.5 * I.vocals;
-    const tune = tuneBar(s, bankB);
+    const tune = tuneOf();
     const longest = tune.reduce((x, y) => (y.len > x.len ? y : x), tune[0]);
     if (longest && (s.barInPhrase % 2 === 0 || bd || rm.chance(0.5))) {
       let m = longest.midi - 12;
