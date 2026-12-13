@@ -133,3 +133,7 @@ Updated by the session that wrote this note as workers reported. If an entry say
 - Scripts: `docs/v3/handoff/test-scripts/night-desk/` (`lib.cjs` Playwright helpers, `first.cjs` smoke).
 
 **Audio fixes: still running when this entry was written.** Merged so far: BUG-01 (`4b10426`), BUG-10.6 (`3fc2d1a`), BUG-08d (`c26421f`), BUG-08a (`eb0e537`). Not yet done or not yet reported: BUG-09, BUG-10.1, and the worker's final checks (build, audit, 30 s playback of Packout and Café Jazz). Until a later entry says otherwise, treat the audio commits as unverified.
+
+### 13 Dec 2026, later
+
+`npm run audit:check` passes on the merged branch at `69f7ad6` (it includes the first four audio commits): "All levels within tolerance; nothing on the ceiling." That checks levels only. The audio items are otherwise still unverified until a later entry says so.
