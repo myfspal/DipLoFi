@@ -2,7 +2,8 @@ import type { Intensities, SectionType } from '../arrangement';
 import type { Mix } from '../effects';
 import { playVocalChop, StationVoice as Voice, type NoiseBuffers, type SampleBank } from '../instruments';
 import { SeededRng } from '../prng';
-import { playGrand, prewarmGrandIdle } from '../grandPiano';
+import { grandHard, grandReady, grandWant, playGrand, prewarmGrandIdle, type GrandKey } from '../grandPiano';
+import { runNow, runSliced, slicesChanged, type SliceJob } from '../slices';
 import { midiToFreq, type ChordStep, type Progression } from '../theory';
 import type { DipLoFiConfig } from '../../state';
 import { isBlues, jazzInfo, type JazzChordInfo } from './jazzChart';
@@ -147,20 +148,158 @@ const jitter = (amount: number): number => 1 + (Math.random() - 0.5) * 2 * amoun
  * Offline rendering helpers (one cache per audio context)
  * ========================================================================= */
 
-const CACHES = new WeakMap<BaseAudioContext, Map<string, AudioBuffer>>();
+/** A long sound made in steps of a few milliseconds, so the background job can pause between them. */
+type Steps = Generator<void, AudioBuffer, void>;
 
+/** A buffer somebody will ask for: its cache key and how to make it (in one go, or step by step). */
+interface Want { key: string; make?: () => AudioBuffer; steps?: () => Steps }
+
+const makeNow = (w: Want): AudioBuffer => (w.steps ? runNow(w.steps()) : w.make!());
+
+interface JazzCache {
+  bufs: Map<string, AudioBuffer>;
+  /** Buffers still to make in the background (live contexts), most wanted first. */
+  queue: Want[];
+  working: boolean;
+  /** The music is waiting for these: made back to back instead of in idle moments, until `rushUntil`. */
+  rush: string[];
+  rushUntil: number;
+  /** How many buffers a note had to make on the spot (see `jazzStats`). */
+  onTheSpot: number;
+}
+
+const CACHES = new WeakMap<BaseAudioContext, JazzCache>();
+
+function cacheOf(ctx: BaseAudioContext): JazzCache {
+  let c = CACHES.get(ctx);
+  if (!c) CACHES.set(ctx, (c = { bufs: new Map(), queue: [], working: false, rush: [], rushUntil: 0, onTheSpot: 0 }));
+  return c;
+}
+
+const isLive = (ctx: BaseAudioContext): boolean => typeof window !== 'undefined' && typeof AudioContext !== 'undefined' && ctx instanceof AudioContext;
+
+/**
+ * Set while the band only says what it would play (`noted`): the voices make no sound and no audio
+ * nodes, a buffer that is not made yet is written down instead of made, and so is every piano key.
+ */
+let noting: { wants: Want[]; grand: GrandKey[]; blank: AudioBuffer } | null = null;
+
+/** Runs `plan` with the voices silent and returns the buffers and piano keys it asked for that are not made yet. */
+function noted(ctx: BaseAudioContext, plan: () => void): { wants: Want[]; grand: GrandKey[] } {
+  const list = { wants: [] as Want[], grand: [] as GrandKey[], blank: ctx.createBuffer(1, 1, ctx.sampleRate) };
+  noting = list;
+  try {
+    plan();
+  } finally {
+    noting = null;
+  }
+  return list;
+}
+
+/**
+ * A sound made once per audio context. It is made on the spot if nobody made it ahead of need:
+ * a note never waits and is never dropped. On a live context the station asks ahead (`warm`,
+ * `jazzOpening`), so that this seldom happens while music plays.
+ */
 function cached(ctx: BaseAudioContext, key: string, make: () => AudioBuffer): AudioBuffer {
-  let m = CACHES.get(ctx);
-  if (!m) {
-    m = new Map();
-    CACHES.set(ctx, m);
+  return cachedWant(ctx, { key, make });
+}
+
+/** `cached` for the long sounds (the brush loop, the ride): the same arithmetic, written as steps. */
+function cachedSteps(ctx: BaseAudioContext, key: string, steps: () => Steps): AudioBuffer {
+  return cachedWant(ctx, { key, steps });
+}
+
+function cachedWant(ctx: BaseAudioContext, w: Want): AudioBuffer {
+  const c = cacheOf(ctx);
+  let b = c.bufs.get(w.key);
+  if (b) return b;
+  if (noting) {
+    noting.wants.push(w);
+    return noting.blank;
   }
-  let b = m.get(key);
-  if (!b) {
-    b = make();
-    m.set(key, b);
-  }
+  b = makeNow(w);
+  c.onTheSpot++;
+  c.bufs.set(w.key, b);
   return b;
+}
+
+/** Counters for tests and the console: buffers made, how many of them at note time, how many still queued. */
+export function jazzStats(ctx: BaseAudioContext): { made: number; atNoteTime: number; queued: number } {
+  const c = cacheOf(ctx);
+  return { made: c.bufs.size, atNoteTime: c.onTheSpot, queued: c.queue.length };
+}
+
+/** The background job of one context: makes the queued buffers one at a time, a few milliseconds per step. */
+function* bufferWorker(c: JazzCache): SliceJob {
+  try {
+    for (;;) {
+      const w = c.queue.shift();
+      if (!w) break;
+      if (c.bufs.has(w.key)) continue;
+      if (w.steps) {
+        const steps = w.steps();
+        for (;;) {
+          const r = steps.next();
+          if (r.done) {
+            // (A note that could not wait may have made this sound itself meanwhile: that one is kept.)
+            if (!c.bufs.has(w.key)) c.bufs.set(w.key, r.value);
+            break;
+          }
+          yield;
+          if (c.bufs.has(w.key)) break;
+        }
+      } else c.bufs.set(w.key, w.make!());
+      yield;
+    }
+  } finally {
+    c.working = false;
+  }
+}
+
+const rushing = (c: JazzCache): boolean => {
+  if (!c.rush.length) return false;
+  if (performance.now() > c.rushUntil || c.rush.every((k) => c.bufs.has(k))) {
+    c.rush = [];
+    return false;
+  }
+  return true;
+};
+
+/**
+ * Queues buffers to be made in the background of a live context (see slices.ts): in idle moments,
+ * or back to back for at most `rushMs` when the music is waiting for them. Each is one step of the
+ * job, so the thread is never held longer than one buffer takes.
+ */
+function enqueue(ctx: BaseAudioContext, wants: Want[], rushMs = 0): void {
+  const c = cacheOf(ctx);
+  const fresh: Want[] = [];
+  const seen = new Set<string>();
+  for (const w of wants) {
+    if (seen.has(w.key) || c.bufs.has(w.key)) continue;
+    seen.add(w.key);
+    fresh.push(w);
+  }
+  if (rushMs > 0) {
+    c.queue = [...fresh, ...c.queue.filter((w) => !seen.has(w.key))];
+    c.rush = fresh.map((w) => w.key);
+    c.rushUntil = performance.now() + rushMs;
+  } else {
+    const queued = new Set(c.queue.map((w) => w.key));
+    for (const w of fresh) if (!queued.has(w.key)) c.queue.push(w);
+  }
+  if (!c.working && c.queue.length) {
+    c.working = true;
+    runSliced(bufferWorker(c), { urgent: () => (rushing(c) ? 2 : 0) });
+  } else slicesChanged();
+}
+
+/** Drops the buffers still waiting to be made (another station is on now). What is made stays. */
+export function jazzForget(ctx: BaseAudioContext): void {
+  const c = CACHES.get(ctx);
+  if (!c) return;
+  c.queue.length = 0;
+  c.rush = [];
 }
 
 /** Deterministic white noise in [-1, 1), so a cached tone renders the same every time. */
@@ -240,6 +379,7 @@ const ROOMS = new WeakMap<AudioNode, AudioNode>();
 
 /** Input for `out` that passes the note through dry and adds a warm, short set of reflections. */
 function room(ctx: BaseAudioContext, out: AudioNode, amount: number): AudioNode {
+  if (noting) return out;
   let input = ROOMS.get(out);
   if (input) return input;
   const inGain = ctx.createGain();
@@ -283,7 +423,8 @@ function room(ctx: BaseAudioContext, out: AudioNode, amount: number): AudioNode 
  * scrape is allowed to jump out of it.
  */
 function swishBuffer(ctx: BaseAudioContext): AudioBuffer {
-  return cached(ctx, 'swish', () => {
+  // Six seconds of it: made in steps (a `yield` is a place where the background job may pause).
+  return cachedSteps(ctx, 'swish', function* () {
     const sr = ctx.sampleRate;
     const len = Math.floor(sr * 6);
     const buffer = ctx.createBuffer(1, len, sr);
@@ -291,6 +432,7 @@ function swishBuffer(ctx: BaseAudioContext): AudioBuffer {
     const rnd = noiseGen(7741);
     let slow = 0;
     let scr = 0;
+    const chunk = Math.floor(sr / 2);
     for (let i = 0; i < len; i++) {
       const w = rnd();
       // Bristle density wanders slowly (the brush is never pressed evenly).
@@ -300,18 +442,28 @@ function swishBuffer(ctx: BaseAudioContext): AudioBuffer {
       if (Math.random() < 0.09 * dens) scr += (rnd() * 0.5 + (rnd() > 0 ? 0.5 : -0.5)) * 1.1;
       scr *= 0.82;
       out[i] = w * 0.35 * dens + scr;
+      if (i % chunk === chunk - 1) yield;
     }
     const wires = new Float32Array(out);
+    yield;
     filterInPlace(out, sr, 'hp', 520, 0.6);
+    yield;
     filterInPlace(out, sr, 'hp', 650, 0.7);
+    yield;
     filterInPlace(out, sr, 'lp', 3700, 0.6);
+    yield;
     filterInPlace(out, sr, 'lp', 4800, 0.7);
+    yield;
     filterInPlace(out, sr, 'peak', 2000, 0.9, 3.5);
+    yield;
     // Snare wires answer the head with a faint, buzzy sizzle; the head murmurs in its low modes.
     const head = new Float32Array(wires);
     filterInPlace(wires, sr, 'bp', 3000, 2.2);
+    yield;
     filterInPlace(wires, sr, 'bp', 3000, 2.2);
+    yield;
     filterInPlace(head, sr, 'bp', 205, 4);
+    yield;
     const level = (): number => {
       let sum = 0;
       for (let i = 0; i < len; i++) sum += out[i] * out[i];
@@ -319,8 +471,10 @@ function swishBuffer(ctx: BaseAudioContext): AudioBuffer {
     };
     for (let i = 0; i < len; i++) out[i] += wires[i] * 0.4 + head[i] * 0.35;
     scale(out, 0.22 / level());
+    yield;
     // The loudest scrapes are rounded off (about three times the average level), then the level is set again.
     for (let i = 0; i < len; i++) out[i] = 0.62 * Math.tanh(out[i] / 0.62);
+    yield;
     scale(out, 0.22 / level());
     edges(out, sr, 0.02, 0.05);
     return buffer;
@@ -441,7 +595,8 @@ function tomBuffer(ctx: BaseAudioContext, high: boolean): AudioBuffer {
 
 /** Ride cymbal touched with a brush or a soft mallet: inharmonic modes in the upper mids, no stick ping, a slow wash. */
 function rideBuffer(ctx: BaseAudioContext): AudioBuffer {
-  return cached(ctx, 'ride', () => {
+  // A hundred and forty modes: made in steps (a `yield` is a place where the background job may pause).
+  return cachedSteps(ctx, 'ride', function* () {
     const sr = ctx.sampleRate;
     const len = Math.floor(sr * 2.6);
     const buffer = ctx.createBuffer(1, len, sr);
@@ -453,6 +608,7 @@ function rideBuffer(ctx: BaseAudioContext): AudioBuffer {
       const amp = Math.exp(-(centre * centre) / 1.0) * (0.4 + rng.next() * 0.6) * (rng.chance(0.5) ? 1 : -1);
       const tau = clamp(1.4 * Math.pow(1000 / f, 0.5), 0.2, 1.6) * (0.7 + rng.next() * 0.6);
       addMode(out, sr, f, amp * 0.06, tau, rng.next() * 6.283);
+      if (k % 10 === 9) yield;
     }
     filterInPlace(out, sr, 'lp', 5200, 0.6);
     edges(out, sr, 0.012, 0.3);
@@ -472,7 +628,7 @@ function play(ctx: BaseAudioContext, v: Voice, buf: AudioBuffer, time: number, r
 
 /** One-shot drum sound from a cached buffer. */
 function hit(ctx: BaseAudioContext, out: AudioNode, buf: AudioBuffer, time: number, level: number, pan = 0, rate = 1, bright = 0): void {
-  if (level <= 0.004) return;
+  if (level <= 0.004 || noting) return;
   const v = new Voice(ctx);
   const src = play(ctx, v, buf, time, rate * jitter(0.012));
   const amp = ctx.createGain();
@@ -498,8 +654,9 @@ function brushSwish(
   swirlBeats: number, flip: boolean, leaving = false
 ): void {
   if (level <= 0.004) return;
-  const v = new Voice(ctx);
   const buf = swishBuffer(ctx);
+  if (noting) return;
+  const v = new Voice(ctx);
   const dur = beat * 4 + 0.12;
   const src = v.src(ctx.createBufferSource());
   src.buffer = buf;
@@ -558,8 +715,9 @@ function brushSwish(
 /** A single long sweep (end of a phrase, a fill, the brushes coming in). `crest` is where in the sweep it is strongest. */
 function sweepOnce(ctx: BaseAudioContext, out: AudioNode, time: number, dur: number, level: number, pan: number, crest = 0.6): void {
   if (level <= 0.004) return;
-  const v = new Voice(ctx);
   const buf = swishBuffer(ctx);
+  if (noting) return;
+  const v = new Voice(ctx);
   const src = v.src(ctx.createBufferSource());
   src.buffer = buf;
   src.start(time, Math.random() * (buf.duration - dur - 0.2));
@@ -578,8 +736,10 @@ function sweepOnce(ctx: BaseAudioContext, out: AudioNode, time: number, dur: num
 /** One light stroke on the ride with a brush: the wash is cut short so strokes do not pile up. */
 function rideTap(ctx: BaseAudioContext, out: AudioNode, time: number, level: number, pan: number): void {
   if (level <= 0.004) return;
+  const ride = rideBuffer(ctx);
+  if (noting) return;
   const v = new Voice(ctx);
-  const src = play(ctx, v, rideBuffer(ctx), time, jitter(0.01));
+  const src = play(ctx, v, ride, time, jitter(0.01));
   const amp = ctx.createGain();
   amp.gain.setValueAtTime(level, time);
   amp.gain.setTargetAtTime(level * 0.22, time + 0.03, 0.22);
@@ -598,6 +758,7 @@ function rideTap(ctx: BaseAudioContext, out: AudioNode, time: number, level: num
 function cymbalSwell(ctx: BaseAudioContext, out: AudioNode, crest: number, rise: number, level: number, pan: number): void {
   if (level <= 0.004) return;
   const buf = rideBuffer(ctx);
+  if (noting) return;
   const strokes = Math.max(4, Math.round(rise / 0.085));
   const sink = new Voice(ctx);
   const lp = ctx.createBiquadFilter();
@@ -660,8 +821,9 @@ function bassBuffer(ctx: BaseAudioContext, midi: number): AudioBuffer {
 }
 
 function playBass(ctx: BaseAudioContext, out: AudioNode, midi: number, time: number, dur: number, vel: number, slide = 0): void {
-  const v = new Voice(ctx);
   const buf = bassBuffer(ctx, midi);
+  if (noting) return;
+  const v = new Voice(ctx);
   const src = v.src(ctx.createBufferSource());
   src.buffer = buf;
   // The string is stretched by the pluck and settles a few cents down; a slide comes from below.
@@ -690,9 +852,20 @@ function playBass(ctx: BaseAudioContext, out: AudioNode, midi: number, time: num
  * Piano: the shared acoustic grand (src/audio/grandPiano.ts)
  * ========================================================================= */
 
+/** How bright the band's piano is voiced (playGrand's `bright`). */
+const KEYS_BRIGHT = 0.42;
+
 /** One piano key. `dur` is how long the key is held; `pedal` lifts the dampers (ballads). */
 function playKeys(ctx: BaseAudioContext, out: AudioNode, midi: number, time: number, dur: number, vel: number, pan: number, pedal = false, gain = 1): void {
-  playGrand(ctx, out, midi, time, dur, vel, { pan, pedal, bright: 0.42, gain });
+  if (noting) {
+    // The hammer layer follows the touch, and the touch varies a little from one playing to the
+    // next: close to the border between the layers, both are written down.
+    const vel01 = clamp(vel, 0.04, 1);
+    const layers = new Set([grandHard(vel01 * 0.86, KEYS_BRIGHT), grandHard(vel01, KEYS_BRIGHT), grandHard(Math.min(1, vel01 * 1.16), KEYS_BRIGHT)]);
+    for (const hard of layers) noting.grand.push({ midi, hard, pedal });
+    return;
+  }
+  playGrand(ctx, out, midi, time, dur, vel, { pan, pedal, bright: KEYS_BRIGHT, gain });
 }
 
 /* =========================================================================
@@ -733,6 +906,10 @@ function guitarBuffer(ctx: BaseAudioContext, midi: number): AudioBuffer {
 }
 
 function playGuitar(ctx: BaseAudioContext, out: AudioNode, midi: number, time: number, dur: number, vel: number, pan: number, octave = false, gain = 1): void {
+  if (noting) {
+    for (const m of octave ? [midi, midi - 12] : [midi]) guitarBuffer(ctx, m);
+    return;
+  }
   const v = new Voice(ctx);
   const lvl = 0.5 * (0.25 + 0.75 * clamp(vel, 0, 1)) * gain;
   const lp = ctx.createBiquadFilter();
@@ -795,8 +972,9 @@ function playVibe(
   ctx: BaseAudioContext, out: AudioNode, midi: number, time: number, dur: number, vel: number, pan: number,
   motor: Motor, ring = 0.12, gain = 1
 ): void {
-  const v = new Voice(ctx);
   const { buffer, rate } = vibeBuffer(ctx, midi);
+  if (noting) return;
+  const v = new Voice(ctx);
   const src = v.src(ctx.createBufferSource());
   src.buffer = buffer;
   src.playbackRate.value = rate;
@@ -922,7 +1100,7 @@ function playWindGroup(
   ctx: BaseAudioContext, out: AudioNode, breath: AudioBuffer, inst: Wind, notes: WindNote[], pan: number, ballad: boolean,
   cont = false
 ): void {
-  if (!notes.length) return;
+  if (!notes.length || noting) return;
   const spec = WIND[inst];
   const v = new Voice(ctx);
   const start = notes[0].t;
@@ -1104,6 +1282,68 @@ interface Band {
   heads: Map<string, HeadNote[][]>;
 }
 
+/** The line-up a chapter plays with: a new one each chapter, or at least a new voice on the tune; ballads pick from the gentler ones. */
+function lineupFor(melodySeed: string, chapter: number, ballad: boolean, lastLead: Lead | null, forced: Lead | undefined): LineUp {
+  const r = new SeededRng(`${melodySeed}:jazz:lineup:${chapter}`);
+  let pool = LINEUPS.filter((l) => (!ballad || l.ballad) && l.lead !== lastLead);
+  if (forced) pool = LINEUPS.filter((l) => l.lead === forced);
+  return r.pick(pool.length ? pool : LINEUPS);
+}
+
+/**
+ * Asks for the sounds a line-up plays, ahead of need: made in idle moments on a live context (an
+ * offline render makes each on first use, and this does nothing). The kit and the bass first, then
+ * the line-up's guitar and vibraphone from the middle of their range outwards.
+ */
+function warm(ctx: BaseAudioContext, lineup: LineUp): void {
+  if (!isLive(ctx)) return;
+  const insts = [lineup.lead, lineup.comp, lineup.second];
+  const { wants } = noted(ctx, () => {
+    hatBuffer(ctx);
+    kickBuffer(ctx);
+    for (let v = 0; v < 4; v++) patBuffer(ctx, v);
+    for (let m = BASS_LO; m <= BASS_HI; m++) bassBuffer(ctx, m);
+    swishBuffer(ctx);
+    if (insts.includes('guitar')) {
+      // Comping shells and voicings sit low; the tune (in octaves) and the solos reach higher.
+      const lo = lineup.comp === 'guitar' ? 40 : 53;
+      const hi = lineup.lead === 'guitar' || lineup.second === 'guitar' ? 84 : 77;
+      for (let d = 0; d <= 24; d++) for (const m of d ? [62 + d, 62 - d] : [62]) if (m >= lo && m <= hi) guitarBuffer(ctx, m);
+    }
+    if (insts.includes('vibes')) for (let m = 60; m <= 86; m += 2) vibeBuffer(ctx, m);
+    tomBuffer(ctx, true);
+    tomBuffer(ctx, false);
+    rideBuffer(ctx);
+  });
+  enqueue(ctx, wants);
+}
+
+/** How long the first bar of a piece may wait for its sounds (ms); the sequencer's own wait is the same. */
+const OPENING_RUSH_MS = 1500;
+
+/**
+ * Before a piece starts on a live context: the band runs through its first bar without a sound
+ * (`s` is that bar, with a memory of its own), and exactly the buffers and piano keys that bar
+ * plays are made straight away, a few milliseconds at a time, instead of all at once inside the
+ * bar's first scheduling pass (which froze the page for a moment). Returns a function that says
+ * whether they are all there, for the sequencer to wait on; null when there is nothing to wait for.
+ */
+export function jazzOpening(s: ComboStep): (() => boolean) | null {
+  const { ctx } = s;
+  if (!isLive(ctx)) return null;
+  const mem: Record<string, unknown> = { forceLead: s.mem.forceLead };
+  const { wants, grand } = noted(ctx, () => jazzStep({ ...s, step: 0, I: { ...s.I, vocals: 0 }, mem }));
+  const keys = Array.from(new Set(wants.map((w) => w.key)));
+  enqueue(ctx, wants, OPENING_RUSH_MS);
+  if (grand.length) grandWant(ctx, grand, { rush: grand.length, rushMs: OPENING_RUSH_MS });
+  // The rest of what this line-up plays follows in idle moments.
+  const first = mem.jazz as Band | undefined;
+  if (first) warm(ctx, first.lineup);
+  const c = cacheOf(ctx);
+  const ready = (): boolean => keys.every((k) => c.bufs.has(k)) && grandReady(ctx, grand);
+  return ready() ? null : ready;
+}
+
 function band(s: ComboStep): Band {
   let b = s.mem.jazz as Band | undefined;
   if (!b) {
@@ -1123,13 +1363,10 @@ function band(s: ComboStep): Band {
     b.chapter = s.chapterIndex;
     // A ballad is whatever the sequencer slowed down (StyleSpec.chapterTempo), so the band and the clock agree.
     b.ballad = s.six * 16 > (240 / s.cfg.bpm) * 1.12;
-    const r = new SeededRng(`${s.seeds.melody}:jazz:lineup:${s.chapterIndex}`);
-    // A new chapter is a new line-up, or at least a new voice on the tune; ballads pick from the gentler ones.
-    let pool = LINEUPS.filter((l) => (!b!.ballad || l.ballad) && l.lead !== b!.lastLead);
-    const forced = s.mem.forceLead as Lead | undefined; // lets an audit pin one lead instrument
-    if (forced) pool = LINEUPS.filter((l) => l.lead === forced);
-    b.lineup = r.pick(pool.length ? pool : LINEUPS);
+    // (`forceLead` lets an audit pin one lead instrument.)
+    b.lineup = lineupFor(s.seeds.melody, s.chapterIndex, b.ballad, b.lastLead, s.mem.forceLead as Lead | undefined);
     b.lastLead = b.lineup.lead;
+    if (!noting) warm(s.ctx, b.lineup);
     const m = new SeededRng(`${s.seeds.melody}:jazz:motor:${s.chapterIndex}`);
     b.motor = { rate: m.range(3.6, 5.2), depth: m.range(0.18, 0.3) };
     b.heads.clear();
@@ -1775,7 +2012,8 @@ function applaud(b: Band, start: number, bodyEnd: number, tail: number, hands: n
 /** The station's hook (StyleSpec.combo). Plans and schedules a whole bar on its downbeat. */
 export function jazzStep(s: ComboStep): void {
   const b = band(s);
-  const roomOn = roomStep(s, b);
+  // (A silent run-through of a first bar leaves the room alone: nothing is clapped or clinked there.)
+  const roomOn = noting ? false : roomStep(s, b);
   if (s.step !== 0) return;
   const { ctx, mix, buffers, I } = s;
   const beat = s.six * 4;
@@ -1900,6 +2138,12 @@ export function jazzStep(s: ComboStep): void {
       else playVibe(ctx, out, n.midi + oct, t, n.dur * beat, clamp(v * level, 0.2, 1), pan, b.motor, n.dur >= 1 ? 0.3 : 0.06, LEAD_GAIN.vibes);
     }
   };
+
+  // The tune is nearly over: the next one may bring a guitar or the vibraphone, whose sounds are made meanwhile.
+  if (sec === 'outro' && s.barInSection === 0 && !noting) {
+    const nextBallad = balladChapter(s.seeds.chords, s.chapterIndex + 1);
+    warm(ctx, lineupFor(s.seeds.melody, s.chapterIndex + 1, nextBallad, b.lineup.lead, s.mem.forceLead as Lead | undefined));
+  }
 
   /* ---------------- The room: applause and the odd glass (only with the Café murmur up) ---------------- */
   if (roomOn) {
