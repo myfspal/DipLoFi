@@ -879,7 +879,6 @@ export class PfEncounters {
   private nextAt = 180 + Math.random() * 120;
   private bag: EncKind[] = [];
   private last: EncKind | null = null;
-  private lastNow = -1;
 
   private cur: (Enc & { def: KindDef; anchor: number; phase: 'approach' | 'act' | 'leave' | 'tableau' | 'done'; pace: number; ramp: number; brisk: number; tableau: number; lineSent: boolean; remStart: number }) | null = null;
 
@@ -892,18 +891,22 @@ export class PfEncounters {
   get busy(): boolean { return !!this.cur && this.cur.phase !== 'done'; }
 
   /**
+   * A fresh visit to the woods (the listener came here from another world): the first encounter comes
+   * 3-5 minutes in. Time with the tab in the background is not a fresh visit: nothing is drawn then,
+   * so the walk simply pauses and the minutes walked add up across short looks at the page.
+   */
+  freshVisit(): void {
+    this.cur = null;
+    this.walkSec = 0;
+    this.nextAt = 180 + Math.random() * 120;
+    this.uni[3] = 0; // nothing of an abandoned encounter is drawn on the first frame back
+  }
+
+  /**
    * fx: forestX; P5: path-layer pixels per cell; cx0: courier's left column on screen;
    * walking: the courier is walking freely (not resting, braking or rising) with no break on.
    */
   update(dt: number, fx: number, P5: number, cx0: number, foot: number, walking: boolean, still: boolean, env: Env): EncControl | null {
-    const now = performance.now();
-    if (this.lastNow < 0 || now - this.lastNow > 60000) {
-      // a fresh visit to the woods: the first encounter comes 3-5 minutes in
-      this.cur = null;
-      this.walkSec = 0;
-      this.nextAt = 180 + Math.random() * 120;
-    }
-    this.lastNow = now;
     const k5 = 5 * P5; // path-layer pixels per forestX unit
 
     // ---- Schedule ----

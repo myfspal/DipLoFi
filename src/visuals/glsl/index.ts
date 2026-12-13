@@ -25,7 +25,6 @@ export function buildFragmentShader(world: number): string {
   if (world === 7) return COMMON + NIGHT_TRAIN + MAIN('renderNightTrain');
   if (world === 8) return COMMON + DEEP_FIELD + MAIN('renderDeepField');
   if (world === 9) return COMMON + rainCorridorDefines() + RAIN_CORRIDOR + MAIN('renderRainCorridor'); // rainCorridor: Low Power variant
-  if (world === 9) return COMMON + RAIN_CORRIDOR + MAIN('renderRainCorridor');
   if (world === 11) return COMMON + VISA_WINDOW + MAIN('renderVisaWindow'); // visaWindow
   if (world === 12) return COMMON + DESK_INBOX + MAIN('renderDeskInbox'); // deskInbox
   if (world === 14) return COMMON + PACKOUT + MAIN('renderPackout'); // packout
