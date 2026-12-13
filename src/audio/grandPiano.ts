@@ -293,25 +293,31 @@ function renderNow(ctx: Ctx, c: GrandCache, base: number, hard: boolean, pedal: 
 
 /** The background job of one context: renders the queue, one key after another, a slice at a time. */
 function* worker(ctx: Ctx, c: GrandCache): SliceJob {
-  for (;;) {
-    const job = c.queue.shift();
-    if (!job) break;
-    const key = keyOf(job.base, job.hard, job.pedal);
-    if (c.notes.has(key)) continue;
-    const steps = renderKey(ctx, job.base, job.hard, job.pedal);
-    c.current = { key, steps };
+  try {
     for (;;) {
-      // (A note that could not wait may have finished these steps itself: then there is nothing left to keep.)
-      const r = steps.next();
-      if (r.done) {
-        if (r.value && c.current?.key === key) store(c, key, r.value);
-        break;
+      const job = c.queue.shift();
+      if (!job) break;
+      const key = keyOf(job.base, job.hard, job.pedal);
+      if (c.notes.has(key)) continue;
+      const steps = renderKey(ctx, job.base, job.hard, job.pedal);
+      c.current = { key, steps };
+      for (;;) {
+        // (A note that could not wait may have finished these steps itself: then there is nothing left to keep.)
+        const r = steps.next();
+        if (r.done) {
+          if (r.value && c.current?.key === key) store(c, key, r.value);
+          break;
+        }
+        yield;
       }
-      yield;
+      if (c.current?.key === key) c.current = null;
     }
-    if (c.current?.key === key) c.current = null;
+  } finally {
+    // Also when a render throws (the runner drops this job): the half-made key is forgotten, so a
+    // note cannot pick up its dead steps, and the next request starts a new worker.
+    c.current = null;
+    c.working = false;
   }
-  c.working = false;
 }
 
 const rushing = (c: GrandCache): boolean => {
