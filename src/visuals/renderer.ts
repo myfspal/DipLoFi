@@ -225,7 +225,14 @@ export class WorldRenderer {
   private dfSprintDoneAt: number | null = null; // deepField: when the last focus sprint ran to the end (ms)
   private dfSpotter = new DeepFieldSpotter(); // deepField: files landmarks that were really on screen
   readonly vwDesk = new VisaWindowDesk(); // visaWindow: the queue, the ticket number and the red button
-  private vwIndoors = 0; // visaWindow: 1 while the scene is indoors (the weather overlay stays outside)
+  /**
+   * Opacity of the weather overlay canvas, owned here and nowhere else: 0 indoors (Visa Window, Inbox
+   * Desk: no rain across the room), 1 everywhere else, and 1 at once whenever the Canvas2D fallback
+   * has painted the scene onto that canvas.
+   */
+  private overlayAlpha = 1;
+  private overlayAlphaCss = ''; // what the element's inline opacity was last set to
+  private sceneOnOverlay = false; // this frame's scene is the Canvas2D fallback, painted on the overlay canvas
   private resW = [0, 0, 1, 0]; // residence: eased weights of the morning after, setup, reception, winding down
   private resToastAt = -1e9; // residence: when the last focus sprint ran to its end (ms)
   private resToast = 0; // residence: eased toast lift 0..1
@@ -880,7 +887,6 @@ export class WorldRenderer {
     this.onCall += (this.onCallTarget - this.onCall) * k;
     this.rcSessionSec += dt; // rainCorridor
     if (this.activeWorld === 11) this.vwDesk.update(dt, motion, this.sky.night, this.config.weather, metrics.energy, intensity, this.worldCanvas.width / Math.max(1, this.worldCanvas.height)); else this.vwDesk.rest(dt); // visaWindow
-    this.vwOverlay(k); // visaWindow
     if (this.activeWorld === 12) this.desk.setNight(this.sky.night); // deskInbox: the screen dims with the sky
     if (this.activeWorld === 6) this.csStory.update(_now, this.journey.cloudSeaZ, this.reducedMotion, this.config.seed, this.journey.seedF[1], this.config.lowPower); // cloudSea
     this.rcQuiet += (this.rcQuietTarget - this.rcQuiet) * k * 0.1; // rainCorridor
@@ -901,6 +907,7 @@ export class WorldRenderer {
     }
 
     const prog = this.programFor(this.activeWorld);
+    this.sceneOnOverlay = false;
     if (prog && this.gl && this.holdSnapshot && this.fadeAlpha > 0) {
       this.drawTransition(0); // the last frame stays up until the new world is ready
     } else if (prog && this.gl) {
@@ -917,6 +924,7 @@ export class WorldRenderer {
       this.renderCanvas2DFallback(metrics);
     }
 
+    this.fadeOverlay(k);
     this.renderWeatherOverlay(dt, this.simTime, metrics);
   }
 
@@ -1052,13 +1060,26 @@ export class WorldRenderer {
     if (world === 4 || world === 8) this.sd.draw(gl, w, h, this.simTime, this.config.weather === 'rain' ? Math.max(0.5, this.config.rain) : this.config.rain, s); // spaceDrift: a passing object, over the finished frame
   }
 
-  /** Visa Window is indoors: rain, mist and motes on the overlay fade out there (the weather shows in its small exterior window). */ // visaWindow
-  private vwOverlay(k: number): void { // visaWindow
-    const want = this.activeWorld === 11 && !!this.programs.get(11) ? 1 : 0; // visaWindow
-    if (this.vwIndoors === want) return; // visaWindow
-    this.vwIndoors = Math.abs(want - this.vwIndoors) < 0.01 ? want : this.vwIndoors + (want - this.vwIndoors) * k; // visaWindow
-    this.overlayCanvas.style.opacity = String(1 - this.vwIndoors); // visaWindow
-  } // visaWindow
+  /**
+   * Ease the weather overlay's opacity toward where it belongs and keep the element in step. Visa Window
+   * (the weather shows in its small exterior window) and Inbox Desk (the weather is a word in the menu
+   * bar) are indoors: rain, mist and motes fade out there. The fallback scene is never hidden.
+   */
+  private fadeOverlay(k: number): void {
+    const w = this.activeWorld;
+    const indoors = (w === 11 && !!this.programs.get(11)) || w === 12; // visaWindow, deskInbox
+    const want = this.sceneOnOverlay || !indoors ? 1 : 0;
+    if (this.sceneOnOverlay) this.overlayAlpha = 1;
+    else if (this.overlayAlpha !== want) {
+      this.overlayAlpha = Math.abs(want - this.overlayAlpha) < 0.01 ? want : this.overlayAlpha + (want - this.overlayAlpha) * k;
+    }
+    // Written from the value itself, not only while it moves, so the element can never keep a stale opacity.
+    const css = this.overlayAlpha >= 1 ? '' : this.overlayAlpha.toFixed(3);
+    if (css !== this.overlayAlphaCss) {
+      this.overlayAlphaCss = css;
+      this.overlayCanvas.style.opacity = css;
+    }
+  }
 
   /** Rain Corridor session state: low power, weather, sprint, session clock, salute, quiet hours, month. */ // rainCorridor
   private rainCorridorUniforms(u: UniformMap): void { // rainCorridor
@@ -1150,6 +1171,7 @@ export class WorldRenderer {
       w = window.innerWidth;
       h = window.innerHeight;
       this.overlayDirty = true;
+      this.sceneOnOverlay = !!ctx;
     }
     if (!ctx) return;
 
@@ -1287,8 +1309,8 @@ export class WorldRenderer {
     const h = window.innerHeight;
     // When the 2D fallback has just painted the scene onto this canvas, draw
     // the weather on top of it instead of clearing.
-    const sceneOnOverlay = !!this.gl && (this.contextLost || !this.programs.get(this.activeWorld));
-    if (this.vwIndoors === 1 && !sceneOnOverlay) { if (this.overlayDirty) { ctx.clearRect(0, 0, w, h); this.overlayDirty = false; } return; } // visaWindow: indoors, nothing falls
+    const sceneOnOverlay = this.sceneOnOverlay;
+    if (this.overlayAlpha === 0 && !sceneOnOverlay) { if (this.overlayDirty) { ctx.clearRect(0, 0, w, h); this.overlayDirty = false; } return; } // indoors, nothing falls
 
     const weather = this.config.weather;
     if (this.activeWorld === 12 && this.fadeAlpha <= 0 && !sceneOnOverlay && !this.overlayDirty) return; // deskInbox: weather lives in the menu bar

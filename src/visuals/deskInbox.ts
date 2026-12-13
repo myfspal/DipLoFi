@@ -168,12 +168,8 @@ export class DeskInbox {
     this.commit();
     this.active = on;
     this.root.classList.toggle('is-on', on);
-    // the weather particles fade out with the old world; here the weather is a word in the menu bar
-    const overlay = document.getElementById('overlay-canvas');
-    if (overlay) {
-      overlay.style.transition = 'opacity 0.9s ease';
-      overlay.style.opacity = on ? '0' : '';
-    }
+    // the weather particles fade out with the old world (the renderer owns the overlay's opacity);
+    // here the weather is a word in the menu bar
     if (on) {
       this.layout();
       this.renderAll(false);
