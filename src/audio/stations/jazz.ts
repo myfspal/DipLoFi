@@ -1277,6 +1277,8 @@ interface Band {
   clappers: Clapper[];
   /** When the last glass was heard (s); NaN before the first bar. */
   lastClink: number;
+  /** Glasses decided on a downbeat and handed to the room a sixteenth ahead, like the claps. */
+  clinks: Clink[];
   /** When the last wind phrase stopped (s), so a line can carry over the bar line. */
   windEnd: number;
   heads: Map<string, HeadNote[][]>;
@@ -1351,7 +1353,7 @@ function band(s: ComboStep): Band {
       chapter: -1, ballad: false, lineup: LINEUPS[0], lastLead: null, motor: { rate: 4.6, depth: 0.3 }, bassLast: 38,
       lead: { last: 70, dir: 1, phraseLeft: 0, restLeft: 2, next: null },
       second: { last: 70, dir: 1, phraseLeft: 0, restLeft: 2, next: null },
-      pianoTied: false, lastComp: -1, accentNext: false, swirlFlip: false, brushOn: false, brushPlan: null, clappers: [], lastClink: NaN, windEnd: -1, heads: new Map(),
+      pianoTied: false, lastComp: -1, accentNext: false, swirlFlip: false, brushOn: false, brushPlan: null, clappers: [], lastClink: NaN, clinks: [], windEnd: -1, heads: new Map(),
     };
     s.mem.jazz = b;
     // The piano's comping and solo range, rendered in idle moments on a live context.
@@ -1907,6 +1909,22 @@ interface Clapper { next: number; period: number; stop: number; level: number; p
 
 interface CrowdNodes { input: AudioNode; out: GainNode; level: number; warmed: number; }
 
+/** A glass or saucer due at `when`. */
+interface Clink { when: number; saucer: boolean; variant: number; level: number; pan: number; rate: number; }
+
+/**
+ * Plays the glasses due before `until`. A glass is decided on the downbeat, up to a bar ahead; held
+ * back until then, it goes with the band when the station is changed instead of ringing over the next.
+ */
+function flushClinks(ctx: BaseAudioContext, nodes: CrowdNodes, b: Band, until: number): void {
+  if (!b.clinks.length) return;
+  b.clinks = b.clinks.filter((c) => {
+    if (c.when >= until) return true;
+    hit(ctx, nodes.input, clinkBuffer(ctx, c.saucer ? 'saucer' : 'glass', c.variant), c.when, c.level, c.pan, c.rate);
+    return false;
+  });
+}
+
 const CROWDS = new WeakMap<AudioNode, CrowdNodes>();
 
 /**
@@ -1943,10 +1961,13 @@ function roomStep(s: ComboStep, b: Band): boolean {
   const level = on ? Math.pow(s.cfg.rain, 0.6) : 0;
   if (level !== nodes.level) {
     nodes.level = level;
-    nodes.out.gain.setTargetAtTime(level, Math.max(0, s.time), 0.05);
+    // On a live context the slider is followed now, as the murmur bed follows it, not a lookahead later.
+    const live = typeof window !== 'undefined' && typeof AudioContext !== 'undefined' && s.ctx instanceof AudioContext;
+    nodes.out.gain.setTargetAtTime(level, live ? s.ctx.currentTime : Math.max(0, s.time), 0.05);
   }
   if (!on) {
     b.clappers.length = 0;
+    b.clinks.length = 0;
     return false;
   }
   // The room's few short sounds are made one at a time, long before the first applause: in idle
@@ -1979,6 +2000,7 @@ function roomStep(s: ComboStep, b: Band): boolean {
     }
   }
   b.clappers = b.clappers.filter((c) => c.next < c.stop);
+  flushClinks(s.ctx, nodes, b, until);
   return true;
 }
 
@@ -2180,7 +2202,10 @@ export function jazzStep(s: ComboStep): void {
       const [lo, hi] = rR.pick([[0.14, 0.26], [0.41, 0.55], [0.75, 0.88]]);
       const when = t0 + beat * (rR.int(0, 3) + rR.range(lo, hi));
       const pan = (rR.chance(0.5) ? -1 : 1) * rR.range(0.45, 0.8);
-      hit(ctx, crowdNodes(ctx, s.ambience ?? mix.fx).input, clinkBuffer(ctx, saucer ? 'saucer' : 'glass', variant), when, (saucer ? 0.11 : 0.12) * rR.range(0.7, 1), pan, rR.range(0.96, 1.05));
+      // The same draws, in the same order, as when the glass was scheduled here directly.
+      const level = (saucer ? 0.11 : 0.12) * rR.range(0.7, 1);
+      b.clinks.push({ when, saucer, variant, level, pan, rate: rR.range(0.96, 1.05) });
+      flushClinks(ctx, crowdNodes(ctx, s.ambience ?? mix.fx), b, s.time + s.six * 1.4);
       b.lastClink = when;
       jlog?.push({ ev: 'crowd', kind: 'clink', what: saucer ? 'saucer' : 'glass', t: +when.toFixed(2), pan: +pan.toFixed(2), ch: s.chapterIndex, sec });
     }
