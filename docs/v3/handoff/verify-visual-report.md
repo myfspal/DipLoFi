@@ -1,0 +1,74 @@
+Verification of the review against fc3eac4. `src/`, `index.html`, `vite.config.ts` and `package.json` are byte-identical to fc3eac4 at HEAD; I edited nothing in the repo and did not commit. HEAD moved 49e5707 → 0f62980 during my run through someone else's docs commits. Live checks used the existing dev server in headless Chromium with SwiftShader. The build ran in a scratch copy of fc3eac4.
+
+## Verdict table
+
+| Item | Verdict | Evidence | Real-world severity | Proposed fix |
+|---|---|---|---|---|
+| **BUG-02** premise | TRUE | `deskInbox.ts:174-175` `overlay.style.transition = 'opacity 0.9s ease'; overlay.style.opacity = on ? '0' : ''` and nothing ever clears the transition. `renderer.ts:1059` `this.overlayCanvas.style.opacity = String(1 - this.vwIndoors)`. `vwOverlay` is called for every world (`:882`) but only writes while ramping (`:1057` early return). | — | — |
+| BUG-02 mode 1 (stuck transition) | TRUE, cosmetic | Live: before any Inbox Desk visit the overlay has `transition: all 0s`; afterwards `cssText` keeps `transition: opacity 0.9s` for the life of the page. Entering Visa Window, computed opacity then lags the inline value and reaches 0 at about 3.4 s instead of about 2.6 s. Smooth, no flicker. | Nobody would notice. | — |
+| BUG-02 mode 2 (visaWindow → deskInbox) | TRUE mechanically, near-invisible | Live: inline opacity goes `0 → 1` on Inbox Desk, overwriting DeskInbox's `'0'`. Rain is drawn only during the 0.9 s dissolve, at computed opacity ≤ 0.22; then `renderer.ts:1294` clears the canvas. End state is opacity 1 over an empty canvas. | A faint sub-second rain ghost, only with rain, mist or starlight on. | — |
+| BUG-02 mode 3 (context lost on Inbox Desk) | PARTLY TRUE; "blank screen" overstated | Live with `WEBGL_lose_context`: the fallback paints the overlay (fully inked) while it stays at `opacity: 0`. Only the wallpaper behind the desk goes dark; the DOM desk (inbox, pings, dock) stays fully readable, and restore brings the wallpaper back. On Visa Window the overlay self-heals to opacity 1 in about 2 s. | Rare event, minor effect. | Direction is right (one renderer-owned alpha, DeskInbox stops touching the element). The scalar must keep writing until settled; the current early return is what leaves stale values. |
+| **BUG-03** tray clipped | TRUE | `residence.ts:211` `q = (p - vec2(x, FL / z)) * z * 10.0`; tray at `:220-221` spans q.x 0.06–0.54. Gates at `:902-903` give max q.x 0.395 and 0.405. Live crop: left waiter shows 4 flutes with the 4th sliced, right waiter 3, both trays squared off. | Subtle but permanent at **Golden** time of day (`setup = u_resA.y`, weight 1 at `golden`, `renderer.ts:393-402`). It is a time-of-day state, not a transient phase. Also about half of each 24-min Living Sky cycle, and late in a sprint started at dawn. The station default is twilight, so most listeners never see setup. | Right-side widening is correct (0.072·7.9 = 0.569, 0.064·9 = 0.576, both ≥ 0.54). It also narrows waiter 1's left bound 0.05 → 0.045 for no reason; keep 0.05. |
+| **BUG-04** encounter reset | TRUE mechanism; "core feature unreachable" overstated; plausibly intended | `pfEncounter.ts:900-904` `if (this.lastNow < 0 \|\| now - this.lastNow > 60000) { // a fresh visit to the woods: the first encounter comes 3-5 minutes in` resets `cur`, `walkSec`, `nextAt`. `renderer.ts:822` `if (document.hidden) return;`. | First encounter needs 180–300 s of free walking with no gap over 60 s; later ones need 600–900 s (`:1072`). A reset puts `nextAt` back to 180–300, so after the first encounter a tab-away shortens the next wait. A hidden tab shows nothing anyway. Real cost: listeners who glance for under 3–5 min never see one, and an encounter in progress is dropped. | Workable but a design decision, not a regression. `dt` is already clamped to 0.1 (`renderer.ts:829`), so the `dt < 2` clamp is redundant: deleting the reset gives pause semantics. An explicit reset from `switchWorld` is then needed to keep the "fresh visit" rule. |
+| **BUG-05** Cloud Sea after context restore | **FALSE** | After restore, `csStory.drop()` has emptied its programs, so `csStory.program()` returns `null` on the first frame (`cloudSeaStory.ts:105,128`). `programFor` then falls through to `renderer.ts:639-647` and stores the plain program in `this.programs`. Live: forced an active chapter with a page-local clock jump, weather rain, lost and restored the context; overlay stayed empty at +0.2 s through +15 s. | Zero. Chapters also only start after 44–57 min on that world. | Not needed. The extra "clear `pendingWorld`/`holdSnapshot` in `handleContextLost`" is **risky**: `config.world` is already the new world, so clearing would strand the renderer on the old one. Today it self-heals via `buildReady` (`:613`). |
+| **BUG-06** Space skips and pauses | TRUE, conditional | `questIntro.ts:605` `if (intro.armed) intro.dismiss(); // any key skips, and still does its usual job`; `main.ts:200-203` toggles playback. Live from the landing tile: Space removed the intro and `#btn-play-pause` flipped `Pause → Play`. Escape with the drawer open closed both. | Once a day, on one station. Only when focus is not on a button: `main.ts:201` returns early for a focused button, e.g. after clicking a station in the drawer. | Pass-through is deliberate (README:23 "every control carry on underneath"), but the file header says "The music is never touched" (`:6`), so swallowing Space is justified. Escape and Enter are a product call. `stopImmediatePropagation` only works because `initQuestIntro` (`main.ts:89`) registers before the global handler (`:181`); a capture-phase listener is safer. |
+| BUG-06 sub-claim: reduced-motion listener | TRUE, trivial | `questIntro.ts:292` reads the media query once per `play()`. | The intro lasts about 10 s. | Harmless, low value. |
+| BUG-06 sub-claim: live-region re-announce | Mostly FALSE | Every end path goes through `remove()`, which sets `live.textContent = ''` (`:334`). A Q replay is therefore `'' → text` across tasks already. Only Q inside the 330/850 ms closing window does clear-and-set in one task. | Screen-reader behaviour not verifiable by reading. | Unnecessary. |
+| BUG-06 sub-claim: Q on a focused range input | TRUE | `questIntro.ts:610` returns for any `INPUT`; `main.ts:184` exempts `type="range"`. Live: Q with `#slider-energy` focused did nothing; after blur it replayed. | Minor. | Right. |
+| **BUG-07** stuck pointer cursor | TRUE; "stuck globally" overstated | `visaWindowDesk.ts:386-391` sets `document.documentElement.style.cursor`; `rest()` (`:117`) and `detach()` (`:103`) never reset it. Live: hover gave `pointer`; `]` switched world and it was still `pointer` 10 s later; a 1 px mouse move cleared it. | A stale hand cursor until the mouse next moves. | Right and safe. `detach()` is only reached from `dispose()`, which is never called, so `rest()` is the part that matters. |
+| **BUG-10.2** dispose leaks | Theoretical | No call site for any `dispose()` in `src/`; only the three definitions (`renderer.ts:483`, `components.ts:1386`, `instruments.ts:960`). `DeskInbox` is created once (`deskInboxHost.ts:23`). `WorldRenderer.dispose()` already removes its own listeners (`:485-490`). | None in the running app. | Hygiene only. |
+| **BUG-10.3** `rcRecompile` | TRUE, narrow | `renderer.ts:434-439` deletes `programs.get(9)` and leaves `building.get(9)`; `startBuild` returns early if a build exists (`:592`). The synchronous relink is real (`:640`) and known: `main.ts:133` braces audio on a `lowPower` change. | The race needs a Laptop saver toggle during the 0.3–3 s Rain Corridor build; the result is the wrong shader variant until the next toggle. The hitch is one-off on a deliberate toggle. | Incomplete: after deleting the program there is nothing to draw while the async build runs. The old program must stay until the new one is ready. |
+| **BUG-10.5** dead line | TRUE | `glsl/index.ts:27-28`: two consecutive `if (world === 9) return …`; the second is unreachable. | None. | Right. |
+| **PERF-02** worlds 11/13/14 at 60 fps | TRUE | `renderer.ts:44` `HEAVY_WORLDS = new Set([5, 6, 9])`. `targetMs()` (`:676-681`) gives 33.3 ms for heavy worlds and world 12, else 16.7. `scaleBounds()` (`:683-692`) also caps heavy worlds at 1.0× with start 0.5; others get max DPR up to 1.5 and start 1.25. Assembled shader lengths match the review: 46.7 k, 51.7 k, 51.3 k, Rain Corridor 65.9 k. | The governor (`:748-788`) only shrinks resolution, to 0.35 minimum; it never lowers fps. Weak GPUs get blur in order to hold 60 fps. | Use a per-world fps cap, as `:679` does for world 12. Adding to `HEAVY_WORLDS` would also drop start scale to 0.5 and max to 1.0, visibly softening Visa Window's ticket text. 30 fps on walking figures is a product call. |
+| PERF-02 `rcVehicle` under `RC_LOW` | TRUE, small gain | Defined at `rainCorridor.ts:178`, called at `:465-470` outside any `#ifndef RC_LOW` (guards only at 330-343 and 446-452). It runs only for pixels with a hull candidate, and Low Power already halves lanes (`:294`, `:396`). | Negligible. | Changes the Low Power look (cars become lights only) for a small saving. |
+| PERF-02 `getExtension` | TRUE, immaterial | `spaceDrift.ts:252`, and the same at `cloudSeaStory.ts:130`. Reached only while a build is in flight, about once per 10–15 min, and browsers cache the extension object. | None. | Harmless. |
+| **PERF-01** numbers | TRUE, with gaps | Built sizes below. Only dynamic import: `deskInboxHost.ts:25`. The service worker precache list is generated from the bundle at build time (`vite.config.ts:96-105`), so new lazy chunks are precached automatically. | See the first-visit paragraph below. | Bundle target is plausible; the transfer target is not as written. Risks: `programFor` is synchronous on first frame, context restore and Laptop saver toggle (`renderer.ts:635-649`), so async shader source needs a new path there. |
+| **UX-05** premise | PARTLY TRUE | No audio-only path: `initWebGL()` always runs (`:292`). Canvas2D fallback is used when there is no WebGL2 (drawn on the world canvas, `:1143-1145`), or on context loss or shader failure (drawn on the overlay, `:1147-1151`). It repaints two full-screen gradients and up to four paths every frame at the normal cadence. Laptop saver only lowers: 20 fps (`:678`), scale ≤ 0.5–0.65 (`:686-688`), overlay DPR 1, `RC_LOW`. | Rendering already stops entirely when the tab is hidden (`:822`), so the mode only helps listeners who keep the tab visible. | Reasonable feature. The SwiftShader premise was not checked here; my recollection, unverified, is that current Chrome no longer falls back to it automatically (WARP on Windows). |
+
+## PERF-01 measured sizes
+
+Build output (`npm run build`, exit 0):
+
+| File | Raw | gzip -9 | brotli |
+|---|---|---|---|
+| `index-CtWyTuHl.js` | 920,616 | 298,769 (Vite prints 300.17 kB) | 247,072 |
+| `index-C1dmRC07.css` | 28,277 | 5,936 | 5,216 |
+| `deskInbox-BbtrMA8t.js` (lazy) | 43,589 | 16,121 | 14,049 |
+| `deskInbox-CMOrYRDC.css` (lazy) | 9,811 | 2,743 | 2,373 |
+| `index.html` | 2,919 | 1,123 | 822 |
+| `sw.js` | 3,675 | 1,624 | 1,342 |
+| Inter latin woff2 | 48,256 | — | — |
+| JetBrains Mono latin woff2 | 40,404 | — | — |
+| Fraunces latin woff2 | 67,304 | — | — |
+
+- **Fonts:** the three latin files total 155,964 B. The other 15 subset files are emitted but were not fetched (landing, entered, drawer and shortcuts all stayed at latin only) and are not precached.
+- **First visit, page load:** 6 requests, 1,107,776 B raw, **462 kB gzip**, 409 kB brotli. This matches the review's 465–480.
+- **First visit, including service worker install:** adds `sw.js`, manifest, three icons and the deskInbox chunk, about 44 kB. Total is about **506 kB gzip** or 450 kB brotli, assuming the HTTP cache is reused for files already fetched. This part is computed, not observed.
+- **The "~400 KB" claim:** it is not in README, PRODUCT.md, `index.html` or app copy. It appears only in the subject of commit 8408140. The shipped copy says "Near-zero-bandwidth" and "0 KB/s streamed".
+- **Source breakdown:** confirmed. `glsl/*` 406,247 B (396.7 KiB); `stations/*` 398,508 B (389.2 KiB, 17 files); `pfEncounter.ts` 49,359; `spaceDrift.ts` 19,024; `visaWindowDesk.ts` 16,712; `packoutState.ts` 5,473; `questIntro.ts` 23,362; `jazz.ts` 105,818; `packout.ts` 60,967. The review mixes KiB and kB.
+- **Not checked:** the "638 kB before" figure.
+
+## Wrong or overstated in the review
+
+- **BUG-05 does not exist.** Its extra `handleContextLost` change would introduce a bug.
+- **BUG-02 is rated High, but none of the three modes produces a visible glitch.** Mode 3's "blank screen" is a darkened wallpaper behind a fully readable desk.
+- **BUG-03's "setup phase" is a steady state** at Golden time of day, not a transient.
+- **BUG-04 is a commented design choice,** and the reset shortens the wait after the first encounter.
+- **BUG-06's Space pause depends on focus**; the live-region sub-claim is mostly moot.
+- **BUG-07's cursor clears on the next mouse move.**
+- **BUG-10.2 is unreachable**; `dispose()` is never called.
+- **PERF-02 understates the DPR ceiling** (max is 1.5, not 1.25), and its `HEAVY_WORLDS` option silently lowers resolution too.
+- **PERF-01's "under ~300 KB total first visit" conflicts with the service worker.** It precaches every emitted chunk at install, so code-splitting cuts the critical path but not total bytes, unless lazy chunks leave the precache, which weakens offline for worlds not yet visited.
+
+## Worse than, or missing from, the review
+
+- **GLSL ships verbatim.** About 380 kB of the 920 kB bundle is shader text (roughly 121 kB of its gzip), including about 60 kB of comments and 30 kB of indentation. A naive build-time strip measured 920 → 829 kB raw and 299 → 267 kB gzip, with no architectural change. This is an estimate from a regex pass over the built file, not a tested build.
+- **Reduced motion slows every `dt`-driven clock to 0.4×.** `targetMs()` is 250 ms (`renderer.ts:677`) while `dt` is capped at 0.1 (`:829`). Encounter wait becomes 7.5–12.5 min, and the Living Sky "24-minute day" (`:148`, `:868`) takes 60 min. Found by reading only, not run live.
+- **The Canvas2D fallback repaints a near-static picture at up to 60 fps**; only the orb radius changes, with bass.
+
+Scripts, screenshots and the build output are in `/tmp/claude-0/s/804871997185/scratchpad/verify-visual/`. Clearest screenshots:
+- `/tmp/claude-0/s/804871997185/scratchpad/verify-visual/b03b-golden-both.png` (clipped trays)
+- `/tmp/claude-0/s/804871997185/scratchpad/verify-visual/b02c-deskInbox-1-lost.png` (context lost on Inbox Desk)
+- `/tmp/claude-0/s/804871997185/scratchpad/verify-visual/b02c-studyWindow-1-lost.png` (fallback visible, for comparison)
+
+Nothing from memory was used; the session's memory folder had no notes.

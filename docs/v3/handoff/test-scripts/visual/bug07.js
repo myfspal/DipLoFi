@@ -1,0 +1,35 @@
+const { launch, sleep, click } = require('./lib');
+(async () => {
+  const { browser, page, errors } = await launch();
+  await page.goto('http://localhost:5182/', { waitUntil: 'load' });
+  await sleep(1200);
+  await click(page, '#btn-tune-in');
+  await sleep(1500);
+  await click(page, '#btn-customize');
+  await click(page, '#tab-backdrop');
+  await click(page, '[data-world="visaWindow"]');
+  await sleep(7000);
+  await click(page, '#btn-customize'); await sleep(600);
+  const b = await page.evaluate(async () => {
+    const m = await import('/src/visuals/glsl/visaWindow.ts');
+    const h = window.innerHeight, w = window.innerWidth;
+    const b = m.visaWindowButton(w / h);
+    return { b, px: w / 2 + b.x * h, py: (0.5 - b.y) * h };
+  });
+  console.log('button', b);
+  const cur = () => page.evaluate(() => ({ inline: document.documentElement.style.cursor, computedBody: getComputedStyle(document.body).cursor, world: document.querySelector('[data-world].is-active')?.dataset.world, station: document.querySelector('.dock-station-name, #dock-station-name')?.textContent }));
+  await page.mouse.move(100, 300); await sleep(200);
+  console.log('away      ', await cur());
+  await page.mouse.move(b.px, b.py); await sleep(300);
+  console.log('hover btn ', await cur());
+  await page.screenshot({ path: 'after-b07-hover.png' });
+  await page.keyboard.press(']'); await sleep(4000);
+  console.log('after ]   ', await cur());
+  await sleep(6000);
+  console.log('after ] +10s (mouse still)', await cur());
+  await page.screenshot({ path: 'after-b07-after-key.png' });
+  await page.mouse.move(b.px + 1, b.py); await sleep(300);
+  console.log('after 1px mouse move', await cur());
+  console.log('errors', errors.filter((e) => !/ReadPixels|willReadFrequently/.test(e)));
+  await browser.close();
+})().catch((e) => { console.error(e); process.exit(1); });

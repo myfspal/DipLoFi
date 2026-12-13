@@ -1,0 +1,134 @@
+# v3 handoff: start here
+
+You are picking up the DipLoFi v3 work mid-flight. This note tells you what was decided, what is done, what is half-done, and how to check it. Read it fully before changing code.
+
+## Where things stand
+
+- **Branch:** `claude/eloquent-ride-xaq9hv`. Develop and push only here. Do not open a pull request unless the owner asks.
+- **Owner's decisions (13 Dec 2026):** build design **Vision A, "Night Desk"**, and apply **all the verified bug fixes**. After that, build the two features the owner likes: the **Floating Mini Player** and the **Diplomatic Passport**.
+- **Base:** every change is on top of commit `fc3eac4` (the app as it was) plus the docs commits up to `c544109`.
+
+| Workstream | State | Merged into the branch as |
+|---|---|---|
+| Audio bug fixes | Running to completion when this note was written; see the Status log at the bottom for its final state | Commits named "PCS Packout: …", "Café Jazz: …", "Grand piano: …" |
+| Rendering and lifecycle bug fixes | All 9 items committed; final checks may not have run (see Status log) | Commits named "The Residence: …", "8-Bit Quest opening: …", "Weather overlay: …", etc. |
+| Night Desk redesign | **Paused, unfinished.** Committed as work in progress; may not build | One commit starting "Night Desk redesign: work in progress" |
+| Mini Player, Passport | Not started | — |
+
+## Read these, in this order
+
+1. `PRODUCT.md`: who the product is for and its principles. Drafted from the README and **not yet confirmed by the owner**.
+2. `docs/v3/CRITIQUE.md`: the design critique, findings F1 to F57. The redesign's checklist.
+3. `docs/v3/visions/BRIEF.md` and the prototype `docs/v3/visions/a-night-desk/` (`index.html`, `style.css`, `app.js`; screenshots `docs/v3/screens/a-*.jpg`, contact sheet `docs/v3/vision-a-sheet.jpg`). This static prototype is the visual and structural spec. Its `?s=` query switches states: `arrive`, `playing`, `playing&rest=1`, `tune`, `tune&view=tasking`, `passport`, `mini`.
+4. `docs/v3/SPEC-REVIEW.md`: which items of the external handoff spec are real, overstated or wrong, and what to skip.
+5. `docs/v3/handoff/`: the original spec (`original-handoff-spec.md`) and the two verification reports it was checked against. **Where the spec and a report disagree, the report wins.** Paths under `/tmp/...` in the reports point to a scratch folder that no longer exists.
+
+## Bug fixes: what was in scope
+
+Audio (`src/audio/` only):
+1. BUG-01 Packout silenced guitar notes: fix steps 1 and 2 only, random draws hoisted in their original order so every cable code plays the same notes. **Never apply step 3** (`cancelScheduledValues`): it can leave a note about 14 dB too loud.
+2. BUG-08a Café Jazz main-thread stall on first play: spread its buffer rendering out.
+3. BUG-08d: `working` flag in try/finally, also clear `current`.
+4. BUG-09 applause bleed: only if small and safe.
+5. BUG-10.1 Café Jazz / surf memory retention: only if safe.
+6. BUG-10.6 dead code.
+
+Rendering and lifecycle (`src/visuals/` and `src/ui/questIntro.ts` only):
+1. BUG-03 Residence trays clipped (keep waiter 1's left bound at 0.05).
+2. BUG-06 Space skipping the quest intro also paused music (capture-phase listener); Q replay on a focused slider.
+3. BUG-07 stale pointer cursor on Visa Window.
+4. BUG-04 8-Bit Woods: background-tab time now **pauses** the encounter wait instead of resetting it; switching into the world from another still starts fresh. This was a product decision taken on the owner's behalf; mention it to them.
+5. BUG-02 overlay opacity: one renderer-owned alpha.
+6. BUG-10.3 Rain Corridor recompile race.
+7. BUG-10.5 dead shader line.
+8. PERF-02: 30 fps cap for Visa Window, The Residence and Packout Day via `targetMs()`. **Not** via `HEAVY_WORLDS` (that also blurs Visa Window text).
+9. Reduced motion: slow clocks ran at 0.4x; fixed to keep true time.
+
+**Deliberately skipped, do not do:** BUG-05 (not a bug; the spec's `handleContextLost` change would break world switching), BUG-10.2 (unreachable), BUG-10.4 (adds phantom listening time to analytics), PERF-03, AUDIO-01 to AUDIO-05, BUG-08b/c/e.
+
+## Night Desk redesign: the brief
+
+Port the prototype to the real app. Files: `src/ui/components.ts`, `src/styles/index.css`, `src/main.ts`, `src/state.ts`, `index.html`, new files under `src/ui/` or `src/styles/`. Same palette (night `#090d14`/`#0b1018`, ink `#f4efe4`, brass `#d8b46a`/`#ecd08e`), same three bundled fonts, solid surfaces, no `backdrop-filter`. In priority order:
+
+1. **Landing = the scene plus one question** (F1–F5, F10, F27, F53). One primary button, first in tab order, above the fold down to 320x568 and 844x390, labelled with what it plays ("Play Lo-Fi Study", "Resume Dub Techno"). Four featured taskings with blurbs visible, the rest behind "More taskings"; stations behind "or pick a station". Anything picked plays at once.
+2. **Playing bar** (F11, F16, F17, F25, F26, F41, F50): station and post in full at 390px and 320px; tasking carried as a label; after about 6 s idle it dims to a slim resting line, wakes on any input; never rests with a panel open or focus inside; sprint countdown stays in the resting line.
+3. **Stations surface opened from the station name** (F12, F13, F28, F31); "Sound" becomes the mixer (Energy, Journey, Atmosphere showing, the rest behind "Fine-tune"); "Save & share" section; Laptop saver easy to find (F45).
+4. **Undo** for station change, random, reset and pouch delete; confirm before overwriting a saved mix (F14, F15, F35, F36).
+5. **Legibility and touch:** 12px floor, muted text 4.5:1 over every scene, 44px targets under `pointer: coarse`, whole switch row toggles, focus ring distinct from selection (F18–F20, F29, F30, F52, F54–F57).
+6. **Say what went wrong:** audio start failure, invalid cable code, unreadable share link (F32–F34).
+7. Smaller items as time allows: F6–F8, F21–F24, F37, F38, F40, F42–F44, F49, F51.
+
+Leave two exported, hidden-until-registered hook points: a mini-player "pop out" button in the playing bar and a "Passport" entry.
+
+## The two features after that
+
+- **Mini Player ("on TDY"):** Document Picture-in-Picture where supported (Chrome/Edge desktop), compact in-page fallback elsewhere. Shows station and post, play/pause, previous/next, mute, sprint countdown, "Return to post". Must work under the existing CSP (styles can be copied into the PiP window; no inline scripts). Mock: prototype `?s=mini`.
+- **Diplomatic Passport:** local only, from existing prefs (`stationsHeard`, `lifetimeSprints`, milestones), the field log (`src/fieldLog.ts`) and cable-code cities (`DIPLOMATIC_POSTS` in `src/audio/prng.ts`). Bearer page with rank ladder (Third Secretary up to Ambassador Extraordinary and Plenipotentiary), entry stamps per station, date stamps per city, unheard stations as a "Bid list", endorsement stamps as inside jokes, "Burn bag: erase this passport". Mock: prototype `?s=passport`. **Drop the "Longest tour" streak stat**: the owner's spec says "zero streaks, zero nag". All stamp copy and rank thresholds are invented and **need the owner's approval**.
+
+## Hard rules
+
+- **Zero external runtime requests.** Production CSP is `default-src 'self'` (`vite.config.ts`). No CDNs, remote fonts or inline scripts.
+- **Backwards compatibility:** old `#v=...` share hashes, both cable-code forms (`DUBLIN-3592`, `26-DUBLIN-3592`) and `localStorage` prefs under `diplofi:v2` must decode to the same mix. Add optional pref fields only; never rename or repurpose.
+- **Analytics:** `__DIPLOFI_ANALYTICS__` must tree-shake away in the standalone build; never log cable codes, share hashes, pouch names or free text.
+- Every keyboard shortcut, media keys, tab-title timer, Quiet hours, zen, field log, quest intro and the Esc ladder keep working. Keep element ids that `src/visuals/`, `src/audio/` or `questIntro.ts` look up.
+- No new dependencies. No real flags, seals, agency or airline branding.
+- Commit messages: plain description, no model names, ending with the attribution lines the session gives you.
+
+## Checks before every push
+
+```bash
+npm ci
+```
+
+```bash
+npm run build
+```
+
+```bash
+npm run audit:check
+```
+
+- `npm run build` must pass (runs `tsc --noEmit`). `npm run audit:check` must pass after any audio change.
+- All 15 world shaders compile and link in a real WebGL2 context, normal and Laptop saver variants.
+- Headless smoke run visiting every world: 0 `console.error`, 0 page errors, 0 requests to other origins.
+- In this cloud container Playwright and Chromium are preinstalled (`require('playwright')`, no install). Launch args that give WebGL2 on the software renderer: `--use-angle=swiftshader --enable-unsafe-swiftshader --ignore-gpu-blocklist --autoplay-policy=no-user-gesture-required`.
+- Nobody has listened to any audio change. Audio evidence so far is traces and measurements only; ask the owner to listen to Packout and Café Jazz.
+
+## Open questions for the owner
+
+- Confirm `PRODUCT.md`.
+- BUG-04 pause semantics (taken on their behalf).
+- Whether the fake mail client in the Inbox Desk scene belongs on a government screen (raised by the critique).
+- Passport copy and rank thresholds.
+
+## Status log
+
+Updated by the session that wrote this note as workers reported. If an entry says "unverified", rerun the checks above before building on it.
+
+### 13 Dec 2026, about 22:00 UTC
+
+**Merged into the branch** (merge commits `1723100`, `e076a67`, `69f7ad6`, no conflicts). `npm run build` passes on the merged code.
+
+**Rendering fixes: all 9 items done** (`7b48f3d` … `254c3e6`). Verified by the worker on the dev server, software renderer:
+- 17 programs (15 worlds, the Rain Corridor Laptop saver variant, the blit) compile, link and draw with empty info logs.
+- Smoke run of all 15 worlds, normal and Laptop saver: 0 `console.error`, 0 page errors, 0 other-origin requests.
+- Trays whole at Golden. Space/Enter skip the intro without pausing; Q works on a focused slider. Cursor reset. Encounter wait survives a hidden tab plus a 300 s clock jump and resets on a world switch. Overlay fallback visible after context loss on Inbox Desk, Visa Window and Study Window. Rain Corridor toggle ends on the right variant in 5 patterns. 30 fps cap measured on worlds 11/13/14. Reduced-motion clocks went from 0.400x to 1.000x.
+- **Not verified:** a smoke run against the production build (`vite preview`); real-GPU behaviour; Firefox and Safari for the key swallow; the last one-line change in `freshVisit()` (`uni[3] = 0`) was covered only by build and smoke.
+- Side effect to know: leaving Inbox Desk, weather now fades back in over about 2.5 s instead of 0.9 s.
+- Scripts: `docs/v3/handoff/test-scripts/visual/` (expect a dev server on port 5182; `lib.js` `hook()` grabs the live renderer and only works on the dev server). `smoke.js <url> build` runs the production smoke.
+
+**Night Desk redesign: paused, all 7 areas written, almost nothing tested** (`bc9e98e`). Build passes. One smoke run (landing, Tune in, stations sheet, taskings tab, Mix) at 1440x900, 1366x768, 390x844, 320x568 and 844x390: 0 errors, 0 other-origin requests.
+- **Treat every F-number as written but untested.** Screenshots looked right for landing, stations and Mix at 1440x900 and 390x844 only.
+- Small items: F6 and F37 written; F7, F8, F21–F24, F38, F40, F42–F44, F49, F51 not audited, assume not done.
+- **Next steps, in order:** fix `PANEL_COVERS_BAR` in `src/ui/components.ts` (says `max-width: 640px`; must be `(max-width: 760px), (max-height: 520px)` to match the CSS). Then run every flow in the redesign brief by mouse and keyboard; the old-app `#v=` hash and `diplofi:v2` prefs compatibility check against `c544109`; contrast and 44px target measurements; production build under CSP (`vite preview`), no inline scripts, analytics tree-shaken; final screenshots.
+- Text under 12px remains in `src/styles/fieldLog.css` (0.74, 0.68, 0.66 rem).
+- `src/ui/icons.ts` gained `chevUp`, `chevDown`, `more`, `calendar`, `popOut`, `passport`.
+- New files: `src/ui/markup.ts`, `src/ui/roving.ts`, `src/ui/rest.ts`, `src/styles/landing.css`, `src/styles/player.css`, `src/styles/panels.css`. `components.ts` and `index.css` fully rewritten.
+- `.hud-top` no longer exists; `questIntro.ts` falls back to 0 for it (untested).
+- New optional pref `lastTasking`; nothing renamed.
+- **Hook points for the features:** `DipLoFiUI.registerPopOut(handler | null, label = 'Mini player')` shows `#btn-popout` in the playing bar; `DipLoFiUI.registerPassport(handler | null, label, sub)` shows `#btn-passport` in the More menu (`#more-menu`). Both in `src/ui/components.ts`, markup in `src/ui/markup.ts`.
+- Departures from the prototype: four featured tasking cards instead of three pills; resting line not interactive; toast top centre; focus ring ivory not brass; stations sheet has three tabs including saved mixes; the drawer keeps tabs (Mix, Backdrop, Sprint); resting only while playing.
+- **For the owner to confirm:** tasking renames for F6 ("Evening Reception", "CODEL Inbound", "Packout Morning"; ids unchanged) and the glossary line "BCL: Briefing checklist".
+- Scripts: `docs/v3/handoff/test-scripts/night-desk/` (`lib.cjs` Playwright helpers, `first.cjs` smoke).
+
+**Audio fixes: still running when this entry was written.** Merged so far: BUG-01 (`4b10426`), BUG-10.6 (`3fc2d1a`), BUG-08d (`c26421f`), BUG-08a (`eb0e537`). Not yet done or not yet reported: BUG-09, BUG-10.1, and the worker's final checks (build, audit, 30 s playback of Packout and Café Jazz). Until a later entry says otherwise, treat the audio commits as unverified.

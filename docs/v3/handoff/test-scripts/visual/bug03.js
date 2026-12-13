@@ -1,0 +1,21 @@
+const { launch, sleep, click } = require('./lib');
+(async () => {
+  const { browser, page, errors } = await launch({ viewport: { width: 1600, height: 900 }, deviceScaleFactor: 2, reducedMotion: 'reduce' });
+  await page.goto('http://localhost:5182/', { waitUntil: 'load' });
+  await sleep(1200);
+  await click(page, '#btn-tune-in');
+  await sleep(1500);
+  await click(page, '#btn-customize');
+  await click(page, '#tab-backdrop');
+  await click(page, '[data-weather="clear"]');
+  await click(page, '[data-world="residence"]');
+  await click(page, '[data-tod="golden"]');
+  await sleep(20000);
+  await click(page, '#btn-customize'); await sleep(500); await page.keyboard.press('h'); await sleep(3000);
+  console.log('canvas', await page.evaluate(() => { const c = document.getElementById('world-canvas'); return [c.width, c.height]; }));
+  await page.screenshot({ path: process.argv[2]+'-golden-w1.png', clip: { x: 430, y: 430, width: 200, height: 130 } });
+  await page.screenshot({ path: process.argv[2]+'-golden-w2.png', clip: { x: 670, y: 430, width: 200, height: 130 } });
+  await page.screenshot({ path: process.argv[2]+'-golden-both.png', clip: { x: 400, y: 400, width: 520, height: 300 } });
+  console.log('errors', errors.filter((e) => !/ReadPixels|willReadFrequently/.test(e)));
+  await browser.close();
+})().catch((e) => { console.error(e); process.exit(1); });
