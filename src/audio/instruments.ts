@@ -947,7 +947,12 @@ export class AmbienceBed {
         // Faded out (five time constants and a margin): stop the loops. Chosen again before that, they just carry on.
         const stop = (): void => {
           bed.stopTimer = null;
-          if (!bed.wanted) this.stopBed(key);
+          if (bed.wanted) return;
+          this.stopBed(key);
+          // Only one of the two beds (about 11 MB each) is kept. When the listener went straight from one to the
+          // other, this one's loops were still fading when the other was chosen, so wantBed could not drop it then.
+          const other = this.lazy[key === 'cafe' ? 'surf' : 'cafe'];
+          if (other.wanted || other.sources.length || other.cancel) bed.buffers = null;
         };
         if (typeof window === 'undefined') stop();
         else bed.stopTimer = window.setTimeout(stop, 1200);
