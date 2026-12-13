@@ -29,7 +29,7 @@
   --amber: #ffab2e;        /* LEDs and segment digits, nothing else */
 
   /* The four quarters. lit = cap when playing; unlit = cap at rest; edge = cap rim; soft = selected, not yet playing. */
-  --q1-lit: #f4efe4; --q1-unlit: #6d6960; --q1-edge: #a8a295; --q1-soft: #b5afa2; --q1-soft-ink: #1d1b19;
+  --q1-lit: #f4efe4; --q1-unlit: #706a5d; --q1-edge: #a8a295; --q1-soft: #b5afa2; --q1-soft-ink: #1d1b19;
   --q2-lit: #d8b46a; --q2-unlit: #7a6126; --q2-edge: #a98c48; --q2-soft: #bd9d58; --q2-soft-ink: #1d1b19;
   --q3-lit: #57b5ac; --q3-unlit: #1d5650; --q3-edge: #3d8d85; --q3-soft: #45978f; --q3-soft-ink: #1d1b19;
   --q4-lit: #b473ac; --q4-unlit: #522c4d; --q4-edge: #9a6193; --q4-soft: #8a5584; --q4-soft-ink: #f4efe4;
@@ -166,18 +166,20 @@ button.code:hover { color: #fff; text-decoration: underline; text-underline-offs
 .quarter { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); column-gap: 3px; }
 .step { display: grid; gap: 8px; min-width: 0; }
 .led {
-  justify-self: center; width: 8px; height: 8px; border-radius: 50%; background: #4a443d;
+  justify-self: center; width: 9px; height: 9px; border-radius: 50%; background: #4a443d;
   box-shadow: inset 0 1px 1px rgba(0, 0, 0, .55);
 }
+/* the first step of each quarter is the accented one: its lamp sits in a ring */
+.row .step:first-child .led { outline: 1px solid #7a7268; outline-offset: 2px; }
 .led.was { background: #8d5d18; }
-.led.on { background: var(--amber); box-shadow: 0 0 7px 1px rgba(255, 171, 46, .85); }
+.led.on { background: var(--amber); box-shadow: 0 0 9px 2px rgba(255, 171, 46, .9); }
 .led.on.acc { background: #ffd9a0; box-shadow: 0 0 11px 3px rgba(255, 171, 46, .95); }
 
 .key {
   position: relative; width: 100%; height: 86px; min-width: 0; padding: 9px 7px 9px;
   display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start;
   background: var(--unlit); color: #f4efe4; border: 1px solid var(--edge); border-radius: 6px;
-  box-shadow: 0 5px 0 #151412, 0 9px 12px rgba(0, 0, 0, .38);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .16), 0 5px 0 #151412, 0 9px 12px rgba(0, 0, 0, .38);
   transform: translateY(-5px);
   text-align: left;
 }
@@ -229,7 +231,7 @@ button.code:hover { color: #fff; text-decoration: underline; text-underline-offs
 .knobs { display: flex; gap: 16px; }
 .knob { width: 108px; display: grid; justify-items: center; }
 .knob > label { color: var(--ink); }
-.dial { position: relative; width: 78px; height: 78px; margin-top: 7px; border-radius: 50%; }
+.dial { position: relative; width: 84px; height: 84px; margin-top: 7px; border-radius: 50%; }
 .scale { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke: var(--ink); stroke-width: 1.700; stroke-linecap: butt; }
 .kcap {
   position: absolute; inset: 15px; border-radius: 50%;
@@ -323,7 +325,7 @@ button.code:hover { color: #fff; text-decoration: underline; text-underline-offs
 .rsub { margin-top: 7px; font-size: 14px; color: var(--paper-dim); }
 .roster { margin-top: 13px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
 .rkeys { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 3px; }
-.rk { height: 62px; border-radius: 3px; border: 1.500px solid var(--pink); background: var(--pink); }
+.rk { height: 70px; border-radius: 3px; border: 1.500px solid var(--pink); background: var(--pink); }
 .rk.v0 { background: transparent; border: 1px dashed #b3a583; }
 .rk.v1 { background: color-mix(in srgb, var(--pink) 20%, var(--paper)); }
 .rk.v2 { background: color-mix(in srgb, var(--pink) 45%, var(--paper)); }
@@ -496,9 +498,9 @@ button.code:hover { color: #fff; text-decoration: underline; text-underline-offs
 
   .row { margin-top: 14px; gap: 6px; }
   .quarter { column-gap: 2px; }
-  .step { gap: 6px; }
-  .led { width: 6px; height: 6px; }
-  .key { height: 90px; padding: 6px 0 6px; align-items: center; justify-content: space-between; border-radius: 4px; box-shadow: 0 4px 0 #151412; transform: translateY(-4px); }
+  .step { gap: 7px; }
+  .led { width: 7px; height: 7px; }
+  .key { height: 90px; padding: 6px 0 6px; align-items: center; justify-content: space-between; border-radius: 4px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .16), 0 4px 0 #151412; transform: translateY(-4px); }
   .key .num { font-family: var(--sans); font-size: 11.500px; font-weight: 750; letter-spacing: 0; }
   .key .nm { writing-mode: vertical-rl; transform: rotate(180deg); font-size: 12px; font-weight: 650; letter-spacing: 0; }
   .qlabel { margin-top: 7px; gap: 0; display: grid; justify-items: center; }

@@ -457,7 +457,7 @@
       </section>
       <section class="page visas" aria-label="Stamps and endorsements">
         <header class="vhead">
-          <h2 class="silk">Posts served</h2><span class="vcount">9 stamped, 7 still on the bid list</span>
+          <h2 class="silk">Entry stamps</h2><span class="vcount">9 posts stamped, 7 still on the bid list</span>
           <button class="pclose" type="button" data-act="close-passport">${ICON.close}<span>Close</span></button>
         </header>
         <div class="slots">${slots}</div>
