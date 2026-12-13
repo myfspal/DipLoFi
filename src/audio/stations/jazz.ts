@@ -1292,27 +1292,37 @@ function lineupFor(melodySeed: string, chapter: number, ballad: boolean, lastLea
   return r.pick(pool.length ? pool : LINEUPS);
 }
 
+/** A few piano keys spread over the band's range: with these rendered, every note has a key within reach to stand in for its own (grandPiano.ts). */
+const PIANO_REACH = [64, 72, 56, 80, 48, 86];
+
 /**
  * Asks for the sounds a line-up plays, ahead of need: made in idle moments on a live context (an
- * offline render makes each on first use, and this does nothing). The kit and the bass first, then
- * the line-up's guitar and vibraphone from the middle of their range outwards.
+ * offline render makes each on first use, and this does nothing). The piano's comping and solo
+ * range goes first (only when the line-up has a piano), then the guitar and the vibraphone from the
+ * middle of their range outwards (they may state the tune from the second bar), then the kit and
+ * the bass, which wait out the opening phrase.
  */
 function warm(ctx: BaseAudioContext, lineup: LineUp): void {
   if (!isLive(ctx)) return;
   const insts = [lineup.lead, lineup.comp, lineup.second];
+  if (insts.includes('piano')) {
+    prewarmGrandIdle(ctx, PIANO_REACH, { hard: [false] });
+    const keys: number[] = [];
+    for (let m = 48; m <= 86; m += 2) keys.push(m);
+    prewarmGrandIdle(ctx, keys);
+  }
   const { wants } = noted(ctx, () => {
+    if (insts.includes('guitar')) {
+      // Comping shells and voicings sit low; the tune (in octaves) and the solos reach higher.
+      const lo = lineup.comp === 'guitar' ? 40 : 53;
+      for (let d = 0; d <= 22; d++) for (const m of d ? [62 + d, 62 - d] : [62]) if (m >= lo) guitarBuffer(ctx, m);
+    }
+    if (insts.includes('vibes')) for (let m = 60; m <= 86; m += 2) vibeBuffer(ctx, m);
     hatBuffer(ctx);
     kickBuffer(ctx);
     for (let v = 0; v < 4; v++) patBuffer(ctx, v);
     for (let m = BASS_LO; m <= BASS_HI; m++) bassBuffer(ctx, m);
     swishBuffer(ctx);
-    if (insts.includes('guitar')) {
-      // Comping shells and voicings sit low; the tune (in octaves) and the solos reach higher.
-      const lo = lineup.comp === 'guitar' ? 40 : 53;
-      const hi = lineup.lead === 'guitar' || lineup.second === 'guitar' ? 84 : 77;
-      for (let d = 0; d <= 24; d++) for (const m of d ? [62 + d, 62 - d] : [62]) if (m >= lo && m <= hi) guitarBuffer(ctx, m);
-    }
-    if (insts.includes('vibes')) for (let m = 60; m <= 86; m += 2) vibeBuffer(ctx, m);
     tomBuffer(ctx, true);
     tomBuffer(ctx, false);
     rideBuffer(ctx);
@@ -1337,10 +1347,13 @@ export function jazzOpening(s: ComboStep): (() => boolean) | null {
   const { wants, grand } = noted(ctx, () => jazzStep({ ...s, step: 0, I: { ...s.I, vocals: 0 }, mem }));
   const keys = Array.from(new Set(wants.map((w) => w.key)));
   enqueue(ctx, wants, OPENING_RUSH_MS);
-  if (grand.length) grandWant(ctx, grand, { rush: grand.length, rushMs: OPENING_RUSH_MS });
-  // The rest of what this line-up plays follows in idle moments.
+  // With a piano in the band, the keys that put every other within reach follow the first bar's
+  // own straight away (nobody waits for those: the second bar is a moment off). The rest of what
+  // the line-up plays is asked for when the first bar is planned for real, and made in idle moments.
   const first = mem.jazz as Band | undefined;
-  if (first) warm(ctx, first.lineup);
+  const piano = !!first && [first.lineup.lead, first.lineup.comp, first.lineup.second].includes('piano');
+  const reach: GrandKey[] = piano ? PIANO_REACH.map((midi) => ({ midi, hard: false, pedal: false })) : [];
+  if (grand.length + reach.length) grandWant(ctx, [...grand, ...reach], { rush: grand.length + reach.length, rushMs: OPENING_RUSH_MS });
   const c = cacheOf(ctx);
   const ready = (): boolean => keys.every((k) => c.bufs.has(k)) && grandReady(ctx, grand);
   return ready() ? null : ready;
@@ -1356,10 +1369,6 @@ function band(s: ComboStep): Band {
       pianoTied: false, lastComp: -1, accentNext: false, swirlFlip: false, brushOn: false, brushPlan: null, clappers: [], lastClink: NaN, clinks: [], windEnd: -1, heads: new Map(),
     };
     s.mem.jazz = b;
-    // The piano's comping and solo range, rendered in idle moments on a live context.
-    const keys: number[] = [];
-    for (let m = 48; m <= 86; m += 2) keys.push(m);
-    prewarmGrandIdle(s.ctx, keys);
   }
   if (b.chapter !== s.chapterIndex) {
     b.chapter = s.chapterIndex;
@@ -1974,17 +1983,12 @@ function roomStep(s: ComboStep, b: Band): boolean {
   // moments on a live context, and in an audit on sixteenths where the band plans nothing.
   if (nodes.warmed < ROOM_SOUNDS) {
     const ctx = s.ctx;
-    if (typeof window !== 'undefined' && typeof AudioContext !== 'undefined' && ctx instanceof AudioContext) {
-      let k = nodes.warmed;
+    if (isLive(ctx)) {
+      const from = nodes.warmed;
       nodes.warmed = ROOM_SOUNDS;
-      const idle = (window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
-      const next = (): void => {
-        if (k >= ROOM_SOUNDS) return;
-        roomSound(ctx, k++);
-        if (idle) idle(next, { timeout: 600 });
-        else window.setTimeout(next, 40);
-      };
-      window.setTimeout(next, 120);
+      enqueue(ctx, noted(ctx, () => {
+        for (let k = from; k < ROOM_SOUNDS; k++) roomSound(ctx, k);
+      }).wants);
     } else if (s.step % 2 === 1) roomSound(ctx, nodes.warmed++);
   }
   const until = s.time + s.six * 1.4;
