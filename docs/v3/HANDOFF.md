@@ -137,3 +137,15 @@ Updated by the session that wrote this note as workers reported. If an entry say
 ### 13 Dec 2026, later
 
 `npm run audit:check` passes on the merged branch at `69f7ad6` (it includes the first four audio commits): "All levels within tolerance; nothing on the ceiling." That checks levels only. The audio items are otherwise still unverified until a later entry says so.
+
+### 13 Dec 2026, audio finished (later session)
+
+**Audio fixes: all six items now on the branch.** Added BUG-10.1 (`f34180e`, `instruments.ts`: the bed left behind is dropped when its loops stop, if the other bed is in use) and BUG-09 in its small form (`ed6a884`, `jazz.ts`: glasses are queued and handed to the room a sixteenth ahead like the claps, same random draws in the same order; the room level follows the slider from `currentTime` on a live context). The bus interface and the persistent room graph are untouched; up to about 0.4 s of claps can still sound past a station switch, as before.
+
+Verified on the dev server at the commit with both changes:
+- `npm run build` passes.
+- `npm run audit:check`: "All levels within tolerance; nothing on the ceiling." (29 min run.)
+- 30 s headless playback (`test-scripts/audio/playback.cjs packout jazz`): PCS Packout and Café Jazz both play, output above -60 dBFS RMS in every one of the 30 seconds, 0 `console.error`, 0 page errors, 0 other-origin requests.
+- `test-scripts/audio/crowd.cjs`: Café Jazz with Café murmur 45 s, café/surf flipped three times, back to café, next station: 0 errors, sound throughout.
+
+**Not verified:** that a glass or applause actually fell during the crowd run (rare by design); the memory saving of BUG-10.1 (no way to measure buffer retention from the page; checked by reading); nobody has listened. Long main-thread tasks of up to 1.6 s were seen during playback on SwiftShader while the audit ran beside it; not attributed to audio or to the scene. **Ask the owner to listen to Packout and Café Jazz.**
