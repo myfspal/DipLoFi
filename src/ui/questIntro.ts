@@ -598,17 +598,56 @@ export function initQuestIntro(store: Store): void {
     if (!document.hidden) check();
   });
 
-  window.addEventListener('keydown', (e) => {
-    if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
-    if (e.key === 'Shift' || e.key === 'CapsLock') return;
-    if (intro.active) {
-      if (intro.armed) intro.dismiss(); // any key skips, and still does its usual job
-      return;
-    }
-    const target = e.target as HTMLElement | null;
-    const tag = target?.tagName;
-    if (tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'INPUT') return;
-    const s = store.get();
-    if ((e.key || '').toLowerCase() === 'q' && s.hasEntered && s.config.genre === 'chiptune' && !s.shortcutsOpen) intro.play();
+  const typingIn = (target: EventTarget | null): boolean => {
+    const el = target as HTMLElement | null;
+    const tag = el?.tagName;
+    return tag === 'TEXTAREA' || tag === 'SELECT' || (tag === 'INPUT' && (el as HTMLInputElement).type !== 'range');
+  };
+
+  // Capture phase: this runs before every other key handler on the page, whatever order they were
+  // registered in. Space and Enter that skip the opening do only that: they must not also pause the
+  // music or press whichever button happens to hold focus. Every other key skips and still does its
+  // usual job (Escape closes an open drawer too).
+  let swallowed: string | null = null; // the key that skipped the opening, until it is released
+  const swallow = (e: KeyboardEvent): void => {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  };
+  window.addEventListener(
+    'keydown',
+    (e) => {
+      if (swallowed !== null && e.code === swallowed) {
+        if (e.repeat) return swallow(e); // held down: still the same press
+        swallowed = null;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+      if (e.key === 'Shift' || e.key === 'CapsLock') return;
+      if (intro.active) {
+        if (!intro.armed) return;
+        intro.dismiss();
+        // In a text field the key is still typed; the page's shortcuts ignore it there anyway.
+        if ((e.code === 'Space' || e.key === 'Enter') && !typingIn(e.target)) {
+          swallowed = e.code;
+          swallow(e);
+        }
+        return;
+      }
+      if (typingIn(e.target)) return;
+      const s = store.get();
+      if ((e.key || '').toLowerCase() === 'q' && s.hasEntered && s.config.genre === 'chiptune' && !s.shortcutsOpen) intro.play();
+    },
+    true
+  );
+  window.addEventListener(
+    'keyup',
+    (e) => {
+      if (swallowed === null || e.code !== swallowed) return;
+      swallowed = null;
+      swallow(e); // a focused button must not be pressed by the release either
+    },
+    true
+  );
+  window.addEventListener('blur', () => {
+    swallowed = null;
   });
 }
