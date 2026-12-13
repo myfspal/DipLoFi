@@ -1,36 +1,39 @@
 import type { DipLoFiAudioEngine } from '../audio/engine';
-import { MILESTONE_LINES, pickSprintLine, pickWireLines } from '../dispatches';
+import { MILESTONE_LINES, pickSprintLine } from '../dispatches';
 import { onFieldLogFiled } from '../fieldLog'; // deepField
 import {
   AMBIENCE_META,
-  AMBIENCE_MODES,
   AmbienceModeId,
   AppState,
   decodeConfigFromHash,
   DipLoFiConfig,
-  DRUM_PATTERNS,
-  DrumPatternId,
   DrawerTab,
+  DrumPatternId,
   encodeConfigToHash,
   GENRE_ORDER,
   GENRES,
   GenreId,
   LockKey,
   PianoVoiceId,
+  POUCH_LIMIT,
   sanitizeSeed,
   STATION_MODES,
   StationStyleId,
+  StationsView,
   Store,
+  Tasking,
   TASKINGS,
   TimeOfDayId,
   WeatherId,
-  WORLD_ORDER,
   WORLDS,
   WorldId,
 } from '../state';
 import { ICONS } from './icons';
 import { setVia, track } from '../analytics'; // analytics
-import { fieldLogSection, renderFieldLog } from './fieldLogView'; // deepField
+import { renderFieldLog } from './fieldLogView'; // deepField
+import { ALL_SLIDERS, PctKey, skeleton } from './markup';
+import { initRest, RestController } from './rest';
+import { initRoving, setRovingStop } from './roving';
 
 function formatClock(totalSeconds: number): string {
   const s = Math.max(0, Math.ceil(totalSeconds));
@@ -38,38 +41,6 @@ function formatClock(totalSeconds: number): string {
   const secs = s % 60;
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
-
-type PctKey = 'vocals' | 'melody' | 'chords' | 'bass' | 'drumsLevel' | 'chiptune' | 'rain' | 'vinyl' | 'warmth' | 'energy' | 'journey';
-
-interface SliderSpec {
-  key: PctKey;
-  label: string;
-  sub?: string;
-  /** Words for the two ends, read out by screen readers and shown under the track. */
-  ends?: [string, string];
-}
-
-const SHAPE_SLIDERS: SliderSpec[] = [
-  { key: 'energy', label: 'Energy', ends: ['calm', 'driving'] },
-  { key: 'journey', label: 'Journey', ends: ['steady loop', 'rises & falls'] },
-  { key: 'warmth', label: 'Tone', ends: ['cozy', 'crisp'] },
-];
-
-const LAYER_SLIDERS: SliderSpec[] = [
-  { key: 'vocals', label: 'Voices', sub: 'chops & choir' },
-  { key: 'melody', label: 'Lead melody' },
-  { key: 'chords', label: 'Chords & keys' },
-  { key: 'bass', label: 'Bass' },
-  { key: 'drumsLevel', label: 'Drums' },
-  { key: 'chiptune', label: 'Chiptune', sub: '8-bit blend' },
-];
-
-const ATMOS_SLIDERS: SliderSpec[] = [
-  { key: 'rain', label: 'Rain', sub: 'soft window gusts' },
-  { key: 'vinyl', label: 'Vinyl & tape', sub: 'crackle, wobble, grit' },
-];
-
-const ALL_SLIDERS = [...SHAPE_SLIDERS, ...LAYER_SLIDERS, ...ATMOS_SLIDERS];
 
 const SECTION_LABELS: Record<string, string> = {
   intro: 'Intro',
@@ -87,40 +58,49 @@ export function sectionLabel(type: string): string {
   return SECTION_LABELS[type] ?? '';
 }
 
-function sliderRow(spec: SliderSpec): string {
-  const ends = spec.ends
-    ? `<div class="slider-ends" aria-hidden="true"><span>${spec.ends[0]}</span><span>${spec.ends[1]}</span></div>`
-    : '';
-  return `
-    <div class="slider-row">
-      <label class="slider-label-row" for="slider-${spec.key}">
-        <span><span id="lbl-slider-${spec.key}">${spec.label}</span>${spec.sub ? ` <span class="slider-label-sub" id="sub-slider-${spec.key}">${spec.sub}</span>` : ''}</span>
-        <span class="slider-val" id="val-${spec.key}">0%</span>
-      </label>
-      <input type="range" id="slider-${spec.key}" data-pct="${spec.key}" min="0" max="100" step="1" />
-      ${ends}
-    </div>`;
-}
-
 export interface UIOptions {
-  /** True when the opening mix was restored from the previous visit. */
+  /** True when the opening mix is the one the previous visit ended on. */
   resumed: boolean;
 }
 
-/** The element the user reached with the keyboard, if any (a mouse click or a shortcut key leaves none). */
-function keyboardFocused(): HTMLElement | null {
-  const a = document.activeElement;
-  return a instanceof HTMLElement && a !== document.body && a.matches(':focus-visible') ? a : null;
+export interface ToastOptions {
+  /** A button in the toast, e.g. Undo. */
+  action?: { label: string; run: () => void };
+  /** Stays until dismissed or replaced: for things the listener has to act on. */
+  persistent?: boolean;
 }
 
-/** Hands focus back to `to`, or lets go of it entirely. */
-function releaseFocus(to: HTMLElement | null): void {
-  if (to && to.isConnected) to.focus({ preventScroll: true });
-  else (document.activeElement as HTMLElement | null)?.blur?.();
+/** A change that can be taken back once, and put forward again. */
+interface UndoEntry {
+  back: () => void;
+  forth: () => void;
+  /** The confirmation line once it has been taken back (`undone`) or put forward again. */
+  describe: (undone: boolean) => string;
+  undone: boolean;
+}
+
+const LOCK_LABELS: Record<LockKey, string> = { chords: 'Chords', drums: 'Beat', melody: 'Melody' };
+
+const AUDIO_FAILED =
+  'No sound: the browser would not start the audio. Check that this site is allowed to play sound and that speakers or headphones are connected, then press play again.';
+
+/** How long a toast with an Undo button stays up. */
+const UNDO_TOAST_MS = 8000;
+
+/** Below this width the stations panel and the settings panel do not fit side by side. */
+const SIDE_BY_SIDE = '(min-width: 1100px) and (min-height: 521px)';
+/** Where an open panel lies over the playing bar (phones, and short landscape screens). */
+const PANEL_COVERS_BAR = '(max-width: 640px), (max-height: 520px)';
+
+/** The element that has focus, if it is a real control (not the page itself). */
+function focusedControl(): HTMLElement | null {
+  const a = document.activeElement;
+  return a instanceof HTMLElement && a !== document.body ? a : null;
 }
 
 export class DipLoFiUI {
   private toastTimeout: number | null = null;
+  private toastIsAudioNotice = false;
   private lastHeardGenre: GenreId | null = null;
   private timerInterval: number | null = null;
   private lastWhisper = '';
@@ -128,11 +108,18 @@ export class DipLoFiUI {
   private lastPlayingIcon: boolean | null = null;
   private lastSilentIcon: boolean | null = null;
   private lastModeGenre: GenreId | null = null;
-  private lastFocus: HTMLElement | null = null;
-  private drawerReturn: HTMLElement | null = null;
   private pinHintShown = false;
   private quietGenre: GenreId | null = null;
   private quietDimmed = false;
+  private undoEntry: UndoEntry | null = null;
+  /** The name waiting for a yes or no to "Replace?". */
+  private pouchPending: string | null = null;
+  /** Where focus goes back to when each surface closes. */
+  private returnTo: Record<'sheet' | 'drawer' | 'menu' | 'modal', HTMLElement | null> = { sheet: null, drawer: null, menu: null, modal: null };
+  private popOutHandler: ((opener: HTMLElement) => void) | null = null;
+  private passportHandler: ((opener: HTMLElement) => void) | null = null;
+  private readonly rest: RestController;
+  private readonly resumeHash: string;
   private readonly baseTitle = document.title;
 
   constructor(
@@ -141,44 +128,51 @@ export class DipLoFiUI {
     private readonly audio: DipLoFiAudioEngine,
     private readonly options: UIOptions = { resumed: false }
   ) {
-    this.mountSkeleton();
+    this.resumeHash = encodeConfigToHash(this.store.get().config);
+    this.root.innerHTML = skeleton();
+    initRoving(this.root);
     this.bindEvents();
+    this.rest = initRest(this.el('control-dock'), () => this.mayRest());
     this.sync(this.store.get());
 
-    this.fillWire();
     this.store.subscribe((state, changed) => this.sync(state, changed));
     onFieldLogFiled(() => renderFieldLog(this.store.get().config.world, this.store.get().config.seed)); // deepField
     this.timerInterval = window.setInterval(() => this.tickTimers(), 500);
     document.addEventListener('visibilitychange', () => this.tickTimers());
+    for (const query of [SIDE_BY_SIDE, PANEL_COVERS_BAR]) {
+      window.matchMedia(query).addEventListener('change', () => this.sync(this.store.get()));
+    }
+  }
+
+  private el<T extends HTMLElement>(id: string): T {
+    return document.getElementById(id) as T;
   }
 
   /* ----------------------------------------------------------------------- *
-   * Markup
+   * Hook points for features built on top of this interface
    * ----------------------------------------------------------------------- */
 
   /**
-   * The welcome-screen wire: a slow ticker of dispatch lines. The lines are written
-   * twice so the loop is seamless; its speed is set from its length so every visit
-   * scrolls at the same reading pace. It is decoration (aria-hidden) and stops when
-   * the welcome screen closes or the system asks for less motion.
+   * The mini player ("pop out"). Its button sits in the playing bar between Sprint and Mix and stays
+   * hidden until a handler is registered here. The handler gets the button, to return focus to.
+   * Pass null to take the button away again (for example where the browser cannot do it).
    */
-  private fillWire(): void {
-    const track = document.getElementById('landing-wire-track');
-    if (!track) return;
-    const lines = pickWireLines(10);
-    const run = () => {
-      const frag = document.createDocumentFragment();
-      for (const line of lines) {
-        const item = document.createElement('span');
-        item.className = 'landing-wire-item';
-        item.textContent = line;
-        frag.appendChild(item);
-      }
-      return frag;
-    };
-    track.replaceChildren(run(), run());
-    const chars = lines.reduce((n, l) => n + l.length, 0);
-    track.style.setProperty('--wire-seconds', `${Math.round(chars / 7)}s`);
+  registerPopOut(handler: ((opener: HTMLElement) => void) | null, label = 'Mini player'): void {
+    this.popOutHandler = handler;
+    this.el('popout-label').textContent = label;
+    this.el('btn-popout').hidden = !handler;
+  }
+
+  /**
+   * The Passport. Its entry sits in the More menu under "Copy share link" and stays hidden until a
+   * handler is registered here. The menu closes before the handler runs; the handler gets the More
+   * button, to return focus to.
+   */
+  registerPassport(handler: ((opener: HTMLElement) => void) | null, label = 'Diplomatic Passport', sub = 'Your private record of posts served'): void {
+    this.passportHandler = handler;
+    this.el('passport-label').textContent = label;
+    this.el('passport-sub').textContent = sub;
+    this.el('btn-passport').hidden = !handler;
   }
 
   /** A one-time note for a first. Shown once per browser, then never again. */
@@ -190,426 +184,12 @@ export class DipLoFiUI {
     return true;
   }
 
-  private mountSkeleton(): void {
-    const taskingChips = TASKINGS.map(
-      (t) => `<button type="button" class="tasking-chip" data-tasking="${t.id}" title="${t.blurb}">${t.label}</button>`
-    ).join('');
-
-    const landingGenres = GENRE_ORDER.map((id) => {
-      const g = GENRES[id];
-      return `
-        <button type="button" class="genre-tile" data-genre="${id}" title="${g.tagline}">
-          <span class="genre-tile-name">${g.name}</span>
-          <span class="genre-tile-post">${g.postTitle}</span>
-        </button>`;
-    }).join('');
-
-    const drawerTaskings = TASKINGS.map(
-      (t) => `
-        <button type="button" class="choice-btn" data-tasking="${t.id}">
-          <strong>${t.label}</strong>
-          <span class="choice-sub">${t.blurb}</span>
-        </button>`
-    ).join('');
-
-    const drawerGenres = GENRE_ORDER.map((id, i) => {
-      const g = GENRES[id];
-      const key = i < 9 ? String(i + 1) : i === 9 ? '0' : `⇧${i - 9}`;
-      return `
-        <button type="button" class="choice-btn" data-genre="${id}" title="${g.tagline}">
-          <strong>${g.name}<kbd class="choice-key">${key}</kbd></strong>
-          <span class="choice-sub">${g.postTitle}</span>
-        </button>`;
-    }).join('');
-
-    const drumOptions = (Object.keys(DRUM_PATTERNS) as DrumPatternId[])
-      .map((id) => `<option value="${id}">${DRUM_PATTERNS[id]}</option>`)
-      .join('');
-
-    const ambienceChoices = AMBIENCE_MODES.map(
-      (id) => `<button type="button" class="choice-btn is-centered" data-ambience="${id}">${AMBIENCE_META[id].label}</button>`
-    ).join('');
-
-    const worldChoice = (id: WorldId): string => {
-      const w = WORLDS[id];
-      return `
-        <button type="button" class="choice-btn" data-world="${id}">
-          <strong>${w.name}</strong>
-          <span class="choice-sub">${w.subtitle}</span>
-        </button>`;
-    };
-    const infiniteWorlds = WORLD_ORDER.filter((id) => WORLDS[id].kind === 'infinite').map(worldChoice).join('');
-    const postcardWorlds = WORLD_ORDER.filter((id) => WORLDS[id].kind === 'postcard').map(worldChoice).join('');
-
-    const todChoices: Array<{ id: TimeOfDayId; label: string }> = [
-      { id: 'dawn', label: 'Dawn' },
-      { id: 'golden', label: 'Golden' },
-      { id: 'twilight', label: 'Twilight' },
-      { id: 'midnight', label: 'Midnight' },
-    ];
-    const weatherChoices: Array<{ id: WeatherId; label: string }> = [
-      { id: 'clear', label: 'Clear' },
-      { id: 'rain', label: 'Rain' },
-      { id: 'mist', label: 'Mist' },
-      { id: 'starlight', label: 'Starlight' },
-    ];
-
-    this.root.innerHTML = `
-      <!-- LANDING -->
-      <main class="landing-overlay" id="landing-overlay">
-        <section class="landing-card" aria-label="DipLoFi entry">
-          <div class="brand-mark">${ICONS.globe}<span>Embassy Focus Frequency</span></div>
-          <h1 class="landing-title">DipLoFi</h1>
-          <p class="landing-subtitle">
-            Focus music that composes itself in your browser — sixteen stations, endless worlds,
-            nothing streamed. Pick a tasking or a station and press play.
-          </p>
-          <div class="landing-wire" id="landing-wire" aria-hidden="true">
-            <span class="landing-wire-tag">Wire</span>
-            <div class="landing-wire-window"><div class="landing-wire-track" id="landing-wire-track"></div></div>
-          </div>
-
-          <h2 class="landing-heading">What is the tasking?</h2>
-          <div class="tasking-row" role="group" aria-label="Choose by tasking">${taskingChips}</div>
-
-          <h2 class="landing-heading">Or choose a station</h2>
-          <div class="landing-genre-grid" role="group" aria-label="Choose starting station">${landingGenres}</div>
-
-          <div class="landing-actions">
-            <button type="button" class="btn-primary" id="btn-tune-in">
-              ${ICONS.play}<span id="tune-in-label">${this.options.resumed ? 'Resume Last Session' : 'Tune In'}</span>
-            </button>
-            <button type="button" class="btn-secondary" id="btn-landing-daily" title="Same daily mix for every post today">
-              ${ICONS.globe}<span>Selected by today’s Duty Officer</span>
-            </button>
-            <button type="button" class="btn-secondary" id="btn-landing-random">
-              ${ICONS.shuffle}<span>Random Dispatch</span>
-            </button>
-          </div>
-          <div class="landing-footnote">
-            <span>0 KB/s streamed</span><span>·</span>
-            <span>No accounts, ads or trackers</span><span>·</span>
-            <span>Works offline &amp; in background tabs</span>
-          </div>
-        </section>
-      </main>
-
-      <!-- WORKSPACE HUD -->
-      <div class="workspace-hud" id="workspace-hud">
-        <header class="hud-top hud-hideable">
-          <div class="station-badge glass">
-            <div class="station-globe">${ICONS.globe}</div>
-            <div class="station-info">
-              <div class="station-title-row">
-                <span class="station-brand">DipLoFi</span>
-                <span class="station-post" id="hud-station-post"></span>
-              </div>
-              <div class="station-meta-row">
-                <span class="chord-readout" id="chord-readout">—</span>
-                <span class="meta-dot" id="hud-section-dot">·</span>
-                <span id="hud-section"></span>
-                <span>·</span>
-                <span id="hud-bpm-readout"></span>
-                <span class="meta-optional">·</span>
-                <span class="meta-optional">0 KB/s streamed</span>
-              </div>
-            </div>
-          </div>
-
-          <div class="hud-top-actions">
-            <button type="button" class="hud-pill glass hud-pill-mono" id="btn-share-code" title="Copy a link to this exact mix and backdrop">
-              ${ICONS.share}<span id="hud-seed-label"></span>
-            </button>
-            <button type="button" class="hud-pill glass" id="btn-timer-pill" title="Drafting sprint timer">
-              ${ICONS.timer}<span id="hud-timer-label">Sprint</span>
-            </button>
-            <button type="button" class="hud-icon-btn glass" id="btn-zen-mode" title="Zen mode — hide controls (H)" aria-label="Hide controls">
-              ${ICONS.eyeOff}
-            </button>
-            <button type="button" class="hud-icon-btn glass" id="btn-shortcuts" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">
-              ${ICONS.keyboard}
-            </button>
-          </div>
-        </header>
-
-        <button type="button" class="zen-restore-btn glass" id="btn-zen-restore">
-          ${ICONS.eyeOff}<span>Show controls (H)</span>
-        </button>
-
-        <!-- DRAWER -->
-        <aside class="drawer hud-hideable" id="briefing-drawer" aria-label="Customize mix and backdrop">
-          <div class="drawer-header">
-            <div class="drawer-tabs" role="tablist">
-              <button type="button" class="drawer-tab" role="tab" id="tab-sound" data-tab="sound" aria-controls="panel-sound">Sound</button>
-              <button type="button" class="drawer-tab" role="tab" id="tab-backdrop" data-tab="backdrop" aria-controls="panel-backdrop">Backdrop</button>
-              <button type="button" class="drawer-tab" role="tab" id="tab-timer" data-tab="timer" aria-controls="panel-timer">Sprint</button>
-            </div>
-            <button type="button" class="hud-icon-btn" id="btn-close-drawer" aria-label="Close drawer">${ICONS.close}</button>
-          </div>
-
-          <div class="drawer-body">
-            <!-- SOUND -->
-            <div id="panel-sound" class="control-section" role="tabpanel" aria-labelledby="tab-sound">
-              <div class="control-section" id="station-mode-section" hidden>
-                <h2 class="section-heading" id="lbl-station-mode">Character</h2>
-                <div class="option-grid-2" role="group" aria-labelledby="lbl-station-mode">
-                  <button type="button" class="choice-btn" data-station-mode="0">
-                    <strong id="station-mode-lbl-0"></strong>
-                    <span class="choice-sub" id="station-mode-sub-0"></span>
-                  </button>
-                  <button type="button" class="choice-btn" data-station-mode="1">
-                    <strong id="station-mode-lbl-1"></strong>
-                    <span class="choice-sub" id="station-mode-sub-1"></span>
-                  </button>
-                </div>
-              </div>
-
-              <div class="control-section">
-                <h2 class="section-heading">Shape</h2>
-                ${SHAPE_SLIDERS.map(sliderRow).join('')}
-                <div class="slider-row">
-                  <label class="slider-label-row" for="slider-bpm">
-                    <span>Tempo</span>
-                    <span class="slider-val" id="val-bpm"></span>
-                  </label>
-                  <input type="range" id="slider-bpm" min="56" max="132" step="1" />
-                </div>
-              </div>
-
-              <div class="control-section">
-                <h2 class="section-heading">Layers</h2>
-                <p class="section-note">Each slider is that part's volume. Raise one and you will hear it straight away.</p>
-                ${LAYER_SLIDERS.map(sliderRow).join('')}
-                <div class="slider-row">
-                  <label class="slider-label-row" for="select-drum-pattern"><span>Drum pattern</span></label>
-                  <select class="styled-select" id="select-drum-pattern">${drumOptions}</select>
-                </div>
-              </div>
-
-              <div class="control-section">
-                <h2 class="section-heading">Lock &amp; Mutate</h2>
-                <p class="section-note">Freeze the parts you love, then press <kbd>N</kbd> or Mutate to reroll only the rest.</p>
-                <div class="lock-row">
-                  <button type="button" class="choice-btn is-centered" data-lock="chords">Chords</button>
-                  <button type="button" class="choice-btn is-centered" data-lock="drums">Beat</button>
-                  <button type="button" class="choice-btn is-centered" data-lock="melody">Melody</button>
-                </div>
-                <button type="button" class="small-action-btn" id="btn-mutate">Mutate unlocked parts (N)</button>
-              </div>
-
-              <div class="control-section">
-                <h2 class="section-heading">Focus Atmosphere</h2>
-                <div class="option-grid-3">${ambienceChoices}</div>
-                ${ATMOS_SLIDERS.map(sliderRow).join('')}
-                <button type="button" class="small-action-btn" id="btn-reset-mix">Reset to station defaults</button>
-              </div>
-
-              <div class="control-section">
-                <h2 class="section-heading">Station</h2>
-                <div class="option-grid-2">${drawerGenres}</div>
-              </div>
-
-              <div class="control-section">
-                <h2 class="section-heading">Tasking</h2>
-                <div class="option-grid-2">${drawerTaskings}</div>
-              </div>
-
-              <div class="control-section">
-                <h2 class="section-heading">Cable code</h2>
-                <p class="section-note">The same code always composes the same piece. Share it, or tune to the mix selected by today’s Duty Officer.</p>
-                <div class="seed-row">
-                  <input type="text" class="seed-input" id="input-seed" maxlength="24" aria-label="Cable code" autocomplete="off" spellcheck="false" />
-                  <button type="button" class="small-action-btn" id="btn-apply-seed">Go</button>
-                  <button type="button" class="small-action-btn" id="btn-new-seed">New</button>
-                </div>
-                <button type="button" class="small-action-btn" id="btn-copy-link">Copy mix link</button>
-                <button type="button" class="small-action-btn" id="btn-drawer-daily">Selected by today’s Duty Officer</button>
-              </div>
-
-              <div class="control-section">
-                <h2 class="section-heading">Diplomatic pouch</h2>
-                <p class="section-note">Mixes you have sealed for later. Stored only in this browser.</p>
-                <div class="seed-row">
-                  <input type="text" class="seed-input pouch-input" id="input-pouch" maxlength="32" placeholder="Name this mix" aria-label="Name for saved mix" autocomplete="off" />
-                  <button type="button" class="small-action-btn" id="btn-save-pouch">Seal</button>
-                </div>
-                <div class="pouch-list" id="pouch-list"></div>
-              </div>
-            </div>
-
-            <!-- BACKDROP -->
-            <div id="panel-backdrop" class="control-section" role="tabpanel" aria-labelledby="tab-backdrop" hidden>
-              <div class="control-section">
-                <h2 class="section-heading">Infinite worlds</h2>
-                <p class="section-note">Generated from the cable code and never repeating. A new code is a new landscape.</p>
-                <div class="option-grid-2">${infiniteWorlds}</div>
-              </div>
-              ${fieldLogSection()}<!-- deepField -->
-
-              <div class="control-section">
-                <h2 class="section-heading">Postcards</h2>
-                <div class="option-grid-2">${postcardWorlds}</div>
-              </div>
-
-              <div class="control-section">
-                <h2 class="section-heading">Time of day</h2>
-                <div class="option-grid-4">
-                  ${todChoices.map((c) => `<button type="button" class="choice-btn is-centered" data-tod="${c.id}">${c.label}</button>`).join('')}
-                </div>
-                <div class="toggle-row">
-                  <div class="toggle-meta">
-                    <span class="toggle-title" id="lbl-skydrift">Living sky</span>
-                    <span class="toggle-desc">The day drifts by: a full cycle every 24 minutes</span>
-                  </div>
-                  <button type="button" class="switch-btn" id="toggle-skydrift" role="switch" aria-checked="false" aria-labelledby="lbl-skydrift"></button>
-                </div>
-              </div>
-
-              <div class="control-section">
-                <h2 class="section-heading">Weather</h2>
-                <div class="option-grid-4">
-                  ${weatherChoices.map((c) => `<button type="button" class="choice-btn is-centered" data-weather="${c.id}">${c.label}</button>`).join('')}
-                </div>
-              </div>
-
-              <div class="control-section">
-                <h2 class="section-heading">Display</h2>
-                <div class="toggle-row">
-                  <div class="toggle-meta">
-                    <span class="toggle-title" id="lbl-follow">Backdrop follows station</span>
-                    <span class="toggle-desc">Each station brings its own world. Off keeps this one.</span>
-                  </div>
-                  <button type="button" class="switch-btn" id="toggle-follow" role="switch" aria-checked="false" aria-labelledby="lbl-follow"></button>
-                </div>
-                <div class="toggle-row">
-                  <div class="toggle-meta">
-                    <span class="toggle-title" id="lbl-crt">CRT scanlines</span>
-                    <span class="toggle-desc">Subtle phosphor texture and vignette</span>
-                  </div>
-                  <button type="button" class="switch-btn" id="toggle-crt" role="switch" aria-checked="false" aria-labelledby="lbl-crt"></button>
-                </div>
-                <div class="toggle-row">
-                  <div class="toggle-meta">
-                    <span class="toggle-title" id="lbl-lowpower">Laptop saver</span>
-                    <span class="toggle-desc">Lower resolution at 20 fps to keep the fan quiet</span>
-                  </div>
-                  <button type="button" class="switch-btn" id="toggle-lowpower" role="switch" aria-checked="false" aria-labelledby="lbl-lowpower"></button>
-                </div>
-              </div>
-            </div>
-
-            <!-- SPRINT -->
-            <div id="panel-timer" class="control-section" role="tabpanel" aria-labelledby="tab-timer" hidden>
-              <div class="timer-card">
-                <div class="timer-mode-label" id="timer-mode-label">Cable drafting sprint</div>
-                <div class="timer-clock" id="timer-clock" role="timer" aria-live="off">25:00</div>
-                <div class="timer-controls">
-                  <button type="button" class="btn-primary btn-compact" id="btn-timer-toggle">Start sprint</button>
-                  <button type="button" class="small-action-btn" id="btn-timer-reset" title="Reset timer" aria-label="Reset timer">${ICONS.reset}</button>
-                  <button type="button" class="small-action-btn" id="btn-timer-switch">Switch mode</button>
-                </div>
-                <div class="sprint-counter" id="sprint-count"></div>
-              </div>
-
-              <div class="control-section">
-                <h2 class="section-heading">Cadence</h2>
-                <div class="option-grid-2">
-                  <button type="button" class="choice-btn is-centered" data-cadence="25-5"><strong>25 / 5 min</strong><span class="choice-sub">Classic dispatch</span></button>
-                  <button type="button" class="choice-btn is-centered" data-cadence="50-10"><strong>50 / 10 min</strong><span class="choice-sub">Deep briefing</span></button>
-                  <button type="button" class="choice-btn is-centered" data-cadence="15-3"><strong>15 / 3 min</strong><span class="choice-sub">Quick cable</span></button>
-                  <button type="button" class="choice-btn is-centered" data-cadence="90-15"><strong>90 / 15 min</strong><span class="choice-sub">Summit session</span></button>
-                </div>
-                <p class="section-note">The chime rings even if the music is paused, and the countdown shows in the tab title.</p>
-                <button type="button" class="small-action-btn" id="btn-timer-chime">Preview the chime</button>
-              </div>
-
-              <div class="control-section">
-                <h2 class="section-heading">Wind-Down &amp; Transitions</h2>
-                <div class="toggle-row">
-                  <div class="toggle-meta">
-                    <span class="toggle-title" id="lbl-handover">Handover note</span>
-                    <span class="toggle-desc">Ease drums &amp; layers into a calm cadence in the final 30 s</span>
-                  </div>
-                  <button type="button" class="switch-btn" id="toggle-handover" role="switch" aria-checked="true" aria-labelledby="lbl-handover"></button>
-                </div>
-                <div class="toggle-row">
-                  <div class="toggle-meta">
-                    <span class="toggle-title" id="lbl-quiet">Quiet hours (20 min)</span>
-                    <span class="toggle-desc" id="quiet-desc">Gradually fade energy, drums &amp; voices into a midnight hush</span>
-                  </div>
-                  <button type="button" class="switch-btn" id="toggle-quiet" role="switch" aria-checked="false" aria-labelledby="lbl-quiet"></button>
-                </div>
-              </div>
-            </div>
-          </div>
-        </aside>
-
-        <!-- DOCK -->
-        <nav class="dock-wrapper hud-hideable" aria-label="Playback controls">
-          <div class="dispatch-whisper" id="dispatch-whisper" aria-live="off"></div>
-          <div class="control-dock glass" id="control-dock">
-            <div class="dock-left">
-              <button type="button" class="play-btn" id="btn-play-pause" title="Play / pause (Space)" aria-label="Play">${ICONS.play}</button>
-              <button type="button" class="hud-icon-btn" id="btn-dock-random" title="Random dispatch (R)" aria-label="Random station and mix">${ICONS.shuffle}</button>
-            </div>
-
-            <div class="dock-center tuner" role="group" aria-label="Station">
-              <button type="button" class="hud-icon-btn" id="btn-prev-station" title="Previous station ( [ )" aria-label="Previous station">${ICONS.chevLeft}</button>
-              <button type="button" class="tuner-readout" id="btn-station-list" title="All stations">
-                <span class="tuner-name" id="tuner-name"></span>
-                <span class="tuner-post" id="tuner-post"></span>
-              </button>
-              <button type="button" class="hud-icon-btn" id="btn-next-station" title="Next station ( ] )" aria-label="Next station">${ICONS.chevRight}</button>
-            </div>
-
-            <div class="dock-right">
-              <div class="volume-wrap">
-                <button type="button" class="hud-icon-btn" id="btn-mute" title="Mute (M)" aria-label="Mute" aria-pressed="false">${ICONS.volume}</button>
-                <input type="range" class="volume-slider" id="slider-volume" min="0" max="100" step="1" aria-label="Volume" />
-              </div>
-              <button type="button" class="dock-customize-btn" id="btn-customize" aria-label="Customize mix and backdrop" aria-expanded="false" aria-controls="briefing-drawer">
-                ${ICONS.sliders}<span>Customize</span>
-              </button>
-            </div>
-          </div>
-        </nav>
-      </div>
-
-      <!-- SHORTCUTS -->
-      <div class="modal-backdrop" id="shortcuts-modal" role="dialog" aria-modal="true" aria-labelledby="shortcuts-title">
-        <div class="modal-card glass">
-          <div class="modal-head">
-            <h2 class="modal-title" id="shortcuts-title">Diplomatic shortcuts</h2>
-            <button type="button" class="hud-icon-btn" id="btn-close-shortcuts" aria-label="Close shortcuts">${ICONS.close}</button>
-          </div>
-          <div class="shortcut-list">
-            <div class="shortcut-row"><span>Play / pause</span><kbd>Space</kbd></div>
-            <div class="shortcut-row"><span>Mute instantly (boss key)</span><kbd>M</kbd></div>
-            <div class="shortcut-row"><span>Previous / next station</span><span><kbd>[</kbd> <kbd>]</kbd></span></div>
-            <div class="shortcut-row"><span>Jump to station 1 – 10</span><span><kbd>1</kbd> … <kbd>0</kbd></span></div>
-            <div class="shortcut-row"><span>Jump to station 11 – ${GENRE_ORDER.length}</span><span><kbd>Shift</kbd> + <kbd>1</kbd> … <kbd>${GENRE_ORDER.length - 10}</kbd></span></div>
-            <div class="shortcut-row"><span>New variation of this station</span><kbd>N</kbd></div>
-            <div class="shortcut-row"><span>Random dispatch</span><kbd>R</kbd></div>
-            <div class="shortcut-row"><span>Volume up / down</span><span><kbd>↑</kbd> <kbd>↓</kbd></span></div>
-            <div class="shortcut-row"><span>Start / pause sprint</span><kbd>T</kbd></div>
-            <div class="shortcut-row"><span>Customize drawer</span><kbd>C</kbd></div>
-            <div class="shortcut-row"><span>Zen mode (hide controls)</span><kbd>H</kbd></div>
-            <div class="shortcut-row"><span>Replay the opening (on 8-Bit Quest)</span><kbd>Q</kbd></div><!-- questIntro -->
-            <div class="shortcut-row"><span>This list</span><kbd>?</kbd></div>
-          </div>
-        </div>
-      </div>
-
-      <div class="toast glass" id="toast" role="status" aria-live="polite"></div>
-    `;
-  }
-
   /* ----------------------------------------------------------------------- *
    * Events
    * ----------------------------------------------------------------------- */
 
   private bindEvents(): void {
-    const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+    const $ = <T extends HTMLElement>(id: string) => this.el<T>(id);
 
     // After a mouse or touch press, let go of the button so Space goes back to play/pause.
     // Keyboard activation (detail === 0) keeps focus where the keyboard user put it.
@@ -618,49 +198,35 @@ export class DipLoFiUI {
       (e.target as HTMLElement).closest<HTMLElement>('button')?.blur();
     });
 
+    // ---- Welcome screen: whatever is picked starts playing at once
     $('btn-tune-in').addEventListener('click', () => void this.enterAndPlay());
-    $('btn-landing-daily').addEventListener('click', () => {
-      setVia('daily'); // analytics
-      const label = this.store.applyDailyCable();
-      void this.enterAndPlay();
-      this.showToast(`Selected by today’s Duty Officer: ${label}`, 3600);
-    });
-    $('btn-landing-random').addEventListener('click', () => {
-      setVia('random'); // analytics
-      this.store.randomizeAll();
-      void this.enterAndPlay();
-    });
+    $('btn-landing-taskings').addEventListener('click', () => this.openStations('tasking'));
+    $('btn-landing-stations').addEventListener('click', () => this.openStations('station'));
+    $('btn-landing-daily').addEventListener('click', () => this.dailyMix());
+    $('btn-landing-random').addEventListener('click', () => this.randomDispatch());
 
     this.root.querySelectorAll<HTMLButtonElement>('[data-genre]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const fromLanding = !this.store.get().hasEntered;
         setVia('button'); // analytics
         this.selectStation(btn.dataset.genre as GenreId);
-        if (fromLanding) void this.enterAndPlay();
+        if (!this.store.get().hasEntered) void this.enterAndPlay();
       });
     });
 
     this.root.querySelectorAll<HTMLButtonElement>('[data-tasking]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const tasking = TASKINGS.find((t) => t.id === btn.dataset.tasking);
-        if (!tasking) return;
-        const entered = this.store.get().hasEntered;
-        setVia('tasking', tasking.id); // analytics
-        this.store.applyTasking(tasking);
-        if (entered) this.showToast(`${tasking.label} — ${GENRES[tasking.genre].name}`);
-        else void this.enterAndPlay();
+        if (tasking) this.pickTasking(tasking);
       });
     });
 
+    // ---- Playing bar
     $('btn-play-pause').addEventListener('click', () => void this.togglePlayback());
-    $('btn-dock-random').addEventListener('click', () => this.randomDispatch());
     $('btn-prev-station').addEventListener('click', () => this.stepStation(-1));
     $('btn-next-station').addEventListener('click', () => this.stepStation(1));
     $('btn-station-list').addEventListener('click', () => {
-      this.store.updateUI({ drawerOpen: true, drawerTab: 'sound', zenMode: false });
-      window.setTimeout(() => {
-        this.root.querySelector<HTMLElement>('#panel-sound [data-genre].is-active')?.scrollIntoView({ block: 'center' });
-      }, 60);
+      if (this.store.get().stationsOpen) this.store.updateUI({ stationsOpen: false });
+      else this.openStations();
     });
 
     $('btn-mute').addEventListener('click', () => this.store.updateUI({ muted: !this.store.get().muted }));
@@ -669,78 +235,161 @@ export class DipLoFiUI {
       this.store.updateUI({ volume: val, muted: false });
     });
 
-    $('btn-customize').addEventListener('click', () => this.store.updateUI({ drawerOpen: !this.store.get().drawerOpen }));
+    $('btn-customize').addEventListener('click', () => this.toggleDrawer());
     $('btn-close-drawer').addEventListener('click', () => this.store.updateUI({ drawerOpen: false }));
-
-    this.root.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        this.store.updateUI({ drawerTab: btn.dataset.tab as DrawerTab });
-        const body = this.root.querySelector<HTMLElement>('.drawer-body');
-        if (body) body.scrollTop = 0;
-      });
-      btn.addEventListener('keydown', (e) => {
-        if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
-        const tabs = Array.from(this.root.querySelectorAll<HTMLButtonElement>('[data-tab]'));
-        const next = tabs[(tabs.indexOf(btn) + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
-        next.focus();
-        next.click();
-        e.stopPropagation();
-      });
-    });
-
-    $('btn-share-code').addEventListener('click', () => void this.copyShareUrl());
-    $('btn-copy-link').addEventListener('click', () => void this.copyShareUrl());
-    $('btn-drawer-daily').addEventListener('click', () => {
-      setVia('daily'); // analytics
-      const label = this.store.applyDailyCable();
-      this.showToast(`Selected by today’s Duty Officer: ${label}`, 3600);
-    });
-
     $('btn-timer-pill').addEventListener('click', () => {
       const s = this.store.get();
-      this.store.updateUI({ drawerOpen: !(s.drawerOpen && s.drawerTab === 'timer'), drawerTab: 'timer' });
+      if (s.drawerOpen && s.drawerTab === 'timer') this.store.updateUI({ drawerOpen: false });
+      else this.openDrawer('timer');
+    });
+    $('btn-popout').addEventListener('click', () => this.popOutHandler?.($('btn-popout')));
+
+    // ---- More menu
+    $('btn-more').addEventListener('click', () => this.store.updateUI({ menuOpen: !this.store.get().menuOpen }));
+    const fromMenu = (id: string, run: () => void): void => {
+      $(id).addEventListener('click', () => {
+        this.store.updateUI({ menuOpen: false });
+        run();
+      });
+    };
+    fromMenu('btn-share-code', () => void this.copyShareUrl());
+    fromMenu('btn-passport', () => this.passportHandler?.($('btn-more')));
+    fromMenu('btn-dock-random', () => this.randomDispatch());
+    fromMenu('btn-zen-mode', () => this.store.updateUI({ zenMode: true, drawerOpen: false, stationsOpen: false }));
+    fromMenu('btn-shortcuts', () => this.store.updateUI({ shortcutsOpen: true }));
+    $('menu-lowpower').addEventListener('click', () => this.toggleLowPower());
+    // A press anywhere else puts the menu away.
+    document.addEventListener('pointerdown', (e) => {
+      if (!this.store.get().menuOpen) return;
+      const t = e.target as Node;
+      if (!$('more-menu').contains(t) && !$('btn-more').contains(t)) this.store.updateUI({ menuOpen: false });
     });
 
-    $('btn-zen-mode').addEventListener('click', () => this.store.updateUI({ zenMode: true, drawerOpen: false }));
     $('btn-zen-restore').addEventListener('click', () => this.store.updateUI({ zenMode: false }));
 
-    $('btn-shortcuts').addEventListener('click', () => this.store.updateUI({ shortcutsOpen: true }));
-    $('btn-close-shortcuts').addEventListener('click', () => this.store.updateUI({ shortcutsOpen: false }));
-    $('shortcuts-modal').addEventListener('click', (e) => {
-      if (e.target === $('shortcuts-modal')) this.store.updateUI({ shortcutsOpen: false });
+    // ---- Tab strips (the stations panel's three lists, the settings panel's three tabs)
+    const tabStrip = (selector: string, choose: (btn: HTMLButtonElement) => void): void => {
+      const tabs = Array.from(this.root.querySelectorAll<HTMLButtonElement>(selector));
+      tabs.forEach((btn) => {
+        btn.addEventListener('click', () => choose(btn));
+        btn.addEventListener('keydown', (e) => {
+          if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+          const next = tabs[(tabs.indexOf(btn) + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+          next.focus();
+          next.click();
+          e.preventDefault();
+        });
+      });
+    };
+    tabStrip('[data-tab]', (btn) => {
+      this.store.updateUI({ drawerTab: btn.dataset.tab as DrawerTab });
+      const body = this.root.querySelector<HTMLElement>('.drawer-body');
+      if (body) body.scrollTop = 0;
     });
-    $('shortcuts-modal').addEventListener('keydown', (e) => {
-      if (e.key === 'Tab') {
-        e.preventDefault();
-        $('btn-close-shortcuts').focus();
-      }
+    tabStrip('[data-sheet-view]', (btn) => {
+      this.store.updateUI({ stationsView: btn.dataset.sheetView as StationsView });
+      const body = this.root.querySelector<HTMLElement>('.sheet-body');
+      if (body) body.scrollTop = 0;
     });
 
-    // Cable code & Lock/Mutate
+    // ---- Stations panel
+    $('btn-close-stations').addEventListener('click', () => this.store.updateUI({ stationsOpen: false }));
+    $('btn-sheet-random').addEventListener('click', () => this.randomDispatch());
+    $('btn-drawer-daily').addEventListener('click', () => this.dailyMix());
+
+    $('btn-save-pouch').addEventListener('click', () => this.savePouch());
+    $('input-pouch').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') this.savePouch();
+    });
+    $('input-pouch').addEventListener('input', () => this.askReplace(null));
+    $('btn-pouch-replace').addEventListener('click', () => this.savePouch(true));
+    $('btn-pouch-keep').addEventListener('click', () => {
+      this.askReplace(null);
+      if (this.rest.lastInputWasKeyboard()) $('input-pouch').focus();
+    });
+    $('pouch-list').addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-pouch]');
+      if (!btn) return;
+      const pouch = this.store.get().pouches[Number(btn.dataset.pouch)];
+      if (!pouch) return;
+      if (btn.dataset.action === 'delete') {
+        const before = this.store.get().pouches;
+        this.store.deletePouch(pouch.name);
+        const after = this.store.get().pouches;
+        this.offerUndo(`Removed from the pouch: ${pouch.name}.`, {
+          back: () => this.store.updateUI({ pouches: before }),
+          forth: () => this.store.updateUI({ pouches: after }),
+          describe: (undone) => (undone ? `Restored: ${pouch.name} is back in the pouch.` : `Removed from the pouch again: ${pouch.name}.`),
+        });
+        return;
+      }
+      const cfg = decodeConfigFromHash(pouch.hash);
+      if (!cfg) {
+        this.showToast(`${pouch.name} could not be read. The seal was broken in transit.`, 4200);
+        return;
+      }
+      setVia('favorite'); // analytics
+      this.changeMix(() => {
+        this.store.loadMix({ ...cfg, lowPower: this.store.get().config.lowPower });
+        return `Pouch opened: ${pouch.name}. Contents as declared.`;
+      });
+      if (!this.store.get().hasEntered) void this.enterAndPlay();
+    });
+
+    // ---- Mixer: fine-tune, cable code, sharing
+    $('btn-fine-tune').addEventListener('click', () => {
+      const open = $('btn-fine-tune').getAttribute('aria-expanded') !== 'true';
+      $('btn-fine-tune').setAttribute('aria-expanded', String(open));
+      $('fine-tune').hidden = !open;
+    });
+
+    const seedInput = $<HTMLInputElement>('input-seed');
+    const seedError = (message: string): void => {
+      $('seed-error').textContent = message;
+      $('seed-error').hidden = !message;
+      seedInput.setAttribute('aria-invalid', String(!!message));
+    };
     const applySeed = () => {
-      const seed = sanitizeSeed(($('input-seed') as HTMLInputElement).value);
-      if (!seed) return;
-      this.store.updateConfig({ seed, layerSeeds: {}, locks: { chords: false, drums: false, melody: false } });
-      ($('input-seed') as HTMLInputElement).blur();
-      this.showToast(`Tuned to cable code ${seed}`);
+      const typed = seedInput.value.trim();
+      const seed = sanitizeSeed(typed);
+      const cur = this.store.get().config;
+      if (!seed) {
+        seedError(
+          typed
+            ? `“${typed.slice(0, 24)}” is not a cable code. Use letters, numbers, spaces and dashes, like 26-DUBLIN-3592.`
+            : 'Type a cable code first, like 26-DUBLIN-3592.'
+        );
+        seedInput.value = cur.seed;
+        seedInput.select();
+        return;
+      }
+      seedError('');
+      const hadLocks = cur.locks.chords || cur.locks.drums || cur.locks.melody;
+      const dropped = seed !== typed.toUpperCase() ? ' Characters a code cannot carry were left out.' : '';
+      seedInput.blur();
+      this.changeMix(() => {
+        this.store.updateConfig({ seed, layerSeeds: {}, locks: { chords: false, drums: false, melody: false } });
+        return `Tuned to cable code ${seed}.${hadLocks ? ' Locks released: the whole piece follows the code.' : ''}${dropped}`;
+      });
     };
     $('btn-apply-seed').addEventListener('click', applySeed);
-    $('input-seed').addEventListener('keydown', (e) => {
+    seedInput.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') applySeed();
     });
+    seedInput.addEventListener('input', () => seedError(''));
     $('btn-new-seed').addEventListener('click', () => this.newVariation());
-    $('btn-mutate').addEventListener('click', () => this.newVariation());
+    $('btn-copy-link').addEventListener('click', () => void this.copyShareUrl());
+    $('btn-open-pouch').addEventListener('click', () => this.openStations('pouch'));
 
     this.root.querySelectorAll<HTMLButtonElement>('[data-lock]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const key = btn.dataset.lock as LockKey;
         const locked = this.store.toggleLock(key);
-        const label = key === 'drums' ? 'Beat' : key === 'chords' ? 'Chords' : 'Melody';
-        this.showToast(locked ? `${label} locked — stays as it is when you mutate` : `${label} unlocked — changes on the next mutate`);
+        const label = LOCK_LABELS[key];
+        this.showToast(locked ? `${label} locked. It stays as it is in the next variation.` : `${label} unlocked. It changes with the next variation.`);
       });
     });
 
-    // Focus Ambience Mode
     this.root.querySelectorAll<HTMLButtonElement>('[data-ambience]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const mode = btn.dataset.ambience as AmbienceModeId;
@@ -786,7 +435,7 @@ export class DipLoFiUI {
         // Quiet hours drives these three; a hand on one of them means the listener has taken over.
         if (this.store.get().quietHours.active && (key === 'energy' || key === 'drumsLevel' || key === 'vocals')) {
           this.store.updateQuietHours({ active: false, startedAt: null, endsAt: null });
-          this.showToast('Quiet hours ended — the mixer is yours again');
+          this.showToast('Quiet hours ended. The mixer is yours again.');
         }
         this.store.updateConfig(patch);
       });
@@ -798,53 +447,21 @@ export class DipLoFiUI {
       this.store.updateConfig({ drumPattern: (e.target as HTMLSelectElement).value as DrumPatternId });
     });
     $('btn-reset-mix').addEventListener('click', () => {
-      const cfg = this.store.get().config;
-      const meta = GENRES[cfg.genre];
-      this.store.updateConfig({ ...meta.defaultMix, bpm: meta.defaultBpm, stationStyle: 'classic' });
-      this.showToast(`${meta.name} restored to station defaults. Status quo ante.`);
+      const meta = GENRES[this.store.get().config.genre];
+      this.changeMix(() => {
+        this.store.loadMix({ ...meta.defaultMix, bpm: meta.defaultBpm, stationStyle: 'classic' });
+        return `${meta.name}: the whole mix is back to station defaults. Status quo ante.`;
+      });
     });
 
-    // Diplomatic pouch
-    const savePouch = () => {
-      const input = $('input-pouch') as HTMLInputElement;
-      const cfg = this.store.get().config;
-      const name = input.value.trim() || `${GENRES[cfg.genre].shortName} · ${cfg.seed}`;
-      if (this.store.savePouch(name)) {
-        track('diplofi_favorite_save', { station: cfg.genre }); // analytics
-        input.value = '';
-        if (!this.milestone('firstPouch', `Sealed: ${name.slice(0, 32)}. `)) {
-          this.showToast(`Sealed in the pouch: ${name.slice(0, 32)}. Courier departs on your next visit.`, 3600);
-        }
-      }
-    };
-    $('btn-save-pouch').addEventListener('click', savePouch);
-    $('input-pouch').addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') savePouch();
-    });
-    $('pouch-list').addEventListener('click', (e) => {
-      const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-pouch]');
-      if (!btn) return;
-      const pouch = this.store.get().pouches[Number(btn.dataset.pouch)];
-      if (!pouch) return;
-      if (btn.dataset.action === 'delete') {
-        this.store.deletePouch(pouch.name);
-        return;
-      }
-      const cfg = decodeConfigFromHash(pouch.hash);
-      if (!cfg) return;
-      setVia('favorite'); // analytics
-      this.store.updateConfig({ ...cfg, lowPower: this.store.get().config.lowPower });
-      this.showToast(`Pouch opened: ${pouch.name}. Contents as declared.`, 3200);
-    });
-
-    // Backdrop
+    // ---- Backdrop
     // A backdrop picked by hand lasts until the station changes: each station brings its own world
     // unless "Backdrop follows station" is switched off.
     const pin = (patch: Partial<DipLoFiConfig>) => {
       this.store.updateConfig(patch);
       if (this.store.get().followStation && !this.pinHintShown) {
         this.pinHintShown = true;
-        this.showToast('Backdrop changed — switch off “Backdrop follows station” to keep it', 5000);
+        this.showToast('Backdrop changed. Switch off “Backdrop follows station” to keep it.', 5000);
       }
     };
     this.root.querySelectorAll<HTMLButtonElement>('[data-world]').forEach((btn) => {
@@ -868,21 +485,17 @@ export class DipLoFiUI {
     $('toggle-skydrift').addEventListener('click', () => {
       const next = !this.store.get().config.skyDrift;
       this.store.updateConfig({ skyDrift: next });
-      this.showToast(next ? 'Living sky on — the day will drift by' : 'Sky held at the chosen hour');
+      this.showToast(next ? 'Living sky on. The day will drift by.' : 'Sky held at the chosen hour.');
     });
     $('toggle-follow').addEventListener('click', () => {
       const next = !this.store.get().followStation;
       this.store.updateUI({ followStation: next });
-      this.showToast(next ? 'Each station brings its own backdrop' : 'Backdrop pinned — it stays when you change station');
+      this.showToast(next ? 'Each station brings its own backdrop.' : 'Backdrop pinned. It stays when you change station.');
     });
     $('toggle-crt').addEventListener('click', () => this.store.updateConfig({ crt: !this.store.get().config.crt }));
-    $('toggle-lowpower').addEventListener('click', () => {
-      const next = !this.store.get().config.lowPower;
-      this.store.updateConfig({ lowPower: next });
-      this.showToast(next ? 'Laptop saver on' : 'Full visual detail');
-    });
+    $('toggle-lowpower').addEventListener('click', () => this.toggleLowPower());
 
-    // Sprint timer, Handover Note & Quiet Hours
+    // ---- Sprint timer, Handover Note & Quiet Hours
     $('btn-timer-toggle').addEventListener('click', () => this.toggleTimer());
     $('btn-timer-reset').addEventListener('click', () => {
       const t = this.store.get().timer;
@@ -907,9 +520,24 @@ export class DipLoFiUI {
     $('toggle-handover').addEventListener('click', () => {
       const next = !this.store.get().timer.handoverNote;
       this.store.updateTimer({ handoverNote: next });
-      this.showToast(next ? 'Handover note on — sprints resolve gently' : 'Handover note off');
+      this.showToast(next ? 'Handover note on. Sprints resolve gently.' : 'Handover note off.');
     });
     $('toggle-quiet').addEventListener('click', () => this.toggleQuietHours());
+
+    // ---- Guide and shortcuts
+    $('btn-close-shortcuts').addEventListener('click', () => this.store.updateUI({ shortcutsOpen: false }));
+    $('shortcuts-modal').addEventListener('click', (e) => {
+      if (e.target === $('shortcuts-modal')) this.store.updateUI({ shortcutsOpen: false });
+    });
+    // One control and one scrolling page inside: Tab stays between the two.
+    $('shortcuts-modal').addEventListener('keydown', (e) => {
+      if (e.key !== 'Tab') return;
+      e.preventDefault();
+      (document.activeElement === $('btn-close-shortcuts') ? $('shortcuts-card') : $('btn-close-shortcuts')).focus();
+    });
+
+    // ---- Toast
+    $('toast-close').addEventListener('click', () => this.hideToast());
   }
 
   /* ----------------------------------------------------------------------- *
@@ -917,10 +545,8 @@ export class DipLoFiUI {
    * ----------------------------------------------------------------------- */
 
   async enterAndPlay(): Promise<void> {
-    this.store.updateUI({ hasEntered: true, isPlaying: true });
-    await this.audio.start();
-    if (!this.audio.playing) this.store.updateUI({ isPlaying: false });
-    else this.noteHeard();
+    this.store.updateUI({ hasEntered: true, stationsOpen: false });
+    await this.startAudio();
   }
 
   async togglePlayback(): Promise<void> {
@@ -933,10 +559,35 @@ export class DipLoFiUI {
       this.audio.pause();
       this.store.updateUI({ isPlaying: false });
     } else {
-      this.store.updateUI({ isPlaying: true });
-      await this.audio.start();
-      if (!this.audio.playing) this.store.updateUI({ isPlaying: false });
-    else this.noteHeard();
+      await this.startAudio();
+    }
+  }
+
+  /**
+   * Starts the engine and checks that sound is really running. A browser that refuses (no audio
+   * device, sound blocked for the site, a policy on a managed laptop) gets a message that stays up
+   * and says what to try, instead of a play button that quietly flips back.
+   */
+  private async startAudio(): Promise<void> {
+    this.store.updateUI({ isPlaying: true });
+    const started = this.audio.start().catch(() => undefined);
+    const slow = await Promise.race([started.then(() => false), new Promise<boolean>((r) => window.setTimeout(() => r(true), 4000))]);
+    if (this.audio.playing) {
+      if (this.toastIsAudioNotice) this.hideToast();
+      this.noteHeard();
+      return;
+    }
+    this.store.updateUI({ isPlaying: false });
+    this.showToast(AUDIO_FAILED, 0, { persistent: true });
+    this.toastIsAudioNotice = true;
+    // The browser may yet answer (a permission prompt, a device waking up).
+    if (slow) {
+      void started.then(() => {
+        if (!this.audio.playing) return;
+        this.store.updateUI({ isPlaying: true });
+        if (this.toastIsAudioNotice) this.hideToast();
+        this.noteHeard();
+      });
     }
   }
 
@@ -948,9 +599,51 @@ export class DipLoFiUI {
     if (this.store.noteStationHeard(s.config.genre)) this.milestone('allStations', '', 2900);
   }
 
+  /**
+   * Runs a change that replaces the mix and, once the listener is past the welcome screen, says what
+   * happened (the text `change` returns) with an Undo that puts the exact previous mix back.
+   */
+  private changeMix(change: () => string): void {
+    const before = this.store.snapshotMix();
+    const message = change();
+    if (!this.store.get().hasEntered) return;
+    const after = this.store.snapshotMix();
+    const now = (): string => {
+      const c = this.store.get().config;
+      return `${GENRES[c.genre].name} · ${c.seed}`;
+    };
+    this.offerUndo(message, {
+      back: () => this.store.restoreMix(before),
+      forth: () => this.store.restoreMix(after),
+      describe: (undone) => `${undone ? 'Restored' : 'Redone'}: ${now()}.`,
+    });
+  }
+
+  private offerUndo(message: string, entry: Omit<UndoEntry, 'undone'>): void {
+    this.undoEntry = { ...entry, undone: false };
+    this.showToast(message, UNDO_TOAST_MS, { action: { label: 'Undo', run: () => this.undo() } });
+  }
+
+  /** Takes back the last change of mix (or puts it forward again): one level, as a toggle. */
+  undo(): void {
+    const entry = this.undoEntry;
+    if (!entry) {
+      if (this.store.get().hasEntered) this.showToast('Nothing to undo. The record is clean.');
+      return;
+    }
+    if (entry.undone) entry.forth();
+    else entry.back();
+    entry.undone = !entry.undone;
+    this.showToast(entry.describe(entry.undone), UNDO_TOAST_MS, {
+      action: { label: entry.undone ? 'Redo' : 'Undo', run: () => this.undo() },
+    });
+  }
+
   selectStation(genre: GenreId): void {
-    this.store.selectGenre(genre);
-    if (this.store.get().hasEntered) this.showToast(`${GENRES[genre].name} — ${GENRES[genre].postTitle}`);
+    this.changeMix(() => {
+      this.store.selectGenre(genre);
+      return `${GENRES[genre].name} · ${GENRES[genre].postTitle}`;
+    });
   }
 
   stepStation(delta: number): void {
@@ -959,28 +652,47 @@ export class DipLoFiUI {
     this.selectStation(GENRE_ORDER[(i + delta + GENRE_ORDER.length) % GENRE_ORDER.length]);
   }
 
+  private pickTasking(tasking: Tasking): void {
+    setVia('tasking', tasking.id); // analytics
+    this.changeMix(() => {
+      this.store.applyTasking(tasking);
+      return `${tasking.label}: ${GENRES[tasking.genre].name} · ${GENRES[tasking.genre].postTitle}`;
+    });
+    if (!this.store.get().hasEntered) void this.enterAndPlay();
+  }
+
+  /** "Today's mix": the one the Duty Officer selected, the same for everyone today. */
+  private dailyMix(): void {
+    setVia('daily'); // analytics
+    this.changeMix(() => `Today’s mix, selected by the Duty Officer: ${this.store.applyDailyCable()}`);
+    if (!this.store.get().hasEntered) void this.enterAndPlay();
+  }
+
   newVariation(): void {
     const locks = this.store.get().config.locks;
     const lockedCount = (locks.chords ? 1 : 0) + (locks.drums ? 1 : 0) + (locks.melody ? 1 : 0);
     if (lockedCount === 3) {
-      this.showToast('All 3 parts are locked. The delegation refuses to budge — unlock one to mutate.', 3600);
+      this.showToast('All 3 parts are locked. The delegation refuses to budge: unlock one for a new variation.', 3600);
       return;
     }
-    const seed = this.store.mutateVariation();
-    if (lockedCount > 0) {
-      this.showToast(`Mutated unlocked parts (${seed}). Reshuffle approved.`);
-    } else {
-      this.showToast(`New variation: ${seed}`);
-    }
+    this.changeMix(() => {
+      const seed = this.store.mutateVariation();
+      return lockedCount > 0 ? `New variation, locked parts kept: ${seed}. Reshuffle approved.` : `New variation: ${seed}`;
+    });
   }
 
+  /** "Surprise me": a random station and mix. */
   randomDispatch(): void {
     setVia('random'); // analytics
-    this.store.randomizeAll();
+    const was = this.store.get().config;
+    this.changeMix(() => {
+      this.store.randomizeAll();
+      const g = GENRES[this.store.get().config.genre];
+      return `Surprise: ${g.name} · ${g.postTitle}. You left ${GENRES[was.genre].name} · ${was.seed}.`;
+    });
     const s = this.store.get();
     if (!s.hasEntered) void this.enterAndPlay();
     else if (!s.isPlaying) void this.togglePlayback();
-    this.showToast(`Random dispatch: ${GENRES[this.store.get().config.genre].name}`);
   }
 
   toggleTimer(): void {
@@ -1018,6 +730,86 @@ export class DipLoFiUI {
     this.quietDimmed = false;
     this.showToast(`Quiet hours started. Music and lights easing down over ${s.quietHours.durationMinutes} min.`, 4200);
   }
+
+  private toggleLowPower(): void {
+    const next = !this.store.get().config.lowPower;
+    this.store.updateConfig({ lowPower: next });
+    this.showToast(next ? 'Laptop saver on. Lower resolution, quieter fan.' : 'Laptop saver off. Full visual detail.');
+  }
+
+  /* ---- Panels ------------------------------------------------------------ */
+
+  /** Opens the stations panel on one of its three lists (the last one used when none is named). */
+  openStations(view?: StationsView): void {
+    const s = this.store.get();
+    this.store.updateUI({
+      stationsOpen: true,
+      stationsView: view ?? s.stationsView,
+      menuOpen: false,
+      zenMode: false,
+      drawerOpen: s.drawerOpen && window.matchMedia(SIDE_BY_SIDE).matches,
+    });
+  }
+
+  private openDrawer(tab?: DrawerTab): void {
+    const s = this.store.get();
+    this.store.updateUI({
+      drawerOpen: true,
+      drawerTab: tab ?? s.drawerTab,
+      menuOpen: false,
+      zenMode: false,
+      stationsOpen: s.stationsOpen && window.matchMedia(SIDE_BY_SIDE).matches,
+    });
+  }
+
+  /** The settings panel (Mix, Backdrop, Sprint): the C key and the Mix button. */
+  toggleDrawer(): void {
+    if (this.store.get().drawerOpen) this.store.updateUI({ drawerOpen: false });
+    else this.openDrawer();
+  }
+
+  /**
+   * Esc, for the small things this class owns. True when something was dismissed, so the caller's
+   * own ladder (guide, panels, hidden controls) stops there.
+   */
+  dismissTransient(): boolean {
+    if (this.pouchPending === null) return false;
+    this.askReplace(null);
+    this.el('input-pouch').focus();
+    return true;
+  }
+
+  /* ---- Saved mixes ("pouch") ---------------------------------------------- */
+
+  /** Shows or clears the "Replace?" question for a name that is already in the pouch. */
+  private askReplace(name: string | null): void {
+    this.pouchPending = name;
+    this.el('pouch-confirm').hidden = name === null;
+    if (name !== null) {
+      this.el('pouch-confirm-text').textContent = `“${name}” is already in the pouch. Replace it with this mix?`;
+      this.el('btn-pouch-replace').focus();
+    }
+  }
+
+  private savePouch(confirmed = false): void {
+    const input = this.el<HTMLInputElement>('input-pouch');
+    const s = this.store.get();
+    const cfg = s.config;
+    const name = Store.pouchName(input.value) || `${GENRES[cfg.genre].shortName} · ${cfg.seed}`;
+    if (!confirmed && s.pouches.some((p) => p.name === name)) {
+      this.askReplace(name);
+      return;
+    }
+    this.askReplace(null);
+    if (!this.store.savePouch(name)) return;
+    track('diplofi_favorite_save', { station: cfg.genre }); // analytics
+    input.value = '';
+    if (!this.milestone('firstPouch', `Saved: ${name}. `)) {
+      this.showToast(`Saved to the pouch: ${name}. Courier departs on your next visit.`, 3600);
+    }
+  }
+
+  /* ---- Timers ------------------------------------------------------------ */
 
   private tickTimers(): void {
     this.tickSprint();
@@ -1080,66 +872,111 @@ export class DipLoFiUI {
     if (Object.keys(patch).length > 0) this.store.updateConfig(patch, false);
 
     // Refresh remaining minutes text in UI
-    const desc = document.getElementById('quiet-desc');
-    if (desc) {
-      const leftSec = Math.max(0, (quietHours.endsAt - now) / 1000);
-      desc.textContent = p >= 1 ? 'Midnight hush reached.' : `Fading into quiet hush · ${formatClock(leftSec)} left`;
-    }
+    const leftSec = Math.max(0, (quietHours.endsAt - now) / 1000);
+    this.el('quiet-desc').textContent = p >= 1 ? 'Midnight hush reached.' : `Fading into quiet hush · ${formatClock(leftSec)} left`;
     if (p >= 1) {
       this.store.updateQuietHours({ active: false, startedAt: null, endsAt: null });
       this.showToast('Quiet hours complete. The building is asleep.', 5000);
     }
   }
 
+  /** Hands the link to the phone's share sheet where there is one, otherwise copies it. */
   private async copyShareUrl(): Promise<void> {
     const cfg = this.store.get().config;
     const url = `${window.location.origin}${window.location.pathname}${encodeConfigToHash(cfg)}`;
+    const copied = (): void => {
+      track('diplofi_share_copy', { station: cfg.genre }); // analytics
+      if (!this.milestone('firstLink', `Link copied: ${cfg.seed}. `)) {
+        this.showToast(`Link copied: ${cfg.seed}. Share it through official channels.`, 3200);
+      }
+    };
+    if (typeof navigator.share === 'function' && window.matchMedia('(hover: none) and (pointer: coarse)').matches) {
+      try {
+        await navigator.share({ title: `DipLoFi · ${GENRES[cfg.genre].name}`, url });
+        track('diplofi_share_copy', { station: cfg.genre }); // analytics
+        return;
+      } catch (err) {
+        if ((err as DOMException)?.name === 'AbortError') return; // the listener closed the share sheet
+      }
+    }
     try {
       await navigator.clipboard.writeText(url);
-      track('diplofi_share_copy', { station: cfg.genre }); // analytics
-      if (!this.milestone('firstLink', `Link copied — ${cfg.seed}. `)) {
-        this.showToast(`Link copied — ${cfg.seed}. Share it through official channels.`, 3200);
-      }
+      copied();
     } catch {
-      this.showToast('Copy the address bar — the link there is this exact mix', 4200);
+      this.showToast('Copy the address bar: the link there is this exact mix.', 4200);
     }
   }
 
-  showToast(message: string, ms = 2600): void {
-    const el = document.getElementById('toast');
-    if (!el) return;
-    el.textContent = message;
+  /* ---- Toast -------------------------------------------------------------- */
+
+  showToast(message: string, ms = 2600, opts: ToastOptions = {}): void {
+    const el = this.el('toast');
+    if (!el || !message) return;
+    this.el('toast-text').textContent = message;
+    const action = this.el<HTMLButtonElement>('toast-action');
+    action.hidden = !opts.action;
+    action.textContent = opts.action?.label ?? '';
+    action.onclick = opts.action ? opts.action.run : null;
+    this.el('toast-close').hidden = !opts.persistent;
+    el.classList.toggle('is-persistent', !!opts.persistent);
     el.classList.add('is-visible');
+    this.toastIsAudioNotice = false;
     if (this.toastTimeout !== null) clearTimeout(this.toastTimeout);
-    this.toastTimeout = window.setTimeout(() => el.classList.remove('is-visible'), ms);
+    this.toastTimeout = opts.persistent ? null : window.setTimeout(() => this.hideToast(), ms);
+  }
+
+  private hideToast(): void {
+    const el = this.el('toast');
+    if (el.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
+    el.classList.remove('is-visible', 'is-persistent');
+    this.el('toast-action').hidden = true;
+    this.el('toast-close').hidden = true;
+    this.toastIsAudioNotice = false;
+    if (this.toastTimeout !== null) clearTimeout(this.toastTimeout);
+    this.toastTimeout = null;
   }
 
   /* ----------------------------------------------------------------------- *
    * State → DOM
    * ----------------------------------------------------------------------- */
 
+  /** The bar may dim to the resting line only while music plays and nothing is open. */
+  private mayRest(): boolean {
+    const s = this.store.get();
+    return s.hasEntered && s.isPlaying && !s.zenMode && !s.drawerOpen && !s.stationsOpen && !s.menuOpen && !s.shortcutsOpen;
+  }
+
   private syncTimerUI(state: AppState): void {
     const { timer, quietHours } = state;
-    const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+    const $ = <T extends HTMLElement>(id: string) => this.el<T>(id);
     const idle = !timer.running && timer.mode === 'focus' && timer.remainingSeconds === timer.focusMinutes * 60;
-    $('btn-timer-pill').classList.toggle('is-accent', timer.running || quietHours.active);
-    $('hud-timer-label').textContent = idle
-      ? quietHours.active
-        ? 'Quiet'
-        : 'Sprint'
-      : `${timer.mode === 'break' ? 'Break ' : ''}${formatClock(timer.remainingSeconds)}`;
+    const clock = formatClock(timer.remainingSeconds);
+    const pill = $('btn-timer-pill');
+    pill.classList.toggle('is-running', timer.running || quietHours.active);
+    pill.classList.toggle('has-count', !idle);
+    const count = `${timer.mode === 'break' ? 'Break ' : ''}${clock}`;
+    $('hud-timer-label').textContent = idle ? (quietHours.active ? 'Quiet' : 'Sprint') : `${count}${quietHours.active ? ' · Quiet' : ''}`;
+    pill.setAttribute(
+      'aria-label',
+      `${idle ? 'Sprint timer' : `${timer.mode === 'focus' ? 'Sprint' : 'Break'}, ${clock} ${timer.running ? 'left' : 'left, paused'}`}${quietHours.active ? ', quiet hours on' : ''}. Open sprint settings`
+    );
+    // The countdown stays in view when the bar is resting or hidden.
+    $('slim-sprint').hidden = !timer.running;
+    $('slim-sprint-count').textContent = count;
+    $('zen-sprint').hidden = !timer.running;
+    $('zen-sprint').textContent = count;
+
     const title = timer.running
-      ? `${formatClock(timer.remainingSeconds)} · ${timer.mode === 'focus' ? 'Sprint' : 'Break'} — DipLoFi`
+      ? `${clock} · ${timer.mode === 'focus' ? 'Sprint' : 'Break'} — DipLoFi`
       : this.baseTitle;
     if (document.title !== title) document.title = title;
 
-    const hand = $('toggle-handover');
-    hand.classList.toggle('is-on', timer.handoverNote);
-    hand.setAttribute('aria-checked', String(timer.handoverNote));
+    $('toggle-handover').setAttribute('aria-checked', String(timer.handoverNote));
 
     $('timer-mode-label').textContent = timer.mode === 'focus' ? 'Cable drafting sprint' : 'Diplomatic tea break';
-    $('timer-clock').textContent = formatClock(timer.remainingSeconds);
+    $('timer-clock').textContent = clock;
     $('btn-timer-toggle').textContent = timer.running ? 'Pause' : timer.mode === 'focus' ? 'Start sprint' : 'Start break';
+    $('btn-timer-switch').textContent = timer.mode === 'focus' ? 'Skip to break' : 'Back to sprint';
     $('sprint-count').textContent = `Sprints completed today: ${timer.completedSprints}`;
     const cadence = `${timer.focusMinutes}-${timer.breakMinutes}`;
     this.root.querySelectorAll<HTMLButtonElement>('[data-cadence]').forEach((btn) => {
@@ -1149,8 +986,37 @@ export class DipLoFiUI {
     });
   }
 
+  /**
+   * Opens or closes one of the surfaces and looks after focus: in when it was opened from the
+   * keyboard, and back to whatever opened it when it is closed from the keyboard.
+   */
+  private syncSurface(key: 'sheet' | 'drawer' | 'menu' | 'modal', el: HTMLElement, open: boolean, focusIn: () => HTMLElement | null, fallback?: HTMLElement): void {
+    const wasOpen = el.classList.contains('is-open');
+    el.classList.toggle('is-open', open);
+    el.toggleAttribute('inert', !open);
+    if (open && !wasOpen) {
+      const opener = focusedControl();
+      // A menu item is no place to come back to: its menu closes as this opens.
+      this.returnTo[key] = opener && !opener.closest('#more-menu') ? opener : fallback ?? null;
+      const byKeyboard = this.rest.lastInputWasKeyboard();
+      window.setTimeout(() => {
+        const target = focusIn();
+        if (!target) return;
+        if (byKeyboard || key === 'modal' || key === 'menu') target.focus();
+        else target.scrollIntoView({ block: 'nearest' });
+      }, 60);
+    } else if (!open && wasOpen) {
+      const back = this.returnTo[key];
+      this.returnTo[key] = null;
+      const focusIsLost = el.contains(document.activeElement) || document.activeElement === document.body;
+      if (!focusIsLost) return;
+      if (back && back.isConnected && !back.closest('[inert]') && this.rest.lastInputWasKeyboard()) back.focus({ preventScroll: true });
+      else (document.activeElement as HTMLElement | null)?.blur?.();
+    }
+  }
+
   private sync(state: AppState, changed?: Set<string>): void {
-    const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+    const $ = <T extends HTMLElement>(id: string) => this.el<T>(id);
 
     // Fast path for high-frequency events (every chord change and every 1-second timer tick)
     if (changed && changed.size === 1) {
@@ -1170,20 +1036,45 @@ export class DipLoFiUI {
 
     const { config, quietHours } = state;
     const meta = GENRES[config.genre];
+    const tasking = state.taskingId ? TASKINGS.find((t) => t.id === state.taskingId) : undefined;
+    const coversBar = window.matchMedia(PANEL_COVERS_BAR).matches && (state.drawerOpen || state.stationsOpen);
 
     document.body.classList.toggle('crt-enabled', config.crt);
+    document.body.classList.toggle('has-entered', state.hasEntered);
     document.body.classList.toggle('zen-mode', state.zenMode && state.hasEntered);
     document.body.classList.toggle('drawer-is-open', state.drawerOpen);
+    document.body.classList.toggle('sheet-is-open', state.stationsOpen);
 
+    // ---- Welcome screen
     $('landing-overlay').classList.toggle('is-hidden', state.hasEntered);
-    this.noteHeard();
-    $('landing-overlay').toggleAttribute('inert', state.hasEntered);
-    $('workspace-hud').classList.toggle('is-visible', state.hasEntered);
-    $('workspace-hud').toggleAttribute('inert', !state.hasEntered);
+    $('landing-overlay').toggleAttribute('inert', state.hasEntered || state.shortcutsOpen);
+    const resuming = this.options.resumed && encodeConfigToHash(config) === this.resumeHash;
+    $('tune-in-label').textContent = `${resuming ? 'Resume' : 'Play'} ${meta.name}`;
+    $('tune-in-what').textContent = resuming ? `${tasking ? `${tasking.label} · ` : ''}${meta.postTitle} · where you left off` : meta.postTitle;
+    const world = WORLDS[config.world];
+    const when = config.timeOfDay === 'dawn' ? 'This morning’s' : config.timeOfDay === 'golden' ? 'This evening’s' : 'Tonight’s';
+    $('landing-view').textContent = `${when} view: ${world.name}, ${world.subtitle.charAt(0).toLowerCase()}${world.subtitle.slice(1)}`;
 
-    $('hud-station-post').textContent = `${meta.name} · ${meta.postTitle}`;
+    // ---- Playing bar
+    this.noteHeard();
+    $('workspace-hud').classList.toggle('is-visible', state.hasEntered);
+    $('workspace-hud').toggleAttribute('inert', !state.hasEntered || state.shortcutsOpen);
+    $('control-dock').toggleAttribute('inert', coversBar);
+    $('hud-title').textContent = `DipLoFi, ${state.isPlaying ? 'playing' : 'paused on'} ${meta.name}`;
+
     $('tuner-name').textContent = meta.name;
     $('tuner-post').textContent = meta.postTitle;
+    $('tuner-tasking').hidden = !tasking;
+    $('tuner-tasking').textContent = tasking ? `Tasking · ${tasking.label}` : '';
+    const stationBtn = $('btn-station-list');
+    stationBtn.setAttribute('aria-expanded', String(state.stationsOpen));
+    stationBtn.setAttribute(
+      'aria-label',
+      `Change station. Now ${state.isPlaying ? 'playing' : 'paused on'} ${meta.name}, ${meta.postTitle}${tasking ? `, for the tasking ${tasking.label}` : ''}`
+    );
+    $('slim-name').textContent = meta.name;
+    $('slim-post').textContent = meta.postTitle;
+
     $('chord-readout').textContent = state.isPlaying ? state.currentChordLabel : '—';
     const section = state.isPlaying ? state.sectionLabel : 'Paused';
     $('hud-section').textContent = section;
@@ -1216,38 +1107,57 @@ export class DipLoFiUI {
       muteBtn.innerHTML = silent ? ICONS.volumeMute : ICONS.volume;
     }
     muteBtn.setAttribute('aria-pressed', String(state.muted));
-    muteBtn.classList.toggle('is-muted', state.muted);
+    muteBtn.setAttribute('aria-label', state.muted ? 'Unmute' : 'Mute');
 
-    const volSlider = $('slider-volume') as HTMLInputElement;
+    const volSlider = $<HTMLInputElement>('slider-volume');
     if (document.activeElement !== volSlider) volSlider.value = String(Math.round(state.volume * 100));
     volSlider.setAttribute('aria-valuetext', state.muted ? 'Muted' : `${Math.round(state.volume * 100)}%`);
+    this.fill(volSlider);
 
-    this.root.querySelectorAll<HTMLButtonElement>('[data-genre]').forEach((btn) => {
-      const active = btn.dataset.genre === config.genre;
-      btn.classList.toggle('is-active', active);
-      btn.setAttribute('aria-pressed', String(active));
+    // ---- Stations panel
+    const markCurrent = (selector: string, isCurrent: (btn: HTMLButtonElement) => boolean): void => {
+      this.root.querySelectorAll<HTMLButtonElement>(selector).forEach((btn) => {
+        const current = isCurrent(btn);
+        btn.classList.toggle('is-current', current);
+        if (current) btn.setAttribute('aria-current', 'true');
+        else btn.removeAttribute('aria-current');
+        const group = btn.closest<HTMLElement>('[data-roving]');
+        // Each group's Tab stop is its current row when it has one.
+        if (current && group && !group.contains(document.activeElement)) setRovingStop(group, btn);
+      });
+    };
+    markCurrent('.row[data-genre]', (btn) => btn.dataset.genre === config.genre);
+    markCurrent('.row[data-tasking]', (btn) => btn.dataset.tasking === state.taskingId);
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-sheet-view]').forEach((btn) => {
+      const active = btn.dataset.sheetView === state.stationsView;
+      btn.setAttribute('aria-selected', String(active));
+      btn.tabIndex = active ? 0 : -1;
+      $(`sheet-panel-${btn.dataset.sheetView}`).hidden = !active;
     });
+    if (!state.stationsOpen || state.stationsView !== 'pouch') {
+      if (this.pouchPending !== null) this.askReplace(null);
+    }
 
-    // Drawer
-    const drawer = $('briefing-drawer');
-    const wasOpen = drawer.classList.contains('is-open');
-    drawer.classList.toggle('is-open', state.drawerOpen);
-    drawer.toggleAttribute('inert', !state.drawerOpen);
-    const customizeBtn = $('btn-customize');
-    customizeBtn.classList.toggle('is-open', state.drawerOpen);
-    customizeBtn.setAttribute('aria-expanded', String(state.drawerOpen));
-    if (state.drawerOpen && !wasOpen) {
-      this.drawerReturn = keyboardFocused();
-      window.setTimeout(() => $(`tab-${state.drawerTab}`)?.focus({ preventScroll: true }), 80);
+    const sheet = $('stations-sheet');
+    const sheetWasOpen = sheet.classList.contains('is-open');
+    this.syncSurface('sheet', sheet, state.stationsOpen, () => {
+      if (state.stationsView === 'pouch') return $('input-pouch');
+      const panel = $(`sheet-panel-${state.stationsView}`);
+      return panel.querySelector<HTMLElement>('.row.is-current') ?? panel.querySelector<HTMLElement>('.row');
+    });
+    // Changing list while the panel is open (Save mix… from the mixer) goes to the name field.
+    if (state.stationsOpen && sheetWasOpen && changed?.has('stationsView') && state.stationsView === 'pouch' && !sheet.contains(document.activeElement)) {
+      $('input-pouch').focus();
     }
-    if (!state.drawerOpen && wasOpen) {
-      if (drawer.contains(document.activeElement)) releaseFocus(this.drawerReturn);
-      this.drawerReturn = null;
-    }
+
+    // ---- Settings panel
+    this.syncSurface('drawer', $('briefing-drawer'), state.drawerOpen, () => $(`tab-${state.drawerTab}`));
+    $('btn-customize').setAttribute('aria-expanded', String(state.drawerOpen));
+    $('btn-timer-pill').setAttribute('aria-expanded', String(state.drawerOpen && state.drawerTab === 'timer'));
 
     this.root.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((btn) => {
       const active = btn.dataset.tab === state.drawerTab;
-      btn.classList.toggle('is-active', active);
       btn.setAttribute('aria-selected', String(active));
       btn.tabIndex = active ? 0 : -1;
     });
@@ -1255,74 +1165,40 @@ export class DipLoFiUI {
     $('panel-backdrop').hidden = state.drawerTab !== 'backdrop';
     $('panel-timer').hidden = state.drawerTab !== 'timer';
 
-    const seedInput = $('input-seed') as HTMLInputElement;
+    const seedInput = $<HTMLInputElement>('input-seed');
     if (document.activeElement !== seedInput) seedInput.value = config.seed;
 
-    // Dynamic ambience slider label & subtitle
+    // The atmosphere slider is named after the atmosphere it sets the level of.
     const ambMeta = AMBIENCE_META[config.ambienceMode];
-    const ambLbl = $('lbl-slider-rain');
-    if (ambLbl) ambLbl.textContent = ambMeta.sliderLabel;
-    const ambSub = $('sub-slider-rain');
-    if (ambSub) ambSub.textContent = ambMeta.sub;
+    $('lbl-slider-rain').textContent = ambMeta.sliderLabel;
+    $('sub-slider-rain').textContent = ambMeta.sub;
 
     for (const spec of ALL_SLIDERS) {
-      const input = $(`slider-${spec.key}`) as HTMLInputElement;
+      const input = $<HTMLInputElement>(`slider-${spec.key}`);
       const pct = Math.round(config[spec.key] * 100);
       if (document.activeElement !== input) input.value = String(pct);
-      const text = pct === 0 && spec.key !== 'energy' && spec.key !== 'journey' && spec.key !== 'warmth' ? 'Off' : `${pct}%`;
+      const text = pct === 0 && !spec.ends ? 'Off' : `${pct}%`;
       $(`val-${spec.key}`).textContent = text;
       input.setAttribute('aria-valuetext', spec.ends ? `${pct}% between ${spec.ends[0]} and ${spec.ends[1]}` : text);
+      this.fill(input);
     }
-    const bpm = $('slider-bpm') as HTMLInputElement;
+    const bpm = $<HTMLInputElement>('slider-bpm');
     bpm.min = String(meta.bpmMin);
     bpm.max = String(meta.bpmMax);
     if (document.activeElement !== bpm) bpm.value = String(Math.round(config.bpm));
     $('val-bpm').textContent = `${Math.round(config.bpm)} BPM`;
     bpm.setAttribute('aria-valuetext', `${Math.round(config.bpm)} beats per minute`);
+    this.fill(bpm);
 
-    ($('select-drum-pattern') as HTMLSelectElement).value = config.drumPattern;
+    $<HTMLSelectElement>('select-drum-pattern').value = config.drumPattern;
 
-    // Lock & Mutate buttons
     this.root.querySelectorAll<HTMLButtonElement>('[data-lock]').forEach((btn) => {
       const key = btn.dataset.lock as LockKey;
-      const locked = config.locks[key];
-      btn.classList.toggle('is-active', locked);
-      btn.setAttribute('aria-pressed', String(locked));
-      const base = key === 'drums' ? 'Beat' : key === 'chords' ? 'Chords' : 'Melody';
-      btn.textContent = locked ? `Locked: ${base}` : base;
+      btn.setAttribute('aria-checked', String(config.locks[key]));
+      btn.setAttribute('aria-label', `Lock ${LOCK_LABELS[key].toLowerCase()}`);
     });
 
-    // Pouch list
-    const pouchKey = state.pouches.map((p) => `${p.name}\u0000${p.hash}`).join('\u0001');
-    if (pouchKey !== this.lastPouchKey) {
-      this.lastPouchKey = pouchKey;
-      const list = $('pouch-list');
-      list.replaceChildren();
-      state.pouches.forEach((p, i) => {
-        const row = document.createElement('div');
-        row.className = 'pouch-row';
-        const open = document.createElement('button');
-        open.type = 'button';
-        open.className = 'pouch-open';
-        open.dataset.pouch = String(i);
-        open.textContent = p.name;
-        const del = document.createElement('button');
-        del.type = 'button';
-        del.className = 'pouch-delete';
-        del.dataset.pouch = String(i);
-        del.dataset.action = 'delete';
-        del.setAttribute('aria-label', `Remove ${p.name}`);
-        del.innerHTML = ICONS.close;
-        row.append(open, del);
-        list.append(row);
-      });
-      if (!state.pouches.length) {
-        const empty = document.createElement('p');
-        empty.className = 'section-note';
-        empty.textContent = 'The pouch is empty. Find a mix you like and seal it.';
-        list.append(empty);
-      }
-    }
+    this.syncPouch(state);
 
     const mark = (sel: string, attr: string, value: string) => {
       this.root.querySelectorAll<HTMLButtonElement>(sel).forEach((btn) => {
@@ -1335,8 +1211,7 @@ export class DipLoFiUI {
 
     // Contextual station character section
     const modeSpec = STATION_MODES[config.genre];
-    const modeSec = $('station-mode-section');
-    modeSec.hidden = !modeSpec;
+    $('station-mode-section').hidden = !modeSpec;
     if (modeSpec) {
       if (this.lastModeGenre !== config.genre) {
         this.lastModeGenre = config.genre;
@@ -1356,31 +1231,77 @@ export class DipLoFiUI {
     mark('[data-tod]', 'tod', config.timeOfDay);
     mark('[data-weather]', 'weather', config.weather);
 
-    const setSwitch = (id: string, on: boolean) => {
-      const el = $(id);
-      el.classList.toggle('is-on', on);
-      el.setAttribute('aria-checked', String(on));
-    };
+    const setSwitch = (id: string, on: boolean) => $(id).setAttribute('aria-checked', String(on));
     setSwitch('toggle-skydrift', config.skyDrift);
     setSwitch('toggle-follow', state.followStation);
     setSwitch('toggle-crt', config.crt);
     setSwitch('toggle-lowpower', config.lowPower);
+    setSwitch('menu-lowpower', config.lowPower);
     setSwitch('toggle-quiet', quietHours.active);
     if (!quietHours.active) {
       $('quiet-desc').textContent = 'Gradually fade energy, drums & voices into a midnight hush';
     }
 
-    const modal = $('shortcuts-modal');
-    const modalWasOpen = modal.classList.contains('is-open');
-    modal.classList.toggle('is-open', state.shortcutsOpen);
-    modal.toggleAttribute('inert', !state.shortcutsOpen);
-    if (state.shortcutsOpen && !modalWasOpen) {
-      this.lastFocus = keyboardFocused();
-      window.setTimeout(() => $('btn-close-shortcuts').focus(), 30);
-    } else if (!state.shortcutsOpen && modalWasOpen) {
-      if (modal.contains(document.activeElement)) releaseFocus(this.lastFocus);
-      this.lastFocus = null;
-    }
+    // ---- More menu
+    const menu = $('more-menu');
+    this.syncSurface('menu', menu, state.menuOpen, () => menu.querySelector<HTMLElement>('.menu-item:not([hidden])'), $('btn-more'));
+    $('btn-more').setAttribute('aria-expanded', String(state.menuOpen));
+
+    // ---- Guide and shortcuts
+    this.syncSurface('modal', $('shortcuts-modal'), state.shortcutsOpen, () => $('btn-close-shortcuts'), $('btn-more'));
+
+    this.rest.poke();
+  }
+
+  /** Paints the filled part of a slider's track up to its thumb. */
+  private fill(input: HTMLInputElement): void {
+    const min = Number(input.min || 0);
+    const max = Number(input.max || 100);
+    const pct = max > min ? ((Number(input.value) - min) / (max - min)) * 100 : 0;
+    input.style.setProperty('--v', `${pct}%`);
+  }
+
+  private syncPouch(state: AppState): void {
+    const pouchKey = state.pouches.map((p) => `${p.name}\u0000${p.hash}`).join('\u0001');
+    if (pouchKey === this.lastPouchKey) return;
+    this.lastPouchKey = pouchKey;
+    const n = state.pouches.length;
+    this.el('pouch-count').textContent = !n
+      ? 'The pouch is empty. Find a mix you like and save it.'
+      : n < POUCH_LIMIT
+        ? `${n} of ${POUCH_LIMIT} saved.`
+        : `${n} of ${POUCH_LIMIT} saved: the pouch is full. Saving another drops the oldest, “${state.pouches[n - 1].name}”.`;
+    const list = this.el('pouch-list');
+    list.replaceChildren();
+    state.pouches.forEach((p, i) => {
+      const saved = decodeConfigFromHash(p.hash);
+      const row = document.createElement('div');
+      row.className = 'pouch-row';
+      const open = document.createElement('button');
+      open.type = 'button';
+      open.className = 'row';
+      open.dataset.pouch = String(i);
+      const text = document.createElement('span');
+      text.className = 'row-text';
+      const name = document.createElement('span');
+      name.className = 'row-name';
+      name.textContent = p.name;
+      const sub = document.createElement('span');
+      sub.className = 'row-sub';
+      sub.textContent = saved ? `${GENRES[saved.genre].name} · ${saved.seed}` : 'Unreadable';
+      text.append(name, sub);
+      open.append(text);
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'icon-btn pouch-delete';
+      del.dataset.pouch = String(i);
+      del.dataset.action = 'delete';
+      del.setAttribute('aria-label', `Remove ${p.name} from the pouch`);
+      del.innerHTML = ICONS.close;
+      row.append(open, del);
+      list.append(row);
+    });
+    setRovingStop(list);
   }
 
   dispose(): void {

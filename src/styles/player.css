@@ -1,0 +1,732 @@
+/* The playing bar, the resting line it dims to, the dispatch line above it and the More menu. */
+
+.workspace-hud {
+  position: fixed;
+  inset: 0;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.5s, visibility 0s 0.5s;
+}
+
+.workspace-hud.is-visible {
+  opacity: 1;
+  visibility: visible;
+  transition-delay: 0s;
+}
+
+.hud-hideable {
+  transition: opacity 0.4s, visibility 0s;
+}
+
+/* Hidden controls ("zen"): only the view, and one way back. */
+body.zen-mode .hud-hideable {
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.4s, visibility 0s 0.4s;
+}
+
+.zen-restore-btn {
+  position: fixed;
+  z-index: 3;
+  right: 16px;
+  bottom: 16px;
+  display: none;
+  align-items: center;
+  gap: 9px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--ink-primary);
+  pointer-events: auto;
+}
+
+.zen-restore-btn:hover {
+  background: var(--night-3);
+}
+
+.zen-restore-btn .count {
+  padding-left: 10px;
+  border-left: 1px solid var(--hairline-strong);
+  color: var(--brass-bright);
+}
+
+body.zen-mode .zen-restore-btn {
+  display: inline-flex;
+}
+
+@media (hover: none) {
+  .zen-restore-btn kbd {
+    display: none;
+  }
+}
+
+/* Night gathers at the foot of the scene so the dispatch line always has something dark behind it. */
+.bar-scrim {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: calc(var(--bar-h) + 240px);
+  pointer-events: none;
+  background: linear-gradient(to top, rgba(9, 13, 20, 0.92) 0%, rgba(9, 13, 20, 0.88) 46%, rgba(9, 13, 20, 0.6) 70%, rgba(9, 13, 20, 0) 100%);
+}
+
+.dock-wrapper {
+  position: fixed;
+  z-index: 2;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.dispatch-whisper {
+  max-width: min(46ch, calc(100vw - 64px));
+  margin: 0 32px 22px;
+  font-family: var(--font-display);
+  font-style: italic;
+  font-weight: 400;
+  font-size: 23px;
+  line-height: 1.3;
+  font-variation-settings: 'opsz' 36;
+  color: var(--ink-primary);
+  text-wrap: balance;
+  pointer-events: auto;
+  user-select: text;
+  -webkit-user-select: text;
+  transition: transform 0.5s var(--ease-out);
+}
+
+.dispatch-whisper.is-fresh {
+  animation: whisper-in 0.9s ease both;
+}
+
+@keyframes whisper-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* An open stations panel takes the line's place; the settings panel leaves it room. */
+body.sheet-is-open .dispatch-whisper {
+  visibility: hidden;
+}
+
+body.drawer-is-open .dispatch-whisper {
+  max-width: min(46ch, calc(100vw - var(--drawer-w) - 64px));
+}
+
+/* ---------------------------------------------------------------- the bar */
+
+.bar {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 24px;
+  width: 100%;
+  height: var(--bar-h);
+  padding: 0 24px 0 32px;
+  border-top: 1px solid var(--hairline);
+  background: var(--surface);
+  pointer-events: auto;
+  transition: transform 0.5s var(--ease-out), opacity 0.3s;
+}
+
+.bar-left {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  min-width: 0;
+}
+
+.play-btn {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: var(--brass);
+  color: var(--brass-ink);
+  transition: background 0.2s;
+}
+
+.play-btn:hover {
+  background: var(--brass-bright);
+}
+
+.play-btn:focus-visible {
+  outline-offset: 3px;
+}
+
+.play-btn svg {
+  width: 22px;
+  height: 22px;
+}
+
+.now {
+  font-size: 12.5px;
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+
+.now .mono {
+  margin-left: 4px;
+  font-size: 12px;
+  color: var(--ink-secondary);
+}
+
+/* The station name is the way into the station list, and looks like it. */
+.tuner {
+  display: flex;
+  align-items: stretch;
+  min-height: 56px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius-md);
+  background: var(--night-2);
+}
+
+.tuner-step {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  color: var(--ink-secondary);
+  transition: background 0.2s, color 0.2s;
+}
+
+.tuner-step:first-child {
+  border-radius: 11px 0 0 11px;
+}
+
+.tuner-step:last-child {
+  border-radius: 0 11px 11px 0;
+}
+
+.tuner-step:hover,
+.tuner-main:hover,
+.tuner-main[aria-expanded='true'] {
+  background: var(--night-3);
+  color: var(--ink-primary);
+}
+
+.tuner-main {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  width: 312px;
+  padding: 3px 14px 3px 20px;
+  border-left: 1px solid var(--hairline);
+  border-right: 1px solid var(--hairline);
+  transition: background 0.2s;
+}
+
+/* Never cut short: a long name wraps and the bar grows. */
+.tuner-text {
+  display: grid;
+  min-width: 0;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.tuner-tasking {
+  font-size: 12px;
+  font-weight: 550;
+  line-height: 1.25;
+  color: var(--brass-bright);
+}
+
+.tuner-name {
+  font-size: 15.5px;
+  font-weight: 620;
+  line-height: 1.25;
+  letter-spacing: -0.005em;
+}
+
+.tuner-post {
+  font-size: 13px;
+  line-height: 1.25;
+  color: var(--ink-muted);
+}
+
+.tuner-caret {
+  display: grid;
+  flex: none;
+  color: var(--ink-muted);
+  transition: transform 0.3s var(--ease-out);
+}
+
+.tuner-main[aria-expanded='true'] .tuner-caret {
+  transform: rotate(180deg);
+}
+
+.bar-right {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  min-width: 0;
+}
+
+.vol {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-right: 10px;
+}
+
+.vol input {
+  width: 108px;
+}
+
+.bar-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: max(40px, var(--target));
+  padding: 0 12px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 520;
+  color: var(--ink-secondary);
+  white-space: nowrap;
+  transition: background 0.2s, color 0.2s;
+}
+
+.bar-btn svg {
+  flex: none;
+  width: 19px;
+  height: 19px;
+}
+
+.bar-btn:hover {
+  background: var(--surface-elevated);
+  color: var(--ink-primary);
+}
+
+.bar-btn[aria-expanded='true'] {
+  background: var(--surface-hover);
+  color: var(--ink-primary);
+}
+
+.b-sprint.has-count {
+  font-family: var(--font-mono);
+  font-size: 13.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-primary);
+}
+
+.b-sprint.is-running,
+.b-sprint.is-running svg {
+  color: var(--brass-bright);
+}
+
+/* ---------------------------------------------------------------- the resting line */
+
+.slim {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: var(--slim-h);
+  padding: 4px 24px 4px 32px;
+  border-top: 1px solid var(--hairline);
+  background: var(--surface);
+  font-size: 13.5px;
+  color: var(--ink-secondary);
+  opacity: 0;
+  transform: translateY(100%);
+  transition: transform 0.5s var(--ease-out), opacity 0.3s;
+}
+
+.slim-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--brass-bright);
+}
+
+.slim-name {
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+
+.slim-post::before {
+  content: '·';
+  margin-right: 0.55em;
+  color: var(--ink-muted);
+}
+
+.slim-sprint {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  color: var(--brass-bright);
+  white-space: nowrap;
+}
+
+/* After a few idle seconds the desk lamp turns down: the bar slides away and the line takes its place.
+   The bar stays in the page for assistive technology; it only stops taking the pointer. */
+body.is-resting .bar {
+  opacity: 0;
+  transform: translateY(100%);
+  pointer-events: none;
+}
+
+body.is-resting .slim {
+  opacity: 1;
+  transform: none;
+}
+
+body.is-resting .dispatch-whisper {
+  transform: translateY(calc(var(--bar-h) - var(--slim-h)));
+}
+
+/* Less motion: the same change, by opacity alone. */
+@media (prefers-reduced-motion: reduce) {
+  .slim,
+  body.is-resting .bar,
+  body.is-resting .dispatch-whisper {
+    transform: none;
+  }
+}
+
+/* ---------------------------------------------------------------- More menu */
+
+.menu {
+  position: fixed;
+  z-index: 6;
+  right: 16px;
+  bottom: calc(var(--bar-h) + 10px);
+  width: 336px;
+  max-width: calc(100vw - 20px);
+  max-height: calc(100dvh - var(--bar-h) - 20px);
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: 14px;
+  background: var(--surface-solid);
+  box-shadow: var(--shadow-float);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(6px);
+  transition: opacity 0.15s, transform 0.25s var(--ease-out), visibility 0s 0.15s;
+}
+
+.menu.is-open {
+  pointer-events: auto;
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition-delay: 0s;
+}
+
+.menu-group + .menu-group {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--hairline);
+}
+
+.menu-item {
+  display: grid;
+  grid-template-columns: 20px 1fr auto;
+  align-items: start;
+  column-gap: 12px;
+  width: 100%;
+  min-height: var(--target);
+  padding: 9px 10px;
+  border-radius: var(--radius-sm);
+  text-align: left;
+}
+
+.menu-item > svg {
+  margin-top: 2px;
+  color: var(--ink-secondary);
+}
+
+.menu-item:hover,
+.menu-item:focus-visible {
+  background: var(--surface-hover);
+}
+
+.menu-item .switch-knob {
+  align-self: center;
+}
+
+.menu-title {
+  display: block;
+  font-size: 14.5px;
+  font-weight: 560;
+  line-height: 1.35;
+}
+
+.menu-sub {
+  display: block;
+  margin-top: 1px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--ink-muted);
+}
+
+.menu-sub .mono {
+  font-size: 12.5px;
+  color: var(--ink-secondary);
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+/* A touch screen has no keyboard shortcuts to list, and no key caps to show. */
+@media (hover: none) and (pointer: coarse) {
+  .menu-item kbd,
+  .row-key kbd,
+  .text-btn kbd,
+  .action-btn kbd {
+    display: none;
+  }
+}
+
+/* ---------------------------------------------------------------- narrower bars */
+
+@media (max-width: 1279px) {
+  .now {
+    display: none;
+  }
+}
+
+@media (max-width: 1039px) {
+  .bar {
+    gap: 14px;
+    padding: 0 14px 0 20px;
+  }
+
+  .tuner-main {
+    width: 236px;
+    padding-left: 14px;
+    gap: 8px;
+  }
+
+  .vol {
+    margin-right: 2px;
+  }
+
+  .vol input {
+    width: 72px;
+  }
+
+  /* Icons with their names read out, not written out. The sprint keeps its countdown. */
+  .bar-btn > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .b-sprint.has-count > span {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+  }
+}
+
+/* Phones: two rows. The station gets a row to itself and is never cut short. */
+@media (max-width: 760px) {
+  :root {
+    --bar-h: 140px;
+    --slim-h: 60px;
+  }
+
+  .bar {
+    grid-template-columns: auto minmax(0, 1fr) auto auto auto auto;
+    grid-template-areas:
+      'tuner tuner tuner tuner tuner tuner'
+      'play vol sprint popout mix more';
+    gap: 8px 4px;
+    height: auto;
+    min-height: var(--bar-h);
+    padding: 11px 10px 11px 12px;
+    align-content: start;
+  }
+
+  .bar-left,
+  .bar-right {
+    display: contents;
+  }
+
+  .play-btn {
+    grid-area: play;
+    width: 52px;
+    height: 52px;
+    margin-right: 4px;
+  }
+
+  .tuner {
+    grid-area: tuner;
+    min-height: 58px;
+  }
+
+  .tuner-main {
+    flex: 1;
+    width: auto;
+    min-width: 0;
+    padding: 3px 10px 3px 14px;
+  }
+
+  .tuner-step {
+    width: 48px;
+  }
+
+  .tuner-name {
+    font-size: 16px;
+  }
+
+  .vol {
+    grid-area: vol;
+    gap: 0;
+    min-width: 0;
+    margin: 0;
+  }
+
+  .vol .icon-btn {
+    width: 44px;
+    height: 48px;
+  }
+
+  .vol input {
+    flex: 1;
+    width: auto;
+    min-width: 0;
+    height: 44px;
+  }
+
+  .bar-btn,
+  .b-sprint.has-count {
+    flex-direction: column;
+    justify-content: center;
+    gap: 3px;
+    min-width: 54px;
+    min-height: 52px;
+    padding: 0 4px;
+    font-size: 12px;
+    font-weight: 550;
+  }
+
+  .bar-btn svg {
+    width: 22px;
+    height: 22px;
+  }
+
+  .bar-btn > span {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+  }
+
+  .b-sprint {
+    grid-area: sprint;
+  }
+
+  .b-popout {
+    grid-area: popout;
+  }
+
+  .b-mix {
+    grid-area: mix;
+  }
+
+  .b-more {
+    grid-area: more;
+  }
+
+  .dispatch-whisper {
+    max-width: calc(100vw - 40px);
+    margin: 0 20px 16px;
+    font-size: 20px;
+  }
+
+  .bar-scrim {
+    height: calc(var(--bar-h) + 220px);
+  }
+
+  .slim {
+    gap: 12px;
+    padding: 8px 16px 8px 20px;
+    font-size: 13px;
+  }
+
+  .slim-id {
+    display: grid;
+    line-height: 1.3;
+  }
+
+  .slim-name {
+    font-size: 15px;
+  }
+
+  .slim-post {
+    color: var(--ink-muted);
+  }
+
+  .slim-post::before {
+    content: none;
+  }
+
+  .menu {
+    left: 10px;
+    right: 10px;
+    bottom: calc(var(--bar-h) + 8px);
+    width: auto;
+    max-width: none;
+  }
+}
+
+/* The narrowest phones: their own volume keys do the job, so the slider makes room. */
+@media (max-width: 350px) {
+  .bar {
+    padding-inline: 8px;
+  }
+
+  .tuner-step {
+    width: 44px;
+  }
+
+  .tuner-main {
+    gap: 6px;
+    padding: 3px 6px 3px 8px;
+  }
+
+  .vol input {
+    display: none;
+  }
+}
+
+/* Short landscape screens: a single slim row. */
+@media (max-height: 520px) and (min-width: 761px) {
+  :root {
+    --bar-h: 64px;
+  }
+
+  .tuner {
+    min-height: 52px;
+  }
+
+  .dispatch-whisper {
+    margin-bottom: 12px;
+    font-size: 19px;
+  }
+}

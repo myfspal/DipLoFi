@@ -2,9 +2,12 @@ import '@fontsource-variable/inter/wght.css';
 import '@fontsource-variable/fraunces/opsz.css';
 import '@fontsource-variable/jetbrains-mono/wght.css';
 import './styles/index.css';
+import './styles/landing.css';
+import './styles/player.css';
+import './styles/panels.css';
 import { DipLoFiAudioEngine } from './audio/engine';
 import { pickDispatch } from './dispatches';
-import { createDefaultConfig, decodeConfigFromHash, GENRE_ORDER, GENRES, loadPrefs, Store } from './state';
+import { createDefaultConfig, decodeConfigFromHash, encodeConfigToHash, GENRE_ORDER, GENRES, loadPrefs, Store } from './state';
 import { DipLoFiUI, sectionLabel } from './ui/components';
 import { WorldRenderer } from './visuals/renderer';
 import { fieldLogWhisper, onFieldLogFiled, setFieldLogWatch } from './fieldLog'; // deepField
@@ -52,10 +55,15 @@ function bootstrap(): void {
   const prefs = loadPrefs();
   const fromHash = decodeConfigFromHash(window.location.hash);
   // No link in the address bar → pick up where the last visit left off.
-  const fromLast = fromHash ? null : decodeConfigFromHash(prefs.lastHash);
+  const lastConfig = decodeConfigFromHash(prefs.lastHash);
+  const fromLast = fromHash ? null : lastConfig;
   const initialConfig = fromHash ?? fromLast ?? createDefaultConfig('lofi');
+  // Reloading the tab leaves the last mix in the address bar: that is a return visit too, not a shared link.
+  const resumed = !!lastConfig && encodeConfigToHash(initialConfig) === encodeConfigToHash(lastConfig);
+  // A link that is there but cannot be decoded: the recipient is told, not handed a different mix in silence.
+  const unreadableLink = window.location.hash.startsWith('#v=') && !fromHash;
 
-  const store = new Store(initialConfig, prefs);
+  const store = new Store(initialConfig, prefs, resumed);
   let ui: DipLoFiUI | null = null;
 
   const audio = new DipLoFiAudioEngine(store.get().config, {
@@ -84,8 +92,12 @@ function bootstrap(): void {
   let rangeSprints = store.get().timer.completedSprints; // endlessRange
 
   const appRoot = document.getElementById('app') as HTMLElement;
-  ui = new DipLoFiUI(appRoot, store, audio, { resumed: !fromHash && !!fromLast });
+  ui = new DipLoFiUI(appRoot, store, audio, { resumed });
   const view = ui;
+  renderer.setOnCall(store.get().onCall); // a resumed "Staffer on Duty" tasking keeps its laptop on the beach
+  if (unreadableLink) {
+    view.showToast(`That link could not be read, so it was not followed. ${fromLast ? 'Your last mix is here instead.' : 'Lo-Fi Study is here instead.'}`, 0, { persistent: true });
+  }
   initQuestIntro(store); // questIntro: the once-a-day opening screen on 8-Bit Quest
   applySiteFootnote(appRoot); // analytics
   initAnalytics(store, { fromLink: !!fromHash, audioRunning: () => audio.playing }); // analytics
@@ -182,12 +194,23 @@ function bootstrap(): void {
     const target = e.target as HTMLElement | null;
     const tag = target?.tagName;
     const typing = tag === 'TEXTAREA' || tag === 'SELECT' || (tag === 'INPUT' && (target as HTMLInputElement).type !== 'range');
-    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    // Ctrl/Cmd+Z is Undo here too, outside text fields (where it belongs to the field).
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'z' && !typing) {
+      e.preventDefault();
+      view.undo();
+      return;
+    }
+    // A key a control has already used (arrows inside a list, for one) is not a shortcut as well.
+    if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
 
     const state = store.get();
     if (e.key === 'Escape') {
+      // The ladder: guide, small prompts, text field, menu, stations, settings, hidden controls.
       if (state.shortcutsOpen) store.updateUI({ shortcutsOpen: false });
+      else if (view.dismissTransient()) return;
       else if (typing) target?.blur();
+      else if (state.menuOpen) store.updateUI({ menuOpen: false });
+      else if (state.stationsOpen) store.updateUI({ stationsOpen: false });
       else if (state.drawerOpen) store.updateUI({ drawerOpen: false });
       else if (state.zenMode) store.updateUI({ zenMode: false });
       return;
@@ -206,16 +229,21 @@ function bootstrap(): void {
       view.showToast(!state.muted ? 'Muted. The delegation has stepped out.' : 'Sound restored. Relations normalized.');
     } else if (key === 'r') {
       view.randomDispatch();
+    } else if (key === 'z') {
+      view.undo();
     } else if (key === 'n') {
       if (state.hasEntered) view.newVariation();
     } else if (key === 't') {
       if (state.hasEntered) view.toggleTimer();
     } else if (key === 'h') {
-      if (state.hasEntered) store.updateUI({ zenMode: !state.zenMode, drawerOpen: state.zenMode ? state.drawerOpen : false });
+      if (state.hasEntered) {
+        if (state.zenMode) store.updateUI({ zenMode: false });
+        else store.updateUI({ zenMode: true, drawerOpen: false, stationsOpen: false, menuOpen: false });
+      }
     } else if (key === 'c') {
-      if (state.hasEntered) store.updateUI({ drawerOpen: !state.drawerOpen, zenMode: false });
+      if (state.hasEntered) view.toggleDrawer();
     } else if (e.key === '?' || (e.shiftKey && e.key === '/')) {
-      store.updateUI({ shortcutsOpen: !state.shortcutsOpen });
+      store.updateUI({ shortcutsOpen: !state.shortcutsOpen, menuOpen: false });
     } else if (e.key === '[' || e.key === ']') {
       view.stepStation(e.key === ']' ? 1 : -1);
     } else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && tag !== 'INPUT') {
@@ -237,7 +265,8 @@ function bootstrap(): void {
   window.addEventListener('hashchange', () => {
     const decoded = decodeConfigFromHash(window.location.hash);
     if (decoded) setVia('link'); // analytics
-    if (decoded) store.updateConfig({ ...decoded, lowPower: store.get().config.lowPower }, false);
+    if (decoded) store.loadMix({ ...decoded, lowPower: store.get().config.lowPower }, false);
+    else if (window.location.hash.startsWith('#v=')) view.showToast('That link could not be read, so it was not followed. The mix has not changed.', 0, { persistent: true });
   });
 
   // Offline: after the first visit the app works offline while always checking sw.js fresh.
