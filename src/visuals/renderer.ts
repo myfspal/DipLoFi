@@ -892,7 +892,10 @@ export class WorldRenderer {
     const delta = now - this.lastFrameMs;
     if (delta < this.targetMs() - 2) return;
     this.lastFrameMs = now;
-    const dt = Math.min(0.1, delta / 1000 || 0.016);
+    // dt is capped so a hiccup cannot fling anything forward, but the cap has to cover the frame interval:
+    // under reduced motion frames come 250 ms apart, and a 0.1 s cap ran every slow clock (time of day,
+    // encounter waits, session details) at 0.4x. Travel and twinkle stay frozen there regardless (motion = 0).
+    const dt = Math.min(Math.max(0.1, this.targetMs() * 0.0013), delta / 1000 || 0.016);
 
     this.governScale(delta, now);
     this.renderFrame(dt, now);
