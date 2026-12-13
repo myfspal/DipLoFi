@@ -98,6 +98,7 @@ npm run audit:check
 
 - Confirm `PRODUCT.md`.
 - BUG-04 pause semantics (taken on their behalf).
+- The glossary line "BCL: Briefing checklist" (redesign).
 - Whether the fake mail client in the Inbox Desk scene belongs on a government screen (raised by the critique).
 - Passport copy and rank thresholds.
 
@@ -128,7 +129,7 @@ Updated by the session that wrote this note as workers reported. If an entry say
 - New optional pref `lastTasking`; nothing renamed.
 - **Hook points for the features:** `DipLoFiUI.registerPopOut(handler | null, label = 'Mini player')` shows `#btn-popout` in the playing bar; `DipLoFiUI.registerPassport(handler | null, label, sub)` shows `#btn-passport` in the More menu (`#more-menu`). Both in `src/ui/components.ts`, markup in `src/ui/markup.ts`.
 - Departures from the prototype: four featured tasking cards instead of three pills; resting line not interactive; toast top centre; focus ring ivory not brass; stations sheet has three tabs including saved mixes; the drawer keeps tabs (Mix, Backdrop, Sprint); resting only while playing.
-- **For the owner to confirm:** tasking renames for F6 ("Evening Reception", "CODEL Inbound", "Packout Morning"; ids unchanged) and the glossary line "BCL: Briefing checklist".
+- **Owner decided (13 Dec):** of the F6 tasking renames, keep only "CODEL Inbound" (was "Surprise CODEL"). "National Day Reception" and "PCS Packout" keep their original names; already restored in `src/state.ts`. Do not rename them again; the F6 name clash stays as is. Still to confirm with the owner: the glossary line "BCL: Briefing checklist".
 - Scripts: `docs/v3/handoff/test-scripts/night-desk/` (`lib.cjs` Playwright helpers, `first.cjs` smoke).
 
 **Audio fixes: still running when this entry was written.** Merged so far: BUG-01 (`4b10426`), BUG-10.6 (`3fc2d1a`), BUG-08d (`c26421f`), BUG-08a (`eb0e537`). Not yet done or not yet reported: BUG-09, BUG-10.1, and the worker's final checks (build, audit, 30 s playback of Packout and Café Jazz). Until a later entry says otherwise, treat the audio commits as unverified.
