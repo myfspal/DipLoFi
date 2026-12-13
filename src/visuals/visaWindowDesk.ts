@@ -103,6 +103,7 @@ export class VisaWindowDesk {
   detach(): void {
     window.removeEventListener('pointerdown', this.onPointerDown);
     window.removeEventListener('pointermove', this.onPointerMove);
+    this.dropHover();
   }
 
   /** A focus sprint ran to its end. */
@@ -116,6 +117,14 @@ export class VisaWindowDesk {
   /** The scene is not on screen this frame. */
   rest(dt: number): void {
     this.idleSec += dt;
+    this.dropHover();
+  }
+
+  /** The hand cursor belongs to the button: give it back once the scene is gone (it was left by keyboard). */
+  private dropHover(): void {
+    if (!this.hovering) return;
+    this.hovering = false;
+    document.documentElement.style.cursor = '';
   }
 
   /**
