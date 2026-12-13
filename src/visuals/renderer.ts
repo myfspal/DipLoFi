@@ -9,7 +9,7 @@ import { CloudSeaStory } from './cloudSeaStory'; // cloudSea
 import { createNoiseData, NOISE_SIZE } from './noiseTexture';
 import { mixSky, skyAt, SkyState, TOD_INDEX } from './sky';
 import { RainCorridorState } from './rainCorridorState'; // rainCorridor
-import { setRainCorridorLowPower } from './glsl/rainCorridor'; // rainCorridor
+import { rainCorridorDefines, setRainCorridorLowPower } from './glsl/rainCorridor'; // rainCorridor
 import { VisaWindowDesk } from './visaWindowDesk'; // visaWindow
 import { DeskInboxHost } from './deskInboxHost'; // deskInbox
 import { PackoutState } from './packoutState'; // packout
@@ -216,6 +216,8 @@ export class WorldRenderer {
   private rcQuietTarget = 0; // rainCorridor
   private rcMonth = new Date().getMonth() + 1; // rainCorridor: December brings string lights
   private rcState = new RainCorridorState(); // rainCorridor: lens drops, wet streets, districts from the music
+  private rcLowOf = new WeakMap<WebGLProgram, boolean>(); // rainCorridor: which variant (Laptop saver or not) each corridor program was built as
+  private rcSwap: { program: WebGLProgram; vs: WebGLShader; fs: WebGLShader } | null = null; // rainCorridor: the other variant, building while the current one keeps drawing
   private pfSprintDoneAt = -1e12; // pixelForest: when the last focus sprint ran to completion (ms)
   private pfWalker = new PfTraveller(); // pixelForest: the courier on foot
   private rangeWx = [0, 0]; // endlessRange
@@ -441,9 +443,34 @@ export class WorldRenderer {
   /** Rain Corridor: Low Power compiles a leaner variant of the corridor (see glsl/rainCorridor.ts). */ // rainCorridor
   private rcRecompile(low: boolean): void { // rainCorridor
     setRainCorridorLowPower(low); // rainCorridor
+    const gl = this.gl; // rainCorridor
+    if (!gl || this.contextLost) { this.programs.delete(9); this.rcSwap = null; return; } // rainCorridor: nothing to keep; the next build picks the variant up
+    const drop = (b: { program: WebGLProgram; vs: WebGLShader; fs: WebGLShader }): void => { gl.deleteProgram(b.program); gl.deleteShader(b.vs); gl.deleteShader(b.fs); }; // rainCorridor
+    // A build still in flight was started for the other variant: abandon it, whichever kind it is. // rainCorridor
+    if (this.rcSwap) { drop(this.rcSwap); this.rcSwap = null; } // rainCorridor
+    const first = this.building.get(9); // rainCorridor
+    if (first) { drop(first); this.building.delete(9); this.startBuild(9); return; } // rainCorridor: the corridor's first build (it may be the pending world): start it again
+    const cur = this.programs.get(9); // rainCorridor
+    if (!cur) { this.programs.delete(9); return; } // rainCorridor: never built, or a failed build: compiled on next use
+    if (this.rcLowOf.get(cur.program) === low) return; // rainCorridor: toggled back before the swap: the program in use is already the right one
+    // Keep drawing with the program in use and build its replacement on the side (see rcSwapPoll). // rainCorridor
+    this.rcSwap = this.compileAsync(9); // rainCorridor
+    if (!this.rcSwap) { gl.deleteProgram(cur.program); this.programs.delete(9); } // rainCorridor: could not even start: fall back to a plain rebuild on next use
+  } // rainCorridor
+  /** Rain Corridor: once the other variant has finished building, it takes over from the one on screen. */ // rainCorridor
+  private rcSwapPoll(): void { // rainCorridor
+    const gl = this.gl; // rainCorridor
+    const b = this.rcSwap; // rainCorridor
+    if (!b || !gl || this.contextLost) return; // rainCorridor
+    const ext = this.parallelExt; // rainCorridor
+    if (ext && !gl.getProgramParameter(b.program, ext.COMPLETION_STATUS_KHR)) return; // rainCorridor
+    this.rcSwap = null; // rainCorridor
+    const entry = this.finishBuild(9, b); // rainCorridor
+    if (gl.isContextLost()) return; // rainCorridor
     const old = this.programs.get(9); // rainCorridor
-    if (old && this.gl && !this.contextLost) this.gl.deleteProgram(old.program); // rainCorridor
-    this.programs.delete(9); // rainCorridor
+    if (!entry) return; // rainCorridor: the variant would not build (logged): better the other variant than no corridor
+    if (old) gl.deleteProgram(old.program); // rainCorridor
+    this.programs.set(9, entry); // rainCorridor
   } // rainCorridor
   /** Above the Weather: a focus sprint just ran to its end (not paused or stopped). */ // cloudSea
   cloudSeaSprintDone(): void { this.cloudSeaSprintDoneMs = performance.now(); } // cloudSea
@@ -506,6 +533,7 @@ export class WorldRenderer {
   private initWebGL(): void {
     this.programs.clear();
     this.building.clear();
+    this.rcSwap = null; // rainCorridor
     this.blit = null;
     this.noiseTex = null;
     this.snapshotTex = null;
@@ -598,30 +626,38 @@ export class WorldRenderer {
   private startBuild(world: number): void {
     const gl = this.gl;
     if (!gl || this.contextLost || this.programs.has(world) || this.building.has(world)) return;
+    const b = this.compileAsync(world);
+    if (b) this.building.set(world, b);
+  }
+
+  /** Kick off a compile and link of a world's program; nothing here waits for the result. */
+  private compileAsync(world: number): { program: WebGLProgram; vs: WebGLShader; fs: WebGLShader } | null {
+    const gl = this.gl;
+    if (!gl || this.contextLost) return null;
     const vs = gl.createShader(gl.VERTEX_SHADER);
     const fs = gl.createShader(gl.FRAGMENT_SHADER);
     const program = gl.createProgram();
-    if (!vs || !fs || !program) return;
+    if (!vs || !fs || !program) {
+      gl.deleteShader(vs);
+      gl.deleteShader(fs);
+      gl.deleteProgram(program);
+      return null;
+    }
     gl.shaderSource(vs, VERTEX_SHADER);
     gl.shaderSource(fs, buildFragmentShader(world));
+    if (world === 9) this.rcLowOf.set(program, rainCorridorDefines() !== ''); // rainCorridor: the variant this source was written for
     gl.compileShader(vs);
     gl.compileShader(fs);
     gl.attachShader(program, vs);
     gl.attachShader(program, fs);
     gl.bindAttribLocation(program, 0, 'a_position');
     gl.linkProgram(program);
-    this.building.set(world, { program, vs, fs });
+    return { program, vs, fs };
   }
 
-  /** True once a world's program can be drawn without a wait (built, failed, or nothing to build). */
-  private buildReady(world: number): boolean {
-    if (this.programs.has(world)) return true;
-    const gl = this.gl;
-    const b = this.building.get(world);
-    if (!gl || this.contextLost || !b) return true;
-    const ext = this.parallelExt;
-    if (ext && !gl.getProgramParameter(b.program, ext.COMPLETION_STATUS_KHR)) return false;
-    this.building.delete(world);
+  /** Turn a finished background build into a usable program (null, with the error logged, if it failed). */
+  private finishBuild(world: number, b: { program: WebGLProgram; vs: WebGLShader; fs: WebGLShader }): WorldProgram | null {
+    const gl = this.gl!;
     let entry: WorldProgram | null = null;
     if (gl.getProgramParameter(b.program, gl.LINK_STATUS)) {
       const uniforms: UniformMap = {};
@@ -635,6 +671,19 @@ export class WorldRenderer {
     }
     gl.deleteShader(b.vs);
     gl.deleteShader(b.fs);
+    return entry;
+  }
+
+  /** True once a world's program can be drawn without a wait (built, failed, or nothing to build). */
+  private buildReady(world: number): boolean {
+    if (this.programs.has(world)) return true;
+    const gl = this.gl;
+    const b = this.building.get(world);
+    if (!gl || this.contextLost || !b) return true;
+    const ext = this.parallelExt;
+    if (ext && !gl.getProgramParameter(b.program, ext.COMPLETION_STATUS_KHR)) return false;
+    this.building.delete(world);
+    const entry = this.finishBuild(world, b);
     if (!gl.isContextLost()) this.programs.set(world, entry);
     return true;
   }
@@ -648,6 +697,7 @@ export class WorldRenderer {
     const program = this.link(gl, VERTEX_SHADER, buildFragmentShader(world), `world ${world}`);
     let entry: WorldProgram | null = null;
     if (program) {
+      if (world === 9) this.rcLowOf.set(program, rainCorridorDefines() !== ''); // rainCorridor
       const uniforms: UniformMap = {};
       for (const n of UNIFORM_NAMES) uniforms[n] = gl.getUniformLocation(program, n);
       entry = { program, uniforms };
@@ -661,6 +711,7 @@ export class WorldRenderer {
     this.contextLost = true;
     this.programs.clear();
     this.building.clear();
+    this.rcSwap = null; // rainCorridor
     this.csStory.drop(); // cloudSea
     this.sd.drop(); // spaceDrift
     this.blit = null;
@@ -906,6 +957,7 @@ export class WorldRenderer {
       this.holdSnapshot = false;
     }
 
+    if (this.rcSwap) this.rcSwapPoll(); // rainCorridor: a Laptop saver toggle's rebuild comes in when it is ready
     const prog = this.programFor(this.activeWorld);
     this.sceneOnOverlay = false;
     if (prog && this.gl && this.holdSnapshot && this.fadeAlpha > 0) {
