@@ -29,7 +29,7 @@ import type { DipLoFiConfig } from '../../state';
  *  - Room: an empty house, a little roomy: a set of early reflections before the shared reverb.
  *
  * Guitar and bass strings are rendered once per audio context (a two-polarisation plucked string
- * with a body), in idle moments, ahead of need (see `packoutWarm`). Everything else is oscillators
+ * with a body), in idle moments, ahead of need (see `warmAll`). Everything else is oscillators
  * and the shared noise buffers.
  */
 
@@ -963,7 +963,6 @@ interface Band {
   lineup: Lineup;
   rings: Map<string, Ring>;
   lastShape: Shape | null;
-  lastMel: number;
 }
 
 function band(s: PackoutStep): Band {
@@ -984,7 +983,7 @@ function band(s: PackoutStep): Band {
     pick: r.pick([0, 1, 2] as const),
     palm: r.chance(0.7),
   };
-  const next: Band = { chapter: s.chapterIndex, lineup, rings: b?.rings ?? new Map(), lastShape: b?.lastShape ?? null, lastMel: b?.lastMel ?? 69 };
+  const next: Band = { chapter: s.chapterIndex, lineup, rings: b?.rings ?? new Map(), lastShape: b?.lastShape ?? null };
   mem.packout = next;
   warmAll(s.ctx, lineup.upright);
   return next;
@@ -1194,8 +1193,13 @@ export function packoutStep(s: PackoutStep): void {
       thumb(4, s.barInPhrase % 2 ? shape.bass2 : shape.alt, 0.58);
       finger(0, 0, 0.5);
       finger(3, 1, 0.46);
-      finger(7, r.chance(0.5) ? 0 : 2, 0.42);
-      if (r.chance(0.35)) finger(5, 2, 0.34);
+      // (Both dice are thrown in this order whatever is played, so a cable code keeps its notes.) A
+      // string's notes must be scheduled in the order they sound: a new note stops the one before
+      // it on that string (playString), so the and-of-three goes down before the and-of-four.
+      const lastSlot = r.chance(0.5) ? 0 : 2;
+      const andOfThree = r.chance(0.35);
+      if (andOfThree) finger(5, 2, 0.34);
+      finger(7, lastSlot, 0.42);
     } else {
       // Travis picking: the thumb on every beat (root, alternate, root's partner, alternate), fingers between.
       const seq = [shape.bass, shape.alt, shape.bass2, shape.alt];
@@ -1209,8 +1213,22 @@ export function packoutStep(s: PackoutStep): void {
       // One hammer-on a bar at most: the ninth onto the third.
       const third = thirdOf(s.chord);
       const hammerAt = (groove || peak) && third && r.chance(peak ? 0.55 : 0.35) ? r.pick([3, 5, 7]) : -1;
-      for (const [e, slot, vel] of pat) {
-        if (e === hammerAt) {
+      // Sixteenth pickups when the band is in full flow. (The dice are thrown here, after the
+      // hammer-on's and in this order, so a cable code keeps its notes.)
+      let pickupLate = false;
+      let pickupEarly = false;
+      if ((build || peak) && I.chords > 0.6) {
+        pickupLate = r.chance(0.6);
+        pickupEarly = build && s.barInSection >= s.sectionBars / 2 && r.chance(0.6);
+      }
+      // The pattern and its pickups, in the order they sound: a new note on a string stops the one
+      // before it (playString), so a pickup scheduled after the note it leads into would silence it.
+      const hits: Array<[number, number, number, boolean]> = pat.map(([e, slot, vel]) => [e, slot, vel, true]);
+      if (pickupLate) hits.push([6.5, 1, 0.34, false]);
+      if (pickupEarly) hits.push([2.5, 2, 0.3, false]);
+      hits.sort((x, y) => x[0] - y[0]);
+      for (const [e, slot, vel, inPattern] of hits) {
+        if (inPattern && e === hammerAt) {
           const f = shape.fingers;
           const str = f[clamp(f.length - 1 - slot, 0, f.length - 1)];
           const m = str !== undefined ? notes[str] : null;
@@ -1220,11 +1238,6 @@ export function packoutStep(s: PackoutStep): void {
           }
         }
         finger(e, slot, vel);
-      }
-      if ((build || peak) && I.chords > 0.6) {
-        // Sixteenth pickups when the band is in full flow.
-        if (r.chance(0.6)) finger(6.5, 1, 0.34);
-        if (build && s.barInSection >= s.sectionBars / 2 && r.chance(0.6)) finger(2.5, 2, 0.3);
       }
     }
 
@@ -1358,9 +1371,12 @@ export function packoutStep(s: PackoutStep): void {
   }
 
   /* ---------------- The tune ---------------- */
+  // Worked out once a bar, for the tune and for the humming (it has its own dice: the same notes either way).
+  let tuneNotes: MelNote[] | null = null;
+  const tuneOf = (): MelNote[] => (tuneNotes ??= tuneBar(s, bankB));
   if (I.melody > 0.02) {
     const mv = 0.62 + 0.38 * I.melody;
-    const tune = tuneBar(s, bankB);
+    const tune = tuneOf();
     const thresh = clamp(I.melody * 1.15, 0, 1);
     const kept = tune.filter((n) => n.rank <= thresh);
     const guitarTune = (oct: number, level: number): void => {
@@ -1371,7 +1387,6 @@ export function packoutStep(s: PackoutStep): void {
           ring: Math.max(beat * 0.6, (n.len / 2) * beat * 1.1), bright: 0.62, pan: -0.08,
           slideFrom: slide ? m - 2 : undefined, slideDur: beat * 0.16,
         });
-        b.lastMel = m;
       });
     };
     const guestLine = (g: Exclude<Guest, 'guitar'>, level: number): void => {
@@ -1424,7 +1439,7 @@ export function packoutStep(s: PackoutStep): void {
   /* ---------------- Humming in the next room ---------------- */
   if (I.vocals > 0.08 && !intro && (bd || sec === 'grooveB' || sec === 'peak2' || sec === 'grooveA' || (outro && phrase === 0) || build)) {
     const hv = 0.3 + 0.5 * I.vocals;
-    const tune = tuneBar(s, bankB);
+    const tune = tuneOf();
     const longest = tune.reduce((x, y) => (y.len > x.len ? y : x), tune[0]);
     if (longest && (s.barInPhrase % 2 === 0 || bd || rm.chance(0.5))) {
       let m = longest.midi - 12;

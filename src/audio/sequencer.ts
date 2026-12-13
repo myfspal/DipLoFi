@@ -55,6 +55,7 @@ import { grandForget, grandHard, grandReady, grandWant, playGrand, type GrandKey
 import { SeededRng } from './prng';
 import { ChordLayer, DRUM_GRIDS, GridId, Lane, LaneKey, STYLES, StyleSpec, Tone } from './styles';
 import { ChordStep, foldInto, Progression } from './theory';
+import { jazzForget, type ComboStep } from './stations/jazz'; // jazz
 import { lofiKeysStep } from './stations/lofi'; // lofi
 import { feltLeftHand, feltRubato, pianoBar, pianoVoice, playFeltBass, playFeltTone } from './stations/piano'; // piano
 import { playIslandSax, playPanFlute } from './stations/tropical'; // tropical
@@ -189,6 +190,8 @@ export class Sequencer {
   private audition = new Set<LayerName>();
   /** Grand piano keys the first bar needs that are still being rendered, and until when (ms) the piece waits for them. */
   private opening: GrandKey[] = [];
+  /** A combo station's own first-bar sounds: true once they are made (StyleSpec.comboOpening); null: nothing to wait for. */ // jazz
+  private comboReady: (() => boolean) | null = null; // jazz
   private openingUntil = 0;
   private gaveUp = false;
   private comboMem: Record<string, unknown> = {}; // jazz
@@ -234,15 +237,17 @@ export class Sequencer {
 
   /**
    * True while a piece that opens on the grand piano waits for its first keys (a live context
-   * renders them in the background, in a few tenths of a second; see grandPiano.ts). The engine
-   * does not schedule meanwhile, so the first bar starts a moment later instead of stalling the
-   * scheduler and starting late. Gives up after `GRAND_HOLD_MS`.
+   * renders them in the background, in a few tenths of a second; see grandPiano.ts), or a combo
+   * station for its first bar's own sounds (StyleSpec.comboOpening). The engine does not schedule
+   * meanwhile, so the first bar starts a moment later instead of stalling the scheduler and
+   * starting late. Gives up after `GRAND_HOLD_MS`.
    */
   holding(): boolean {
-    if (!this.opening.length) return false;
-    const ready = grandReady(this.ctx, this.opening);
+    if (!this.opening.length && !this.comboReady) return false;
+    const ready = (!this.opening.length || grandReady(this.ctx, this.opening)) && (!this.comboReady || this.comboReady());
     if (ready || performance.now() > this.openingUntil) {
       this.opening = [];
+      this.comboReady = null;
       this.gaveUp = !ready;
       return false;
     }
@@ -273,8 +278,16 @@ export class Sequencer {
     this.comboMem = {}; // jazz
     // Grand piano keys another station was still waiting for are dropped; this one asks for its own.
     grandForget(this.ctx);
+    jazzForget(this.ctx); // jazz: so are the sounds Café Jazz was still making for its own band
     this.opening = [];
+    this.comboReady = null;
     this.loadChapter(true);
+    // A combo station is shown its first bar now, and makes that bar's sounds ready before it is due. // jazz
+    if (this.style.comboOpening) { // jazz
+      const six = 60 / (this.cfg.bpm * this.tempoScale) / 4; // jazz
+      this.comboReady = this.style.comboOpening(this.comboArgs(this.planBar(), Math.max(0, this.nextTime), six, {})); // jazz
+      if (this.comboReady) this.openingUntil = Math.max(this.opening.length ? this.openingUntil : 0, performance.now() + GRAND_HOLD_MS); // jazz
+    } // jazz
     this.bus.setRouting(this.style.routing);
     this.bus.setDelayTimeForBpm(this.cfg.bpm, this.style.delayFeel);
     if (this.cfg.genre === 'piano') { // piano
@@ -457,6 +470,33 @@ export class Sequencer {
    * Bar-level decisions: where are we in the form, what should each layer do
    * ------------------------------------------------------------------- */
   private beginBar(time: number, six: number): void {
+    const { cfg, chapter } = this;
+    const b = (this.barState = this.planBar());
+    const { section } = b;
+    const barSec = six * 16;
+    const contrast = journeyContrast(cfg.journey);
+    const isBuild = section.type === 'build' || section.type === 'build2';
+
+    // The next chapter is near: its grand piano keys (a new key, new chords) start rendering behind this one's.
+    if (this.bar === Math.max(1, chapter.totalBars - GRAND_AHEAD_BARS) && this.grandStation) {
+      const next = this.chapterAt(this.chapterIndex + 1);
+      this.wantGrand(next.chapter, next.palette, false);
+    }
+
+    this.sectionNow = section.type;
+    this.energyNow = sectionEnergy(section.type, cfg.journey, cfg.energy);
+    if (cfg.genre === 'piano') pianoBar(this.ctx, time, six, this.barState); // piano
+
+    // ---- Section boundary: filter moves, impacts, lifts --------------------
+    this.beginBarFx(b, time, barSec, contrast, isBuild);
+  }
+
+  /**
+   * Where the bar about to play sits in the form and how strongly each layer plays in it. Plays
+   * nothing and keeps nothing: `beginBar` stores the result, and a combo station is shown its
+   * first bar this way before the piece starts (StyleSpec.comboOpening).
+   */
+  private planBar(): BarState {
     const { cfg, style, chapter } = this;
     const section = sectionAt(chapter, this.bar);
     const idx = chapter.sections.indexOf(section);
@@ -471,7 +511,6 @@ export class Sequencer {
     const nextProg = isLastBar && nextSection ? (nextSection.bank === 'A' ? chapter.progA : chapter.progB) : prog;
     const nextChord =
       isLastBar && nextSection ? nextProg.chords[0] : prog.chords[(chordIndex + 1) % prog.chords.length];
-    const barSec = six * 16;
     const progress = barInSection / section.bars;
     const contrast = journeyContrast(cfg.journey);
 
@@ -511,7 +550,7 @@ export class Sequencer {
     const risingNext = !!nextSection && sectionEnergy(nextSection.type, 1, 1) > sectionEnergy(section.type, 1, 1);
     const fillBar = isLastBar && style.fill !== 'none' && tier >= 2 && (isBuild || risingNext) && contrast > 0.3;
 
-    this.barState = {
+    return {
       section, nextSection, barInSection, barInPhrase,
       phraseIndex: Math.floor(barInSection / chapter.phraseBars),
       prog, chord, nextChord, chordIndex,
@@ -520,18 +559,12 @@ export class Sequencer {
       I, tier, fillBar,
       lastBarOfBuild: isLastBar && isBuild && contrast > 0.3,
     };
+  }
 
-    // The next chapter is near: its grand piano keys (a new key, new chords) start rendering behind this one's.
-    if (this.bar === Math.max(1, chapter.totalBars - GRAND_AHEAD_BARS) && this.grandStation) {
-      const next = this.chapterAt(this.chapterIndex + 1);
-      this.wantGrand(next.chapter, next.palette, false);
-    }
-
-    this.sectionNow = section.type;
-    this.energyNow = sectionEnergy(section.type, cfg.journey, cfg.energy);
-    if (cfg.genre === 'piano') pianoBar(this.ctx, time, six, this.barState); // piano
-
-    // ---- Section boundary: filter moves, impacts, lifts --------------------
+  /** The audible part of a bar's start: section-boundary effects, the riser, the drone, the station's bar hook. */
+  private beginBarFx(b: BarState, time: number, barSec: number, contrast: number, isBuild: boolean): void {
+    const { cfg, style, chapter } = this;
+    const { section, barInSection, barInPhrase, chord, I, tier } = b;
     if (barInSection === 0) {
       this.events.onSection?.(section.type, this.chapterIndex, time);
       const sectionSec = section.bars * barSec;
@@ -606,14 +639,19 @@ export class Sequencer {
     const b = this.barState;
     if (this.step === 8 && b.chord.half) this.events.onChord?.(b.chord.half.label, time);
     if (this.cfg.drumPattern !== 'auto') this.drums(time, six);
-    this.style.combo!({
+    this.style.combo!(this.comboArgs(b, time, six, this.comboMem));
+  } // jazz
+
+  /** What a combo station is handed for the 16th at `time` in bar `b`. */ // jazz
+  private comboArgs(b: BarState, time: number, six: number, mem: Record<string, unknown>): ComboStep { // jazz
+    return {
       ctx: this.ctx, mix: this.mix, buffers: this.buffers, bank: this.bank, cfg: this.cfg, time, six, step: this.step,
       absBar: this.absBar, chapterIndex: this.chapterIndex, I: b.I, tier: b.tier, chord: b.chord, nextChord: b.nextChord,
       section: b.section.type, barInSection: b.barInSection, sectionBars: b.section.bars, barInPhrase: b.barInPhrase,
       phraseBars: this.chapter.phraseBars, chartBank: b.section.bank, progA: this.chapter.progA, progB: this.chapter.progB,
-      seeds: effectiveSeeds(this.cfg), mem: this.comboMem,
+      seeds: effectiveSeeds(this.cfg), mem,
       ambience: this.bus.ambienceIn, // jazz: the room's applause goes out with the background
-    });
+    };
   } // jazz
 
   /** Opt-in station hook (StyleSpec.stepHook): hands one step's context to station-owned voices. */ // bossa

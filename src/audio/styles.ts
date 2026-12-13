@@ -14,7 +14,7 @@ import type { NoiseBuffers, SampleBank } from './instruments'; // ambient
 import type { ChordStep } from './theory'; // ambient
 import { AMBIENT_HOOKS } from './stations/ambient'; // ambient
 import { CHIP_GRID, CHIP_VOICES } from './stations/chiptune'; // chiptune
-import { jazzChapterTempo, jazzStep, type ComboStep } from './stations/jazz'; // jazz
+import { jazzChapterTempo, jazzOpening, jazzStep, type ComboStep } from './stations/jazz'; // jazz
 import { DOWNTEMPO_HOOKS, DOWNTEMPO_VOICES, NOIR_GRID, playNoirVoice } from './stations/downtempo'; // downtempo
 import { packoutStep } from './stations/packout'; // packout
 
@@ -285,6 +285,12 @@ export interface StyleSpec {
   garden?: boolean; // zen
   /** Station plays the whole band itself, every layer, at swung positions (src/audio/stations/jazz.ts). */ // jazz
   combo?: (s: ComboStep) => void; // jazz
+  /**
+   * A combo station's first bar, handed over before a piece starts: the station makes that bar's
+   * sounds ready in the background and returns a function that says whether they are (null:
+   * nothing to wait for). The sequencer holds the first bar for it, briefly (`Sequencer.holding`).
+   */ // jazz
+  comboOpening?: (s: ComboStep) => (() => boolean) | null; // jazz
   /** Tempo factor per chapter (1 = the slider's tempo); Café Jazz plays some chapters as ballads. */ // jazz
   chapterTempo?: (seeds: { chords: string; drums: string; melody: string }, chapter: number) => number; // jazz
 }
@@ -694,6 +700,7 @@ export const STYLES: Record<GenreId, StyleSpec> = {
     vocal: { profile: { lo: 55, hi: 72, slots: [0, 8], count: [0, 0], durs: [4], chordOnly: true }, stutter: 0, oohs: 2, vowels: [['oo', 'oh']] },
     station: { ownSectionFx: true },
     combo: jazzStep,
+    comboOpening: jazzOpening,
     chapterTempo: jazzChapterTempo,
   },
 
