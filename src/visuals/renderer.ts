@@ -345,6 +345,7 @@ export class WorldRenderer {
     const profileChanged = HEAVY_WORLDS.has(world) !== HEAVY_WORLDS.has(this.activeWorld);
     this.activeWorld = world;
     this.desk.setActive(world === 12); // deskInbox
+    if (world === 10) this.pfWalker.enc.freshVisit(); // pfEncounter: arriving from another world starts the wait afresh (a hidden tab only pauses it)
     if (world === 14) this.po.resettle(); // packout: props snap to the current time of day
     if (profileChanged) this.resetScale();
   }
