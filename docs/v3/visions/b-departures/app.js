@@ -159,6 +159,7 @@
         <span class="colh">Remarks</span>
         ${plate(o.status || (o.playing ? 'Now playing' : 'On call'), 'status')}
         <p class="dispatch" aria-live="polite">${esc(o.dispatch || '')}</p>
+        <p class="maker"><b>DipLoFi</b> Embassy Focus Frequency</p>
       </div>
       <div class="strip-main">
         <div class="transport">
@@ -167,16 +168,18 @@
           <button class="key ik" type="button" data-act="next" aria-label="Next station">${IC.next}</button>
         </div>
         <div class="s-time">
+          <span class="colh ph">${esc(o.timeShort)}</span>
           ${flap(o.time, N_TIME, 'f-main' + live)}
           <span class="under">${esc(o.timeLabel)}</span>
         </div>
         <div class="s-dest">
           ${flap(st.name, N_DEST, 'f-main f-name' + live)}
+          <span class="colh ph">Post</span>
           ${flap(st.post, N_POST, 'f-sub f-post')}
         </div>
-        <div class="s-vol" role="slider" tabindex="0" aria-label="Volume" aria-valuemin="0" aria-valuemax="10" aria-valuenow="7">
+        <div class="s-vol">
           <button class="key ik" type="button" aria-label="Mute">${IC.vol}</button>
-          <span class="vol-col">${levelBar(7, 10, 'vol')}<span class="under">Volume</span></span>
+          <span class="vol-col" role="slider" tabindex="0" aria-label="Volume" aria-valuemin="0" aria-valuemax="10" aria-valuenow="7">${levelBar(7, 10, 'vol')}<span class="under">Volume</span></span>
         </div>
         <nav class="s-keys" aria-label="Panels">
           <button class="key tk" type="button" data-go="tune" aria-pressed="${o.active === 'departures'}"><b>Departures</b><span>16 stations</span></button>
@@ -232,9 +235,9 @@
         </div>
         <ul class="teaser" aria-label="Three more of the sixteen stations">${teaser}</ul>
         <nav class="choices" aria-label="Other ways to start">
-          <button type="button" data-go="tune"><b>All 16 departures</b><span>every station on one board</span></button>
-          <button type="button" data-go="purpose"><b>Purpose of travel</b><span>pick by the task in front of you</span></button>
-          <button type="button" data-go="playing"><b>Today’s Duty Officer mix</b><span>one mix a day, the same for everyone</span></button>
+          <button type="button" data-go="tune"><b>All 16 departures</b><span class="long">every station on one board</span><span class="short">every station</span></button>
+          <button type="button" data-go="purpose"><b>Purpose of travel</b><span class="long">pick by the task in front of you</span><span class="short">pick by task</span></button>
+          <button type="button" data-go="playing"><b>Today’s Duty Officer mix</b><span class="long">one mix a day, the same for everyone</span><span class="short">one mix a day</span></button>
         </nav>
         ${screws}
       </section>
@@ -250,7 +253,7 @@
       <h1 class="sr">DipLoFi, now playing</h1>
       ${corner()}
       ${morePanel(false)}
-      ${strip({ station: id, playing: true, time: '18:42', timeLabel: 'left in this sprint (25/5)', dispatch: DISPATCH[id], active: '' })}
+      ${strip({ station: id, playing: true, time: '18:42', timeLabel: 'left in this sprint (25/5)', timeShort: 'Sprint 25/5', dispatch: DISPATCH[id], active: '' })}
     </main>`;
   }
 
@@ -285,7 +288,7 @@
     const st = byId(cur);
     const colHead = '<div class="colheads" aria-hidden="true"><span>Key</span><span>Destination</span><span>Post</span><span>Remarks</span></div>';
     const board = `
-      <section class="board dep-board" aria-label="Departures: all sixteen stations">
+      <section class="board dep-board${PHONE ? ' has-seg' : ''}" aria-label="Departures: all sixteen stations">
         <header class="b-head">
           <h2 class="b-title">Departures</h2>
           <p class="b-note">Sixteen stations. Pick a row${PHONE ? '' : ', or press its key'}.</p>
@@ -306,7 +309,6 @@
       <section class="board mix-board" aria-label="Mix">
         <header class="b-head">
           <h2 class="b-title">Mix</h2>
-          <p class="b-note">Ten tiles a control. Arrow keys or a click.</p>
         </header>
         <h3 class="grp">Shape</h3>
         ${ctl('Energy', 80, 8, ['calm', 'driving'], '80, toward driving')}
@@ -319,7 +321,7 @@
         ${ctl('Chords & keys', 72, 7)}
         ${ctl('Bass', 72, 7)}
         ${ctl('Drums', 74, 7)}
-        <button class="row more-mix" type="button"><span><b>Atmosphere, lock and mutate</b><span>rain, brown noise, jet cabin; freeze a layer and reroll the rest</span></span>${IC.chev}</button>
+        <button class="row more-mix" type="button"><span><b>Atmosphere, lock and mutate</b><span>rain, jet cabin, café; freeze a layer</span></span>${IC.chev}</button>
         ${screws}
       </section>`;
     return `
@@ -327,7 +329,7 @@
       <h1 class="sr">DipLoFi: choose a station and adjust the mix</h1>
       ${corner()}
       <div class="tune-wrap">${board}${PHONE ? '' : mix}</div>
-      ${strip({ station: cur, playing: true, time: '21:47', timeLabel: 'local time', dispatch: DISPATCH[cur], active: 'departures' })}
+      ${strip({ station: cur, playing: true, time: '21:47', timeLabel: 'local time', timeShort: 'Local time', dispatch: DISPATCH[cur], active: 'departures' })}
     </main>`;
   }
 
@@ -355,7 +357,7 @@
           ${screws}
         </section>
       </div>
-      ${strip({ station: 'lofi', playing: false, time: '21:47', timeLabel: 'local time', dispatch: 'Opening of business. Coffee has been tasked.', active: '' })}
+      ${strip({ station: 'lofi', playing: false, time: '21:47', timeLabel: 'local time', timeShort: 'Local time', dispatch: 'Opening of business. Coffee has been tasked.', active: '' })}
     </main>`;
   }
 
@@ -390,7 +392,7 @@
     const id = 'arc' + uid++;
     const fs = fit(city, 12, 80);
     return `
-    <svg class="stamp city" viewBox="0 0 88 88" width="88" height="88" style="--rot:${rot}deg;left:${x};top:${y};color:${INK[ink]}" role="img" aria-label="${city}, ${date}">
+    <svg class="stamp city" viewBox="0 0 88 88" width="76" height="76" style="--rot:${rot}deg;left:${x};top:${y};color:${INK[ink]}" role="img" aria-label="${city}, ${date}">
       <defs><path id="${id}t" d="M14 44a30 30 0 0160 0"/><path id="${id}b" d="M10.500 44a33.500 33.500 0 0067 0"/></defs>
       <g filter="url(#ink-${uid % 2 ? 'a' : 'b'})" fill="none" stroke="currentColor">
         <circle cx="44" cy="44" r="40.500" stroke-width="2"/><circle cx="44" cy="44" r="22" stroke-width=".8"/>
@@ -435,13 +437,14 @@
       const h = heard[s.id];
       return h
         ? `<li class="slot got"><span class="slot-name">${esc(s.name)}</span>${entryStamp(s, h[0], h[1], h[2], h[3], h[4], h[5])}</li>`
-        : `<li class="slot bid"><span class="slot-name"><b>Bid list</b> ${esc(s.name)}</span><span class="ruled" aria-hidden="true"></span><span class="slot-post">${esc(s.post)}</span></li>`;
+        : `<li class="slot bid"><span class="slot-name"><b>Bid list</b></span><span class="ruled" aria-hidden="true"></span><span class="slot-post">${esc(s.name)}</span></li>`;
     }).join('');
     const cities = PHONE
-      ? cityStamp('DUBLIN', '13 DEC 2026', 'oxblood', -12, '62%', '-34px') + cityStamp('KYOTO', '19 NOV 2026', 'green', 9, '70%', '27%') + cityStamp('NAIROBI', '28 NOV 2026', 'violet', -7, '4%', '55%')
-      : cityStamp('DUBLIN', '13 DEC 2026', 'oxblood', -12, '79%', '-52px') + cityStamp('KYOTO', '19 NOV 2026', 'green', 9, '41%', '19%') +
-        cityStamp('NAIROBI', '28 NOV 2026', 'violet', -7, '85%', '40%') + cityStamp('LISBON', '07 NOV 2026', 'indigo', 14, '18%', '66%') +
-        cityStamp('SUVA', '06 DEC 2026', 'oxblood', 6, '63%', '72%');
+      ? cityStamp('DUBLIN', '13 DEC 2026', 'oxblood', -12, '152px', '114px') + cityStamp('KYOTO', '19 NOV 2026', 'green', 9, '120px', '316px') +
+        cityStamp('NAIROBI', '28 NOV 2026', 'violet', -7, '104px', '512px') + cityStamp('LISBON', '07 NOV 2026', 'indigo', 14, '128px', '716px')
+      : cityStamp('DUBLIN', '13 DEC 2026', 'oxblood', -12, '356px', '10px') + cityStamp('KYOTO', '19 NOV 2026', 'green', 9, '196px', '96px') +
+        cityStamp('NAIROBI', '28 NOV 2026', 'violet', -7, '318px', '182px') + cityStamp('LISBON', '07 NOV 2026', 'indigo', 14, '72px', '266px') +
+        cityStamp('SUVA', '06 DEC 2026', 'oxblood', 6, '338px', '270px');
     const endos = [
       endorsement(['CANCELLED', 'WITHOUT PREJUDICE'], 'Skipped a station within ten seconds.', 'oxblood', -3),
       endorsement(['HARDSHIP', 'DIFFERENTIAL 25%'], 'Ten hours between midnight and five.', 'indigo', 2),
@@ -453,18 +456,14 @@
     /* Duty roster: share of listening by hour of day, 0–5 tiles. */
     const hours = [4, 3, 2, 1, 0, 0, 0, 1, 2, 3, 2, 1, 0, 1, 2, 2, 1, 0, 0, 1, 3, 5, 5, 4];
     const roster = hours.map((v, h) => `<span class="hr" style="--v:${v}">${[4, 3, 2, 1, 0].map((r) => `<span class="lt${r < v ? ' on' : ''}"></span>`).join('')}<span class="hr-n">${h % 6 === 0 ? String(h).padStart(2, '0') : ''}</span></span>`).join('');
-    const ranks = ['Third Secretary', 'Second Secretary', 'First Secretary', 'Counselor', 'Minister-Counselor', 'Chargé d’Affaires, a.i.', 'Ambassador Extraordinary and Plenipotentiary'];
-    const mrz = ['P<DLF<LISTENER<<THE<<<<<<<<<<<<<<<<<<<<<<<<<<', '26DUBLIN3592<<0412H<<09P16<<037S<<006T<<<<<<'];
+    const ranks = [['Third Secretary', '0 h'], ['Second Secretary', '10 h'], ['First Secretary', '50 h'], ['Counselor', '150 h'], ['Minister-Counselor', '400 h'], ['Chargé d’Affaires, a.i.', '800 h'], ['Ambassador Extraordinary and Plenipotentiary', '1,500 h']];
+    const ladder = `<ol class="ranks" aria-label="Ranks, earned by hours in service">${ranks.map((r, i) => `<li class="${i < 2 ? 'on' : ''}${i === 1 ? ' cur' : ''}">${esc(r[0])} <span>${r[1]}</span></li>`).join('')}</ol>`;
+    const mrz = ['P<DLF<LISTENER<<THE', '26DUBLIN3592<<0412H<<09P16<<037S<<006T'].map((l) => l.padEnd(44, '<'));
     return `
     <main class="passport">
       <h1 class="sr">Diplomatic Passport</h1>
       ${corner()}
       <section class="board pp-board" aria-label="Diplomatic Passport">
-        <header class="b-head">
-          <h2 class="b-title">Diplomatic Passport</h2>
-          <p class="b-note">Unofficial, and obviously so. A record of where you have listened.</p>
-          <button class="key ik close" type="button" data-go="playing" aria-label="Close the passport">${IC.close}</button>
-        </header>
         <div class="booklet">
           <article class="page bearer">
             <header class="pp-top">
@@ -473,7 +472,7 @@
               </svg>
               <div>
                 <h3 class="pp-title">Diplomatic Passport</h3>
-                <p class="pp-sub">Issued by DipLoFi to whoever is listening. Valid nowhere; honoured here.</p>
+                <p class="pp-sub">Unofficial. Issued by DipLoFi to whoever is listening.</p>
               </div>
             </header>
             <div class="pp-id">
@@ -494,9 +493,11 @@
                 <div><dt>Longest tour</dt><dd>6 days running</dd></div>
                 <div><dt>Home post</dt><dd>Dublin</dd></div>
               </dl>
+              ${ladder}
+              ${cityStamp('OSLO', '02 NOV 2026', 'indigo', -9, PHONE ? '6px' : '18px', PHONE ? '100px' : '134px')}
             </div>
             <figure class="roster">
-              <figcaption><b>Duty roster</b> The hours of the day you keep. Mostly 21:00 to 02:00.</figcaption>
+              <figcaption><b>Duty roster</b> The hours you keep: mostly 21:00 to 02:00.</figcaption>
               <div class="roster-strip" role="img" aria-label="Listening by hour of day: heaviest from 21:00 to 02:00, a second watch from 08:00 to 10:00, little in the early morning.">${roster}</div>
             </figure>
             <p class="mrz" aria-label="Machine-readable zone, decorative: it encodes the numbers above."><span>${mrz[0].split('').map((c) => `<i>${esc(c)}</i>`).join('')}</span><span>${mrz[1].split('').map((c) => `<i>${esc(c)}</i>`).join('')}</span></p>
@@ -514,10 +515,11 @@
         <footer class="pp-foot">
           <p>Kept only in this browser.</p>
           <button class="key tk burn" type="button"><b>Burn bag</b><span>erase this passport</span></button>
+          <button class="key back" type="button" data-go="playing">${IC.back}<span>Return to the board</span></button>
         </footer>
         ${screws}
       </section>
-      ${PHONE ? '' : strip({ station: 'piano', playing: true, time: '21:47', timeLabel: 'local time', dispatch: 'Credentials presented. Proceedings may begin.', active: 'more' })}
+      ${PHONE ? '' : strip({ station: 'piano', playing: true, time: '21:47', timeLabel: 'local time', timeShort: 'Local time', dispatch: 'Credentials presented. Proceedings may begin.', active: 'more' })}
     </main>`;
   }
 
@@ -529,13 +531,12 @@
         <div class="pip-bar"><span>DipLoFi</span>${IC.close}</div>
         <div class="board mini">
           ${flap(st.name, N_DEST, 'f-mini live')}
-          <div class="mini-sub">${flap(st.post, N_POST, 'f-minisub')}${flap('18:42', N_TIME, 'f-minisub f-count')}</div>
+          <div class="mini-sub"><span><span class="colh">Post</span>${flap(st.post, N_POST, 'f-minisub')}</span><span><span class="colh">Sprint</span>${flap('18:42', N_TIME, 'f-minisub f-count')}</span></div>
           <div class="mini-keys">
             <button class="key ik" type="button" aria-label="Previous station">${IC.prev}</button>
             <button class="key ik" type="button" aria-label="Pause">${IC.pause}</button>
             <button class="key ik" type="button" aria-label="Next station">${IC.next}</button>
             <button class="key ik" type="button" aria-label="Mute">${IC.vol}</button>
-            <span class="mini-note">left in sprint</span>
             <button class="key ret" type="button" data-go="playing">${IC.back}<span>Return to post</span></button>
           </div>
         </div>

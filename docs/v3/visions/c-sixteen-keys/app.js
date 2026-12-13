@@ -7,7 +7,7 @@
   /* ------------------------------------------------------------------ data */
 
   const QUARTERS = [
-    { id: 'q1', name: 'Unhurried' },
+    { id: 'q1', name: 'Calm' },
     { id: 'q2', name: 'Steady' },
     { id: 'q3', name: 'Moving' },
     { id: 'q4', name: 'Driving' },
@@ -150,8 +150,8 @@
         <span class="kcap"><i></i></span>
         <input id="k-${id}" type="range" min="${min}" max="${max}" value="${value}" data-knob aria-label="${aria || label}">
       </div>
-      <output for="k-${id}"><b>${value}</b>${unit ? ' ' + unit : ''}</output>
-      ${lo ? `<div class="ends"><span>${lo}</span><span>${hi}</span></div>` : ''}
+      ${lo ? `<div class="kfoot"><span>${lo}</span><output for="k-${id}"><b>${value}</b>${unit ? ' ' + unit : ''}</output><span>${hi}</span></div>`
+        : `<output for="k-${id}"><b>${value}</b></output>`}
     </div>`;
   }
 
@@ -183,7 +183,7 @@
           </button>
         </div>`;
       }).join('');
-      return `<div class="quarter ${q.id}" role="group" aria-label="${q.name} stations">${keys}<div class="qlabel"><span>${q.name}</span></div></div>`;
+      return `<div class="quarter ${q.id}" role="group" aria-label="${q.name} stations">${keys}<div class="qlabel"><span class="silk">${q.name}</span></div></div>`;
     }).join('');
     return `<div class="row" data-chase>${groups}</div>`;
   }
@@ -193,7 +193,7 @@
     const line = mode === 'lowered'
       ? `<p class="r-line">${state.paused ? 'Paused. The delegation is taking tea.' : DISPATCH}</p>`
       : `<p class="r-line r-tag">${s.tag}</p>`;
-    const sprint = mode === 'arrive' ? '' : `<div class="r-num"><span class="silk">Sprint</span>${seg('18:42')}<span class="unit">left of 25 min</span></div>`;
+    const sprint = mode === 'arrive' ? '' : `<div class="r-num"><span class="silk">Sprint</span>${seg('18:42')}<span class="unit">min left</span></div>`;
     return `<div class="read" role="status" aria-live="polite">
       <div class="r-main">
         <div class="r-name">${s.name}</div>
@@ -201,7 +201,7 @@
         ${line}
       </div>
       <div class="r-nums">
-        <div class="r-num"><span class="silk">Tempo</span>${seg(String(s.bpm).padStart(3, ' '))}<span class="unit">beats a minute</span></div>
+        <div class="r-num"><span class="silk">Tempo</span>${seg(String(s.bpm).padStart(3, ' '))}<span class="unit">BPM</span></div>
         ${sprint}
       </div>
     </div>`;
@@ -236,28 +236,27 @@
     return `<div class="btns only-d" role="group" aria-label="Panel">${desk}</div><div class="btns only-p n${mode === 'raised' ? 4 : 3}" role="group" aria-label="Panel">${phone}</div>`;
   }
 
+  const progStart = () => state.progTop != null ? state.progTop : Math.max(0, Math.min(PROGRAMS.length - 4, (state.program == null ? 0 : state.program) - 1));
+
   function programs() {
     const sel = state.program == null ? 0 : state.program;
-    const start = Math.max(0, Math.min(PROGRAMS.length - 4, sel - 1));
+    const start = progStart();
     const rows = PROGRAMS.slice(start, start + 4).map((p, i) => {
       const idx = start + i, s = byId[p.genre], on = state.program === idx;
       return `<button class="prow${on ? ' on' : ''}" type="button" data-program="${idx}" aria-pressed="${on}">
-        <i class="led${on ? ' on' : ''}"></i><span class="p-num">${p.num}</span><span class="p-name">${p.label}</span>
-        <span class="p-key q${s.q + 1}"><i></i>Key ${s.num}</span>
+        <i class="led${on ? ' on' : ''}"></i><span class="p-chip q${s.q + 1}">Key ${s.num}</span><span class="p-name">${p.label}</span>
       </button>`;
     }).join('');
     const p = PROGRAMS[sel];
     return `<div class="group g-prog">
-      <h2 class="silk gl">Programs</h2>
-      <div class="pwin">
-        <div class="plist">${rows}</div>
-        <div class="pstep">
-          <button class="sbtn" type="button" data-act="prog-up" aria-label="Earlier programs">${ICON.up}</button>
-          <span class="pcount">${start + 1}–${start + 4}<br>of 13</span>
-          <button class="sbtn" type="button" data-act="prog-down" aria-label="More programs">${ICON.down}</button>
-        </div>
+      <div class="glrow">
+        <h2 class="silk gl">Programs</h2>
+        <span class="pcount">${start + 1} to ${start + 4} of 13</span>
+        <button class="sbtn" type="button" data-act="prog-up" aria-label="Earlier programs">${ICON.up}</button>
+        <button class="sbtn" type="button" data-act="prog-down" aria-label="More programs">${ICON.down}</button>
       </div>
-      <p class="pnote">${state.program == null ? 'Thirteen taskings. Each sets a key and the knobs at once.' : `<b>${p.label}.</b> ${p.blurb}`}</p>
+      <div class="pwin"><div class="plist">${rows}</div></div>
+      <p class="pnote">${state.program == null ? 'Thirteen taskings. Each sets a key and the knobs at once.' : `<b>${p.label}.</b> ${p.blurb} Sets key ${byId[p.genre].num} and the knobs.`}</p>
     </div>`;
   }
 
@@ -271,7 +270,7 @@
           ${knob({ id: 'energy', label: 'Energy', value: m[0], lo: 'calm', hi: 'driving' })}
           ${knob({ id: 'journey', label: 'Journey', value: state.program === 1 ? 30 : m[1], lo: 'steady loop', hi: 'rises &amp; falls' })}
           ${knob({ id: 'tone', label: 'Tone', value: m[2], lo: 'cozy', hi: 'crisp' })}
-          ${knob({ id: 'tempo', label: 'Tempo', value: s.bpm, min: s.min, max: s.max, lo: String(s.min), hi: String(s.max), unit: 'BPM' })}
+          ${knob({ id: 'tempo', label: 'Tempo', value: s.bpm, min: s.min, max: s.max, lo: String(s.min), hi: String(s.max), aria: 'Tempo, beats per minute' })}
         </div>
       </div>
       <div class="group g-layers">
@@ -319,7 +318,7 @@
         <div class="serial"><span class="silk">Cable code</span> <button class="code" type="button" data-act="copy" title="Copy this cable code. The same code always composes the same piece.">${CABLE}</button></div>
         ${buttons(mode)}`;
     }
-    const hint = mode === 'arrive' ? '<p class="hint">Sixteen stations, unhurried to driving. Press any key to start there instead.</p>' : '';
+    const hint = mode === 'arrive' ? '<p class="hint">Sixteen stations, calm to driving. Press any key to start there instead.</p>' : '';
     return `<section class="panel m-${mode}" aria-label="DipLoFi panel">
       ${top}
       ${keyRow(mode)}
@@ -342,7 +341,7 @@
   function entryStamp(s) {
     const rot = (rand() * 9 - 4.5).toFixed(1), dx = (rand() * 10 - 5).toFixed(0), dy = (rand() * 8 - 2).toFixed(0);
     const f = s.n % 2 ? 'ink' : 'ink2';
-    return `<svg class="stamp" viewBox="0 0 124 72" width="124" height="72" style="transform:translate(${dx}px,${dy}px) rotate(${rot}deg);color:${INK['q' + (s.q + 1)]}" role="img" aria-label="Admitted, ${s.post}, ${HEARD[s.id]}">
+    return `<svg class="stamp" viewBox="0 0 124 72" width="116" height="67.4" style="transform:translate(${dx}px,${dy}px) rotate(${rot}deg);color:${INK['q' + (s.q + 1)]}" role="img" aria-label="Admitted, ${s.post}, ${HEARD[s.id]}">
       <g filter="url(#${f})"><rect x="2.500" y="2.500" width="119" height="67" rx="6" fill="none" stroke="currentColor" stroke-width="2.200"/>
       <rect x="6.500" y="6.500" width="111" height="59" rx="3.500" fill="none" stroke="currentColor" stroke-width=".9"/>
       <g fill="currentColor" text-anchor="middle">
@@ -354,18 +353,19 @@
   }
 
   function cityStamp(city, date, ink, rot, x, y, f = 'ink') {
-    const id = 'arc-' + city;
-    return `<svg class="cstamp" viewBox="0 0 92 92" width="92" height="92" style="left:${x}px;top:${y}px;transform:rotate(${rot}deg);color:${ink}" role="img" aria-label="In transit, ${city}, ${date}">
-      <defs><path id="${id}" d="M 14 46 A 32 32 0 0 1 78 46"/></defs>
-      <g filter="url(#${f})"><circle cx="46" cy="46" r="43" fill="none" stroke="currentColor" stroke-width="2.200"/>
-      <circle cx="46" cy="46" r="24.500" fill="none" stroke="currentColor" stroke-width=".9"/>
-      <g fill="currentColor" text-anchor="middle">
-        <text class="st-arc"><textPath href="#${id}" startOffset="50%">IN TRANSIT</textPath></text>
-        <rect x="1" y="37" width="90" height="19" fill="#efe7d3" stroke="none"/>
-        <path d="M2 37.500h88M2 55.500h88" stroke="currentColor" stroke-width="1.100" fill="none"/>
-        <text class="st-city" x="46" y="51">${city}</text>
-        <text class="st-date" x="46" y="72">${date}</text>
-      </g></g></svg>`;
+    const id = 'arc-' + city + '-' + Math.round(x);
+    return `<svg class="cstamp" viewBox="0 0 92 92" width="84" height="84" style="left:${x}px;top:${y}px;transform:rotate(${rot}deg);color:${ink}" role="img" aria-label="In transit, ${city}, ${date}">
+      <defs><path id="${id}" d="M 14.5 46 A 31.5 31.5 0 0 1 77.5 46"/>
+        <mask id="m-${id}" maskUnits="userSpaceOnUse" x="0" y="0" width="92" height="92"><rect width="92" height="92" fill="#fff"/><rect x="0" y="37.5" width="92" height="18" fill="#000"/></mask></defs>
+      <g filter="url(#${f})">
+        <g mask="url(#m-${id})" fill="none" stroke="currentColor"><circle cx="46" cy="46" r="43" stroke-width="2.2"/><circle cx="46" cy="46" r="24.5" stroke-width=".9"/></g>
+        <path d="M3.5 37.5h85M3.5 55.5h85" stroke="currentColor" stroke-width="1.1" fill="none"/>
+        <g fill="currentColor" text-anchor="middle">
+          <text class="st-arc"><textPath href="#${id}" startOffset="50%">IN TRANSIT</textPath></text>
+          <text class="st-city" x="46" y="51">${city}</text>
+          <text class="st-date" x="46" y="71.5">${date}</text>
+        </g>
+      </g></svg>`;
   }
 
   function endorsement(lines, note, ink, rot, f = 'ink') {
@@ -391,7 +391,7 @@
   function roster() {
     // Share of listening by hour of day, 0–4 (how strongly the key is inked).
     const hours = [3, 3, 2, 1, 1, 0, 0, 0, 1, 2, 2, 1, 0, 1, 3, 3, 2, 1, 0, 1, 2, 4, 4, 4];
-    const names = ['Night watch', 'Morning', 'Afternoon', 'Evening'];
+    const names = ['Night', 'Morning', 'Afternoon', 'Evening'];
     const groups = [0, 1, 2, 3].map((g) => {
       const keys = hours.slice(g * 6, g * 6 + 6).map((v, i) => `<i class="rk v${v}" title="${String(g * 6 + i).padStart(2, '0')}:00"></i>`).join('');
       return `<div class="rq q${g + 1}"><div class="rkeys">${keys}</div><div class="rlab"><span class="rh">${String(g * 6).padStart(2, '0')}</span><span class="silk">${names[g]}</span></div></div>`;
@@ -408,15 +408,15 @@
   function passport() {
     rnd = 7;
     const slots = STATIONS.map((s) => HEARD[s.id]
-      ? `<div class="slot heard q${s.q + 1}"><span class="snum">${s.num}</span>${entryStamp(s)}</div>`
-      : `<div class="slot bid q${s.q + 1}"><span class="snum">${s.num}</span><span class="bl">Bid list</span><span class="bn">${s.name}</span><i></i><i></i></div>`).join('');
+      ? `<div class="pslot heard q${s.q + 1}"><span class="snum">${s.num}</span>${entryStamp(s)}</div>`
+      : `<div class="pslot bid q${s.q + 1}"><span class="snum">${s.num}</span><span class="bl">Bid list</span><span class="bn">${s.name}</span></div>`).join('');
     const cities = [
-      cityStamp('DUBLIN', '13 DEC 26', INK.k, -8, 2, 4),
-      cityStamp('KYOTO', '11 NOV 26', INK.q3, 6, 78, -6, 'ink2'),
-      cityStamp('NAIROBI', '19 NOV 26', INK.q4, -3, 160, 6),
-      cityStamp('LISBON', '24 NOV 26', INK.k, 9, 242, -4, 'ink2'),
-      cityStamp('TALLINN', '02 DEC 26', INK.q2, -6, 322, 5),
-      cityStamp('OSLO', '07 NOV 26', INK.q3, 4, 398, -3, 'ink2'),
+      cityStamp('DUBLIN', '13 DEC 26', INK.k, -8, 4, 2),
+      cityStamp('KYOTO', '11 NOV 26', INK.q3, 6, 83, -5, 'ink2'),
+      cityStamp('NAIROBI', '19 NOV 26', INK.q4, -3, 163, 4),
+      cityStamp('LISBON', '24 NOV 26', INK.k, 9, 243, -4, 'ink2'),
+      cityStamp('TALLINN', '02 DEC 26', INK.q2, -6, 322, 3),
+      cityStamp('OSLO', '07 NOV 26', INK.q3, 4, 400, -3, 'ink2'),
     ].join('');
     const endos = [
       endorsement(['CANCELLED', 'WITHOUT PREJUDICE'], 'Skipped a station within ten seconds.', INK.q4, -2.500),
@@ -449,6 +449,7 @@
           <h2 class="silk">Duty roster</h2>
           <p class="rsub">When the bearer listens, hour by hour. Darker keys, more hours.</p>
           ${roster()}
+          <p class="rsub rcap">Busiest from 21:00 to 01:00, with a second watch after lunch.</p>
         </section>
         <div class="teaser only-p" aria-hidden="true">${entryStamp(byId.synthwave)}${cityStamp('DUBLIN', '13 DEC 26', INK.k, -8, 150, -4)}</div>
         ${mrz()}
@@ -501,7 +502,6 @@
       </div>
       <div class="quarter ${q.id} mrow" data-chase>${keys}</div>
       <div class="mini-c">
-        <span class="mq ${q.id}"><i></i><span class="silk">${q.name}</span></span>
         <span class="msprint"><span class="silk">Sprint</span>${seg('18:42')}</span>
         <button class="pbtn mret" type="button" data-act="return">${ICON.ret}<span class="pb-t"><span>Return to post</span></span></button>
       </div>`;
@@ -529,12 +529,12 @@
         <div class="pipbar"><span>DipLoFi · on TDY</span>${ICON.close}</div>
         <div class="mini-std" role="group" aria-label="DipLoFi mini player">${miniStandard()}</div>
       </div>
-      <p class="cap c-std"><b>Standard</b> 340 × 150. The four keys are the current quarter; the lit one is playing.</p>
+      <p class="cap c-std"><b>Standard, 340 × 150</b> Station and post title, previous, play or pause, next, mute, and the sprint countdown when one is running. The four keys are the current quarter; the lit one is playing. Return to post closes it and brings the full player back.</p>
 
       <div class="float f-strip">
         <div class="strip" role="group" aria-label="DipLoFi compact strip">${compactStrip()}</div>
       </div>
-      <p class="cap c-strip"><b>Compact strip</b> 260 × 56. Play, the station, and all sixteen steps as dots.</p>
+      <p class="cap c-strip"><b>Compact strip, 260 × 56</b> Play or pause, the station, the way back, and all sixteen steps as a line of dots.</p>
 
       <aside class="where">
         <h1>The mini player</h1>
@@ -549,12 +549,6 @@
           <div class="tip"><b>Mini player</b><span>Sends the player on TDY (temporary duty) to a corner of your screen.</span></div>
         </div>
         <p class="fragnote">One of the four buttons at the right of the main panel.</p>
-        <h2>What it carries</h2>
-        <ul>
-          <li>Station and post title, play or pause, previous and next, mute.</li>
-          <li>The sprint countdown, when a sprint is running.</li>
-          <li><b>Return to post</b> closes it and brings the full player back.</li>
-        </ul>
       </aside>
     </div>`;
   }
@@ -599,7 +593,7 @@
       const i = Number(el.dataset.step);
       el.classList.toggle('on', run && i === at);
       el.classList.toggle('acc', run && i === at && i % 4 === 0);
-      el.classList.toggle('was', run && !fixed && i === (at + 15) % 16);
+      el.classList.toggle('was', (run && !fixed && i === (at + 15) % 16) || (state.s === 'arrive' && i === cur().n - 1));
     });
   }
 
@@ -618,7 +612,7 @@
 
   function setStation(id, extra = {}) {
     const from = state.s === 'arrive' ? { s: 'playing' } : {};
-    go(Object.assign({ st: id, paused: false, program: null }, from, extra));
+    go(Object.assign({ st: id, paused: false, program: null, progTop: null }, from, extra));
     startChase();
   }
 
@@ -641,8 +635,8 @@
       case 'passport': go({ s: 'passport', page: 1 }); break;
       case 'mini': go({ s: 'mini' }); break;
       case 'turn': go({ page: state.page === 1 ? 2 : 1 }); break;
-      case 'prog-up': go({ program: Math.max(0, (state.program == null ? 0 : state.program) - 1) }); break;
-      case 'prog-down': go({ program: Math.min(12, (state.program == null ? 0 : state.program) + 1) }); break;
+      case 'prog-up': go({ progTop: Math.max(0, progStart() - 1) }); break;
+      case 'prog-down': go({ progTop: Math.min(PROGRAMS.length - 4, progStart() + 1) }); break;
       default: break; // Sprint, Atmosphere, Lock & Mutate, Backdrop, help: described, not built
     }
   });
