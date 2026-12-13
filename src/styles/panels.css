@@ -32,10 +32,11 @@
   transition-delay: 0s;
 }
 
-/* Once the bar is there, the panel rises from it. */
+/* Once the bar is there, the panel rises from it, and stops short of the toast (top 16px, about 66px tall),
+   which carries the Undo for a pick made in this panel. */
 body.has-entered .sheet {
   bottom: var(--bar-h);
-  max-height: calc(100dvh - var(--bar-h) - 24px);
+  max-height: calc(100dvh - var(--bar-h) - 96px);
 }
 
 .sheet-grab {
@@ -563,6 +564,7 @@ body.has-entered .sheet {
 
 @media (max-width: 350px) {
   .seg button {
+    min-width: var(--target);
     padding: 0 9px;
     font-size: 13.5px;
   }
@@ -581,6 +583,10 @@ body.has-entered .sheet {
     max-height: none;
     border-width: 0;
     border-radius: 0;
+  }
+
+  /* On .sheet alone: with body.has-entered above it, this would outrank .is-open and keep the panel 18px low. */
+  .sheet {
     transform: translateY(18px);
   }
 

@@ -290,6 +290,8 @@ body.drawer-is-open .dispatch-whisper {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  justify-content: center;
+  min-width: var(--target);
   min-height: max(40px, var(--target));
   padding: 0 12px;
   border-radius: 10px;
@@ -507,9 +509,16 @@ body.is-resting .dispatch-whisper {
 }
 
 @media (max-width: 1039px) {
+  /* The right-hand group no longer fits a third of the bar: give it what it needs, the station the rest. */
   .bar {
+    grid-template-columns: auto minmax(0, 1fr) auto;
     gap: 14px;
     padding: 0 14px 0 20px;
+  }
+
+  .tuner {
+    justify-self: center;
+    min-width: 0;
   }
 
   .tuner-main {

@@ -90,7 +90,7 @@ const UNDO_TOAST_MS = 8000;
 /** Below this width the stations panel and the settings panel do not fit side by side. */
 const SIDE_BY_SIDE = '(min-width: 1100px) and (min-height: 521px)';
 /** Where an open panel lies over the playing bar (phones, and short landscape screens). */
-const PANEL_COVERS_BAR = '(max-width: 640px), (max-height: 520px)';
+const PANEL_COVERS_BAR = '(max-width: 760px), (max-height: 520px)';
 
 /** The element that has focus, if it is a real control (not the page itself). */
 function focusedControl(): HTMLElement | null {
@@ -112,6 +112,7 @@ export class DipLoFiUI {
   private quietGenre: GenreId | null = null;
   private quietDimmed = false;
   private undoEntry: UndoEntry | null = null;
+  private lastMayRest: boolean | null = null;
   /** The name waiting for a yes or no to "Replace?". */
   private pouchPending: string | null = null;
   /** Where focus goes back to when each surface closes. */
@@ -1250,7 +1251,13 @@ export class DipLoFiUI {
     // ---- Guide and shortcuts
     this.syncSurface('modal', $('shortcuts-modal'), state.shortcutsOpen, () => $('btn-close-shortcuts'), $('btn-more'));
 
-    this.rest.poke();
+    // Only a change in whether the bar may rest restarts the wait: music state (a sprint tick, a new
+    // section, a whisper line) changes all the time and must not keep waking the bar.
+    const mayRest = this.mayRest();
+    if (mayRest !== this.lastMayRest) {
+      this.lastMayRest = mayRest;
+      this.rest.poke();
+    }
   }
 
   /** Paints the filled part of a slider's track up to its thumb. */
