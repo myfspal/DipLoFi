@@ -100,6 +100,8 @@ const GRAND_BRIGHT = 0.48;
 const GRAND_GAIN = 1.05;
 /** Longest a piece that opens on the grand waits for its first keys to be rendered (ms); see `Sequencer.holding`. */
 const GRAND_HOLD_MS = 1500;
+/** How many bars of a new piece a combo station is shown before it starts (StyleSpec.comboOpening). */ // jazz
+const COMBO_OPENING_BARS = 4; // jazz
 /** Bars before a chapter ends at which the next chapter's grand keys start rendering in the background. */
 const GRAND_AHEAD_BARS = 8;
 
@@ -282,10 +284,14 @@ export class Sequencer {
     this.opening = [];
     this.comboReady = null;
     this.loadChapter(true);
-    // A combo station is shown its first bar now, and makes that bar's sounds ready before it is due. // jazz
+    // A combo station is shown its first bars now, and makes their sounds ready before they are due. // jazz
     if (this.style.comboOpening) { // jazz
       const six = 60 / (this.cfg.bpm * this.tempoScale) / 4; // jazz
-      this.comboReady = this.style.comboOpening(this.comboArgs(this.planBar(), Math.max(0, this.nextTime), six, {})); // jazz
+      const bars: ComboStep[] = []; // jazz
+      for (let k = 0; k < Math.min(COMBO_OPENING_BARS, this.chapter.totalBars); k++) { // jazz
+        bars.push(this.comboArgs(this.planBar(this.bar + k, this.absBar + k), Math.max(0, this.nextTime) + k * six * 16, six, {}, this.absBar + k)); // jazz
+      } // jazz
+      this.comboReady = this.style.comboOpening(bars); // jazz
       if (this.comboReady) this.openingUntil = Math.max(this.opening.length ? this.openingUntil : 0, performance.now() + GRAND_HOLD_MS); // jazz
     } // jazz
     this.bus.setRouting(this.style.routing);
@@ -494,14 +500,15 @@ export class Sequencer {
   /**
    * Where the bar about to play sits in the form and how strongly each layer plays in it. Plays
    * nothing and keeps nothing: `beginBar` stores the result, and a combo station is shown its
-   * first bar this way before the piece starts (StyleSpec.comboOpening).
+   * first bars this way before the piece starts (StyleSpec.comboOpening; `bar` and `absBar` are
+   * then bars of this chapter that are still to come).
    */
-  private planBar(): BarState {
+  private planBar(bar = this.bar, absBar = this.absBar): BarState {
     const { cfg, style, chapter } = this;
-    const section = sectionAt(chapter, this.bar);
+    const section = sectionAt(chapter, bar);
     const idx = chapter.sections.indexOf(section);
     const nextSection = chapter.sections[idx + 1] ?? null;
-    const barInSection = this.bar - section.startBar;
+    const barInSection = bar - section.startBar;
     const prog = section.bank === 'A' ? chapter.progA : chapter.progB;
     const barInPhrase = barInSection % chapter.phraseBars;
     const chordIndex = Math.floor(barInPhrase / prog.barsPerChord) % prog.chords.length;
@@ -537,7 +544,7 @@ export class Sequencer {
     I.melody = Math.min(1, I.melody * (0.6 + cfg.melody * 0.8));
     I.drums = Math.min(1, I.drums * (0.75 + cfg.drumsLevel * 0.45));
     for (const k of Object.keys(I) as LayerName[]) {
-      if (this.boostUntil[k] >= this.absBar) I[k] = Math.max(I[k], 0.92);
+      if (this.boostUntil[k] >= absBar) I[k] = Math.max(I[k], 0.92);
     }
     if (cfg.vocals < 0.02) I.vocals = 0;
     if (cfg.melody < 0.02) I.melody = 0;
@@ -643,10 +650,10 @@ export class Sequencer {
   } // jazz
 
   /** What a combo station is handed for the 16th at `time` in bar `b`. */ // jazz
-  private comboArgs(b: BarState, time: number, six: number, mem: Record<string, unknown>): ComboStep { // jazz
+  private comboArgs(b: BarState, time: number, six: number, mem: Record<string, unknown>, absBar = this.absBar): ComboStep { // jazz
     return {
       ctx: this.ctx, mix: this.mix, buffers: this.buffers, bank: this.bank, cfg: this.cfg, time, six, step: this.step,
-      absBar: this.absBar, chapterIndex: this.chapterIndex, I: b.I, tier: b.tier, chord: b.chord, nextChord: b.nextChord,
+      absBar, chapterIndex: this.chapterIndex, I: b.I, tier: b.tier, chord: b.chord, nextChord: b.nextChord,
       section: b.section.type, barInSection: b.barInSection, sectionBars: b.section.bars, barInPhrase: b.barInPhrase,
       phraseBars: this.chapter.phraseBars, chartBank: b.section.bank, progA: this.chapter.progA, progB: this.chapter.progB,
       seeds: effectiveSeeds(this.cfg), mem,

@@ -1334,28 +1334,31 @@ function warm(ctx: BaseAudioContext, lineup: LineUp): void {
 const OPENING_RUSH_MS = 1500;
 
 /**
- * Before a piece starts on a live context: the band runs through its first bar without a sound
- * (`s` is that bar, with a memory of its own), and exactly the buffers and piano keys that bar
- * plays are made straight away, a few milliseconds at a time, instead of all at once inside the
- * bar's first scheduling pass (which froze the page for a moment). Returns a function that says
- * whether they are all there, for the sequencer to wait on; null when there is nothing to wait for.
+ * Before a piece starts on a live context: the band runs through its first bars without a sound
+ * (`bars`, in order, on a memory of its own), and exactly the buffers and piano keys those bars
+ * play are made straight away, a few milliseconds at a time and in the order they are needed,
+ * instead of inside each bar's scheduling pass (which froze the page for a moment at the first
+ * bar). Returns a function that says whether the first bar's are all there, for the sequencer to
+ * wait on; null when there is nothing to wait for. The later bars' sounds are not waited for:
+ * they have until their bar comes.
  */
-export function jazzOpening(s: ComboStep): (() => boolean) | null {
-  const { ctx } = s;
-  if (!isLive(ctx)) return null;
-  const mem: Record<string, unknown> = { forceLead: s.mem.forceLead };
-  const { wants, grand } = noted(ctx, () => jazzStep({ ...s, step: 0, I: { ...s.I, vocals: 0 }, mem }));
-  const keys = Array.from(new Set(wants.map((w) => w.key)));
-  enqueue(ctx, wants, OPENING_RUSH_MS);
-  // With a piano in the band, the keys that put every other within reach follow the first bar's
-  // own straight away (nobody waits for those: the second bar is a moment off). The rest of what
-  // the line-up plays is asked for when the first bar is planned for real, and made in idle moments.
-  const first = mem.jazz as Band | undefined;
-  const piano = !!first && [first.lineup.lead, first.lineup.comp, first.lineup.second].includes('piano');
-  const reach: GrandKey[] = piano ? PIANO_REACH.map((midi) => ({ midi, hard: false, pedal: false })) : [];
-  if (grand.length + reach.length) grandWant(ctx, [...grand, ...reach], { rush: grand.length + reach.length, rushMs: OPENING_RUSH_MS });
+export function jazzOpening(bars: ComboStep[]): (() => boolean) | null {
+  if (!bars.length || !isLive(bars[0].ctx)) return null;
+  const { ctx } = bars[0];
+  const mem: Record<string, unknown> = { forceLead: bars[0].mem.forceLead };
+  const run = (list: ComboStep[]): { wants: Want[]; grand: GrandKey[] } =>
+    noted(ctx, () => {
+      for (const s of list) jazzStep({ ...s, step: 0, I: { ...s.I, vocals: 0 }, mem });
+    });
+  const first = run(bars.slice(0, 1));
+  const next = run(bars.slice(1));
+  const keys = Array.from(new Set(first.wants.map((w) => w.key)));
+  enqueue(ctx, [...first.wants, ...next.wants], OPENING_RUSH_MS);
+  const grand = [...first.grand, ...next.grand];
+  if (grand.length) grandWant(ctx, grand, { rush: grand.length, rushMs: OPENING_RUSH_MS });
+  // (The rest of what the line-up plays is asked for when the first bar is planned for real, and made in idle moments.)
   const c = cacheOf(ctx);
-  const ready = (): boolean => keys.every((k) => c.bufs.has(k)) && grandReady(ctx, grand);
+  const ready = (): boolean => keys.every((k) => c.bufs.has(k)) && grandReady(ctx, first.grand);
   return ready() ? null : ready;
 }
 

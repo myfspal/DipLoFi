@@ -286,11 +286,11 @@ export interface StyleSpec {
   /** Station plays the whole band itself, every layer, at swung positions (src/audio/stations/jazz.ts). */ // jazz
   combo?: (s: ComboStep) => void; // jazz
   /**
-   * A combo station's first bar, handed over before a piece starts: the station makes that bar's
-   * sounds ready in the background and returns a function that says whether they are (null:
-   * nothing to wait for). The sequencer holds the first bar for it, briefly (`Sequencer.holding`).
+   * A combo station's first bars, handed over before a piece starts: the station makes their
+   * sounds ready in the background and returns a function that says whether the first bar's are
+   * (null: nothing to wait for). The sequencer holds the first bar for it, briefly (`Sequencer.holding`).
    */ // jazz
-  comboOpening?: (s: ComboStep) => (() => boolean) | null; // jazz
+  comboOpening?: (bars: ComboStep[]) => (() => boolean) | null; // jazz
   /** Tempo factor per chapter (1 = the slider's tempo); Café Jazz plays some chapters as ballads. */ // jazz
   chapterTempo?: (seeds: { chords: string; drums: string; melody: string }, chapter: number) => number; // jazz
 }
