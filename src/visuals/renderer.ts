@@ -10,6 +10,7 @@ import { CloudSeaStory } from './cloudSeaStory'; // cloudSea
 import { createNoiseData, NOISE_SIZE } from './noiseTexture';
 import { mixSky, skyAt, SkyState, TOD_INDEX } from './sky';
 import { RainCorridorState } from './rainCorridorState'; // rainCorridor
+import { RcMotorcade } from './rcMotorcade';
 import { rainCorridorDefines, setRainCorridorLowPower } from './glsl/rainCorridor'; // rainCorridor
 import { VisaWindowDesk } from './visaWindowDesk'; // visaWindow
 import { DeskInboxHost } from './deskInboxHost'; // deskInbox
@@ -89,6 +90,7 @@ const UNIFORM_NAMES = [
   'u_rcEnv', // rainCorridor
   'u_rcDist', // rainCorridor
   'u_rcDistB', // rainCorridor
+  'u_rcMot', // rcMotorcade
   'u_pfState', // pixelForest
   'u_pfTrav', // pixelForest
   'u_pfTravB', // pixelForest
@@ -225,6 +227,7 @@ export class WorldRenderer {
   private rcQuiet = 0; // rainCorridor
   private rcQuietTarget = 0; // rainCorridor
   private rcMonth = new Date().getMonth() + 1; // rainCorridor: December brings string lights
+  private rcMot = new RcMotorcade(); // rcMotorcade: the very rare motorcade down the avenue
   private rcState = new RainCorridorState(); // rainCorridor: lens drops, wet streets, districts from the music
   private rcLowOf = new WeakMap<WebGLProgram, boolean>(); // rainCorridor: which variant (Laptop saver or not) each corridor program was built as
   private rcSwap: { program: WebGLProgram; vs: WebGLShader; fs: WebGLShader } | null = null; // rainCorridor: the other variant, building while the current one keeps drawing
@@ -409,12 +412,14 @@ export class WorldRenderer {
     this.sd.onSeen = fn;
     this.rangeEv.onSeen = fn;
     this.vwDesk.onSeen = fn;
+    this.rcMot.onSeen = fn;
   }
 
   /** A very rare encounter armed at load: its scene plays it the next time it would show something. */
   armRare(id: RareId): void {
     if (id === 'pigeon') this.pfWalker.enc.armRare('pigeon');
     if (id === 'visaCourier') this.vwDesk.courierArmed = true;
+    if (id === 'motorcade') this.rcMot.arm();
   }
   /**
    * Optional: tie the sky to a focus sprint. Pass 0..1 as the sprint elapses and
@@ -1004,6 +1009,7 @@ export class WorldRenderer {
     if (this.activeWorld === 13) this.resTick(dt, metrics.energy); // residence
     if (this.activeWorld === 9) {
       this.rcState.tick(dt, { weather: this.config.weather, lowPower: this.config.lowPower, reducedMotion: this.reducedMotion, journey: this.config.journey, aspect: this.worldCanvas.width / Math.max(1, this.worldCanvas.height) }); // rainCorridor
+      this.rcMot.update(dt, this.reducedMotion); // rcMotorcade
     }
 
     this.pointerX += (this.targetPointerX - this.pointerX) * 0.04;
@@ -1150,6 +1156,7 @@ export class WorldRenderer {
       gl.uniform4fv(u.u_pA, j.pA);
       this.rainCorridorUniforms(u); // rainCorridor
       this.rcState.upload(gl, u, { zc: j.cell[1], zf: j.frac[1], pA: j.pA, lowPower: this.config.lowPower }); // rainCorridor
+      gl.uniform4fv(u.u_rcMot, this.rcMot.uni); // rcMotorcade
     } else if (world === 10) {
       const j = this.journey.pixelForest();
       gl.uniform1iv(u.u_layerCell, j.layerCell);

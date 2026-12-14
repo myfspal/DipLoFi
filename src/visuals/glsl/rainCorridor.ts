@@ -76,6 +76,7 @@ uniform vec4 u_rcB;
 uniform vec4 u_rcEnv;
 uniform vec4 u_rcDist;
 uniform vec4 u_rcDistB;
+uniform vec4 u_rcMot; // the rare motorcade (rcMotorcade.ts): active, front vehicle's distance ahead, height off the camera, seed
 
 const float BR_TMAX = 46.0;
 
@@ -462,10 +463,63 @@ vec3 evalFlyers(vec3 ro, vec3 rd, float maxT, float pixA, float thin, out vec4 b
       }
     }
   }
+  // 3. Very rarely, a motorcade down the open middle of the avenue, oncoming, just above or below the
+  //    camera: outrider drones with strobes front and back, cars, the long limousine pod in the middle.
+  //    Half as big again as everyday traffic (MS), in looser order.
+  const float MS = 1.5;
+  const float MGAP = 2.1;
+  float candMot = 0.0;
+  if (u_rcMot.x > 0.5) {
+    float my = ro.y + u_rcMot.z;
+    float oyM = ro.y - my;
+    float tl = -(ro.x * rd.x + oyM * rd.y) * invXY;
+    float d2 = ro.x * ro.x + oyM * oyM - tl * tl * dXY;
+    float reach = max(0.9 * MS, 6.0 * pixA * tl);
+    if (tl > 0.6 && tl < maxT + 4.0 && d2 < reach * reach) {
+      float z0 = ro.z + u_rcMot.y;
+      float zAt = ro.z + rd.z * tl;
+      float strobe = u_time * 3.3;
+      for (int v = 0; v < 9; v++) {
+        float zc = z0 + float(v) * MGAP;
+        if (abs(zAt - zc) > 3.2 * MS + 6.0 * pixA * tl) continue;
+        // the order of march: drones, two cars, the limousine pod, two cars, drones
+        float typ = (v == 0 || v == 1 || v == 7 || v == 8) ? 3.0 : (v == 4 ? 2.0 : 0.0);
+        float hl = rcCarHalf(typ) * MS;
+        float fv = float(v);
+        vec3 pc = vec3(0.0, my, zc);
+        float far = 1.0 - smoothstep(26.0, 40.0, zc - ro.z);
+        // head lamps, white and bright, on the nose facing the camera
+        acc += vec3(0.85, 0.95, 1.0) * twinGlow(ro, rd, pc - vec3(0.0, 0.0, hl), vec3(typ > 2.5 ? 0.06 : 0.09, 0.0, 0.0) * MS, maxT, pixA, 0.03 * MS) * 1.9 * far;
+        // neon underglow, a different colour down the column
+        vec3 nc = neonPalette(fract(u_rcMot.w + fv * 0.13));
+        acc += nc * 1.6 * pointGlow(ro, rd, pc + vec3(0.0, -0.16 * MS, 0.0), maxT, pixA, (0.05 + 0.04 * step(1.5, typ)) * MS) * far;
+        if (typ > 2.5) {
+          // outriders: red and blue strobes, taking turns
+          float ph = fract(strobe + fv * 0.5);
+          float onR = step(ph, 0.18), onB = step(0.5, ph) * step(ph, 0.68);
+          acc += vec3(1.6, 0.12, 0.15) * 3.0 * onR * pointGlow(ro, rd, pc + vec3(-0.1, 0.06, 0.0) * MS, maxT, pixA, 0.035 * MS) * far;
+          acc += vec3(0.2, 0.35, 1.8) * 3.0 * onB * pointGlow(ro, rd, pc + vec3(0.1, 0.06, 0.0) * MS, maxT, pixA, 0.035 * MS) * far;
+        } else {
+          // two small gold pennant lamps on the front corners
+          acc += vec3(1.5, 1.05, 0.35) * twinGlow(ro, rd, pc + vec3(0.0, 0.07 * MS, -hl + 0.05), vec3(0.12 * MS, 0.0, 0.0), maxT, pixA, 0.018 * MS) * 1.3 * far;
+        }
+        // its hull, if the ray is inside the column's tube where this vehicle is
+        if (abs(zAt - zc) < hl + 0.15 * MS && d2 < 0.06 * MS * MS && tl < min(candT, 30.0)) {
+          candT = tl;
+          // in the vehicle's own frame, shrunk by MS: the hull comes out MS times its usual size
+          candO = vec3(ro.x, ro.y - my, -(ro.z - zc)) / MS;
+          candD = vec3(rd.x, rd.y, -rd.z);
+          candK = vec3(typ, fract(u_rcMot.w * 7.0 + fv * 0.31), far);
+          candMot = 1.0;
+        }
+      }
+    }
+  }
   if (candT < 1e3) {
     float tb;
     vec4 b = rcVehicle(candO, candD, candK.x, candK.y, pixA, vec3(1.0, 0.93, 0.8), tb);
-    b.w *= candK.z * smoothstep(2.6, 5.5, tb) * (1.0 - smoothstep(18.0, 26.0, tb));
+    tb *= mix(1.0, MS, candMot);
+    b.w *= candK.z * smoothstep(mix(2.6, 1.0, candMot), mix(5.5, 2.2, candMot), tb) * (1.0 - smoothstep(18.0, 26.0, tb));
     if (b.w > 0.0 && tb < maxT) { body = b; bodyT = tb; }
   }
   return acc;

@@ -157,6 +157,35 @@ const OLD = { since: 1700000000000, seen: 1700000000000, listenedMin: 321, hourM
     await ctx.close();
   }
 
+  // ---- 5. The motorcade (rare) and the far-off launch (regular): played and recorded ----
+  {
+    const { ctx, page } = await open('?rare=motorcade', null);
+    const scene = async (world) => {
+      await click(page, '#btn-customize');
+      await click(page, '#tab-backdrop');
+      await click(page, `[data-world="${world}"]`);
+      await click(page, '#btn-close-drawer');
+      await sleep(2500);
+    };
+    await click(page, '#btn-tune-in');
+    await sleep(1500);
+    await scene('rainCorridor');
+    const armed = await page.evaluate(() => window.__r.rcMot.armed);
+    ok(armed === true, 'the motorcade is armed for Rain Corridor', armed);
+    await page.evaluate(() => window.__r.rcMot.force());
+    await sleep(10500);
+    const u = await page.evaluate(() => Array.from(window.__r.rcMot.uni));
+    ok(u[0] === 1 && u[1] < 46 && Math.abs(u[2]) > 1, 'it comes down the avenue above or below the camera', u);
+    await scene('endlessRange');
+    await page.evaluate(() => window.__r.rangeEv.force(1));
+    await sleep(19000);
+    await sleep(1500);
+    const rec = await record(page);
+    ok(rec && typeof rec.encounters['rare:motorcade'] === 'number', 'the motorcade is recorded', rec && rec.encounters);
+    ok(rec && typeof rec.encounters['range:launch'] === 'number', 'the launch is recorded', rec && rec.encounters);
+    await ctx.close();
+  }
+
   ok(errs.length === 0, 'no page errors', errs.slice(0, 3));
   console.log(`encounters: ${pass} passed, ${fail} failed`);
   await browser.close();
