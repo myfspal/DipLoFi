@@ -42,6 +42,7 @@ export type FormId = 'song' | 'house' | 'drift'
   | 'dnb'
   | 'dub'
   | 'intimate'
+  | 'garden' // zen
   | 'jazz'; // jazz
 
 /** Section lengths in seconds at Journey = 0.5; they are rounded to whole phrases. */
@@ -54,8 +55,9 @@ const FORMS: Record<FormId, Array<[SectionType, number]>> = {
     ['intro', 20], ['grooveA', 40], ['build', 20], ['peak', 52], ['breakdown', 28],
     ['grooveB', 32], ['build2', 16], ['peak2', 56], ['outro', 18],
   ],
+  // Space Ambient: the grooves and peaks hold two of its 30-second phrases, the intro, breakdown and outro one (MUS-01).
   drift: [
-    ['intro', 32], ['grooveA', 44], ['peak', 52], ['breakdown', 36], ['grooveB', 44], ['peak2', 52], ['outro', 28],
+    ['intro', 32], ['grooveA', 70], ['peak', 74], ['breakdown', 36], ['grooveB', 70], ['peak2', 76], ['outro', 28],
   ],
   // downtempo: a slow-burning scene. A long strings-and-sub intro, short tense builds, long peaks.
   scene: [
@@ -82,6 +84,11 @@ const FORMS: Record<FormId, Array<[SectionType, number]>> = {
     ['intro', 24], ['grooveA', 38], ['peak', 42], ['breakdown', 26],
     ['grooveB', 38], ['peak2', 44], ['outro', 24],
   ],
+  // Zen Garden: the intimate form with room to settle; two of its 32-second phrases for each groove and peak (MUS-01).
+  garden: [ // zen
+    ['intro', 24], ['grooveA', 62], ['peak', 66], ['breakdown', 26], // zen
+    ['grooveB', 62], ['peak2', 68], ['outro', 24], // zen
+  ], // zen
   // packout: one guitar alone for two phrases, the band joins, a short lift, a peak, the "box count" breakdown, // packout
   // the band again, a second lift and peak, and the guitar alone to close. // packout
   packout: [ // packout
@@ -159,6 +166,12 @@ const FORM_OVERRIDES: Partial<Record<FormId, Partial<Record<SectionType, Partial
     outro: { drums: 0.32, bass: 0.42, chords: 0.58, melody: 0.2, vocals: 0.2 },
   },
   intimate: {
+    intro: { drums: 0.18, bass: 0.26, chords: 0.56, melody: 0.36, vocals: 0.2 },
+    breakdown: { drums: 0.16, bass: 0.32, chords: 0.58, melody: 0.44, vocals: 0.35 },
+    peak: { drums: 0.78, bass: 0.86, chords: 0.92, melody: 0.94, vocals: 0.72 },
+    peak2: { drums: 0.86, bass: 0.92, chords: 0.96, melody: 1.0, vocals: 0.78 },
+  },
+  garden: { // zen: the same levels as intimate
     intro: { drums: 0.18, bass: 0.26, chords: 0.56, melody: 0.36, vocals: 0.2 },
     breakdown: { drums: 0.16, bass: 0.32, chords: 0.58, melody: 0.44, vocals: 0.35 },
     peak: { drums: 0.78, bass: 0.86, chords: 0.92, melody: 0.94, vocals: 0.72 },

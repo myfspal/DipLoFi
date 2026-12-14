@@ -638,7 +638,7 @@ export const STYLES: Record<GenreId, StyleSpec> = {
     // taiko drum, wooden mokugyo, temple bell, singing bowl, and water (zero synthetic glass pad!).
     grid: 'zen',
     kit: { kick: 'soft', snare: 'brush', hat: 'shaker', open: 'ride', p: 'taiko', q: 'wood', clapTail: 0.3 },
-    swing: 0, humanize: 0.03, lateSnare: 0, form: 'intimate', fill: 'none', riser: false, duck: 0, delayFeel: 'quarter',
+    swing: 0, humanize: 0.03, lateSnare: 0, form: 'garden', fill: 'none', riser: false, duck: 0, delayFeel: 'quarter',
     routing: route([0.4, 0.05, 0], [0.08, 0, 0], [0.45, 0.12, 0], [0.55, 0.22, 0], [0.7, 0.3, 0]),
     bass: { tones: ['sub'], lo: 'R...............', hi: 'R...............', legato: 1, sustain: true },
     chords: [

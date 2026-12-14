@@ -116,11 +116,13 @@ const GRAND_GAIN = 1.05;
 const GRAND_HOLD_MS = 1500;
 /** How many bars of a new piece a combo station is shown before it starts (StyleSpec.comboOpening). */ // jazz
 const COMBO_OPENING_BARS = 4; // jazz
+/** A new piece's first intro longer than this (and longer than 24 s) starts partway in; later chapters keep theirs whole. */
+const FIRST_INTRO_SECONDS = 16;
 /** Bars before a chapter ends at which the next chapter's grand keys start rendering in the background. */
 const GRAND_AHEAD_BARS = 8;
 
 /** A form without drops: long sustained chords and bass notes carry across bars instead of being re-struck. */
-const sustainedForm = (form: StyleSpec['form']): boolean => form === 'drift' || form === 'intimate';
+const sustainedForm = (form: StyleSpec['form']): boolean => form === 'drift' || form === 'intimate' || form === 'garden';
 
 /** Handover Note: how long before a sprint's end the layers thin out, and how long they take to return. */
 const HANDOVER_SECONDS = 28;
@@ -213,6 +215,8 @@ export class Sequencer {
   private openingUntil = 0;
   private gaveUp = false;
   private comboMem: Record<string, unknown> = {}; // jazz
+  /** The first bar of a new piece counts as a section start even when it is not the intro's first bar. */
+  private freshStart = true;
   /** Chapter tempo factor (StyleSpec.chapterTempo); 1 for every other station. */ // jazz
   private tempoScale = 1; // jazz
 
@@ -300,6 +304,8 @@ export class Sequencer {
     this.opening = [];
     this.comboReady = null;
     this.loadChapter(true);
+    this.bar = this.firstIntroSkip();
+    this.freshStart = true;
     // A combo station is shown its first bars now, and makes their sounds ready before they are due. // jazz
     if (this.style.comboOpening) { // jazz
       const six = 60 / (this.cfg.bpm * this.tempoScale) / 4; // jazz
@@ -318,6 +324,26 @@ export class Sequencer {
       // The grand renders its opening keys right here; a piece that starts mid-play starts after that, not late. // piano
       if (this.cfg.pianoVoice === 'grand' && this.nextTime > 0 && this.nextTime < this.ctx.currentTime + 0.05) this.nextTime = this.ctx.currentTime + 0.05; // piano
     }
+  }
+
+  /**
+   * MUS-05.3: the slow stations' first intro (Dub, Space Ambient, Zen Garden, Felt Piano, Noir: 29 to 43 s)
+   * starts partway in, leaving about 16 s, so a listener hears the band soon after pressing play. It
+   * starts on a chord change; on a station that may open on the grand piano, on a phrase start, where
+   * the chord is the one whose keys were rendered for the first bar. Café Jazz (its head) and PCS
+   * Packout (the guitar alone) keep their openings.
+   */
+  private firstIntroSkip(): number {
+    const intro = this.chapter.sections[0];
+    if (intro.type !== 'intro' || this.style.form === 'jazz' || this.style.form === 'packout') return 0;
+    const barSec = 240 / (this.cfg.bpm * this.tempoScale);
+    if (intro.bars * barSec <= 24) return 0;
+    const prog = intro.bank === 'A' ? this.chapter.progA : this.chapter.progB;
+    const grand = this.cfg.genre === 'piano' || this.style.chords.some((l) => l.mode === 'future')
+      || this.palette.lead === 'grand' || this.palette.chordTones.includes('grand');
+    const step = grand ? this.chapter.phraseBars : prog.barsPerChord;
+    const keep = Math.max(step, Math.round(FIRST_INTRO_SECONDS / barSec / step) * step);
+    return keep < intro.bars ? intro.bars - keep : 0;
   }
 
   /** The chapter at `index` and the instruments it picks (the same every time for a cable code). */
@@ -594,7 +620,9 @@ export class Sequencer {
   private beginBarFx(b: BarState, time: number, barSec: number, contrast: number, isBuild: boolean): void {
     const { cfg, style, chapter } = this;
     const { section, barInSection, barInPhrase, chord, I, tier } = b;
-    if (barInSection === 0) {
+    const sectionStart = barInSection === 0 || this.freshStart;
+    this.freshStart = false;
+    if (sectionStart) {
       this.events.onSection?.(section.type, this.chapterIndex, time);
       const sectionSec = section.bars * barSec;
       const open = 1 - (1 - CHORD_OPEN[section.type]) * contrast;
