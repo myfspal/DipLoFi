@@ -14,6 +14,7 @@ Cable codes, share links and saved mixes from before this release still open, wi
 - **Dub Techno and UK Garage** have more chord progressions, so a new piece is seldom the one just heard, and the Dub melody no longer leaves the second half of every long chord empty.
 - **PCS Packout** changes key only among the guitar's open-string keys (G, D, C, A, E), and its tune climbs higher the second time round a phrase.
 - **Long peaks move:** a soft drum turnaround every fourth bar, and the second peak plays its groove the other way round, so a 32-bar peak no longer repeats one two-bar pattern sixteen times (not on Dub Techno or Space Ambient, whose beat is meant to stay put).
+- **Lock & Mutate:** a new Beat no longer changes the chords (Felt Piano's left hand, Dub's echoes, Bossa's guitar figures and others stay put), and it has four drum variations instead of two. Locking Chords on Café Jazz keeps the comping instrument; PCS Packout's swing goes with the Beat.
 - **Near-misses at the default mix now arrive:** 8-Bit Quest reaches its fullest drums (default Drums 72%), Zen Garden its third drum tier (default Drums 60%), and the Lo-Fi Study and Bossa strings come in at the peaks.
 - **Journey below 5% is a true steady loop** on every station: no builds, breakdowns, fills, drop-outs or endings.
 - **The Handover Note** now also thins Café Jazz (no fours, bass in two, sparse comping) and PCS Packout (second guitar out, bass on the roots) in a sprint's last half-minute.

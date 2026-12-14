@@ -34,6 +34,8 @@ export interface StationStep {
   absBar: number;
   chapterIndex: number;
   variant: number;
+  /** The chords' own bar variant (the guitar's finger figures follow it, not the Beat). */
+  chordVariant?: number;
   I: Intensities;
   tier: number;
   chord: ChordStep;
@@ -109,7 +111,7 @@ function guitar(s: StationStep): void {
   // Fingers: one figure per four bars, chosen per chapter so a long session drifts between them.
   const bank = quiet ? FINGERS_SPARSE : FINGERS;
   const busy = I > 0.82 && !quiet;
-  const pick = (Math.floor(s.barInSection / 4) * 3 + s.chapterIndex + s.variant) % (busy ? bank.length : bank.length - (quiet ? 0 : 1));
+  const pick = (Math.floor(s.barInSection / 4) * 3 + s.chapterIndex + (s.chordVariant ?? s.variant)) % (busy ? bank.length : bank.length - (quiet ? 0 : 1));
   const fig = bank[pick];
   const ch = fig[step];
   if (ch === '.' || ch === undefined) return;

@@ -136,7 +136,10 @@ interface Palette {
   lead: Tone;
   bass: BassStyle;
   chordTones: Tone[];
+  /** The drum grid's bar order: bit 0 for the kick, snare and the rest, bit 1 for the hats (BUG-AUD-05). */
   variant: number;
+  /** The chord and bass patterns' bar order, from the chords seed, so a new Beat leaves them alone. */
+  chordVariant: number;
 }
 
 interface BarState {
@@ -358,7 +361,8 @@ export class Sequencer {
       lead: chapter.melodyRng.pick(this.style.lead.tones),
       bass: chapter.rng.pick(this.style.bass.tones),
       chordTones: this.style.chords.map((l) => (l.tones ? chapter.rng.pick(l.tones) : 'rhodes')),
-      variant: chapter.drumsRng.int(0, 1),
+      variant: chapter.drumsRng.int(0, 3),
+      chordVariant: chapter.rng.int(0, 1),
     };
     return { chapter, palette, tempoScale };
   }
@@ -723,7 +727,7 @@ export class Sequencer {
     const b = this.barState;
     hook({
       ctx: this.ctx, mix: this.mix, buffers: this.buffers, cfg: this.cfg, time, six, step: this.step,
-      absBar: this.absBar, chapterIndex: this.chapterIndex, variant: this.palette.variant, I: b.I, tier: b.tier,
+      absBar: this.absBar, chapterIndex: this.chapterIndex, variant: this.palette.variant, chordVariant: this.palette.chordVariant, I: b.I, tier: b.tier,
       chord: b.chord, nextChord: b.nextChord, section: b.section.type, barInSection: b.barInSection,
       tone: (tone, out, midi, t, dur, vel, pan = 0, damp = false) => this.tone(tone, out, midi, t, dur, vel, pan, damp),
     });
@@ -763,12 +767,15 @@ export class Sequencer {
     const vd = style.chip?.drum; // chiptune
 
     // The second peak plays the grid's two bars the other way round, so it is not the first one again (MUS-05.2).
-    const gridBar = this.absBar + this.palette.variant + (b.section.type === 'peak2' ? 1 : 0);
+    const flip = b.section.type === 'peak2' ? 1 : 0;
+    const gridBar = this.absBar + (this.palette.variant & 1) + flip;
+    const hatBar = this.absBar + (this.palette.variant >> 1) + flip;
+    const barFor = (key: LaneKey): number => (key === 'h' || key === 'o' ? hatBar : gridBar);
     const lane = (key: LaneKey): number => {
-      const ch = laneAt(grid[key], gridBar, step);
+      const ch = laneAt(grid[key], barFor(key), step);
       return ch === '.' ? 0 : VELOCITY[ch] ?? 0;
     };
-    const isRoll = (key: LaneKey): boolean => laneAt(grid[key], gridBar, step) === 'r';
+    const isRoll = (key: LaneKey): boolean => laneAt(grid[key], barFor(key), step) === 'r';
 
     const k = lane('k');
     if (k > 0 && !cleared && !dropKick && !dubDrop) {
@@ -850,7 +857,7 @@ export class Sequencer {
     if (b.I.bass < 0.2) return;
     if (b.lastBarOfBuild && this.step >= 12) return;
     const lane = b.I.bass < 0.62 ? style.bass.lo : style.bass.hi;
-    const str = typeof lane === 'string' ? lane : lane[(this.absBar + this.palette.variant) % 2];
+    const str = typeof lane === 'string' ? lane : lane[(this.absBar + this.palette.chordVariant) % 2];
     const ch = str[this.step];
     if (!ch || ch === '.') return;
     if (style.bass.sustain && str.trim().replace(/\./g, '').length <= 1 && !b.isChordStart && sustainedForm(style.form)) return;
@@ -903,7 +910,7 @@ export class Sequencer {
       const gain = (layer.gain ?? 1) * (0.66 + I * 0.34);
       const oct = layer.octave ?? 0;
       const tone = this.palette.chordTones[li];
-      const ch = laneAt(layer.pattern, this.absBar + this.palette.variant, step);
+      const ch = laneAt(layer.pattern, this.absBar + this.palette.chordVariant, step);
 
       switch (layer.mode) {
         case 'pad':
@@ -948,7 +955,7 @@ export class Sequencer {
             tone === 'nylon' ? 0.03 :
             tone === 'steelGuitar' || tone === 'archtop' ? 0.02 : 0.022;
           let gap = 1;
-          const str = typeof layer.pattern === 'string' ? layer.pattern : layer.pattern![(this.absBar + this.palette.variant) % 2];
+          const str = typeof layer.pattern === 'string' ? layer.pattern : layer.pattern![(this.absBar + this.palette.chordVariant) % 2];
           while (step + gap < 16 && str[step + gap] === '.') gap++;
           const dur = full && step + gap >= 16 ? gap * six + (b.chordBarsLeft - 1) * barSec : gap * six;
           const t0 = human();
@@ -1006,7 +1013,7 @@ export class Sequencer {
         }
         case 'broken': {
           if (ch === '.') break;
-          const str = typeof layer.pattern === 'string' ? layer.pattern : layer.pattern![this.palette.variant];
+          const str = typeof layer.pattern === 'string' ? layer.pattern : layer.pattern![this.palette.chordVariant];
           const d = Number(str[step]);
           if (Number.isNaN(d)) break;
           const n = d === 0 ? b.chord.rootMidi + 12 : voicing[(d - 1) % voicing.length] + oct;
@@ -1016,7 +1023,7 @@ export class Sequencer {
         }
         case 'lofiKeys': // lofi
           lofiKeysStep(ctx, out, this.bank, tone, layer.pattern, {
-            step, six, bar: this.absBar + this.palette.variant, absBar: this.absBar, chord: b.chord, nextChord: b.nextChord,
+            step, six, bar: this.absBar + this.palette.chordVariant, absBar: this.absBar, chord: b.chord, nextChord: b.nextChord,
             isChordStart: b.isChordStart, chordBarsLeft: b.chordBarsLeft, nextKnown: !!b.nextSection,
             bassOn: b.I.bass >= 0.2, gain, octave: oct, vinyl: cfg.vinyl, warmth: cfg.warmth, human,
             jazzGuitar: cfg.genre === 'lofi' && cfg.stationStyle === 'alt',
@@ -1024,7 +1031,7 @@ export class Sequencer {
           break;
         case 'felt': { // piano
           const bassOn = b.I.bass >= 0.2 && cfg.bass >= 0.02; // piano
-          feltLeftHand(ctx, out, this.mix.wet.chords, step, time, six, this.feltBar(), I, gain, bassOn, this.chapterIndex * 2 + this.palette.variant); // piano
+          feltLeftHand(ctx, out, this.mix.wet.chords, step, time, six, this.feltBar(), I, gain, bassOn, this.chapterIndex * 2 + this.palette.chordVariant); // piano
           break; // piano
         } // piano
         case 'houseArp': { // indie
@@ -1044,12 +1051,12 @@ export class Sequencer {
         case 'future': // stutter
           futureChordStep({
             ctx, out, bank: this.bank, chord: b.chord, step, time, six, section: b.section.type,
-            progress: (b.barInSection + step / 16) / b.section.bars, laneBar: this.absBar + this.palette.variant,
+            progress: (b.barInSection + step / 16) / b.section.bars, laneBar: this.absBar + this.palette.chordVariant,
             intensity: I, bright, gain, isChordStart: b.isChordStart, chordSec,
           });
           break;
         case 'dubEcho': // dub
-          dubEchoStep(ctx, out, this.mix.wet.chords, this.buffers, time, { rootPc: b.chord.rootPc, pcs: b.chord.pcs, step, absBar: this.absBar, seed: this.chapter.key * 13 + this.palette.variant, gain: layer.gain ?? 1, I, energy: this.energyNow, six }); // dub
+          dubEchoStep(ctx, out, this.mix.wet.chords, this.buffers, time, { rootPc: b.chord.rootPc, pcs: b.chord.pcs, step, absBar: this.absBar, seed: this.chapter.key * 13 + this.palette.chordVariant, gain: layer.gain ?? 1, I, energy: this.energyNow, six }); // dub
           break; // dub
         case 'noir': // downtempo
           noirChordStep({ ctx, out, bank: this.bank, layer, ch, step, time, six, voicing, rootMidi: b.chord.rootMidi, bar: this.absBar, isChordStart: b.isChordStart, chordSec, section: b.section.type, gain, bright, human }); // downtempo

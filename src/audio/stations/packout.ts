@@ -981,7 +981,7 @@ function band(s: PackoutStep): Band {
     guest,
     kit: rd.chance(0.62) ? 'cajon' : 'brushes',
     upright: r.chance(0.55),
-    lilt: r.range(0.5, 0.555),
+    lilt: rd.range(0.5, 0.555), // the band's swing goes with the Beat (BUG-AUD-05)
     pick: r.pick([0, 1, 2] as const),
     palm: r.chance(0.7),
   };

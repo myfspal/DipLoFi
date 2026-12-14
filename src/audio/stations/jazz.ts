@@ -1293,11 +1293,17 @@ interface Band {
 }
 
 /** The line-up a chapter plays with: a new one each chapter, or at least a new voice on the tune; ballads pick from the gentler ones. */
-function lineupFor(melodySeed: string, chapter: number, ballad: boolean, lastLead: Lead | null, forced: Lead | undefined): LineUp {
+/**
+ * The chapter's band. The comping instrument is the chords' choice (so Lock Chords keeps the piano or
+ * the guitar, BUG-AUD-05); the lead and the second soloist the melody's, among the line-ups with it.
+ */
+function lineupFor(melodySeed: string, chordsSeed: string, chapter: number, ballad: boolean, lastLead: Lead | null, forced: Lead | undefined): LineUp {
   const r = new SeededRng(`${melodySeed}:jazz:lineup:${chapter}`);
+  const comp: Lead = new SeededRng(`${chordsSeed}:jazz:comp:${chapter}`).chance(0.6) ? 'piano' : 'guitar';
   let pool = LINEUPS.filter((l) => (!ballad || l.ballad) && l.lead !== lastLead);
   if (forced) pool = LINEUPS.filter((l) => l.lead === forced);
-  return r.pick(pool.length ? pool : LINEUPS);
+  const withComp = pool.filter((l) => l.comp === comp);
+  return r.pick(withComp.length ? withComp : pool.length ? pool : LINEUPS);
 }
 
 /** A few piano keys spread over the band's range: with these rendered, every note has a key within reach to stand in for its own (grandPiano.ts). */
@@ -1386,7 +1392,7 @@ function band(s: ComboStep): Band {
     // A ballad is whatever the sequencer slowed down (StyleSpec.chapterTempo), so the band and the clock agree.
     b.ballad = s.six * 16 > (240 / s.cfg.bpm) * 1.12;
     // (`forceLead` lets an audit pin one lead instrument.)
-    b.lineup = lineupFor(s.seeds.melody, s.chapterIndex, b.ballad, b.lastLead, s.mem.forceLead as Lead | undefined);
+    b.lineup = lineupFor(s.seeds.melody, s.seeds.chords, s.chapterIndex, b.ballad, b.lastLead, s.mem.forceLead as Lead | undefined);
     b.lastLead = b.lineup.lead;
     if (!noting) warm(s.ctx, b.lineup);
     const m = new SeededRng(`${s.seeds.melody}:jazz:motor:${s.chapterIndex}`);
@@ -2176,7 +2182,7 @@ export function jazzStep(s: ComboStep): void {
   // The tune is nearly over: the next one may bring a guitar or the vibraphone, whose sounds are made meanwhile.
   if (sec === 'outro' && s.barInSection === 0 && !noting) {
     const nextBallad = balladChapter(s.seeds.chords, s.chapterIndex + 1);
-    warm(ctx, lineupFor(s.seeds.melody, s.chapterIndex + 1, nextBallad, b.lineup.lead, s.mem.forceLead as Lead | undefined));
+    warm(ctx, lineupFor(s.seeds.melody, s.seeds.chords, s.chapterIndex + 1, nextBallad, b.lineup.lead, s.mem.forceLead as Lead | undefined));
   }
 
   /* ---------------- The room: applause and the odd glass (only with the Café murmur up) ---------------- */
