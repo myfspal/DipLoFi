@@ -144,11 +144,24 @@ function portrait(): string {
     </g></svg>`;
 }
 
+/**
+ * The DipLoFi device: a globe (outline, one meridian, two parallels) with a sound wave running
+ * through it in place of the equator, loudest at the centre and trailing off past the rim.
+ * The Visa Window's mug and plaque draw the same mark (src/visuals/glsl/visaWindow.ts, vwMark).
+ */
+export const WAVE = { from: -56, to: 56, amp: 15, width: 17, floor: 1.6, period: 8.6 };
+function waveY(x: number): number {
+  const env = WAVE.floor + WAVE.amp * Math.exp(-((x / WAVE.width) ** 2));
+  return -env * Math.sin((2 * Math.PI * x) / WAVE.period);
+}
 function device(cls: string): string {
+  const pts: string[] = [];
+  for (let x = WAVE.from; x <= WAVE.to + 1e-6; x += 0.5) pts.push(`${(60 + x).toFixed(2)} ${(60 + waveY(x)).toFixed(2)}`);
+  const lat = Math.sqrt(44 * 44 - 22 * 22).toFixed(2);
   return `<svg class="${cls}" viewBox="0 0 120 120" aria-hidden="true" focusable="false">
-    <circle cx="60" cy="60" r="44"/><circle cx="60" cy="60" r="36"/>
-    <path d="M38 66V58a22 22 0 0 1 44 0v8"/><rect x="33" y="63" width="11" height="19" rx="4"/><rect x="76" y="63" width="11" height="19" rx="4"/>
-    <path d="M60 8v8M60 104v8M8 60h8M104 60h8"/></svg>`;
+    <circle cx="60" cy="60" r="44"/><ellipse cx="60" cy="60" rx="19" ry="44"/>
+    <path d="M${(60 - +lat).toFixed(2)} 38H${(60 + +lat).toFixed(2)}M${(60 - +lat).toFixed(2)} 82H${(60 + +lat).toFixed(2)}"/>
+    <path d="M${pts.join('L')}"/></svg>`;
 }
 
 function roster(hourMin: readonly number[]): string {

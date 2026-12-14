@@ -211,26 +211,33 @@ float vwLabel(vec2 q) {
   return d;
 }
 
-// The DipLoFi device, as on the Diplomatic Passport's cover (passportView.ts, device()): two rings,
-// a pair of headphones, four ticks at the compass points. q in units of the outer ring's radius / 0.9;
-// the SVG's 120-unit box maps at 0.9 / 44 per unit, its y flipped.
+// The DipLoFi device, as on the Diplomatic Passport's cover (passportView.ts, device() and WAVE):
+// a globe (outline, one meridian, two parallels) with a sound wave through it in place of the equator.
+// q in units of the globe's radius / 0.9; the SVG's 120-unit box maps at 0.9 / 44 per unit, y flipped.
+float vwWaveY(float x) { // SVG units, y up
+  float env = 1.6 + 15.0 * exp(-(x / 17.0) * (x / 17.0));
+  return env * sin(6.2831853 * x / 8.6);
+}
 float vwMark(vec2 q) {
   const float S = 0.9 / 44.0;
-  const float W = 0.058;                                   // half a stroke, a little bolder than the cover's for small sizes
-  float r = length(q);
-  float d = min(abs(r - 44.0 * S), abs(r - 36.0 * S)) - W;
-  // the headband: a half circle over the cups, its ends running down into them
-  vec2 h = q - vec2(0.0, 2.0 * S);
-  float band = h.y > 0.0 ? abs(length(h) - 22.0 * S) : vwBox(vec2(abs(h.x) - 22.0 * S, h.y + 4.0 * S), vec2(0.0, 4.0 * S), 0.0);
-  d = min(d, band - W);
-  // the ear cups
-  vec2 c = vec2(abs(q.x) - 21.5 * S, q.y + 12.5 * S);
-  d = min(d, abs(vwBox(c, vec2(5.5 * S, 9.5 * S), 4.0 * S)) - W);
-  // compass ticks just outside the outer ring
-  vec2 a = abs(q);
-  vec2 t = a.x > a.y ? a.yx : a;                           // fold the four ticks onto the top one
-  d = min(d, vwBox(t - vec2(0.0, 48.0 * S), vec2(0.0, 4.0 * S), 0.0) - W);
-  return d;
+  const float W = 0.05;                                    // half a stroke, a little bolder than the cover's for small sizes
+  vec2 u = q / S;                                          // SVG units around the centre, y up
+  float d = abs(length(u) - 44.0);
+  // the meridian: an ellipse 19 x 44 (distance by its gradient)
+  vec2 e = vec2(19.0, 44.0);
+  float k = length(u / e);
+  d = min(d, abs(k - 1.0) * k / max(length(u / (e * e)), 1e-4));
+  // two parallels
+  d = min(d, length(vec2(max(abs(u.x) - 38.1, 0.0), abs(u.y) - 22.0)));
+  // the wave, capped at its two ends
+  float x = clamp(u.x, -56.0, 56.0);
+  float env = 1.6 + 15.0 * exp(-(x / 17.0) * (x / 17.0));
+  float denv = -2.0 * x / (17.0 * 17.0) * 15.0 * exp(-(x / 17.0) * (x / 17.0));
+  float w = 6.2831853 / 8.6;
+  float slope = denv * sin(w * x) + env * w * cos(w * x);
+  float dw = abs(u.x) > 56.0 ? length(u - vec2(x, vwWaveY(x))) : abs(u.y - vwWaveY(x)) / sqrt(1.0 + slope * slope);
+  d = min(d, dw);
+  return d * S - W;
 }
 
 vec3 renderVisaWindow(vec2 uv) {
@@ -307,7 +314,7 @@ vec3 renderVisaWindow(vec2 uv) {
     vec3 teal = vec3(0.2, 0.4, 0.44);
     float bandY = cq.y - foot * 0.6;
     bc = mix(bc, teal, vwIn(abs(bandY - 0.062) - 0.022, aa));
-    bc = mix(bc, teal, vwIn(vwMark((cq - vec2(0.0, 0.205)) / 0.05) * 0.05, aa) * 0.9);
+    bc = mix(bc, teal, vwIn(vwMark((cq - vec2(0.0, 0.205)) / 0.058) * 0.058, aa) * 0.9);
     vec3 bodyC = bc * boothL * (0.36 + 0.66 * diff) * (0.86 + 0.14 * smoothstep(0.0, cupH, cq.y));
     bodyC += lampC * lampOn * 0.16 * exp(-pow((nx + 0.4) / 0.13, 2.0));
     bodyC += roomSpill * cream * 0.22 * smoothstep(0.55, 1.0, nx);
