@@ -239,7 +239,7 @@ export class DipLoFiUI {
     $('btn-mute').addEventListener('click', () => this.store.updateUI({ muted: !this.store.get().muted }));
     $('slider-volume').addEventListener('input', (e) => {
       const val = Number((e.target as HTMLInputElement).value) / 100;
-      this.store.updateUI({ volume: val, muted: false });
+      this.store.updateUI({ volume: val, muted: false, ducked: false });
     });
 
     $('btn-customize').addEventListener('click', () => this.toggleDrawer());
@@ -760,6 +760,13 @@ export class DipLoFiUI {
     this.showToast(`Quiet hours started. Music and lights easing down over ${s.quietHours.durationMinutes} min.`, 4200);
   }
 
+  /** The hallway knock: the music drops well down for a word at the door, and D brings it back. */
+  toggleDuck(): void {
+    const next = !this.store.get().ducked;
+    this.store.updateUI({ ducked: next });
+    this.showToast(next ? 'Music ducked for the knock at the door. D brings it back.' : 'Music back up. As you were.');
+  }
+
   private toggleAudioOnly(): void {
     const next = !this.store.get().audioOnly;
     this.store.updateUI({ audioOnly: next });
@@ -1163,7 +1170,8 @@ export class DipLoFiUI {
 
     const volSlider = $<HTMLInputElement>('slider-volume');
     if (document.activeElement !== volSlider) volSlider.value = String(Math.round(state.volume * 100));
-    volSlider.setAttribute('aria-valuetext', state.muted ? 'Muted' : `${Math.round(state.volume * 100)}%`);
+    volSlider.setAttribute('aria-valuetext', state.muted ? 'Muted' : `${Math.round(state.volume * 100)}%${state.ducked ? ', ducked' : ''}`);
+    volSlider.closest('.vol')?.classList.toggle('is-ducked', state.ducked);
     this.fill(volSlider);
 
     // ---- Stations panel

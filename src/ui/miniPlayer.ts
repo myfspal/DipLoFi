@@ -37,6 +37,7 @@ function markup(inPage: boolean): string {
         <button type="button" class="icon-btn" data-mini="prev" aria-label="Previous station" title="Previous station ( [ )">${ICONS.chevLeft}</button>
         <button type="button" class="mini-play" data-mini="play" aria-label="Play" title="Play / pause (Space)">${ICONS.play}</button>
         <button type="button" class="icon-btn" data-mini="next" aria-label="Next station" title="Next station ( ] )">${ICONS.chevRight}</button>
+        <button type="button" class="icon-btn" data-mini="duck" aria-label="Duck the music" aria-pressed="false" title="Duck for a knock at the door (D)">${ICONS.volumeLow}</button>
         <button type="button" class="icon-btn" data-mini="mute" aria-label="Mute" aria-pressed="false" title="Mute (M)">${ICONS.volume}</button>
         <button type="button" class="mini-back" data-mini="back" title="Return to post (Esc)">${ICONS.chevLeft}<span>Return to post</span></button>
       </div>
@@ -49,11 +50,12 @@ export class MiniPlayer {
   private opener: HTMLElement | null = null;
   private lastPlaying: boolean | null = null;
   private lastMuted: boolean | null = null;
+  private lastDucked: boolean | null = null;
 
   constructor(private readonly store: Store, private readonly view: DipLoFiUI) {
     store.subscribe((s, changed) => {
       if (!this.root()) return;
-      if (changed.has('config') || changed.has('isPlaying') || changed.has('muted') || changed.has('timer') || changed.has('quietHours')) this.paint(s);
+      if (changed.has('config') || changed.has('isPlaying') || changed.has('muted') || changed.has('ducked') || changed.has('timer') || changed.has('quietHours')) this.paint(s);
     });
   }
 
@@ -106,7 +108,7 @@ export class MiniPlayer {
       this.dock = null;
       document.body.classList.remove('mini-docked');
     }
-    this.lastPlaying = this.lastMuted = null;
+    this.lastPlaying = this.lastMuted = this.lastDucked = null;
     const back = this.opener;
     this.opener = null;
     // Back to the button that opened it; if that is gone or hidden (the window was made narrow meanwhile), to Play.
@@ -131,7 +133,7 @@ export class MiniPlayer {
     w.addEventListener('pagehide', () => {
       if (this.win === w) {
         this.win = null;
-        this.lastPlaying = this.lastMuted = null;
+        this.lastPlaying = this.lastMuted = this.lastDucked = null;
       }
     });
     this.paint(this.store.get());
@@ -156,6 +158,7 @@ export class MiniPlayer {
     on('prev', () => this.view.stepStation(-1));
     on('next', () => this.view.stepStation(1));
     on('mute', () => this.store.updateUI({ muted: !this.store.get().muted }));
+    on('duck', () => this.view.toggleDuck());
     on('back', () => this.close());
     if (doc === document) return; // the page's own shortcuts already work in the dock
     // In the floating window: the few keys that make sense there.
@@ -167,6 +170,7 @@ export class MiniPlayer {
         e.preventDefault();
         void this.view.togglePlayback();
       } else if (e.key.toLowerCase() === 'm') this.store.updateUI({ muted: !this.store.get().muted });
+      else if (e.key.toLowerCase() === 'd') this.view.toggleDuck();
       else if (e.key === '[' || e.key === ']') this.view.stepStation(e.key === ']' ? 1 : -1);
       else return;
     });
@@ -189,6 +193,12 @@ export class MiniPlayer {
       this.lastPlaying = s.isPlaying;
       play.innerHTML = s.isPlaying ? ICONS.pause : ICONS.play;
       play.setAttribute('aria-label', s.isPlaying ? 'Pause' : 'Play');
+    }
+    const duck = q('duck')!;
+    if (this.lastDucked !== s.ducked) {
+      this.lastDucked = s.ducked;
+      duck.setAttribute('aria-pressed', String(s.ducked));
+      duck.setAttribute('aria-label', s.ducked ? 'Bring the music back up' : 'Duck the music');
     }
     const mute = q('mute')!;
     if (this.lastMuted !== s.muted) {

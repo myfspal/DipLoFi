@@ -740,3 +740,8 @@ body.is-resting .dispatch-whisper {
     font-size: 19px;
   }
 }
+
+/* Ducked (D): the slider keeps the listener's level but reads as held down. */
+.vol.is-ducked input {
+  opacity: 0.5;
+}

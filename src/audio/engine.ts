@@ -401,10 +401,11 @@ export class DipLoFiAudioEngine {
     this.applyRealtimeParams();
   }
 
-  setVolume(volume: number, muted: boolean): void {
+  /** `timeConstant` (s): how fast the level moves; the default is a click-free but immediate change. */
+  setVolume(volume: number, muted: boolean, timeConstant?: number): void {
     this.volume = volume;
     this.muted = muted;
-    if (this.bus && this.isPlaying) this.bus.setMasterVolume(this.volume, this.muted);
+    if (this.bus && this.isPlaying) this.bus.setMasterVolume(this.volume, this.muted, timeConstant);
   }
 
   /** Soft bell figure for sprint transitions. Scales perceptually with volume so quiet desks are never startled. */

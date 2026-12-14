@@ -116,7 +116,13 @@ body.mini-doc {
   background: var(--surface-elevated);
 }
 
-/* Made small (about 56px tall), the window folds into a strip: play, the station and its countdown, next, mute, back. */
+/* Ducked (D): the button stays lit until the music comes back up. */
+[data-mini='duck'][aria-pressed='true'] {
+  color: var(--brass-bright);
+  background: var(--surface-elevated);
+}
+
+/* Made small (about 56px tall), the window folds into a strip: play, the station and its countdown, next, duck, mute, back. */
 @media (max-height: 100px) {
   .mini {
     display: flex;
@@ -149,6 +155,7 @@ body.mini-doc {
   }
 
   [data-mini='next'],
+  [data-mini='duck'],
   [data-mini='mute'] {
     order: 3;
     width: 32px;

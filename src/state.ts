@@ -811,6 +811,8 @@ export interface AppState {
   taskingId: string | null;
   /** Audio only: the backdrop is not drawn, and the graphics card is left alone. A listener preference, never in a link. */
   audioOnly: boolean;
+  /** The hallway knock (D): the music is turned well down until D again, or the volume is touched. Never saved. */
+  ducked: boolean;
 }
 
 /** Everything one "Undo" puts back: the whole mix and what it was picked by. */
@@ -876,6 +878,7 @@ export class Store {
       onCall,
       taskingId: tasking?.id ?? null,
       audioOnly: prefs.audioOnly,
+      ducked: false,
     };
   }
 

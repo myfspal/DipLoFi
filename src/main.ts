@@ -85,7 +85,10 @@ function bootstrap(): void {
       ui?.showToast('Your device paused the audio. A higher authority, apparently. Press play to resume.', 5000);
     },
   });
-  audio.setVolume(store.get().volume, store.get().muted);
+  // The hallway knock: D turns the music down to this share of the slider (its taper makes it about -18 dB).
+  const DUCK = 0.35;
+  const level = (s: { volume: number; ducked: boolean }): number => (s.ducked ? s.volume * DUCK : s.volume);
+  audio.setVolume(level(store.get()), store.get().muted);
 
   const worldCanvas = document.getElementById('world-canvas') as HTMLCanvasElement;
   const overlayCanvas = document.getElementById('overlay-canvas') as HTMLCanvasElement;
@@ -160,7 +163,8 @@ function bootstrap(): void {
     if (changed.has('quietHours')) renderer.setRainCorridorQuiet(state.quietHours.active); // rainCorridor
     if (changed.has('isPlaying') || changed.has('muted')) renderer.setRainCorridorPlaying(state.isPlaying && !state.muted); // rainCorridor
     if (changed.has('isPlaying') || changed.has('muted')) renderer.deskSetPlaying(state.isPlaying && !state.muted); // deskInbox
-    if (changed.has('volume') || changed.has('muted')) audio.setVolume(state.volume, state.muted);
+    // A duck eases down and back up (about 0.6 s); every other change is immediate.
+    if (changed.has('volume') || changed.has('muted') || changed.has('ducked')) audio.setVolume(level(state), state.muted, changed.has('ducked') ? 0.2 : undefined);
     if (changed.has('isPlaying')) {
       if (state.isPlaying) anchor?.play().catch(() => undefined);
       else anchor?.pause();
@@ -236,6 +240,8 @@ function bootstrap(): void {
     } else if (key === 'm') {
       store.updateUI({ muted: !state.muted });
       view.showToast(!state.muted ? 'Muted. The delegation has stepped out.' : 'Sound restored. Relations normalized.');
+    } else if (key === 'd') {
+      view.toggleDuck();
     } else if (key === 'r') {
       view.randomDispatch();
     } else if (key === 'z') {
@@ -259,7 +265,8 @@ function bootstrap(): void {
       e.preventDefault();
       const volume = Math.max(0, Math.min(1, state.volume + (e.key === 'ArrowUp' ? 0.05 : -0.05)));
       // Up unmutes (the listener wants sound); down only lowers the level and never brings sound back.
-      store.updateUI(e.key === 'ArrowUp' ? { volume, muted: false } : { volume });
+      // Either one also ends a duck: the listener has set the level they want.
+      store.updateUI(e.key === 'ArrowUp' ? { volume, muted: false, ducked: false } : { volume, ducked: false });
     } else if (tag !== 'INPUT' && (/^[0-9]$/.test(e.key) || (e.shiftKey && /^Digit[0-9]$/.test(e.code)))) {
       // 1–0 are stations 1–10; Shift+1, Shift+2 … carry on from station 11. (On layouts where a digit
       // already needs Shift, e.key is the digit itself and it stays a plain 1–10.)

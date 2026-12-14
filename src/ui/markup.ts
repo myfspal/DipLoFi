@@ -563,6 +563,7 @@ function helpSheet(): string {
         <div class="shortcut-list">
           ${row('Play / pause', '<kbd>Space</kbd>')}
           ${row('Mute instantly (boss key)', '<kbd>M</kbd>')}
+          ${row('Duck the music for a knock at the door, and back', '<kbd>D</kbd>')}
           ${row('Previous / next station', '<kbd>[</kbd> <kbd>]</kbd>')}
           ${row('Jump to station 1 – 10', '<kbd>1</kbd> … <kbd>0</kbd>')}
           ${row(`Jump to station 11 – ${GENRE_ORDER.length}`, `<kbd>Shift</kbd> + <kbd>1</kbd> … <kbd>${GENRE_ORDER.length - 10}</kbd>`)}
