@@ -23,6 +23,11 @@ export const RANKS: Array<{ title: string; hours: number }> = [
   { title: 'Minister-Counselor', hours: 120 },
   { title: 'Chargé d’Affaires, a.i.', hours: 200 },
   { title: 'Ambassador Extraordinary and Plenipotentiary', hours: 400 },
+  // Above ambassador, the Department's own ladder (owner, 14 Dec 2026). About 1.5x apart, as below.
+  { title: 'Assistant Secretary', hours: 650 },
+  { title: 'Under Secretary', hours: 1000 },
+  { title: 'Deputy Secretary', hours: 1500 },
+  { title: 'Secretary of State', hours: 2200 },
 ];
 
 /** Endorsements: inside jokes earned by behaviour. Draft copy, see docs/v3/PASSPORT-DRAFT.md. */

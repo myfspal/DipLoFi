@@ -76,14 +76,14 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       }
       const r = pp.get();
       localStorage.removeItem('diplofi:passport');
-      return { hourMin: r.hourMin.map((x) => Math.round(x)), listened: r.listenedMin / 60, late: pp.lateMinutes() / 60, marks, rank: rankFor(r.listenedMin / 60).title, ranks: [0, 7.99, 8, 25, 60, 120, 200, 399, 400].map((h) => rankFor(h).title) };
+      return { hourMin: r.hourMin.map((x) => Math.round(x)), listened: r.listenedMin / 60, late: pp.lateMinutes() / 60, marks, rank: rankFor(r.listenedMin / 60).title, ranks: [0, 7.99, 8, 25, 60, 120, 200, 399, 400, 649, 650, 1000, 1500, 2199, 2200, 9000].map((h) => rankFor(h).title) };
     });
     check('30 h counted', Math.abs(out.listened - 30) < 0.01, out.listened);
     check('minutes filed in the local hour they fell in', out.hourMin.slice(0, 6).every((m) => m === 120) && out.hourMin.slice(6).every((m) => m === 60), out.hourMin);
     // After midnight: 00:30-05:00 (4.5 h) on night one, 00:00-05:00 (5 h) on night two, then 00:00-06:30 on day two is past 30 h...
     check('NIGHT DIFFERENTIAL at 10 h after midnight, not before', Math.abs(out.marks.night - 29) < 0.01 && out.late >= 10, { at: out.marks.night, late: out.late });
     check('LANGUAGE DESIGNATED 3i after 3 h on Language Study', Math.abs(out.marks.language - 29) < 0.01, out.marks.language);
-    check('rank ladder thresholds', JSON.stringify(out.ranks) === JSON.stringify(['Third Secretary', 'Third Secretary', 'Second Secretary', 'First Secretary', 'Counselor', 'Minister-Counselor', 'Chargé d’Affaires, a.i.', 'Chargé d’Affaires, a.i.', 'Ambassador Extraordinary and Plenipotentiary']), out.ranks);
+    check('rank ladder thresholds', JSON.stringify(out.ranks) === JSON.stringify(['Third Secretary', 'Third Secretary', 'Second Secretary', 'First Secretary', 'Counselor', 'Minister-Counselor', 'Chargé d’Affaires, a.i.', 'Chargé d’Affaires, a.i.', 'Ambassador Extraordinary and Plenipotentiary', 'Ambassador Extraordinary and Plenipotentiary', 'Assistant Secretary', 'Under Secretary', 'Deputy Secretary', 'Deputy Secretary', 'Secretary of State', 'Secretary of State']), out.ranks);
     await ctx.close();
   }
 

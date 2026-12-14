@@ -46,8 +46,12 @@ Side blurb: "A private record of where you have listened. It is not a travel doc
 | Minister-Counselor | 120 h |
 | Chargé d’Affaires, a.i. | 200 h |
 | Ambassador Extraordinary and Plenipotentiary | 400 h |
+| Assistant Secretary | 650 h |
+| Under Secretary | 1000 h |
+| Deputy Secretary | 1500 h |
+| Secretary of State | 2200 h |
 
-Matches the prototype (41 h is First Secretary, "Counselor at 60 h"). At two hours a day the top rank takes about seven months. A promotion is mentioned once, in a toast: "Promoted to Second Secretary. Senate confirms." (Owner, 14 Dec 2026: keep the toast, with this wording.)
+Matches the prototype (41 h is First Secretary, "Counselor at 60 h"). At two hours a day Ambassador takes about seven months and Secretary of State about three years. The four ranks above Ambassador were added by the owner (14 Dec 2026); the intervals were chosen to keep the same rough 1.5x steps. A promotion is mentioned once, in a toast: "Promoted to Second Secretary. Senate confirms." (Owner, 14 Dec 2026: keep the toast, with this wording.)
 
 ## Stamps
 

@@ -207,3 +207,11 @@ Owner's decision: the Hardship endorsement is now **NIGHT DIFFERENTIAL** (stamp 
 
 Owner's decisions: keep the promotion toast, worded "Promoted to <rank>. Senate confirms."; keep HOME LEAVE (it is funny), but nothing may encourage going away, so it stays silent and is never listed before it is earned (as built); LANGUAGE-QUALIFIED 3/3 becomes **LANGUAGE DESIGNATED 3i**. Verified: `npm run build`; `slow.cjs` 11/11 on the dev server, including the new toast text; both stamps render (screenshot). Still waiting for the owner: the rank thresholds and the rest of the Passport copy.
 
+### 14 Dec 2026, top ranks; open questions settled (later session)
+
+Owner's decisions: four ranks above Ambassador, **Assistant Secretary 650 h, Under Secretary 1000 h, Deputy Secretary 1500 h, Secretary of State 2200 h** (the owner named the ranks; the hours keep the ladder's rough 1.5x steps, about three years at two hours a day to the top). The Inbox Desk's mail client is clearly fake and stays. The glossary line "BCL: Briefing checklist" stays. Burn bag must confirm first: it already does ("Burn this passport? … Burn it / Keep it", focus on Keep it, Esc backs out), screenshot `docs/v3/screens/built/passport-burn-confirm.jpg`.
+
+Verified: `npm run build`; `slow.cjs` 11/11 with every threshold, including 649/650, 2199/2200 and 9000 h; the rank field shows the long names unclipped at 1440x900 and 390x844 ("Next: Assistant Secretary at 650 h", and "The top of the ladder" at Secretary of State), `docs/v3/screens/built/passport-top-ranks.jpg`.
+
+Still open: confirm `PRODUCT.md`; BUG-04 pause semantics; nobody has listened to the audio fixes.
+
