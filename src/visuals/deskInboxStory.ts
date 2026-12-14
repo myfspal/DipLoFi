@@ -316,6 +316,7 @@ const SCRIPT = `
 @ DCM’s Office | Nice work | Two words. Framing recommended. | k
 > Advance Team | the principal asked for your name. for a thank-you note. (we hope)
 --
+@ Hotel Sales | Unpaid bills: all 14 rooms | Nobody settled their bill at checkout. Room 14 alone ordered $1,200 of shrimp from room service. | r | Forwarded to Financial Management, shrimp and all.
 @ Ambassador’s Scheduler | Next visit? | Rumors of a next visit are just rumors. Rest anyway. | a
 @ HR | Comp time | Please record the hours. We will be gentle. | f
 > Your future self | Submit the voucher today. Tomorrow-you is tired.
