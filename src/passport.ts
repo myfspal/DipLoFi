@@ -10,6 +10,7 @@
  */
 
 import { DIPLOMATIC_POSTS } from './audio/prng';
+import { ENCOUNTER_IDS } from './encounters';
 import { GENRE_ORDER, GENRES, type GenreId } from './state';
 
 const KEY = 'diplofi:passport';
@@ -65,10 +66,12 @@ export interface PassportRecord {
   firstCode: string;
   /** Endorsement → when earned (epoch ms). */
   endorsed: Partial<Record<EndorsementId, number>>;
+  /** Encounter id (see encounters.ts) → first seen (epoch ms). Absent in older records. */
+  encounters: Record<string, number>;
 }
 
 function blank(now: number): PassportRecord {
-  return { since: now, seen: now, listenedMin: 0, hourMin: new Array(24).fill(0), languageMin: 0, sprints: 0, stamped: {}, cities: {}, firstCode: '', endorsed: {} };
+  return { since: now, seen: now, listenedMin: 0, hourMin: new Array(24).fill(0), languageMin: 0, sprints: 0, stamped: {}, cities: {}, firstCode: '', endorsed: {}, encounters: {} };
 }
 
 const num = (x: unknown, max = Number.MAX_SAFE_INTEGER): number => (typeof x === 'number' && Number.isFinite(x) && x >= 0 ? Math.min(x, max) : 0);
@@ -94,6 +97,10 @@ function parse(raw: string | null): PassportRecord | null {
     r.firstCode = typeof p.firstCode === 'string' ? p.firstCode.slice(0, 24) : '';
     if (p.endorsed && typeof p.endorsed === 'object') {
       for (const [k, v] of Object.entries(p.endorsed as Record<string, unknown>)) if (Object.prototype.hasOwnProperty.call(ENDORSEMENTS, k)) r.endorsed[k as EndorsementId] = num(v);
+    }
+    if (p.encounters && typeof p.encounters === 'object') {
+      // only real times: a damaged entry is dropped, so the encounter can be recorded again
+      for (const [k, v] of Object.entries(p.encounters as Record<string, unknown>)) if (ENCOUNTER_IDS.includes(k) && num(v) > 0) r.encounters[k] = num(v);
     }
     return r;
   } catch {
@@ -197,6 +204,14 @@ export class Passport {
       changed = true;
     }
     if (changed) this.changed();
+  }
+
+  /** An encounter was seen. True when it is the first time. */
+  encountered(id: string, now = Date.now()): boolean {
+    if (!ENCOUNTER_IDS.includes(id) || id in this.rec.encounters) return false;
+    this.rec.encounters[id] = now;
+    this.changed();
+    return true;
   }
 
   sprintFiled(): void {

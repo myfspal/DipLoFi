@@ -1,3 +1,4 @@
+import type { RareId } from '../encounters';
 import { AudioMetrics } from '../audio/engine';
 import { DipLoFiConfig, SKYLESS_WORLDS, WeatherId, WorldId } from '../state';
 import { BLIT_FRAGMENT, buildFragmentShader, VERTEX_SHADER } from './glsl/index';
@@ -398,6 +399,17 @@ export class WorldRenderer {
   pfSprintDone(): void { this.pfSprintDoneAt = performance.now(); } // pixelForest: a focus sprint ran to completion
   pfSetBreak(on: boolean): void { this.pfWalker.breakOn = on; } // pixelForest: a timer break is running (the courier rests)
   pfOnEncounter(fn: (line: string) => void): void { this.pfWalker.enc.onLine = fn; } // pfEncounter: one quiet ticker line per encounter on the road
+
+  /** Every encounter a scene shows, once each time it is seen (ids as in encounters.ts), for the Passport. */
+  onEncounter(fn: (id: string) => void): void {
+    this.pfWalker.enc.onSeen = (k) => fn(k === 'pigeon' ? 'rare:pigeon' : `woods:${k}`);
+    this.sd.onSeen = fn;
+  }
+
+  /** A very rare encounter armed at load: its scene plays it the next time it would show something. */
+  armRare(id: RareId): void {
+    if (id === 'pigeon') this.pfWalker.enc.armRare('pigeon');
+  }
   /**
    * Optional: tie the sky to a focus sprint. Pass 0..1 as the sprint elapses and
    * the selected time of day deepens toward the next one (golden hour slides

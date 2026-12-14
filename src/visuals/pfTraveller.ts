@@ -157,7 +157,7 @@ export class PfTraveller {
     // ---- Encounters: only while walking freely, never during a rest or a break ----
     const foot = Math.floor(((0.108 - 0.27) * zoom + 0.315) * gy);
     const walking = this.state === 'walk' && this.ramp >= 1 && !this.breakOn && !want;
-    const ctl = this.enc.update(dt, fx, p5, cx - 5, foot, walking, still, { night: this.night, rain: this.rain, low: this.low, rows: rowsW, right: Math.ceil(gx) - (cx - 5) });
+    const ctl = this.enc.update(dt, fx, p5, cx - 5, foot, walking, still, { night: this.night, rain: this.rain, low: this.low, rows: rowsW, right: Math.ceil(gx) - (cx - 5), left: cx - 5 });
 
     // ---- Pace ----
     let pace = smooth(0, 1, this.ramp);

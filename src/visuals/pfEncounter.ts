@@ -18,7 +18,9 @@
  * standing courier (the inn shows the courier reading the sign, not asleep).
  */
 
-export type EncKind = 'border' | 'inn' | 'relay' | 'ferry' | 'toll' | 'shelter' | 'sheep' | 'bird' | 'crossroads';
+export type EncKind = 'border' | 'inn' | 'relay' | 'ferry' | 'toll' | 'shelter' | 'sheep' | 'bird' | 'crossroads'
+  | 'teaCart' | 'fallenLog' | 'sealRepress' | 'carriage' | 'delivery'
+  | 'pigeon'; // very rare: only when armed at load (see encounters.ts)
 
 /** Extra courier frames, 10x13, top row first; digits are the sprite's palette (see pixelForest.ts). */
 const COURIER_EXTRA: Record<string, string[]> = {
@@ -170,8 +172,9 @@ class Overlay {
 
   /** Write one pixel: `prop` colours take the forest's night tint, characters the courier's dimming. */
   px(x: number, y: number, c: RGB, layer = 0, prop = true, a = 1): void {
-    const tx = this.ox + x;
-    const ty = OY + y;
+    // whole pixels only: a fractional index into the buffer writes nothing
+    const tx = Math.floor(this.ox + x);
+    const ty = Math.floor(OY + y);
     if (tx < 0 || ty < 0 || tx >= OW || ty >= OH || a <= 0) return;
     const i = (ty * OW + tx) * 4;
     const b = this.buf;
@@ -264,6 +267,7 @@ interface Env {
   low: boolean;
   rows: number; // virtual rows per world unit (depth placement)
   right: number; // screen columns to the right of the courier's left column
+  left: number; // screen columns to the left of it
 }
 
 interface Enc {
@@ -279,6 +283,7 @@ interface KindDef {
   minX: number; // leftmost prop column (for the approach: everything starts off screen)
   maxX: number; // rightmost prop column (scene leaves once this is off the left edge)
   sky?: boolean; // drawn relative to the courier on screen (not to the ground), from x = 0
+  ox?: number; // a sky scene's texel column of local x = 0, when it reaches left of the courier as well
   fps: number; // overlay redraw rate while it changes
   ok: (env: Env) => boolean;
   stillT: number; // the moment shown as a still tableau under reduced motion
@@ -323,6 +328,155 @@ function line(o: Overlay, x0: number, y0: number, x1: number, y1: number, c: (i:
   for (let i = 0; i <= n; i++) {
     const f = n === 0 ? 0 : i / n;
     o.px(Math.round(x0 + (x1 - x0) * f), Math.round(y0 + (y1 - y0) * f), c(i), layer);
+  }
+}
+
+// ---- The carriage procession ---------------------------------------------------------------
+const HORSE_PAL: Record<string, RGB> = { ...P, n: [0.44, 0.28, 0.17], N: [0.28, 0.17, 0.11], x: [0.9, 0.86, 0.78] };
+// a horse facing right (drawn flipped: the procession comes from the right), two gaits
+const HORSE = [
+  sp(['.........NN.', '........Nnnn', 'N.......nnnx', 'Nnnnnnnnnn..', '.nnnnnnnnn..', '.nnnnnnnn...', '.n.n...n.n..', '.k.k...k.k..']),
+  sp(['.........NN.', '........Nnnn', 'N.......nnnx', 'Nnnnnnnnnn..', '.nnnnnnnnn..', '.nnnnnnnn...', '..n.n.n.n...', '..k.k.k.k...']),
+];
+// an outrider or the coachman: cap, face, tunic, boots
+const RIDER = sp(['.cc.', 'cccc', '.ss.', 'gGgg', 'gGgg', '.dd.']);
+
+/** Where the procession is: columns of the lead outrider, the coach's front and the very end. */
+function procession(e: Enc): { head: number; coach: number; tail: number } {
+  const speed = 13;
+  // reduced motion: one still moment, the coach beside the courier
+  const coachAt = e.t === CARRIAGE_STILL ? 8 : Math.round(Math.max(1, e.env.right) + 6 + 34 - speed * Math.max(0, e.t));
+  return { head: coachAt - 34, coach: coachAt, tail: coachAt + 34 };
+}
+const CARRIAGE_STILL = -100;
+
+/** The coach, front (left) end at x: body, window, roof, lamp, two spoked wheels, the driver up front. */
+function coach(o: Overlay, x: number, y: number, t: number): void {
+  const body: RGB = [0.16, 0.27, 0.25];
+  const roof: RGB = [0.1, 0.17, 0.16];
+  o.rect(x + 1, y + 3, 15, 8, body);
+  o.rect(x + 1, y + 10, 15, 1, P.y);
+  o.rect(x, y + 11, 17, 2, roof);
+  o.rect(x + 11, y + 4, 1, 6, roof);
+  o.window(x + 4, y + 5, 6, 4, roof, false);
+  o.px(x + 13, y + 6, P.y);
+  const lamp = smooth(0.3, 0.7, o.night);
+  o.px(x, y + 9, lamp > 0.05 ? [2.2 * lamp + 0.4, 1.6 * lamp + 0.3, 0.6] : [0.7, 0.62, 0.4], lamp > 0.05 ? HOT : 0);
+  for (const wx of [x + 3, x + 13]) {
+    for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+      const r = Math.abs(dx) + Math.abs(dy);
+      if (r === 2 || (r === 3 && Math.abs(dx) !== 3 && Math.abs(dy) !== 3)) o.px(wx + dx, y + 2 + dy, [0.18, 0.13, 0.1]);
+    }
+    const a = -t * 3;
+    o.px(wx + Math.round(Math.cos(a)), y + 2 + Math.round(Math.sin(a)), P.y);
+    o.px(wx, y + 2, [0.5, 0.36, 0.2]);
+  }
+  o.rect(x - 2, y + 9, 4, 1, [0.3, 0.22, 0.15]);
+  o.figure(RIDER, x - 2, y + 10, P, true);
+}
+
+// ---- The carrier pigeon's message ------------------------------------------------------------
+const WHITE_PIGEON: Record<string, RGB> = { ...P, q: [0.96, 0.95, 0.92], Q: [0.74, 0.74, 0.78], y: [0.74, 0.22, 0.18] };
+
+/** Messages by pigeon post. Owner's lines first; the rest are drafts for the owner. */
+const PIGEON_POST = [
+  'FREQUENT WALKER CLUB: 1,000,000 STEPS!',
+  'PER DIEM UPDATE: $0 LODGING',
+  'EXTRA MILE AWARD: POUCH QUEST',
+  'TRAVEL VOUCHER RETURNED FOR CORRECTION',
+  'HOME OFFICE: PLEASE ADVISE ETA',
+  'BOOTS ALLOWANCE APPROVED. EVENTUALLY.',
+];
+
+/** 3x5 capitals, digits and the punctuation the messages use. */
+const FONT: Record<string, string> = {
+  A: '.#.#.#####.##.#', B: '##.#.###.#.###.', C: '.###..#..#...##', D: '##.#.##.##.###.', E: '####..##.#..###',
+  F: '####..##.#..#..', G: '.###..#.##.#.##', H: '#.##.#####.##.#', I: '###.#..#..#.###', J: '..#..#..##.#.#.',
+  K: '#.##.###.#.##.#', L: '#..#..#..#..###', M: '#.########.##.#', N: '##.#.##.##.##.#', O: '.#.#.##.##.#.#.',
+  P: '##.#.###.#..#..', Q: '.#.#.##.###..##', R: '##.#.###.#.##.#', S: '.###...#...###.', T: '###.#..#..#..#.',
+  U: '#.##.##.##.####', V: '#.##.##.##.#.#.', W: '#.##.########.#', X: '#.##.#.#.#.##.#', Y: '#.##.#.#..#..#.',
+  Z: '###..#.#.#..###', '0': '####.##.##.####', '1': '.#.##..#..#.###', '2': '##...#.#.#..###',
+  '3': '##...#.#...###.', '4': '#.##.####..#..#', '5': '####..##...###.', '6': '.###..####.####',
+  '7': '###..#.#..#..#.', '8': '####.#####.####', '9': '####.####..###.', ':': '....#.....#....',
+  ',': '..........#.#..', '!': '.#..#..#.....#.', '$': '.####..#..####.', '.': '.............#.',
+  '-': '......###......', '/': '..#..#.#.#..#..', "'": '.#..#..........', ' ': '...............',
+};
+function glyph(ch: string): string {
+  return FONT[ch] ?? FONT[' '];
+}
+
+/** A text box centred on column cx with its bottom at row y, words wrapped to fit `avail` columns either side. */
+function textBox(o: Overlay, text: string, cx: number, y: number, avail: number, a: number): void {
+  if (a <= 0) return;
+  const maxW = Math.max(40, Math.min(300, 2 * avail - 8));
+  const perLine = Math.max(6, Math.floor((maxW - 6 + 1) / 4));
+  const lines: string[] = [];
+  for (const word of text.split(' ')) {
+    const cur = lines[lines.length - 1];
+    if (cur !== undefined && cur.length + 1 + word.length <= perLine) lines[lines.length - 1] = `${cur} ${word}`;
+    else lines.push(word);
+  }
+  const longest = Math.max(...lines.map((l) => l.length));
+  const w = longest * 4 - 1 + 6;
+  const h = lines.length * 6 - 1 + 6;
+  const x0 = Math.round(cx - w / 2);
+  const ink: RGB = [0.96, 0.93, 0.84];
+  const fill: RGB = [0.07, 0.09, 0.17];
+  for (let yy = 0; yy < h; yy++) for (let xx = 0; xx < w; xx++) {
+    const edge = xx === 0 || yy === 0 || xx === w - 1 || yy === h - 1;
+    const corner = (xx === 0 || xx === w - 1) && (yy === 0 || yy === h - 1);
+    if (corner) continue;
+    o.px(x0 + xx, y + yy, edge ? P.y : fill, FRONT, false, a);
+  }
+  // a small tail down towards the courier
+  o.px(cx, y - 1, P.y, FRONT, false, a);
+  lines.forEach((line, li) => {
+    const top = y + h - 4 - li * 6;
+    const lx = x0 + 3 + Math.floor((longest - line.length) * 2);
+    for (let i = 0; i < line.length; i++) {
+      const g = glyph(line[i]);
+      for (let r = 0; r < 5; r++) for (let c = 0; c < 3; c++) if (g[r * 3 + c] === '#') o.px(lx + i * 4 + c, top - r, ink, FRONT, false, a);
+    }
+  });
+}
+
+/** The inn: stone ground floor, timber-framed upper floor, lit windows at night, a smoking chimney. */
+function innHouse(o: Overlay, e: Enc, x0: number, b: number): void {
+  const t = e.t;
+  const W = 50;
+  const plaster: RGB = [0.82, 0.76, 0.62];
+  const beam: RGB = [0.36, 0.24, 0.16];
+  // ground floor of stone, timber-framed upper floor
+  for (let y = b; y < b + 10; y++) for (let x = x0; x < x0 + W; x++) o.px(x, y, ((x + ((y >> 1) & 1) * 2) & 3) === 0 || ((y & 1) === 0 && h2(x, y) > 0.8) ? [0.4, 0.4, 0.44] : [0.52, 0.52, 0.55]);
+  o.rect(x0, b + 10, W, 12, plaster);
+  o.rect(x0, b + 10, W, 1, beam);
+  o.rect(x0, b + 21, W, 1, beam);
+  for (let x = x0; x < x0 + W; x += 8) o.rect(x, b + 10, 1, 12, beam);
+  // windows (lit at night: one just above the sleeper), the door, a lamp by it
+  o.window(x0 + 3, b + 3, 5, 5, beam);
+  o.window(x0 + 40, b + 3, 5, 5, beam);
+  o.window(x0 + 11, b + 13, 5, 6, beam);
+  o.window(x0 + 27, b + 13, 5, 6, beam);
+  o.window(x0 + 42, b + 13, 4, 6, beam);
+  o.rect(x0 + 14, b, 7, 9, [0.3, 0.2, 0.14]);
+  o.rect(x0 + 14, b + 9, 7, 1, beam);
+  o.px(x0 + 19, b + 4, P.y);
+  const lamp = smooth(0.3, 0.7, e.env.night);
+  o.px(x0 + 22, b + 7, [0.3, 0.3, 0.3]);
+  o.px(x0 + 22, b + 6, lamp > 0.05 ? [2.2 * lamp + 0.4, 1.5 * lamp + 0.3, 0.5] : [0.5, 0.45, 0.35], lamp > 0.05 ? HOT : 0);
+  // roof, overhanging the path on the left (the eaves), and a chimney
+  for (let r = 0; r < 9; r++) {
+    const l = x0 - 4 + r;
+    o.rect(l, b + 22 + r, W + 8 - 2 * r, 1, r === 0 ? [0.3, 0.18, 0.16] : (r & 1 ? [0.46, 0.22, 0.18] : [0.56, 0.28, 0.22]));
+  }
+  o.rect(x0 + 36, b + 27, 4, 8, [0.45, 0.43, 0.45]);
+  if (!e.env.low && t >= 0) {
+    for (let k = 0; k < 3; k++) {
+      const rise = (t * 0.05 + k / 3) % 1;
+      const sx = x0 + 37 + Math.round(Math.sin(rise * 4 + k) * 1.5);
+      const sy = b + 35 + Math.floor(rise * 10);
+      if (rise < 0.85) o.rect(sx, sy, 2, 2, [0.7, 0.7, 0.72]);
+    }
   }
 }
 
@@ -426,41 +580,7 @@ const KINDS: Record<EncKind, KindDef> = {
       const back = D(e, 0.03);
       const b = back + 1;
       const x0 = -2;
-      const W = 50;
-      const plaster: RGB = [0.82, 0.76, 0.62];
-      const beam: RGB = [0.36, 0.24, 0.16];
-      // ground floor of stone, timber-framed upper floor
-      for (let y = b; y < b + 10; y++) for (let x = x0; x < x0 + W; x++) o.px(x, y, ((x + ((y >> 1) & 1) * 2) & 3) === 0 || ((y & 1) === 0 && h2(x, y) > 0.8) ? [0.4, 0.4, 0.44] : [0.52, 0.52, 0.55]);
-      o.rect(x0, b + 10, W, 12, plaster);
-      o.rect(x0, b + 10, W, 1, beam);
-      o.rect(x0, b + 21, W, 1, beam);
-      for (let x = x0; x < x0 + W; x += 8) o.rect(x, b + 10, 1, 12, beam);
-      // windows (lit at night: one just above the sleeper), the door, a lamp by it
-      o.window(x0 + 3, b + 3, 5, 5, beam);
-      o.window(x0 + 40, b + 3, 5, 5, beam);
-      o.window(x0 + 11, b + 13, 5, 6, beam);
-      o.window(x0 + 27, b + 13, 5, 6, beam);
-      o.window(x0 + 42, b + 13, 4, 6, beam);
-      o.rect(x0 + 14, b, 7, 9, [0.3, 0.2, 0.14]);
-      o.rect(x0 + 14, b + 9, 7, 1, beam);
-      o.px(x0 + 19, b + 4, P.y);
-      const lamp = smooth(0.3, 0.7, e.env.night);
-      o.px(x0 + 22, b + 7, [0.3, 0.3, 0.3]);
-      o.px(x0 + 22, b + 6, lamp > 0.05 ? [2.2 * lamp + 0.4, 1.5 * lamp + 0.3, 0.5] : [0.5, 0.45, 0.35], lamp > 0.05 ? HOT : 0);
-      // roof, overhanging the path on the left (the eaves), and a chimney
-      for (let r = 0; r < 9; r++) {
-        const l = x0 - 4 + r;
-        o.rect(l, b + 22 + r, W + 8 - 2 * r, 1, r === 0 ? [0.3, 0.18, 0.16] : (r & 1 ? [0.46, 0.22, 0.18] : [0.56, 0.28, 0.22]));
-      }
-      o.rect(x0 + 36, b + 27, 4, 8, [0.45, 0.43, 0.45]);
-      if (!e.env.low && t >= 0) {
-        for (let k = 0; k < 3; k++) {
-          const rise = (t * 0.05 + k / 3) % 1;
-          const sx = x0 + 37 + Math.round(Math.sin(rise * 4 + k) * 1.5);
-          const sy = b + 35 + Math.floor(rise * 10);
-          if (rise < 0.85) o.rect(sx, sy, 2, 2, [0.7, 0.7, 0.72]);
-        }
-      }
+      innHouse(o, e, x0, b);
       // the inn's signpost on the path: a painted board (a mug, no lettering) and, hung under it, FULL
       const px = 33;
       const wood: RGB = [0.4, 0.28, 0.17];
@@ -858,9 +978,303 @@ const KINDS: Record<EncKind, KindDef> = {
       }
     },
   },
+
+  // 10. Tea cart at the bend: a cup poured, taken standing, handed back
+  teaCart: {
+    minX: 10, maxX: 34, fps: 10, ok: () => true, stillT: 10,
+    line: 'A tea cart at the bend. One cup, taken standing, as protocol allows.', lineT: 9,
+    act: (e) => {
+      const t = e.t;
+      if (t < 2) return { pose: 'stand' };
+      if (t < 3) return { pose: 'nod' };
+      if (t < 7) return { pose: 'stand' };
+      if (t < 8) return { pose: 'offer' };
+      if (t < 15) return { pose: 'read' };
+      if (t < 16) return { pose: 'offer' };
+      if (t < 17) return { pose: 'nod' };
+      if (t < 18) return { pose: 'stand' };
+      return null;
+    },
+    draw: (o, e) => {
+      const t = e.t;
+      const back = D(e, 0.02);
+      const cx = 14; // the cart's left end
+      const wood: RGB = [0.5, 0.33, 0.19];
+      const dark: RGB = [0.34, 0.22, 0.13];
+      // the vendor stands behind the cart, facing the courier
+      let K = K_STAND;
+      if (t >= 4 && t < 6.5) K = K_HAND;
+      if (t >= 16 && t < 17) K = K_SIGH;
+      o.figure(K, cx + 9, back + 1, P, true);
+      // cart: a box on two spoked wheels, a striped awning on two poles
+      o.rect(cx, 3, 16, 6, wood);
+      o.rect(cx, 8, 16, 1, dark);
+      o.rect(cx, 3, 16, 1, dark);
+      for (let x = cx + 2; x < cx + 16; x += 4) o.rect(x, 4, 1, 4, dark);
+      for (const wx of [cx + 3, cx + 12]) {
+        o.rect(wx - 1, 0, 3, 3, [0.2, 0.15, 0.12]);
+        o.px(wx, 1, P.y);
+      }
+      o.rect(cx + 1, 9, 1, 10, dark);
+      o.rect(cx + 14, 9, 1, 10, dark);
+      for (let x = cx - 1; x <= cx + 16; x++) {
+        const stripe = ((x - cx) >> 1) & 1 ? P.w : P.r;
+        o.px(x, 19, stripe);
+        o.px(x, 18, stripe);
+        if (((x - cx) & 1) === 0) o.px(x, 17, stripe);
+      }
+      // the brass kettle on the cart (tilted to pour), the cups beside it, steam while it is hot
+      const pour = t >= 4 && t < 6.5;
+      const kx = cx + 9;
+      o.rect(kx, 9, 4, 3, P.y);
+      o.px(kx + 1, 12, P.y);
+      o.px(kx + 2, 12, P.y);
+      if (pour) {
+        o.px(kx - 1, 10, P.y);
+        o.px(kx - 2, 9, P.y);
+        o.px(kx - 2, 8, [0.62, 0.42, 0.22], FRONT, false);
+      } else o.px(kx + 4, 10, P.y);
+      o.rect(cx + 3, 9, 2, 2, P.w);
+      o.rect(cx + 6, 9, 2, 2, P.w);
+      if (!e.env.low && t >= 0) {
+        for (let k = 0; k < 2; k++) {
+          const rise = (t * 0.35 + k / 2) % 1;
+          o.px(kx + 2 + Math.round(Math.sin(rise * 5 + k)), 13 + Math.floor(rise * 5), [0.82, 0.82, 0.84], 0, false, 1 - rise);
+        }
+      }
+      // the cup in the courier's hand, then handed back
+      const cup = (x: number, y: number): void => {
+        o.rect(x, y, 2, 2, P.w, FRONT, false);
+        o.px(x, y + 1, [0.62, 0.42, 0.22], FRONT, false);
+      };
+      if (t >= 6.5 && t < 7.5) cup(cx - 1, 9);
+      if (t >= 7.5 && t < 8) cup(9, 5);
+      if (t >= 8 && t < 15) cup(8, 7);
+      if (t >= 15 && t < 16) cup(10, 5);
+    },
+  },
+
+  // 11. A fallen log across the road, rolled aside by hand
+  fallenLog: {
+    minX: 11, maxX: 32, fps: 16, ok: () => true, stillT: 4,
+    line: 'A fallen log on the road. Moved by hand; no work order raised.', lineT: 11,
+    act: (e) => {
+      const t = e.t;
+      if (t < 2) return { pose: 'stand' };
+      if (t < 5) return { pose: 'peer' };
+      if (t < 6) return { pose: 'stand' };
+      if (t < 7.5) return { pose: 'crouch', to: 2, max: 0.4 };
+      if (t < 11) return { pose: 'crouch' };
+      if (t < 12) return { pose: 'stand' };
+      if (t < 13) return { pose: 'nod' };
+      return null;
+    },
+    draw: (o, e) => {
+      const t = e.t;
+      // the log lies along the road just ahead; pushed, it rolls off the near edge and away
+      const roll = clamp01((t - 8) / 3);
+      const dy = -Math.round(roll * roll * 30);
+      const lx = 13;
+      const L = 20;
+      const bark: RGB = [0.38, 0.26, 0.17];
+      const barkD: RGB = [0.26, 0.18, 0.12];
+      const ring: RGB = [0.78, 0.62, 0.4];
+      const turn = Math.floor(roll * 6);
+      for (let y = 0; y < 5; y++) {
+        for (let x = 0; x < L; x++) {
+          const edge = (y === 0 || y === 4) && (x === 0 || x === L - 1);
+          if (edge) continue;
+          const groove = ((x * 3 + y * 5 + turn * 2) % 7) === 0;
+          o.px(lx + x, y + dy, y === 4 ? barkD : groove ? barkD : bark, roll > 0 ? FRONT : 0);
+        }
+      }
+      // the cut end, with its rings, and a stub of a branch with two leaves
+      o.rect(lx + L - 2, 1 + dy, 2, 3, ring, roll > 0 ? FRONT : 0);
+      o.px(lx + L - 1, 2 + dy, [0.55, 0.4, 0.24], roll > 0 ? FRONT : 0);
+      const bx = lx + 7 + (turn & 1);
+      o.px(bx, 5 + dy, barkD, roll > 0 ? FRONT : 0);
+      o.px(bx + 1, 6 + dy, barkD, roll > 0 ? FRONT : 0);
+      o.px(bx + 2, 7 + dy, [0.34, 0.52, 0.28], roll > 0 ? FRONT : 0);
+      o.px(bx + 1, 7 + dy, [0.28, 0.44, 0.24], roll > 0 ? FRONT : 0);
+      // a little dust where it was
+      if (t >= 8 && t < 10 && !e.env.low) {
+        for (let i = 0; i < 6; i++) o.px(lx + 2 + i * 3, 1 + ((i + Math.floor(t * 4)) & 1), [0.66, 0.58, 0.46], 0, true, 1 - (t - 8) / 2);
+      }
+    },
+  },
+
+  // 12. Seal re-press: the wax seal cracked in transit, warmed at a candle on a stump and pressed again
+  sealRepress: {
+    minX: 10, maxX: 20, fps: 12, ok: () => true, stillT: 8,
+    line: 'Seal cracked in transit. Re-pressed by candlelight; integrity restored.', lineT: 12,
+    act: (e) => {
+      const t = e.t;
+      if (t < 2) return { pose: 'stand' };
+      if (t < 4) return { pose: 'present' };
+      if (t < 5) return { pose: 'peer' };
+      if (t < 8) return { pose: 'present' };
+      if (t < 11) return { pose: Math.floor((t - 8) / 0.6) % 2 === 0 ? 'tap' : 'present' };
+      if (t < 12.5) return { pose: 'present' };
+      if (t < 13.5) return { pose: 'nod' };
+      if (t < 14.5) return { pose: 'stand' };
+      return null;
+    },
+    draw: (o, e) => {
+      const t = e.t;
+      // the stump, cut flat, and a stub of candle on it
+      const sx = 12;
+      o.rect(sx, 0, 6, 5, [0.42, 0.3, 0.19]);
+      o.rect(sx, 5, 6, 1, [0.72, 0.58, 0.38]);
+      o.px(sx + 2, 5, [0.6, 0.46, 0.3]);
+      o.px(sx - 1, 0, [0.42, 0.3, 0.19]);
+      o.px(sx + 6, 0, [0.42, 0.3, 0.19]);
+      o.rect(sx + 2, 6, 2, 3, P.w);
+      const flick = Math.floor(t * 9) % 3;
+      const glow = 1.4 + 0.25 * flick;
+      o.px(sx + 2 + (flick === 1 ? 1 : 0), 9, [glow + 0.6, glow * 0.75, 0.35], HOT);
+      o.px(sx + 2 + (flick === 1 ? 1 : 0), 10, [glow + 0.3, glow * 0.55, 0.25], HOT);
+      // the stick of red wax held to the flame, then a drop on the seal
+      if (t >= 5 && t < 8) {
+        o.rect(sx, 9, 1, 2, P.r, FRONT, false);
+        if (t >= 6.5) {
+          const k = clamp01((t - 6.5) / 1.2);
+          o.px(Math.round(sx - 1 - k * 3), Math.round(8 - k * 3), P.r, FRONT, false);
+        }
+      }
+      // the seal flashes as it takes the ring
+      if (t >= 8 && t < 11 && Math.floor((t - 8) / 0.6) % 2 === 0) o.px(8, 4, [2.4, 0.9, 0.6], FRONT | HOT);
+      if (t >= 11 && t < 12.5) o.px(8, 4, [1.6, 0.5, 0.4], FRONT | HOT, true, 1 - (t - 11) / 1.5);
+    },
+  },
+
+  // 13. A carriage procession: outriders with pennants, two horses and a coach; the courier stands aside
+  carriage: {
+    minX: 0, maxX: 6, fps: 16, ok: () => true, stillT: CARRIAGE_STILL,
+    line: 'A carriage procession had the right of way. The courier stood aside and counted the horses.', lineT: 6,
+    act: (e) => {
+      const t = e.t;
+      const p = procession(e);
+      if (t < 1) return { pose: 'stand' };
+      if (p.coach > -4 && p.coach < 20) return { pose: 'nod' };
+      if (p.tail > -18) return { pose: 'stand' };
+      if (e.v.passed === undefined) e.v.passed = t;
+      if (t < e.v.passed + 1.5) return { pose: 'stand' };
+      return null;
+    },
+    draw: (o, e) => {
+      const t = e.t;
+      const p = procession(e);
+      const y = D(e, 0.016); // the far side of the road: they pass behind the courier
+      const gait = Math.floor(t * 6) & 1;
+      const pennant = (x: number, yy: number, a: RGB, b: RGB): void => {
+        o.rect(x, yy, 1, 10, [0.3, 0.24, 0.18]);
+        for (let i = 0; i < 4; i++) for (let j = 0; j < 3 - (i >> 1); j++) o.px(x - 1 - i, yy + 9 - j, j === 1 ? b : a);
+      };
+      const outrider = (x: number, a: RGB, b: RGB): void => {
+        o.figure(HORSE[gait], x, y, HORSE_PAL, true);
+        o.figure(RIDER, x + 5, y + 5, P, true);
+        pennant(x + 5, y + 9, a, b);
+      };
+      outrider(p.head, P.y, P.G);
+      outrider(p.head + 16, P.w, P.r);
+      // the coach horses in harness, then the coach with its driver up front
+      o.figure(HORSE[gait], p.coach - 30, y, HORSE_PAL, true);
+      o.figure(HORSE[gait ^ 1], p.coach - 16, y, HORSE_PAL, true);
+      o.rect(p.coach - 5, y + 4, 6, 1, [0.3, 0.22, 0.15]);
+      coach(o, p.coach, y, t);
+      outrider(p.coach + 22, P.y, P.G);
+    },
+  },
+
+  // 14. Delivery to the inn by day: the pouch handed over at the door, a fresh one received
+  delivery: {
+    minX: -8, maxX: 52, fps: 10, ok: (env) => env.night < 0.45, stillT: 7.5,
+    line: 'Delivered to the inn. A fresh pouch was waiting behind the bar.', lineT: 9,
+    act: (e) => {
+      const t = e.t;
+      if (t < 4) return { pose: 'stand' };
+      if (t < 6.5) return { pose: 'offer' };
+      if (t < 7.2) return { pose: 'stand' };
+      if (t < 9) return { pose: 'hold' };
+      if (t < 10) return { pose: 'nod' };
+      if (t < 13) return { pose: 'stand' };
+      return null;
+    },
+    draw: (o, e) => {
+      const t = e.t;
+      const b = D(e, 0.03) + 1;
+      const x0 = -2;
+      innHouse(o, e, x0, b);
+      // the open door while the keeper is out
+      const out = t >= 1.5 && t < 13.5;
+      o.rect(x0 + 14, b, 7, 9, out ? [0.12, 0.09, 0.08] : [0.3, 0.2, 0.14]);
+      o.rect(x0 + 14, b + 9, 7, 1, [0.36, 0.24, 0.16]);
+      // the keeper: out of the door and down to the road, the exchange, a wave, and back in
+      if (out) {
+        const down = smooth(1.5, 3.8, t) * smooth(13.5, 11.5, t);
+        const ky = Math.round(b - (b - 1) * down);
+        let K = K_STAND;
+        if (t >= 5 && t < 7.2) K = K_HAND;
+        if (t >= 10 && t < 11.6) K = Math.floor((t - 10) / 0.4) % 2 === 0 ? K_WAVE : K_STAND;
+        o.figure(K, 12, ky, P, true);
+      }
+      // the courier's pouch goes to the keeper; the fresh one (a green seal) comes back
+      const pouch = (x: number, y: number, seal: RGB): void => {
+        o.rect(x, y, 2, 2, P['6'], FRONT, false);
+        o.px(x + 1, y + 1, seal, FRONT, false);
+      };
+      if (t >= 5 && t < 6.5) pouch(Math.round(10 + clamp01((t - 5) / 1.2) * 3), 4, P['7']);
+      if (t >= 6.5 && t < 7.2) pouch(Math.round(13 - clamp01((t - 6.5) / 0.6) * 3), 4, [0.3, 0.6, 0.36]);
+      if (t >= 7.2 && t < 9) pouch(8, 3, [0.3, 0.6, 0.36]);
+    },
+  },
+
+  // Very rare: a white carrier pigeon with a message on a scroll, shown in a text box above the courier
+  pigeon: {
+    minX: 0, maxX: 12, sky: true, ox: 160, fps: 24, ok: () => true, stillT: 6,
+    line: '', lineT: 3,
+    act: (e) => {
+      const t = e.t;
+      if (t < 2) return { pose: 'stand' };
+      if (t < 2.8) return { pose: 'hold' };
+      if (t < 11) return { pose: 'read' };
+      if (t < 12) return { pose: 'hold' };
+      if (t < 13) return { pose: 'nod' };
+      return null;
+    },
+    draw: (o, e) => {
+      const t = e.t;
+      const perchX = -1;
+      const perchY = 5;
+      const far = Math.min(e.env.right + 8, OW - 160 - 10);
+      if (e.v.msg === undefined) e.v.msg = Math.floor(Math.random() * PIGEON_POST.length);
+      if (t < 0 && e.prog < 1) {
+        const p = smooth(0, 1, e.prog);
+        const x = Math.round(perchX + (far - perchX) * (1 - p));
+        const y = Math.round(perchY + 2 + 34 * Math.sin((1 - p) * 1.4));
+        o.figure(BIRD[Math.floor(e.prog * 30) & 1], x - 3, y, WHITE_PIGEON, true, FRONT);
+        return;
+      }
+      if (t < 12) {
+        o.figure(BIRD_PERCH, perchX, perchY, WHITE_PIGEON, t > 11, FRONT);
+      } else {
+        const s = t - 12;
+        const x = Math.round(perchX + s * 26);
+        const y = Math.round(perchY + 2 + 30 * Math.sin(Math.min(1, s / 5) * 1.3));
+        if (x < far) o.figure(BIRD[Math.floor(s * 6) & 1], x - 3, y, WHITE_PIGEON, false, FRONT);
+        else e.v.gone = 1;
+      }
+      // the scroll in the courier's hands, and its message above
+      if (t >= 2 && t < 12) {
+        o.rect(8, 6, 2, 3, P.w, FRONT, false);
+        o.px(8, 8, P.r, FRONT, false);
+      }
+      if (t >= 2.8 && t < 11) textBox(o, PIGEON_POST[e.v.msg], 5, 22, Math.min(e.env.left, e.env.right), smooth(2.8, 3.3, t) * smooth(11, 10.5, t));
+    },
+  },
 };
 
-const ALL: EncKind[] = ['border', 'inn', 'relay', 'ferry', 'toll', 'shelter', 'sheep', 'bird', 'crossroads'];
+const ALL: EncKind[] = ['border', 'inn', 'relay', 'ferry', 'toll', 'shelter', 'sheep', 'bird', 'crossroads', 'teaCart', 'fallenLog', 'sealRepress', 'carriage', 'delivery'];
 const BRAKE_PX = 0.35; // forestX units, as the waystone brake
 const BIRD_FLY = 5; // seconds of the messenger bird's flight in
 const TABLEAU_FADE = 3;
@@ -877,6 +1291,14 @@ export interface EncControl {
 export class PfEncounters {
   /** A quiet ticker line, once per encounter. */
   onLine: ((line: string) => void) | null = null;
+  /** An encounter has been seen (once per encounter, at the moment of its line). */
+  onSeen: ((kind: EncKind) => void) | null = null;
+  /** A very rare encounter armed for this visit: it is the next one to play. */
+  private rare: EncKind | null = null;
+
+  armRare(kind: EncKind): void {
+    this.rare = kind;
+  }
   /** The upload uniform (x, y: screen column/row of overlay texel 0,0; w: opacity). */
   readonly uni = new Float32Array(4);
 
@@ -918,7 +1340,8 @@ export class PfEncounters {
     if (!this.cur) {
       if (walking) this.walkSec += dt;
       if (walking && this.walkSec >= this.nextAt) {
-        const kind = this.pick(env);
+        const kind = this.rare && KINDS[this.rare].ok(env) ? this.rare : this.pick(env);
+        if (kind === this.rare) this.rare = null;
         if (kind) this.start(kind, fx, k5, still, env);
       }
       this.uni[3] = 0;
@@ -1015,7 +1438,8 @@ export class PfEncounters {
     // ---- The ticker line, once ----
     if (!e.lineSent && (e.phase === 'tableau' ? e.tableau > TABLEAU_FADE && !e.v.abort : e.t >= def.lineT)) {
       e.lineSent = true;
-      this.onLine?.(def.line);
+      if (def.line) this.onLine?.(def.line);
+      this.onSeen?.(e.kind);
     }
 
     // ---- Overlay frame ----
@@ -1027,11 +1451,11 @@ export class PfEncounters {
       this.ov.night = env.night;
       this.ov.rain = env.rain ? 1 : 0;
       this.ov.clear();
-      this.ov.ox = def.sky ? OX_SKY : OX;
+      this.ov.ox = def.ox ?? (def.sky ? OX_SKY : OX);
       def.draw(this.ov, e);
       this.dirty = true;
     }
-    this.uni[0] = def.sky ? cx0 - OX_SKY : cx0 - e.cl - OX;
+    this.uni[0] = def.sky ? cx0 - (def.ox ?? OX_SKY) : cx0 - e.cl - OX;
     this.uni[1] = foot - OY;
     return ctl;
   }
@@ -1081,7 +1505,7 @@ export class PfEncounters {
     this.uni[3] = 0;
   }
 
-  /** Next kind from a shuffled bag: all nine before any repeats, never the same twice running. */
+  /** Next kind from a shuffled bag: every kind before any repeats, never the same twice running. */
   private pick(env: Env): EncKind | null {
     for (let pass = 0; pass < 2; pass++) {
       const i = this.bag.findIndex((k) => KINDS[k].ok(env) && k !== this.last);

@@ -10,6 +10,7 @@ import { pickDispatch } from './dispatches';
 import { createDefaultConfig, decodeConfigFromHash, encodeConfigToHash, GENRE_ORDER, GENRES, loadPrefs, Store } from './state';
 import { DipLoFiUI, sectionLabel } from './ui/components';
 import { WorldRenderer } from './visuals/renderer';
+import { rollRare } from './encounters';
 import { fieldLogWhisper, onFieldLogFiled, setFieldLogWatch } from './fieldLog'; // deepField
 import { initQuestIntro } from './ui/questIntro'; // questIntro
 import { applySiteFootnote, initAnalytics, setVia } from './analytics'; // analytics
@@ -109,7 +110,11 @@ function bootstrap(): void {
   applySiteFootnote(appRoot); // analytics
   initAnalytics(store, { fromLink: !!fromHash, audioRunning: () => audio.playing }); // analytics
   initMiniPlayer(store, view);
-  initPassport(store, view, appRoot, prefs, { fromLink: !!fromHash && !resumed });
+  const passport = initPassport(store, view, appRoot, prefs, { fromLink: !!fromHash && !resumed });
+  // Encounters seen go in the Passport; one roll per load may arm a very rare one (encounters.ts).
+  renderer.onEncounter((id) => passport.encountered(id));
+  const rare = rollRare(passport.get().encounters);
+  if (rare) renderer.armRare(rare);
 
   // ---- Hardware media keys / lock-screen controls ---------------------------
   const anchor = createSilentAnchor();

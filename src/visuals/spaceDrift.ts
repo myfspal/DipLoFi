@@ -63,6 +63,8 @@ const PLANET_R = 1.44;
 
 interface Encounter {
   kind: number;
+  /** told to the Passport (onSeen) */
+  reported?: boolean;
   /** scene seconds when it began */
   t0: number;
   dur: number;
@@ -87,6 +89,8 @@ interface Encounter {
 
 /** Deep Field's field log kinds for the packout strays (fieldLog.ts). */
 const STRAY_LOG: Record<number, FieldKind> = { [SD_BOX]: 5, [SD_MOLD]: 6, [SD_SUITCASE]: 7 };
+/** Each kind's id in encounters.ts (SPACE_KINDS). */
+const SD_IDS: Record<number, string> = { [SD_BOX]: 'box', [SD_MOLD]: 'mold', [SD_SUITCASE]: 'suitcase', [SD_POUCH]: 'pouch', [SD_FLAG]: 'flag', [SD_SATELLITE]: 'satellite', [SD_METEORS]: 'meteors' };
 
 class SceneClock {
   sec = 0;
@@ -131,6 +135,8 @@ interface SpaceDriftProgram {
 }
 
 export class SpaceDrift {
+  /** A stray has been on screen long enough to count as seen (encounter id, see encounters.ts). */
+  onSeen: ((id: string) => void) | null = null;
   private rnd = mulberry((Date.now() ^ 0x5bd1e995) >>> 0);
   readonly scenes: Record<number, SceneClock> = { 4: new SceneClock(this.rnd), 8: new SceneClock(this.rnd) };
   /** uniforms, refreshed by update() */
@@ -183,6 +189,12 @@ export class SpaceDrift {
     if (world === 8 && !e.filed && STRAY_LOG[e.kind] !== undefined && this.a[3] > 0 && (reduced ? t > 6 : this.seenWell)) {
       e.filed = true;
       fileFieldObject(code, STRAY_LOG[e.kind], 0);
+    }
+    // the Passport hears of every stray once it has been on screen a while (either space scene)
+    if (!e.reported && this.a[3] > 0 && t > 8) {
+      e.reported = true;
+      const id = SD_IDS[e.kind];
+      if (id) this.onSeen?.(`space:${id}`);
     }
   }
 

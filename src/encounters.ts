@@ -1,0 +1,47 @@
+/**
+ * Every encounter a scene can show, by id, and the very rare ones.
+ *
+ * The Passport files each id the first time it is seen (never how to earn it), so this list is the
+ * single source of what counts. Ids are `world:kind`; never rename one, or a filed encounter is lost.
+ *
+ * Very rare encounters (owner, 14 Dec 2026): one roll per page load, 1 in 25. On a hit one rare
+ * encounter not yet seen is armed for this visit (any of them once all have been seen) and its scene
+ * plays it the next time it would have shown an encounter, a few minutes after the world is opened.
+ * Nothing is armed on a miss, and nothing carries over to the next load.
+ */
+
+import type { WorldId } from './state';
+
+export const WOODS_KINDS = ['border', 'inn', 'relay', 'ferry', 'toll', 'shelter', 'sheep', 'bird', 'crossroads', 'teaCart', 'fallenLog', 'sealRepress', 'carriage', 'delivery'] as const;
+export const SPACE_KINDS = ['box', 'mold', 'suitcase', 'pouch', 'flag', 'satellite', 'meteors'] as const;
+export const RANGE_KINDS = ['launch', 'fireworks'] as const;
+
+export type RareId = 'pigeon' | 'visaCourier' | 'motorcade';
+/** Each rare encounter and the world that shows it. */
+export const RARE: Record<RareId, WorldId> = {
+  pigeon: 'pixelForest',
+  visaCourier: 'visaWindow',
+  motorcade: 'rainCorridor',
+};
+export const RARE_ODDS = 1 / 25;
+
+export const ENCOUNTER_IDS: readonly string[] = [
+  ...WOODS_KINDS.map((k) => `woods:${k}`),
+  ...SPACE_KINDS.map((k) => `space:${k}`),
+  ...RANGE_KINDS.map((k) => `range:${k}`),
+  ...(Object.keys(RARE) as RareId[]).map((k) => `rare:${k}`),
+];
+
+/** The roll at load: a rare encounter to arm for this visit, or null (24 times in 25). */
+export function rollRare(seen: Readonly<Record<string, number>>, random: () => number = Math.random): RareId | null {
+  if (import.meta.env.DEV) {
+    // Development only (stripped from the build): ?rare=pigeon arms one for testing.
+    const forced = new URLSearchParams(window.location.search).get('rare');
+    if (forced && forced in RARE) return forced as RareId;
+  }
+  if (random() >= RARE_ODDS) return null;
+  const all = Object.keys(RARE) as RareId[];
+  const unseen = all.filter((k) => !(`rare:${k}` in seen));
+  const pool = unseen.length ? unseen : all;
+  return pool[Math.floor(random() * pool.length)] ?? null;
+}
