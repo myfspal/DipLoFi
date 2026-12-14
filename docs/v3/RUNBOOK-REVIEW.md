@@ -294,3 +294,33 @@ Tick the ones you want; I will de-duplicate them against the existing copy.
 - Not rendered: 8-Bit Woods encounters, Night Train, Deep Field and Tropical Coast (read only).
 - The GitHub Pages custom domain (the API call was refused).
 - Real GPUs, browsers other than Chromium, and real devices.
+
+## Owner's decisions (14 Dec 2026)
+
+Answered in the session's question prompts. These replace the recommendations above where they differ.
+
+| DP | Decision |
+|---|---|
+| DP-1 | **Change the music now, and say so.** The music items may go in before release; the release notes must say that cable codes and links from before the release play differently. Each change still gets the audit and a listen. (Recommendation was to freeze.) |
+| DP-2 | Stay public; add a short source-available license. |
+| DP-3 | Retire no taskings; keep the current names. **Yes** to sprint cadences per tasking (only when no sprint is running) and to Staffer on Duty in links (`oc:1`) with a switch under Backdrop on Tropical Coast. **No** to the wind-down tasking arming Quiet Hours. |
+| DP-4 | Quiet Hours pauses with the music. Reset, a saved mix, a tasking, a link or undoing a mix change cancels it ("Mix restored" toast). |
+| DP-5 | Hide the Chiptune slider on Café Jazz and PCS Packout; the effect starts gently from 0% instead of at 18%. |
+| DP-6 | Journey below 5% is a true steady loop on every station. |
+| DP-7 | **Café Jazz gets a proper jazz form** (head, two solos, trading fours, head out; about 5 to 6 min), before release under DP-1. |
+| DP-8 | Fix only the near-misses, starting with 8-Bit Quest. |
+| DP-9 | **Visual only, no interaction, but include all the "overwhelming" elements as concept**: calendar pop-ups, IT banners, steam and the rest, drawn into the scene. Wording stays fictional and jokey, and nothing is styled as a real system dialog. |
+| DP-10 | Packout "Empty House": after release. |
+| DP-11 | a yes (only Rain looks wet); b yes (keep landing previews, stop ↓ unmuting); c yes (Today's mix respects a pinned backdrop); d no (Surprise does not force Rain); e yes (drums auto-raise to 55%); **f changed: on worlds where the sky cannot be seen, remove the Weather option entirely** instead of a note; g not chosen (no zen volume toasts); h yes (Handover Note thins Café Jazz and Packout too, after a listen). |
+| DP-12 | Fix the Residence pianist and the guests' second arms (with the guest-0 fixes); vary the Packout box labels (add J/Q/V/Z glyphs if new labels need them); fix the Visa queue rope depth. Pawn style stays. |
+| DP-13 | Keep offline-complete; strip shader comments and whitespace at build time. No code splitting. |
+| DP-14 | Next: FEAT-03 Audio only, then FEAT-04 Hallway knock (`D`, with a duck button in the Mini Player); more Passport stamps (Consular Stamp, Moving Day, Courier Sighting, Deep Field discoveries; copy to the owner first). Not chosen: the dispatch line in the Mini Player. |
+| DP-15 | Add the clean new lines and strays, the new encounters (tea cart, motorcade, fallen log, seal re-press), genericize "E2 Solutions" and "SMART", and move the first Above the Weather story chapter to about 20 min. Duplicates are dropped. |
+
+**New Passport requirements (from the DP-15 and follow-up answers):**
+- A stamp for seeing every encounter.
+- Very rare random encounters, each with its own stamp.
+- The Passport shows the total number of stamps ("Stamps 9 of N") with blank, unlabelled slots for the missing ones. How a stamp is earned is never shown before it is earned. Rare encounters count in the total and look like any other blank. An earned stamp shows its name and note. Home Leave stays a blank like any other, so going away is never advertised.
+- **Moving browsers:** a transfer code. "Copy passport" gives a short text code; "Restore passport" in the other browser takes it and merges (higher hours, every stamp kept). No server and no network request. The code holds only the Passport record, never cable codes, links or pouch names.
+
+**Order of work:** the no-decision fixes first, then DP-3, DP-4, DP-5, DP-6, DP-11 and DP-12, then the music under DP-1 (DP-7, DP-8 and the rest, each with the audit and a listen), then DP-13, DP-14 and DP-15. New Passport copy goes to the owner before it is final.
