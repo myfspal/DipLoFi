@@ -78,8 +78,9 @@ export function initPassport(store: Store, view: DipLoFiUI, app: HTMLElement, pr
     if (changed.has('timer')) {
       const t = s.timer;
       if (t.completedSprints > prevTimer.completedSprints) passport.sprintFiled();
-      // A break that ran out on its own (not switched or reset by hand).
-      if (prevTimer.mode === 'break' && prevTimer.running && prevTimer.remainingSeconds <= 2 && t.mode === 'focus' && !t.running) passport.endorse('rnr');
+      // A break that ran out on its own (not switched or reset by hand). Judged by its end time, not the last
+      // countdown tick: a tab in the background ticks about once a minute.
+      if (prevTimer.mode === 'break' && prevTimer.running && prevTimer.endsAt !== null && Date.now() >= prevTimer.endsAt - 1500 && t.mode === 'focus' && !t.running) passport.endorse('rnr');
       prevTimer = t;
     }
   });
