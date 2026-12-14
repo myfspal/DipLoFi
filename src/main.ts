@@ -252,7 +252,8 @@ function bootstrap(): void {
     } else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && tag !== 'INPUT') {
       e.preventDefault();
       const volume = Math.max(0, Math.min(1, state.volume + (e.key === 'ArrowUp' ? 0.05 : -0.05)));
-      store.updateUI({ volume, muted: false });
+      // Up unmutes (the listener wants sound); down only lowers the level and never brings sound back.
+      store.updateUI(e.key === 'ArrowUp' ? { volume, muted: false } : { volume });
     } else if (tag !== 'INPUT' && (/^[0-9]$/.test(e.key) || (e.shiftKey && /^Digit[0-9]$/.test(e.code)))) {
       // 1–0 are stations 1–10; Shift+1, Shift+2 … carry on from station 11. (On layouts where a digit
       // already needs Shift, e.key is the digit itself and it stays a plain 1–10.)

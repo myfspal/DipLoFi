@@ -44,7 +44,15 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${ok ?
     const st = await import('/src/state.ts');
     return { decoded: made.out.map((m) => st.decodeConfigFromHash(m.hash)), codes: made.codes.map((c) => st.sanitizeSeed(c.x)) };
   }, made);
-  const diffs = made.out.map((m, i) => (JSON.stringify(m.decoded) === JSON.stringify(read.decoded[i]) ? null : i)).filter((x) => x !== null);
+  // Fields added since the old app may appear only at their defaults (an old link cannot have turned them on).
+  const ADDED = { onCall: false };
+  const sameAsOld = (o, n) => {
+    if (!o || !n) return false;
+    const m = { ...n };
+    for (const [k, v] of Object.entries(ADDED)) if (!(k in o) && m[k] === v) delete m[k];
+    return JSON.stringify(o) === JSON.stringify(m);
+  };
+  const diffs = made.out.map((m, i) => (sameAsOld(m.decoded, read.decoded[i]) ? null : { i, keys: Object.keys({ ...m.decoded, ...read.decoded[i] }).filter((k) => JSON.stringify(m.decoded?.[k]) !== JSON.stringify(read.decoded[i]?.[k])) })).filter((x) => x !== null);
   check(`hashes: ${made.out.length} old hashes decode to the same config`, !diffs.length && made.out.every((m) => m.decoded), diffs);
   check('cable codes: both forms sanitise the same', JSON.stringify(made.codes.map((c) => c.s)) === JSON.stringify(read.codes), [made.codes, read.codes]);
 

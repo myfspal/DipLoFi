@@ -95,6 +95,11 @@ function taskingById(id: string): Tasking {
   return TASKINGS.find((t) => t.id === id) as Tasking;
 }
 
+/** A tasking's sprint cadence: "50/10" on screen, said in full to a screen reader. */
+function cadence([f, b]: [number, number]): string {
+  return `<span aria-hidden="true">${f}/${b}</span><span class="sr-only">${f}-minute sprints, ${b}-minute breaks</span>`;
+}
+
 function landing(): string {
   const featured = FEATURED_TASKINGS.map(taskingById)
     .map(
@@ -103,7 +108,7 @@ function landing(): string {
           <button type="button" class="featured-btn" data-tasking="${t.id}">
             <span class="featured-name">${t.label}</span>
             <span class="featured-blurb">${t.blurb}</span>
-            <span class="featured-plays">Plays ${GENRES[t.genre].name}</span>
+            <span class="featured-plays">Plays ${GENRES[t.genre].name} · ${cadence(t.cadence)}</span>
           </button>
         </li>`
     )
@@ -257,7 +262,7 @@ function stationsSheet(): string {
                 <li>
                   <button type="button" class="row" data-tasking="${t.id}">
                     <span class="row-text">
-                      <span class="row-name">${t.label} <span class="row-plays">${GENRES[t.genre].name}</span></span>
+                      <span class="row-name">${t.label} <span class="row-plays">${GENRES[t.genre].name} · ${cadence(t.cadence)}</span></span>
                       <span class="row-sub">${t.blurb}</span>
                     </span>
                     <span class="row-key"><span class="row-live">Set</span></span>
@@ -457,6 +462,10 @@ function drawer(): string {
             <div class="option-grid-2" role="group" aria-labelledby="lbl-postcards">${postcardWorlds}</div>
           </section>
 
+          <section class="control-section" id="oncall-section" hidden>
+            ${switchRow('toggle-oncall', 'Staffer on Duty', 'The work laptop and phone come to the beach. Shared links keep them.')}
+          </section>
+
           <section class="control-section">
             <h2 class="section-heading" id="lbl-tod">Time of day</h2>
             <div class="option-grid-4" role="group" aria-labelledby="lbl-tod">
@@ -465,7 +474,7 @@ function drawer(): string {
             ${switchRow('toggle-skydrift', 'Living sky', 'The day drifts by: a full cycle every 24 minutes')}
           </section>
 
-          <section class="control-section">
+          <section class="control-section" id="weather-section">
             <h2 class="section-heading" id="lbl-weather">Weather</h2>
             <div class="option-grid-4" role="group" aria-labelledby="lbl-weather">
               ${weatherChoices.map((c) => `<button type="button" class="choice-btn is-centered" data-weather="${c.id}">${c.label}</button>`).join('')}

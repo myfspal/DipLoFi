@@ -18,6 +18,7 @@ import {
   POUCH_LIMIT,
   sanitizeSeed,
   STATION_MODES,
+  SKYLESS_WORLDS,
   StationStyleId,
   StationsView,
   Store,
@@ -98,6 +99,9 @@ function focusedControl(): HTMLElement | null {
   return a instanceof HTMLElement && a !== document.body ? a : null;
 }
 
+
+/** Stations whose band ignores the Chiptune slider; it is hidden there. */
+const NO_CHIPTUNE: GenreId[] = ['jazz', 'packout'];
 export class DipLoFiUI {
   private toastTimeout: number | null = null;
   private toastIsAudioNotice = false;
@@ -447,7 +451,12 @@ export class DipLoFiUI {
       this.store.updateConfig({ bpm: Number((e.target as HTMLInputElement).value) });
     });
     $('select-drum-pattern').addEventListener('change', (e) => {
-      this.store.updateConfig({ drumPattern: (e.target as HTMLSelectElement).value as DrumPatternId });
+      const drumPattern = (e.target as HTMLSelectElement).value as DrumPatternId;
+      const patch: Partial<DipLoFiConfig> = { drumPattern };
+      // A pattern picked with the drums at zero would be silent: bring them up, as picking Rain brings up the rain.
+      if (drumPattern !== 'auto' && drumPattern !== 'none' && this.store.get().config.drumsLevel < 0.05) patch.drumsLevel = 0.55;
+      this.store.updateConfig(patch);
+      if (patch.drumsLevel) this.showToast('Drums raised to 55% so the pattern can be heard.');
     });
     $('btn-reset-mix').addEventListener('click', () => {
       const meta = GENRES[this.store.get().config.genre];
@@ -496,6 +505,7 @@ export class DipLoFiUI {
       this.showToast(next ? 'Each station brings its own backdrop.' : 'Backdrop pinned. It stays when you change station.');
     });
     $('toggle-crt').addEventListener('click', () => this.store.updateConfig({ crt: !this.store.get().config.crt }));
+    $('toggle-oncall').addEventListener('click', () => this.store.updateConfig({ onCall: !this.store.get().config.onCall }));
     $('toggle-lowpower').addEventListener('click', () => this.toggleLowPower());
 
     // ---- Sprint timer, Handover Note & Quiet Hours
@@ -662,8 +672,10 @@ export class DipLoFiUI {
   private pickTasking(tasking: Tasking): void {
     setVia('tasking', tasking.id); // analytics
     this.changeMix(() => {
-      this.store.applyTasking(tasking);
-      return `${tasking.label}: ${GENRES[tasking.genre].name} · ${GENRES[tasking.genre].postTitle}`;
+      const { cadence } = this.store.applyTasking(tasking);
+      const [f, b] = tasking.cadence;
+      const sprint = cadence === 'set' ? ` Sprint set to ${f}/${b}.` : cadence === 'kept' ? ` Your sprint under way is left as it is (this tasking runs ${f}/${b}).` : '';
+      return `${tasking.label}: ${GENRES[tasking.genre].name} · ${GENRES[tasking.genre].postTitle}.${sprint}`;
     });
     if (!this.store.get().hasEntered) void this.enterAndPlay();
   }
@@ -1213,6 +1225,8 @@ export class DipLoFiUI {
       input.setAttribute('aria-valuetext', spec.ends ? `${pct}% between ${spec.ends[0]} and ${spec.ends[1]}` : text);
       this.fill(input);
     }
+    // Café Jazz and Packout play every part themselves: the 8-bit blend has nothing to change there (DP-5).
+    $('slider-chiptune').closest<HTMLElement>('.slider-row')!.hidden = NO_CHIPTUNE.includes(config.genre);
     const bpm = $<HTMLInputElement>('slider-bpm');
     bpm.min = String(meta.bpmMin);
     bpm.max = String(meta.bpmMax);
@@ -1266,6 +1280,9 @@ export class DipLoFiUI {
     setSwitch('toggle-skydrift', config.skyDrift);
     setSwitch('toggle-follow', state.followStation);
     setSwitch('toggle-crt', config.crt);
+    setSwitch('toggle-oncall', config.onCall);
+    $('oncall-section').hidden = config.world !== 'tropicalCoast';
+    $('weather-section').hidden = SKYLESS_WORLDS.includes(config.world);
     setSwitch('toggle-lowpower', config.lowPower);
     setSwitch('menu-lowpower', config.lowPower);
     setSwitch('toggle-quiet', quietHours.active);

@@ -141,6 +141,9 @@ export function compositionChanged(
   return a.genre !== b.genre || x.chords !== y.chords || x.drums !== y.drums || x.melody !== y.melody;
 }
 
+/** Worlds out in space: no sky to have weather in, so the Weather choice is not offered there. */
+export const SKYLESS_WORLDS: readonly WorldId[] = ['orbitalHorizon', 'deepField'];
+
 export const TIMES_OF_DAY: TimeOfDayId[] = ['dawn', 'golden', 'twilight', 'midnight'];
 export const WEATHERS: WeatherId[] = ['clear', 'rain', 'mist', 'starlight'];
 export const AMBIENCE_MODES: AmbienceModeId[] = ['rain', 'brown', 'cabin', 'hearth', 'cafe', 'surf'];
@@ -404,6 +407,8 @@ export interface DipLoFiConfig {
   pianoVoice: PianoVoiceId;
   /** Per-station alternate character (e.g. Brushes vs Ride in Jazz, Nylon vs electric piano in Bossa). */
   stationStyle: StationStyleId;
+  /** Staffer on Duty: the work laptop and phone are out (on the beach, and lit up elsewhere). Visual only. */
+  onCall: boolean;
 }
 
 export const BPM_MIN = 48;
@@ -439,6 +444,7 @@ export function createDefaultConfig(genre: GenreId = 'lofi', seed = generateDipl
     skyDrift: false,
     pianoVoice: 'felt',
     stationStyle: 'classic',
+    onCall: false,
   };
 }
 
@@ -474,25 +480,27 @@ export interface Tasking {
   blurb: string;
   genre: GenreId;
   patch: Partial<DipLoFiConfig>;
+  /** Sprint length and break (minutes), set when the tasking is picked and no sprint is under way. */
+  cadence: [number, number];
 }
 
 /** The tasking whose beach scene shows the work laptop and phone. */
 export const ON_CALL_TASKING = 'weekend';
 
 export const TASKINGS: Tasking[] = [
-  { id: 'urgent', label: 'Urgent Cable', blurb: 'Due in an hour. Fast, steady, no surprises.', genre: 'liquid', patch: { energy: 0.85, journey: 0.35, vocals: 0.2 } },
-  { id: 'analysis', label: 'Deep Analysis', blurb: 'One long thought, held.', genre: 'dub', patch: { energy: 0.5, journey: 0.3, ambienceMode: 'brown', rain: 0.18 } },
-  { id: 'language', label: 'Language Study', blurb: 'No voices to compete with the vocabulary.', genre: 'piano', patch: { vocals: 0, energy: 0.35 } },
-  { id: 'nightshift', label: 'Ops Center Night Shift', blurb: 'Awake at 3 a.m. in a rain-lit megacity.', genre: 'garage', patch: { rain: 0.48, ambienceMode: 'rain', energy: 0.52, world: 'rainCorridor', timeOfDay: 'midnight', weather: 'rain' } },
-  { id: 'talkers', label: 'Talking Points Sprint', blurb: 'Momentum, with a drop for every bullet.', genre: 'indie', patch: { energy: 0.8, journey: 0.8 } },
-  { id: 'weekend', label: 'Staffer on Duty', blurb: 'On call from the beach. Do Not Disturb off. Vibes on.', genre: 'bossa', patch: { world: 'tropicalCoast', timeOfDay: 'golden', weather: 'clear', ambienceMode: 'surf', rain: 0.2 } },
-  { id: 'longhaul', label: 'Long-Haul Flight', blurb: 'Fourteen hours, window seat, orbital calm.', genre: 'ambient', patch: { world: 'cloudSea', timeOfDay: 'twilight', weather: 'clear', skyDrift: true, journey: 0.72, ambienceMode: 'cabin', rain: 0.28 } },
-  { id: 'inbox', label: 'Inbox Zero Push', blurb: 'Triage at speed. Delete without remorse.', genre: 'stutter', patch: { energy: 0.75, journey: 0.5, world: 'deskInbox' } }, // deskInbox
-  { id: 'visaline', label: 'Visa Line Patience', blurb: 'The queue is long. You are calm.', genre: 'lofi', patch: { energy: 0.42, journey: 0.3, ambienceMode: 'rain', rain: 0.3, world: 'visaWindow' } },
-  { id: 'decompress', label: 'Post-Briefing Decompression', blurb: 'The meeting is over. Breathe out.', genre: 'zen', patch: { energy: 0.3, world: 'cascadeValley', timeOfDay: 'dawn', weather: 'mist', ambienceMode: 'hearth', rain: 0.25 } },
-  { id: 'reception', label: 'National Day Reception', blurb: 'Canapés, small talk, a quartet in the corner.', genre: 'jazz', patch: { energy: 0.45, world: 'residence', timeOfDay: 'twilight', weather: 'clear', ambienceMode: 'cafe', rain: 0.24 } }, // residence
-  { id: 'codel', label: 'CODEL Inbound', blurb: 'Wheels down in ninety minutes. Nobody panic.', genre: 'downtempo', patch: { energy: 0.58, journey: 0.5, world: 'studyWindow', timeOfDay: 'twilight', weather: 'rain', ambienceMode: 'rain', rain: 0.22 } },
-  { id: 'packout', label: 'PCS Packout', blurb: 'The movers arrive at eight. The coffee maker is already in a crate.', genre: 'packout', patch: { energy: 0.5, journey: 0.6, world: 'packout', timeOfDay: 'dawn', weather: 'clear', ambienceMode: 'rain', rain: 0.08 } }, // packout
+  { id: 'urgent', label: 'Urgent Cable', blurb: 'Due in an hour. Fast, steady, no surprises.', genre: 'liquid', patch: { energy: 0.85, journey: 0.35, vocals: 0.2 }, cadence: [15, 3] },
+  { id: 'analysis', label: 'Deep Analysis', blurb: 'One long thought, held.', genre: 'dub', patch: { energy: 0.5, journey: 0.3, ambienceMode: 'brown', rain: 0.18 }, cadence: [50, 10] },
+  { id: 'language', label: 'Language Study', blurb: 'No voices to compete with the vocabulary.', genre: 'piano', patch: { vocals: 0, energy: 0.35 }, cadence: [25, 5] },
+  { id: 'nightshift', label: 'Ops Center Night Shift', blurb: 'Awake at 3 a.m. in a rain-lit megacity.', genre: 'garage', patch: { rain: 0.48, ambienceMode: 'rain', energy: 0.52, world: 'rainCorridor', timeOfDay: 'midnight', weather: 'rain' }, cadence: [50, 10] },
+  { id: 'talkers', label: 'Talking Points Sprint', blurb: 'Momentum, with a drop for every bullet.', genre: 'indie', patch: { energy: 0.8, journey: 0.8 }, cadence: [25, 5] },
+  { id: 'weekend', label: 'Staffer on Duty', blurb: 'On call from the beach. Do Not Disturb off. Vibes on.', genre: 'bossa', patch: { world: 'tropicalCoast', timeOfDay: 'golden', weather: 'clear', ambienceMode: 'surf', rain: 0.2, onCall: true }, cadence: [25, 5] },
+  { id: 'longhaul', label: 'Long-Haul Flight', blurb: 'Fourteen hours, window seat, orbital calm.', genre: 'ambient', patch: { world: 'cloudSea', timeOfDay: 'twilight', weather: 'clear', skyDrift: true, journey: 0.72, ambienceMode: 'cabin', rain: 0.28 }, cadence: [90, 15] },
+  { id: 'inbox', label: 'Inbox Zero Push', blurb: 'Triage at speed. Delete without remorse.', genre: 'stutter', patch: { energy: 0.75, journey: 0.5, world: 'deskInbox' }, cadence: [15, 3] }, // deskInbox
+  { id: 'visaline', label: 'Visa Line Patience', blurb: 'The queue is long. You are calm.', genre: 'lofi', patch: { energy: 0.42, journey: 0.3, ambienceMode: 'rain', rain: 0.3, world: 'visaWindow' }, cadence: [50, 10] },
+  { id: 'decompress', label: 'Post-Briefing Decompression', blurb: 'The meeting is over. Breathe out.', genre: 'zen', patch: { energy: 0.3, world: 'cascadeValley', timeOfDay: 'dawn', weather: 'mist', ambienceMode: 'hearth', rain: 0.25 }, cadence: [25, 5] },
+  { id: 'reception', label: 'National Day Reception', blurb: 'Canapés, small talk, a quartet in the corner.', genre: 'jazz', patch: { energy: 0.45, world: 'residence', timeOfDay: 'twilight', weather: 'clear', ambienceMode: 'cafe', rain: 0.24 }, cadence: [45, 15] }, // residence
+  { id: 'codel', label: 'CODEL Inbound', blurb: 'Wheels down in ninety minutes. Nobody panic.', genre: 'downtempo', patch: { energy: 0.58, journey: 0.5, world: 'studyWindow', timeOfDay: 'twilight', weather: 'rain', ambienceMode: 'rain', rain: 0.22 }, cadence: [15, 3] },
+  { id: 'packout', label: 'PCS Packout', blurb: 'The movers arrive at eight. The coffee maker is already in a crate.', genre: 'packout', patch: { energy: 0.5, journey: 0.6, world: 'packout', timeOfDay: 'dawn', weather: 'clear', ambienceMode: 'rain', rain: 0.08 }, cadence: [50, 10] }, // packout
 ];
 
 /** The four taskings offered on the welcome screen; the rest are one step away. */
@@ -549,6 +557,7 @@ export function encodeConfigToHash(cfg: DipLoFiConfig): string {
   // Only written when it differs from the default, so older links stay compact.
   if (cfg.pianoVoice === 'grand') compact.pv = 'grand';
   if (cfg.stationStyle === 'alt') compact.sv = 'alt';
+  if (cfg.onCall) compact.oc = 1;
   if (cfg.layerSeeds.chords || cfg.layerSeeds.drums || cfg.layerSeeds.melody) {
     compact.ls = cfg.layerSeeds;
   }
@@ -629,6 +638,8 @@ export function decodeConfigFromHash(hash: string): DipLoFiConfig | null {
       pianoVoice: f.pv === 'grand' ? 'grand' : 'felt',
       // A station without a second sound (Café Jazz had one once) opens on its only one.
       stationStyle: f.sv === 'alt' && STATION_MODES[genre]?.key === 'stationStyle' ? 'alt' : 'classic',
+      // Links from before Staffer on Duty could be shared carry no `oc`: off.
+      onCall: f.oc === 1 || f.oc === true,
     };
   } catch {
     return null;
@@ -799,7 +810,6 @@ export interface AppState {
 /** Everything one "Undo" puts back: the whole mix and what it was picked by. */
 export interface MixSnapshot {
   config: DipLoFiConfig;
-  onCall: boolean;
   taskingId: string | null;
   dispatchLine: string;
 }
@@ -816,8 +826,10 @@ export class Store {
   constructor(initialConfig: DipLoFiConfig, prefs: Prefs, resumeTasking = false) {
     this.prefs = prefs;
     const tasking = resumeTasking ? TASKINGS.find((t) => t.id === prefs.lastTasking && t.genre === initialConfig.genre) : undefined;
+    // A resumed Staffer on Duty from before the link carried it keeps its laptop on the beach.
+    const onCall = initialConfig.onCall || tasking?.id === ON_CALL_TASKING;
     this.state = {
-      config: { ...initialConfig, lowPower: prefs.lowPower },
+      config: { ...initialConfig, lowPower: prefs.lowPower, onCall },
       isPlaying: false,
       hasEntered: false,
       muted: false,
@@ -855,7 +867,7 @@ export class Store {
       sectionLabel: '',
       dispatchLine: pickDispatch({ genre: initialConfig.genre }),
       pouches: prefs.pouches,
-      onCall: tasking?.id === ON_CALL_TASKING,
+      onCall,
       taskingId: tasking?.id ?? null,
     };
   }
@@ -951,8 +963,10 @@ export class Store {
         }
       }
     }
+    const onCallChanged = this.state.config.onCall !== this.state.onCall;
+    if (onCallChanged) this.state = { ...this.state, onCall: this.state.config.onCall };
     this.persist();
-    this.emit(['config', ...Object.keys(patch).map((k) => `config.${k}`)]);
+    this.emit(['config', ...Object.keys(patch).map((k) => `config.${k}`), ...(onCallChanged ? ['onCall'] : [])]);
   }
 
   /**
@@ -998,7 +1012,7 @@ export class Store {
       next.weather = cur.weather;
       next.crt = cur.crt;
     }
-    this.state = { ...this.state, onCall: false, taskingId: null, dispatchLine: pickDispatch({ genre }) };
+    this.state = { ...this.state, taskingId: null, dispatchLine: pickDispatch({ genre }) };
     this.updateConfig(next, true);
     this.emit(['dispatchLine', 'onCall', 'taskingId']);
   }
@@ -1015,7 +1029,8 @@ export class Store {
     return q.active;
   }
 
-  applyTasking(tasking: Tasking): boolean {
+  /** Picks a tasking. `cadence` says whether its sprint length was set ('set') or a sprint under way was left alone ('kept'). */
+  applyTasking(tasking: Tasking): { quietEnded: boolean; cadence: 'set' | 'kept' | 'same' } {
     const cur = this.state.config;
     const next = { ...createDefaultConfig(tasking.genre), ...tasking.patch };
     next.lowPower = cur.lowPower;
@@ -1027,10 +1042,22 @@ export class Store {
       next.crt = cur.crt;
     }
     const quietEnded = this.endQuietHoursForNewMix();
-    this.state = { ...this.state, onCall: tasking.id === ON_CALL_TASKING, taskingId: tasking.id, dispatchLine: pickDispatch({ genre: tasking.genre }) };
+    next.onCall = tasking.id === ON_CALL_TASKING || !!tasking.patch.onCall;
+    this.state = { ...this.state, taskingId: tasking.id, dispatchLine: pickDispatch({ genre: tasking.genre }) };
     this.updateConfig(next, true);
     this.emit(['dispatchLine', 'onCall', 'taskingId']);
-    return quietEnded;
+    // The tasking's sprint cadence, only while no sprint is under way (never one running, paused or on its break).
+    const t = this.state.timer;
+    const [focus, rest] = tasking.cadence;
+    let cadence: 'set' | 'kept' | 'same' = 'same';
+    if (t.focusMinutes !== focus || t.breakMinutes !== rest) {
+      const idle = !t.running && t.mode === 'focus' && t.remainingSeconds === t.focusMinutes * 60;
+      if (idle) {
+        this.updateTimer({ focusMinutes: focus, breakMinutes: rest, remainingSeconds: focus * 60 });
+        cadence = 'set';
+      } else cadence = 'kept';
+    }
+    return { quietEnded, cadence };
   }
 
   applyDailyCable(): string {
@@ -1038,7 +1065,15 @@ export class Store {
     const { config, label } = buildDailyCableConfig();
     config.lowPower = cur.lowPower;
     config.pianoVoice = cur.pianoVoice;
-    this.state = { ...this.state, onCall: false, taskingId: null, dispatchLine: `Selected by today’s Duty Officer (${label}) — same broadcast across all posts today.` };
+    config.skyDrift = cur.skyDrift;
+    // A pinned backdrop stays, as it does for a station change.
+    if (!this.state.followStation) {
+      config.world = cur.world;
+      config.timeOfDay = cur.timeOfDay;
+      config.weather = cur.weather;
+      config.crt = cur.crt;
+    }
+    this.state = { ...this.state, taskingId: null, dispatchLine: `Selected by today’s Duty Officer (${label}) — same broadcast across all posts today.` };
     this.updateConfig(config, true);
     this.emit(['dispatchLine', 'onCall', 'taskingId']);
     return label;
@@ -1056,9 +1091,10 @@ export class Store {
     const chipEligible = genre === 'chiptune' || genre === 'synthwave' || genre === 'stutter';
 
     const weather = follow ? (Math.random() < 0.6 ? meta.defaultWeather : pick(WEATHERS)) : cur.weather;
-    this.state = { ...this.state, onCall: false, taskingId: null, dispatchLine: pickDispatch({ genre }) };
+    this.state = { ...this.state, taskingId: null, dispatchLine: pickDispatch({ genre }) };
     this.updateConfig(
       {
+        onCall: false,
         seed: generateDiplomaticSeed(),
         layerSeeds: {},
         locks: { chords: false, drums: false, melody: false },
@@ -1096,21 +1132,22 @@ export class Store {
    */
   loadMix(config: Partial<DipLoFiConfig>, syncUrl = true): boolean {
     const quietEnded = this.endQuietHoursForNewMix();
-    this.state = { ...this.state, onCall: false, taskingId: null };
-    this.updateConfig(config, syncUrl);
+    this.state = { ...this.state, taskingId: null };
+    // A mix from somewhere else brings its own Staffer on Duty (links from before it existed: off).
+    this.updateConfig({ onCall: false, ...config }, syncUrl);
     this.emit(['onCall', 'taskingId']);
     return quietEnded;
   }
 
   snapshotMix(): MixSnapshot {
     const s = this.state;
-    return { config: s.config, onCall: s.onCall, taskingId: s.taskingId, dispatchLine: s.dispatchLine };
+    return { config: s.config, taskingId: s.taskingId, dispatchLine: s.dispatchLine };
   }
 
   /** Puts a snapshot back exactly: station, sliders, locks, cable code and backdrop. */
   restoreMix(snap: MixSnapshot): boolean {
     const quietEnded = this.endQuietHoursForNewMix();
-    this.state = { ...this.state, onCall: snap.onCall, taskingId: snap.taskingId, dispatchLine: snap.dispatchLine };
+    this.state = { ...this.state, taskingId: snap.taskingId, dispatchLine: snap.dispatchLine };
     this.updateConfig(snap.config, true);
     this.emit(['dispatchLine', 'onCall', 'taskingId']);
     return quietEnded;

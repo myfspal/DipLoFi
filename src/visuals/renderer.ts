@@ -1,5 +1,5 @@
 import { AudioMetrics } from '../audio/engine';
-import { DipLoFiConfig, WeatherId, WorldId } from '../state';
+import { DipLoFiConfig, SKYLESS_WORLDS, WeatherId, WorldId } from '../state';
 import { BLIT_FRAGMENT, buildFragmentShader, VERTEX_SHADER } from './glsl/index';
 import { DeepFieldSpotter } from './deepFieldSpotter'; // deepField
 import { Journey } from './journey';
@@ -1013,7 +1013,7 @@ export class WorldRenderer {
     gl.uniform1f(u.u_intensity, intensity);
     gl.uniform1f(u.u_onCall, this.onCall);
     gl.uniform2f(u.u_pointer, this.pointerX, this.pointerY);
-    gl.uniform1f(u.u_rain, this.config.weather === 'rain' ? Math.max(0.5, this.config.rain) : this.config.rain);
+    gl.uniform1f(u.u_rain, this.wetness());
     gl.uniform3fv(u.u_skyTop, s.skyTop);
     gl.uniform3fv(u.u_skyMid, s.skyMid);
     gl.uniform3fv(u.u_horizon, s.horizon);
@@ -1119,7 +1119,7 @@ export class WorldRenderer {
     if (world === 13) this.resUniforms(u); // residence
     gl.drawArrays(gl.TRIANGLES, 0, 6);
     if (world === 9) this.rcState.drawLens(gl, w, h, this.config.weather === 'mist'); // rainCorridor: drops on the lens, over the finished frame
-    if (world === 4 || world === 8) this.sd.draw(gl, w, h, this.simTime, this.config.weather === 'rain' ? Math.max(0.5, this.config.rain) : this.config.rain, s); // spaceDrift: a passing object, over the finished frame
+    if (world === 4 || world === 8) this.sd.draw(gl, w, h, this.simTime, this.wetness(), s); // spaceDrift: a passing object, over the finished frame
   }
 
   /**
@@ -1321,6 +1321,17 @@ export class WorldRenderer {
     }
   }
 
+  /**
+   * How wet the scene looks: the Rain weather, or the Rain ambience's level. Café murmur, surf, brown
+   * noise, hearth and cabin share the one level slider but leave windows and roads dry. Space has no weather.
+   */
+  private wetness(): number {
+    const c = this.config;
+    if (SKYLESS_WORLDS.includes(c.world)) return 0;
+    const rainSound = c.ambienceMode === 'rain' ? c.rain : 0;
+    return c.weather === 'rain' ? Math.max(0.5, rainSound) : rainSound;
+  }
+
   private seedParticles(weather: WeatherId): void {
     this.activeWeather = weather;
     this.overlayDirty = true;
@@ -1394,7 +1405,7 @@ export class WorldRenderer {
     const calm = this.reducedMotion ? 0 : 1;
 
     if (weather === 'rain') {
-      const rainIntensity = 0.55 + this.config.rain * 0.55;
+      const rainIntensity = 0.55 + (this.config.ambienceMode === 'rain' ? this.config.rain : 0) * 0.55;
       for (const p of this.particles) {
         p.x += p.vx * dt * rainIntensity;
         p.y += p.vy * dt * rainIntensity;
