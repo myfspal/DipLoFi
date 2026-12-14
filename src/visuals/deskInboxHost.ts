@@ -48,6 +48,7 @@ export class DeskInboxHost {
     this.cfg = cfg;
     if (cfg.world === 'deskInbox') this.load(); // fetch while the wallpaper shader builds
     this.desk?.setOptions(cfg.lowPower, cfg.weather);
+    this.desk?.reseed(cfg.seed); // a new cable code: the day picks up at another chapter
   }
 
   setPlaying(on: boolean): void {

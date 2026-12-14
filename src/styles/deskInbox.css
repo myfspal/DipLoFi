@@ -89,6 +89,29 @@
   width: 21px;
   height: 11px;
 }
+.dkx-pct {
+  margin-right: -10px;
+  font-variant-numeric: tabular-nums;
+}
+/* The battery runs down with listening time, then charges from the step-down transformer */
+.dkx-batt-fill {
+  transform-box: fill-box;
+  transform-origin: left center;
+  transform: scaleX(var(--dkx-lvl, 0.8));
+  transition: transform 1.2s ease;
+}
+.dkx-batt-bolt {
+  display: none;
+  stroke: var(--dkx-menu);
+  stroke-width: 0.9px;
+  stroke-linejoin: round;
+}
+.dkx-batt.is-charging .dkx-batt-bolt {
+  display: inline;
+}
+.dkx-batt.is-low .dkx-batt-fill {
+  fill: #d8473b;
+}
 .dkx-clock {
   position: absolute;
   left: 50%;
@@ -223,6 +246,42 @@
 .dkx-tool svg {
   width: 16px;
   height: 16px;
+}
+/* The notice strip: drops over the top of the mail list for a few seconds, part of the mail client */
+.dkx-notice {
+  position: absolute;
+  z-index: 2;
+  top: 44px;
+  left: 0;
+  right: 0;
+  height: 44px;
+  padding: 0 18px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 13px;
+  font-weight: 520;
+  white-space: nowrap;
+  overflow: hidden;
+  color: var(--dkx-text);
+  background: linear-gradient(var(--dkx-sel), var(--dkx-sel)), var(--dkx-win);
+  border-bottom: 1px solid var(--dkx-line);
+  box-shadow: inset 3px 0 0 var(--dkx-acc);
+  opacity: 0;
+  transform: translateY(-10px);
+  transition: opacity 0.5s ease, transform 0.5s ease;
+}
+.dkx-notice.is-on {
+  opacity: 1;
+  transform: none;
+}
+.dkx-notice-i {
+  flex: none;
+  color: var(--dkx-acc);
+}
+.dkx-notice-t {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .dkx-head {
   flex: none;
@@ -523,6 +582,92 @@
   }
 }
 
+/* Agenda: a reminder card that slides in over the Pings, waits, snoozes itself and leaves */
+.dkx-cal {
+  position: absolute;
+  z-index: 3;
+  /* top right, over the Pings window, clear of the playing bar's shade */
+  top: calc(var(--dkx-top) + 40px);
+  right: calc(var(--dkx-l) + 14px);
+  width: min(calc(var(--dkx-col) - 28px), 300px);
+  padding: 10px 14px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  border-radius: 12px;
+  background: var(--dkx-win);
+  box-shadow: 0 0 0 1px var(--dkx-line), 0 18px 48px var(--dkx-shade);
+  opacity: 0;
+  transform: translateX(28px);
+  transition: opacity 0.6s ease, transform 0.6s ease;
+}
+.dkx-cal.is-on {
+  opacity: 1;
+  transform: none;
+}
+.dkx-cal header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--dkx-sub);
+}
+.dkx-cal header i {
+  color: var(--dkx-acc);
+}
+.dkx-cal header em {
+  margin-left: auto;
+  font-style: normal;
+  font-weight: 500;
+}
+.dkx-cal-t {
+  font-size: 14px;
+  font-weight: 640;
+}
+.dkx-cal-w {
+  font-size: 12.5px;
+  color: var(--dkx-sub);
+}
+.dkx-cal-btns {
+  display: flex;
+  gap: 8px;
+  margin-top: 9px;
+}
+.dkx-cal-btns span {
+  flex: 1;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  font-size: 12.5px;
+  font-weight: 560;
+  border-radius: 8px;
+  background: var(--dkx-side);
+  box-shadow: 0 0 0 1px var(--dkx-line);
+  transition: background 0.25s ease, color 0.25s ease;
+}
+.dkx-cal.is-snoozed .dkx-cal-snooze {
+  color: var(--dkx-win);
+  background: var(--dkx-acc);
+}
+.dkx-cal-done {
+  display: none;
+  margin: 9px 0 0;
+  height: 28px;
+  line-height: 28px;
+  font-size: 13px;
+  font-weight: 560;
+  color: var(--dkx-acc);
+}
+.dkx-cal.is-snoozed .dkx-cal-done {
+  display: block;
+  animation: dkx-fade 0.7s ease;
+}
+.dkx-cal.is-snoozed .dkx-cal-btns {
+  display: none;
+}
+
 /* Sticky note and desktop icons */
 .dkx-note {
   position: absolute;
@@ -570,6 +715,29 @@
   width: 44px;
   height: 44px;
 }
+/* The mug steams: three wisps rising in turn */
+.dkx-steam {
+  animation: dkx-steam 4.2s ease-in-out infinite;
+}
+.dkx-steam + .dkx-steam {
+  animation-delay: -1.4s;
+}
+.dkx-steam + .dkx-steam + .dkx-steam {
+  animation-delay: -2.8s;
+}
+@keyframes dkx-steam {
+  0% {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  35% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
 .dkx-icons figcaption {
   margin-top: 4px;
   font-size: 11.5px;
@@ -596,6 +764,7 @@
   .dkx-side,
   .dkx-tools,
   .dkx-note,
+  .dkx-cal,
   .dkx-snip i {
     display: none;
   }
@@ -620,6 +789,19 @@
   .dkx-head {
     height: 40px;
     padding: 11px 14px 0;
+  }
+  .dkx-notice {
+    top: 0;
+    height: 40px;
+    padding: 0 14px;
+    font-size: 12.5px;
+    line-height: 1.3;
+    white-space: normal;
+  }
+  .dkx-notice-t {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
   }
   .dkx-head b {
     font-size: 16px;

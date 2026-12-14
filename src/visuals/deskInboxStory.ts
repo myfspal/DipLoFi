@@ -326,6 +326,7 @@ const SCRIPT = `
 --
 @ Public Affairs | The post went up | 14 likes. 3 of them are us. | d
 @ Awards Committee | You have been nominated | Category: Most Composed in a Moving Vehicle. | f
+> Your future self | Did you spin the dial three times and sign the SF-702? Go check.
 --
 @ Financial Management | Re: Vouchers due | Received 41 receipts. Even the napkin. | A
 @ Visitors Unit | Visit survey | How was your experience, from 1 to “please do not ask yet”? | d
@@ -361,6 +362,7 @@ const SCRIPT = `
 --
 @ Help Desk | Your password was changed | It was you. Well done. | A
 @ Language Program | Your test score, explained | The number is good. You may relax your shoulders. | a
+@ Mailroom | A DPO package arrived | Ordered in September. Nobody remembers what is inside. Surprise! | k
 --
 @ GSO | Survey: how was your chair experience? | Please rate the wrong chair. | D
 @ Operations Center | Tonight’s summary will be short | We promise. (Results may vary.) | k
@@ -493,7 +495,7 @@ export function buildDeskStory(): DeskStory {
   };
 
   chapters.forEach((c, ci) => {
-    out.push({ title: c.title, note: c.note, status: c.status, t });
+    out.push({ title: c.title, note: c.note, status: c.status, t: Math.round(t * 10) / 10 }); // as its event is timed, so a seek to it lands in it
     ev(t, 'chapter', ci);
     t += 9;
     const last = ci === chapters.length - 1;

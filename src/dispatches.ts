@@ -152,6 +152,11 @@ const GENERAL: readonly string[] = [
   'Ambassador’s town hall cancelled. Use the hour wisely.',
   'Embassy softball game rained out. Rain sound left on.',
   'Annual leave approved for your second monitor.',
+  'Plugged a 110V espresso machine into 220V once. Brief fireworks, permanent wisdom.',
+  'SF-702 initialed: opened, closed, checked. Drawer pulled twice for peace of mind.',
+  'Direct flight: 6 hours. Approved routing: three continents and a codeshare.',
+  'Measured the box twice: length plus girth under 108 inches. Cleared for the DPO.',
+  'Phone locked in cubby 14. Brain finally running at full clock speed.',
 
   // Meetings
   'This meeting could have been a playlist.',
@@ -340,6 +345,7 @@ const BY_GENRE: Record<GenreId, readonly string[]> = {
     'Orbital attaché reporting: charting uncharted worlds at 0 KB/s.',
     'Accredited to all star systems simultaneously.',
     'Weightless. Also meeting-less.',
+    'Fly America routing: two layovers, 19 hours, one very calm playlist.',
     'Overflight clearance: granted, permanently.',
     'Diplomatic relations established with the outer planets. Cautiously.',
     'Satellite overhead. It also has nothing to report.',
@@ -400,6 +406,7 @@ const BY_GENRE: Record<GenreId, readonly string[]> = {
     'Last night at post: an air mattress, a borrowed lamp and the whole place to yourself.', // packout
     'The movers wrapped a single spoon in three layers of paper. Thoroughness noted.', // packout
     'Weight allowance check: the books are over. The books are always over.', // packout
+    'HHE weight breakdown: 40% books, 35% step-down transformers, 25% mystery cords.', // packout
     'myStuff has the inventory list. You have the one box that matters: the one with the kettle.', // packout
     'The PCS Planner has one task left for today: say goodbye to the house.', // packout
   ], // packout

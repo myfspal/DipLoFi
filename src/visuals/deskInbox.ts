@@ -13,6 +13,13 @@ import { buildDeskStory, DeskEv, DeskStory } from './deskInboxStory';
  *
  * The story clock follows listening time: it runs while this world is on
  * screen and the music is playing, and holds its place otherwise.
+ *
+ * Around the story, on the same listening clock, the desk is never quite left
+ * alone: an Agenda reminder slides in every few minutes and snoozes itself, a
+ * notice strip drops over the top of the mail list, the battery runs down until
+ * it is plugged into the step-down transformer, the search box changes with the
+ * chapter, and the mug steams. All of it is drawn as part of the invented
+ * desktop, never as a real system dialog, and none of it takes a click.
  */
 
 const ARCHIVE_BASE = 4812;
@@ -25,6 +32,34 @@ const SPRINT_PINGS = [
   'Look at that. Nothing on fire. Well done.',
   'Another sprint filed. Stand up and stretch, please.',
 ];
+
+/** What the search box holds in each chapter (the script's eight, in order). */
+const SEARCHES = ['per my last email', 'control officer', 'motorcade v5', 'bid list', 'name cards', 'where is car 3', 'voucher receipt', 'out of office'];
+
+interface Reminder {
+  title: string;
+  when: string;
+  /** shown first in this chapter */
+  ch?: number;
+  /** snoozed, it comes back a few minutes later (the running joke) */
+  again?: boolean;
+}
+const REMINDERS: Reminder[] = [
+  { title: 'Country Team', when: '8:30 · starts in 5 min · Conf. Rm B, or A, or online', ch: 0 },
+  { title: 'Clearance call: talking points v9', when: '14:00 · 23 attendees, 1 sentence', ch: 2 },
+  { title: 'Lunch (aspirational)', when: '12:00 · declined by reality', ch: 3 },
+  { title: 'Mandatory cybersecurity refresher', when: 'Overdue by 412 days', again: true },
+  { title: 'Weekend radio check', when: 'Channel 1 · test the balcony reception' },
+];
+/** The notice strip over the mail list. The VPN one counts its attempts while it is up. */
+const NOTICES = ['vpn', 'System update: restarting at 02:00 unless postponed a ninth time.', 'Commissary: the avocados have arrived. Shelf life: 11 minutes.', 'Badge removed. Reinsert to continue looking busy.'];
+const LOW_NOTICE = 'Battery 12%. Plugging into the 15-lb step-down transformer…';
+
+/** The battery: down 1% a minute of listening to 12%, then on the transformer, up 1% every 12 s. */
+const DRAIN = 60;
+const CHARGE = 12;
+const LOW = 12;
+const CYCLE = (100 - LOW) * DRAIN + (100 - LOW) * CHARGE;
 
 const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
@@ -43,14 +78,17 @@ const ICON = {
   mark: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.4" fill="none" stroke="currentColor" stroke-width="1.1"/><path d="M8 3.6 9 7 12.4 8 9 9 8 12.4 7 9 3.6 8 7 7z" fill="currentColor"/></svg>',
   pouch: '<svg viewBox="0 0 16 16"><rect x="2" y="4" width="12" height="9" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M2.5 5 8 9l5.5-4" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>',
   dots: '<svg viewBox="0 0 16 16"><circle cx="3.5" cy="8" r="1.1" fill="currentColor"/><circle cx="8" cy="8" r="1.1" fill="currentColor"/><circle cx="12.5" cy="8" r="1.1" fill="currentColor"/></svg>',
-  battery: '<svg viewBox="0 0 22 12"><rect x=".6" y=".6" width="18" height="10.8" rx="2.4" fill="none" stroke="currentColor" stroke-width="1.1"/><rect x="2.4" y="2.4" width="12" height="7.2" rx="1.2" fill="currentColor"/><path d="M20.4 4v4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>',
+  battery: '<svg viewBox="0 0 22 12"><rect x=".6" y=".6" width="18" height="10.8" rx="2.4" fill="none" stroke="currentColor" stroke-width="1.1"/><rect class="dkx-batt-fill" x="2.4" y="2.4" width="14.4" height="7.2" rx="1.2" fill="currentColor"/><path d="M20.4 4v4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><path class="dkx-batt-bolt" d="M10.6 1.6 6.8 6.6h3l-1.2 3.8 3.9-5h-3z" fill="currentColor"/></svg>',
+  cal: '<svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M2 6.5h12M5.5 1.8v2.6M10.5 1.8v2.6" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/><circle cx="8" cy="10" r="1.3" fill="currentColor"/></svg>',
+  info: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M8 7.2v4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="8" cy="4.9" r=".9" fill="currentColor"/></svg>',
+  plug: '<svg viewBox="0 0 16 16"><path d="M5.5 1.8v3M10.5 1.8v3M3.8 4.8h8.4v2.6a4.2 4.2 0 0 1-8.4 0zM8 11.6v2.6" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   sun: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="3" fill="currentColor"/><path d="M8 1.5v1.8M8 12.7v1.8M1.5 8h1.8M12.7 8h1.8M3.4 3.4l1.3 1.3M11.3 11.3l1.3 1.3M3.4 12.6l1.3-1.3M11.3 4.7l1.3-1.3" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>',
   moon: '<svg viewBox="0 0 16 16"><path d="M12.8 10.2A5.4 5.4 0 0 1 5.8 3.2a5.4 5.4 0 1 0 7 7z" fill="currentColor"/></svg>',
   cloud: '<svg viewBox="0 0 16 16"><path d="M4.6 10.5a2.6 2.6 0 0 1 .3-5.2 3.4 3.4 0 0 1 6.4.9 2.2 2.2 0 0 1 .2 4.3z" fill="currentColor"/><path d="M5.5 12.5l-.6 1.6M8.3 12.5l-.6 1.6M11 12.5l-.6 1.6" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/></svg>',
   fog: '<svg viewBox="0 0 16 16"><path d="M2.5 6h11M1.5 9h13M3.5 12h9" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>',
   doc: '<svg viewBox="0 0 40 48"><path d="M6 2h20l10 10v34H6z" fill="#f4f1ea" stroke="rgba(0,0,0,.25)"/><path d="M26 2v10h10" fill="#dcd6ca" stroke="rgba(0,0,0,.25)"/><path d="M11 20h18M11 25h18M11 30h14M11 35h16" stroke="#9aa3b2" stroke-width="1.6"/></svg>',
   dir: '<svg viewBox="0 0 48 40"><path d="M2 6h16l4 4h24v28H2z" fill="#8fb3d6" stroke="rgba(0,0,0,.22)"/><path d="M2 14h44v24H2z" fill="#a9c6e3" stroke="rgba(0,0,0,.18)"/></svg>',
-  mug: '<svg viewBox="0 0 48 48"><path d="M17 12c-2-3 2-4 0-7M24 12c-2-3 2-4 0-7M31 12c-2-3 2-4 0-7" fill="none" stroke="rgba(255,255,255,.7)" stroke-width="1.6" stroke-linecap="round"/><path d="M9 16h28v17a9 9 0 0 1-9 9H18a9 9 0 0 1-9-9z" fill="#c9764f" stroke="rgba(0,0,0,.22)"/><path d="M37 20h3a5 5 0 0 1 0 10h-3" fill="none" stroke="#c9764f" stroke-width="3.2"/><path d="M14 24h18" stroke="rgba(255,255,255,.45)" stroke-width="1.6" stroke-linecap="round"/></svg>',
+  mug: '<svg viewBox="0 0 48 48"><g fill="none" stroke="rgba(255,255,255,.7)" stroke-width="1.6" stroke-linecap="round"><path class="dkx-steam" d="M17 12c-2-3 2-4 0-7"/><path class="dkx-steam" d="M24 12c-2-3 2-4 0-7"/><path class="dkx-steam" d="M31 12c-2-3 2-4 0-7"/></g><path d="M9 16h28v17a9 9 0 0 1-9 9H18a9 9 0 0 1-9-9z" fill="#c9764f" stroke="rgba(0,0,0,.22)"/><path d="M37 20h3a5 5 0 0 1 0 10h-3" fill="none" stroke="#c9764f" stroke-width="3.2"/><path d="M14 24h18" stroke="rgba(255,255,255,.45)" stroke-width="1.6" stroke-linecap="round"/></svg>',
 };
 
 type Rgba = [number, number, number, number];
@@ -132,6 +170,22 @@ export class DeskInbox {
   private statusTimer = 0;
   private typingTimer = 0;
   private motionQuery: MediaQueryList | null = null;
+  // around the story: listening seconds on this world (never loops), reminders, notices, the battery
+  private lt = 0;
+  private seed = '';
+  private battOff = 0;
+  private wasLow = false;
+  private calAt = 0;
+  private noteAt = 0;
+  private calBag: Reminder[] = [];
+  private calAgain: Reminder[] = [];
+  private calShown = new Set<number>();
+  private noteBag: string[] = [];
+  private ambTimer = 0;
+  private calTimers: number[] = [];
+  private noteTimers: number[] = [];
+  private battTimer = 0;
+  private searchCh = -1;
   private phoneQuery: MediaQueryList | null = null;
 
   constructor(opts: DeskInboxOptions) {
@@ -154,11 +208,27 @@ export class DeskInbox {
     }
     window.addEventListener('resize', this.onResize);
     document.addEventListener('visibilitychange', this.onVisibility);
-    // a new visit starts at a chapter picked by the cable code, not always at dawn
-    let h = 2166136261;
-    for (const c of opts.seed) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
-    this.seek(this.story.chapters[(h >>> 0) % this.story.chapters.length].t);
+    this.reseed(opts.seed);
     this.applyWeather();
+  }
+
+  /** A new visit, or a new cable code, starts at a chapter picked by the code, not always at dawn. */
+  reseed(seed: string): void {
+    if (seed === this.seed) return;
+    this.commit();
+    this.seed = seed;
+    let h = 2166136261;
+    for (const c of seed) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+    h >>>= 0;
+    this.seek(this.story.chapters[h % this.story.chapters.length].t);
+    // the battery starts somewhere between 30% and 85%, running down
+    this.battOff = (100 - (30 + ((h >>> 8) % 56))) * DRAIN - this.lt;
+    this.wasLow = false;
+    this.calAt = this.lt + 70 + ((h >>> 4) % 60);
+    this.noteAt = this.lt + 150 + ((h >>> 12) % 70);
+    this.noteChanged = true;
+    if (this.active) this.renderAll(false);
+    this.schedule();
   }
 
   // ------------------------------------------------------------------ host API
@@ -176,6 +246,8 @@ export class DeskInbox {
       this.tickClock();
     } else {
       window.clearTimeout(this.clockTimer);
+      this.q('.dkx-cal').classList.remove('is-on');
+      this.q('.dkx-notice').classList.remove('is-on');
     }
     this.schedule();
   }
@@ -263,15 +335,116 @@ export class DeskInbox {
   /** Brings the story clock up to the present. */
   private commit(): void {
     const now = performance.now();
-    if (this.running()) this.t += (now - this.wallAt) / 1000;
+    if (this.running()) {
+      const dt = (now - this.wallAt) / 1000;
+      this.t += dt;
+      this.lt += dt;
+    }
     this.wallAt = now;
   }
 
   private schedule(): void {
     window.clearTimeout(this.timer);
+    window.clearTimeout(this.ambTimer);
+    window.clearTimeout(this.battTimer);
     if (!this.running() || document.hidden) return;
     const next = this.ei < this.story.events.length ? this.story.events[this.ei].t : this.story.loop;
     this.timer = window.setTimeout(this.step, Math.max(30, (next - this.t) * 1000));
+    this.ambTimer = window.setTimeout(this.ambient, Math.max(30, (Math.min(this.calAt, this.noteAt) - this.lt) * 1000));
+    this.battTimer = window.setTimeout(this.tickBattery, 15_000);
+  }
+
+  // ------------------------------------------------------------------ around the story
+
+  /** Battery level (0..100) and whether it is on the transformer, from listening time. */
+  private battery(): { level: number; charging: boolean } {
+    const p = (((this.lt + this.battOff) % CYCLE) + CYCLE) % CYCLE;
+    const down = (100 - LOW) * DRAIN;
+    return p < down ? { level: 100 - p / DRAIN, charging: false } : { level: LOW + (p - down) / CHARGE, charging: true };
+  }
+
+  private tickBattery = (): void => {
+    this.commit();
+    this.renderBattery();
+    window.clearTimeout(this.battTimer);
+    if (this.running() && !document.hidden) this.battTimer = window.setTimeout(this.tickBattery, 15_000);
+  };
+
+  private renderBattery(): void {
+    const { level, charging } = this.battery();
+    const pct = Math.round(level);
+    const batt = this.q('.dkx-batt');
+    batt.style.setProperty('--dkx-lvl', (Math.max(4, level) / 100).toFixed(3));
+    batt.classList.toggle('is-low', pct <= 20 && !charging);
+    batt.classList.toggle('is-charging', charging);
+    this.q('.dkx-pct').textContent = `${pct}%`;
+    // plugged in: say so once, over whatever else the notice strip was doing
+    if (charging && !this.wasLow && this.active) this.showNotice(LOW_NOTICE, ICON.plug);
+    this.wasLow = charging;
+  }
+
+  /** The next Agenda reminder or notice is due. */
+  private ambient = (): void => {
+    this.commit();
+    if (!this.running() || document.hidden || !this.active) return this.schedule();
+    if (this.calAt <= this.lt + 0.5) {
+      this.showReminder();
+      this.calAt = this.lt + 190 + Math.random() * 130;
+      if (Math.abs(this.calAt - this.noteAt) < 30) this.noteAt += 40;
+    }
+    if (this.noteAt <= this.lt + 0.5) {
+      const n = this.noteBag.length ? this.noteBag : (this.noteBag = NOTICES.slice().sort(() => Math.random() - 0.5));
+      const text = n.shift()!;
+      this.showNotice(text, ICON.info);
+      this.noteAt = this.lt + 240 + Math.random() * 140;
+      if (Math.abs(this.calAt - this.noteAt) < 30) this.noteAt += 40;
+    }
+    this.schedule();
+  };
+
+  private showReminder(): void {
+    // the chapter's own reminder first, then the snoozed one coming back, then the rest in turn
+    let r = REMINDERS.find((x, i) => x.ch === this.chapter && !this.calShown.has(i));
+    if (!r && this.calAgain.length) r = this.calAgain.shift();
+    if (!r) {
+      if (!this.calBag.length) this.calBag = REMINDERS.filter((x) => x.ch === undefined).sort(() => Math.random() - 0.5);
+      r = this.calBag.shift()!;
+    }
+    this.calShown.add(REMINDERS.indexOf(r));
+    if (r.again) this.calAgain.push(r);
+    const card = this.q('.dkx-cal');
+    for (const id of this.calTimers) window.clearTimeout(id);
+    card.classList.remove('is-on', 'is-snoozed');
+    this.q('.dkx-cal-t').textContent = r.title;
+    this.q('.dkx-cal-w').textContent = r.when;
+    void card.offsetWidth;
+    card.classList.add('is-on');
+    // it waits, the snooze goes down by itself, and it leaves
+    this.calTimers = [window.setTimeout(() => card.classList.add('is-snoozed'), 7000), window.setTimeout(() => card.classList.remove('is-on'), 10_500)];
+  }
+
+  private showNotice(text: string, icon: string): void {
+    const el = this.q('.dkx-notice');
+    for (const id of this.noteTimers) window.clearTimeout(id);
+    this.noteTimers = [];
+    const t = this.q('.dkx-notice-t');
+    this.q('.dkx-notice-i').innerHTML = icon;
+    if (text === 'vpn') {
+      // the attempts keep counting while it is up
+      let n = 4;
+      t.textContent = `VPN reconnecting… (attempt ${n} of ∞)`;
+      for (let k = 1; k <= 3; k++) this.noteTimers.push(window.setTimeout(() => (t.textContent = `VPN reconnecting… (attempt ${++n} of ∞)`), k * 3200));
+    } else t.textContent = text;
+    el.classList.remove('is-on');
+    void el.offsetWidth;
+    el.classList.add('is-on');
+    this.noteTimers.push(window.setTimeout(() => el.classList.remove('is-on'), 13_000));
+  }
+
+  private renderSearch(): void {
+    if (this.searchCh === this.chapter) return;
+    this.searchCh = this.chapter;
+    this.q('.dkx-search-t').textContent = `Search: “${SEARCHES[this.chapter % SEARCHES.length]}”`;
   }
 
   private step = (): void => {
@@ -411,6 +584,8 @@ export class DeskInbox {
       if (anim) this.fadeIn(note);
     }
     this.renderStatus(anim);
+    this.renderSearch();
+    this.renderBattery();
   }
 
   private fadeIn(el: HTMLElement): void {
@@ -602,7 +777,7 @@ export class DeskInbox {
 <div class="dkx-menubar">
   <span class="dkx-menu-l"><i class="dkx-mark">${ICON.mark}</i><b>Pouch</b><span>File</span><span>Edit</span><span>View</span><span>Mailbox</span><span>Help</span></span>
   <span class="dkx-clock"></span>
-  <span class="dkx-menu-r"><span class="dkx-wx"></span><i class="dkx-batt">${ICON.battery}</i></span>
+  <span class="dkx-menu-r"><span class="dkx-wx"></span><span class="dkx-pct"></span><i class="dkx-batt">${ICON.battery}</i></span>
 </div>
 <section class="dkx-win dkx-mail">
   <header class="dkx-title"><i>${ICON.pouch}</i><span>Inbox — Pouch</span><i class="dkx-more">${ICON.dots}</i></header>
@@ -625,8 +800,9 @@ export class DeskInbox {
       </ul>
     </nav>
     <div class="dkx-main">
-      <div class="dkx-tools"><span class="dkx-search">${ICON.search}<span>Search: “per my last email”</span></span>
+      <div class="dkx-tools"><span class="dkx-search">${ICON.search}<span class="dkx-search-t"></span></span>
         <span class="dkx-tool">${ICON.archive}</span><span class="dkx-tool">${ICON.trash}</span><span class="dkx-tool">${ICON.reply}</span><span class="dkx-tool">${ICON.flag}</span></div>
+      <div class="dkx-notice"><i class="dkx-notice-i"></i><span class="dkx-notice-t"></span></div>
       <div class="dkx-head"><b>Inbox</b><span class="dkx-count"></span><span class="dkx-mclock"></span></div>
       <div class="dkx-list"></div>
       <div class="dkx-empty"><b class="dkx-e-n">Inbox zero.</b><span class="dkx-e-s">Nothing here. Savor it.</span><b class="dkx-z-n">Inbox: 0</b><span class="dkx-z-s">Sprint complete. Everything else is waiting politely.</span></div>
@@ -640,6 +816,12 @@ export class DeskInbox {
   <div class="dkx-typing"><span class="dkx-typing-who"></span> is typing<i></i><i></i><i></i></div>
 </section>
 <div class="dkx-note"><div class="dkx-note-text"></div></div>
+<div class="dkx-cal">
+  <header><i>${ICON.cal}</i><span>Agenda</span><em>now</em></header>
+  <b class="dkx-cal-t"></b><span class="dkx-cal-w"></span>
+  <div class="dkx-cal-btns"><span class="dkx-cal-snooze">Snooze 5 min</span><span>Dismiss</span></div>
+  <p class="dkx-cal-done">Snoozed. Courage.</p>
+</div>
 <div class="dkx-icons">
   <figure>${ICON.mug}<figcaption>Mug</figcaption></figure>
   <figure>${ICON.doc}<figcaption>Bid list FINAL v7</figcaption></figure>
