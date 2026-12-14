@@ -55,6 +55,38 @@ const G5: Record<string, string[]> = {
 };
 const word = (w: string): string => `int[${w.length}](${[...w].map((ch) => parseInt(G5[ch].join(''), 2)).join(', ')})`;
 
+/** The DipLoFi device in GLSL, shared with the mug that drifts through space (spaceDrift.ts). */
+export const VW_MARK = `
+// The DipLoFi device, as on the Diplomatic Passport's cover (passportView.ts, device() and WAVE):
+// a globe (outline, one meridian, two parallels) with a sound wave through it in place of the equator.
+// q in units of the globe's radius / 0.9; the SVG's 120-unit box maps at 0.9 / 44 per unit, y flipped.
+float vwWaveY(float x) { // SVG units, y up
+  float env = 1.6 + 15.0 * exp(-(x / 17.0) * (x / 17.0));
+  return env * sin(6.2831853 * x / 8.6);
+}
+float vwMark(vec2 q) {
+  const float S = 0.9 / 44.0;
+  const float W = 0.05;                                    // half a stroke, a little bolder than the cover's for small sizes
+  vec2 u = q / S;                                          // SVG units around the centre, y up
+  float d = abs(length(u) - 44.0);
+  // the meridian: an ellipse 19 x 44 (distance by its gradient)
+  vec2 e = vec2(19.0, 44.0);
+  float k = length(u / e);
+  d = min(d, abs(k - 1.0) * k / max(length(u / (e * e)), 1e-4));
+  // two parallels
+  d = min(d, length(vec2(max(abs(u.x) - 38.1, 0.0), abs(u.y) - 22.0)));
+  // the wave, capped at its two ends
+  float x = clamp(u.x, -56.0, 56.0);
+  float env = 1.6 + 15.0 * exp(-(x / 17.0) * (x / 17.0));
+  float denv = -2.0 * x / (17.0 * 17.0) * 15.0 * exp(-(x / 17.0) * (x / 17.0));
+  float w = 6.2831853 / 8.6;
+  float slope = denv * sin(w * x) + env * w * cos(w * x);
+  float dw = abs(u.x) > 56.0 ? length(u - vec2(x, vwWaveY(x))) : abs(u.y - vwWaveY(x)) / sqrt(1.0 + slope * slope);
+  d = min(d, dw);
+  return d * S - W;
+}
+`;
+
 export const VISA_WINDOW = `
 uniform vec4 u_vwA;      // local clock hours, flags (1 Low Power, 2 starlight), button press 0..1, sprint glow 0..1
 uniform vec4 u_vwB;      // number now, number before, cross-fade 0..1, seats taken 0..1
@@ -220,35 +252,7 @@ float vwLabel(vec2 q) {
   return d;
 }
 
-// The DipLoFi device, as on the Diplomatic Passport's cover (passportView.ts, device() and WAVE):
-// a globe (outline, one meridian, two parallels) with a sound wave through it in place of the equator.
-// q in units of the globe's radius / 0.9; the SVG's 120-unit box maps at 0.9 / 44 per unit, y flipped.
-float vwWaveY(float x) { // SVG units, y up
-  float env = 1.6 + 15.0 * exp(-(x / 17.0) * (x / 17.0));
-  return env * sin(6.2831853 * x / 8.6);
-}
-float vwMark(vec2 q) {
-  const float S = 0.9 / 44.0;
-  const float W = 0.05;                                    // half a stroke, a little bolder than the cover's for small sizes
-  vec2 u = q / S;                                          // SVG units around the centre, y up
-  float d = abs(length(u) - 44.0);
-  // the meridian: an ellipse 19 x 44 (distance by its gradient)
-  vec2 e = vec2(19.0, 44.0);
-  float k = length(u / e);
-  d = min(d, abs(k - 1.0) * k / max(length(u / (e * e)), 1e-4));
-  // two parallels
-  d = min(d, length(vec2(max(abs(u.x) - 38.1, 0.0), abs(u.y) - 22.0)));
-  // the wave, capped at its two ends
-  float x = clamp(u.x, -56.0, 56.0);
-  float env = 1.6 + 15.0 * exp(-(x / 17.0) * (x / 17.0));
-  float denv = -2.0 * x / (17.0 * 17.0) * 15.0 * exp(-(x / 17.0) * (x / 17.0));
-  float w = 6.2831853 / 8.6;
-  float slope = denv * sin(w * x) + env * w * cos(w * x);
-  float dw = abs(u.x) > 56.0 ? length(u - vec2(x, vwWaveY(x))) : abs(u.y - vwWaveY(x)) / sqrt(1.0 + slope * slope);
-  d = min(d, dw);
-  return d * S - W;
-}
-
+${VW_MARK}
 vec3 renderVisaWindow(vec2 uv) {
   float asp = u_resolution.x / u_resolution.y;
   float hw = asp * 0.5;

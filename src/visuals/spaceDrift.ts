@@ -30,6 +30,8 @@ export const SD_POUCH = 4;
 export const SD_FLAG = 5;
 export const SD_SATELLITE = 6;
 export const SD_METEORS = 7;
+export const SD_MUG = 8;
+export const SD_TRANSFORMER = 9;
 
 interface KindSpec {
   /** seconds on screen */
@@ -49,12 +51,14 @@ const SPEC: Record<number, KindSpec> = {
   [SD_FLAG]: { dur: 40, near: 0.06, far: 0.034, rad: 1.85 },
   [SD_SATELLITE]: { dur: 38, near: 0.07, far: 0.04, rad: 0.8 },
   [SD_METEORS]: { dur: 34, near: 1, far: 1, rad: 0 },
+  [SD_MUG]: { dur: 32, near: 0.62, far: 0.38, rad: 0.165 },
+  [SD_TRANSFORMER]: { dur: 34, near: 0.74, far: 0.44, rad: 0.215 },
 };
 
 /** What suits each scene. The meteor shower needs a planet and a night; the satellite needs something to orbit. */
 const SCENE_KINDS: Record<number, number[]> = {
-  4: [SD_BOX, SD_MOLD, SD_SUITCASE, SD_POUCH, SD_FLAG, SD_SATELLITE, SD_METEORS],
-  8: [SD_BOX, SD_MOLD, SD_SUITCASE, SD_POUCH, SD_FLAG],
+  4: [SD_BOX, SD_MOLD, SD_SUITCASE, SD_POUCH, SD_FLAG, SD_SATELLITE, SD_METEORS, SD_MUG, SD_TRANSFORMER],
+  8: [SD_BOX, SD_MOLD, SD_SUITCASE, SD_POUCH, SD_FLAG, SD_MUG, SD_TRANSFORMER],
 };
 
 // Orbital Horizon's planet (postcards.ts, renderOrbitalHorizon), for the meteors
@@ -90,7 +94,7 @@ interface Encounter {
 /** Deep Field's field log kinds for the packout strays (fieldLog.ts). */
 const STRAY_LOG: Record<number, FieldKind> = { [SD_BOX]: 5, [SD_MOLD]: 6, [SD_SUITCASE]: 7 };
 /** Each kind's id in encounters.ts (SPACE_KINDS). */
-const SD_IDS: Record<number, string> = { [SD_BOX]: 'box', [SD_MOLD]: 'mold', [SD_SUITCASE]: 'suitcase', [SD_POUCH]: 'pouch', [SD_FLAG]: 'flag', [SD_SATELLITE]: 'satellite', [SD_METEORS]: 'meteors' };
+const SD_IDS: Record<number, string> = { [SD_BOX]: 'box', [SD_MOLD]: 'mold', [SD_SUITCASE]: 'suitcase', [SD_POUCH]: 'pouch', [SD_FLAG]: 'flag', [SD_SATELLITE]: 'satellite', [SD_METEORS]: 'meteors', [SD_MUG]: 'mug', [SD_TRANSFORMER]: 'transformer' };
 
 class SceneClock {
   sec = 0;
@@ -399,6 +403,10 @@ export class SpaceDrift {
       this.b[3] = smooth(0.7, 1, Math.cos(ang - e.rot[1] * 4)) * (reduced ? 0.5 : 1);
     } else if (e.kind === SD_FLAG) {
       this.b[1] = e.rot[2] * 0.5 + e.spin[2] * 0.4 * tm;
+    } else if (e.kind === SD_MUG) {
+      this.b[1] = e.rot[2] * 0.8 + e.spin[2] * 0.9 * tm; // turning end over end, slowly
+    } else if (e.kind === SD_TRANSFORMER) {
+      this.b[1] = e.rot[2] * 0.4 + e.spin[2] * 0.35 * tm; // fifteen pounds: it turns slowly
     } else {
       this.b[1] = e.rot[2] * 0.6 + e.spin[2] * 0.15 * tm;
     }

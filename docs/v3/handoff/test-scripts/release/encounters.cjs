@@ -85,7 +85,7 @@ const OLD = { since: 1700000000000, seen: 1700000000000, listenedMin: 321, hourM
     ok(r.edge === null, 'the odds are an open bound', r.edge);
     ok(r.unseen === 'visaCourier', 'a hit picks a rare not yet seen', r.unseen);
     ok(r.allSeen === 'pigeon', 'with every rare seen, any can come round again', r.allSeen);
-    ok(r.ids === 14 + 7 + 2 + 3, 'every encounter has an id', r.ids);
+    ok(r.ids === 14 + 9 + 2 + 3, 'every encounter has an id', r.ids);
     await ctx.close();
   }
 

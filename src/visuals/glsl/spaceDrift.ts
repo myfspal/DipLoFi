@@ -14,12 +14,15 @@
  *   kind 5  a small asteroid with an invented flag planted on it
  *   kind 6  a satellite with one steady light
  *   kind 7  one meteor of a gentle shower (Orbital Horizon, at night)
+ *   kind 8  a ceramic mug with the DipLoFi device, three drops of coffee floating off it
+ *   kind 9  the 15-lb gray step-down transformer, 110V and 220V, cord and plug trailing
  *
  * The boxes and the suitcase are the ones from Packout Day (glsl/packout.ts):
  * same cardboard, tape, inventory stickers and the same sixteen-segment marker hand.
  */
 import { COMMON } from './common';
 import { poGlyphMask } from './packout';
+import { VW_MARK } from './visaWindow';
 
 const TEXTS = [
   'SEND THIS TO', // 0
@@ -31,6 +34,8 @@ const TEXTS = [
   'HAND CARRY', // 6
   '2', // 7
   '3', // 8
+  '110', // 9
+  '220', // 10
 ];
 const txt: number[] = [];
 const ts: number[] = [];
@@ -53,7 +58,7 @@ float sdRect(vec2 p, vec2 c, vec2 hs) {
 }
 mat2 sdRot(float a) { float c = cos(a), s = sin(a); return mat2(c, s, -s, c); }
 
-#if SD_KIND <= 3
+#if SD_KIND <= 3 || SD_KIND == 9
 ${ints('SD_TXT', txt)}
 ${ints('SD_TS', ts)}
 ${ints('SD_TL', TEXTS.map((s) => s.length))}
@@ -214,6 +219,139 @@ vec4 sdSuitcase(vec2 q, float px, vec3 L, vec3 sunL, vec3 amb) {
   col = mix(col, vec3(0.1), sdFill(min(grip, wheels), px) * (1.0 - mB));
   float diff = L.z * 0.8 + 0.2 * clamp(dot(q * 9.0, L.xy), -1.0, 1.0);
   return vec4(col * (amb + sunL * max(diff, 0.0)), cover);
+}
+
+#endif
+
+#if SD_KIND == 8
+${VW_MARK}
+// A ceramic mug, side on, the DipLoFi device in teal on its side; it left in a hurry, so three drops of
+// coffee float off the rim. q: object units from the body centre.
+vec4 sdMug(vec2 q, float px, vec3 L, vec3 sunL, vec3 amb) {
+  const float HW = 0.072, HH = 0.08;
+  float body = sdRect(q, vec2(0.0), vec2(HW, HH) - 0.008) - 0.008;
+  float handle = max(abs(length((q - vec2(HW + 0.004, 0.004)) * vec2(1.0, 0.9)) - 0.04) - 0.011, HW - 0.006 - q.x);
+  // the opening, seen a little from above: an ellipse sitting on the top edge
+  vec2 oq = (q - vec2(0.0, HH)) * vec2(1.0, 5.2);
+  float lip = length(oq) - HW;
+  float mB = sdFill(min(body, lip / 5.2), px);
+  float mH = sdFill(handle, px) * (1.0 - mB);
+  vec3 col = vec3(0.0);
+  float cover = max(mB, mH);
+  // the drops: floating free, each a little sphere of coffee
+  float drops = min(min(length(q - vec2(-0.03, 0.128)) - 0.011, length(q - vec2(0.018, 0.146)) - 0.008), length(q - vec2(-0.062, 0.152)) - 0.006);
+  float mD = sdFill(drops, px) * (1.0 - cover);
+  if (cover + mD <= 0.0) return vec4(0.0);
+  vec3 glaze = vec3(0.93, 0.9, 0.83);
+  // round across: light by the normal of a cylinder
+  float nx = clamp(q.x / (HW + 0.004), -1.0, 1.0);
+  vec3 n = vec3(nx, 0.0, sqrt(1.0 - nx * nx));
+  float lam = max(dot(n, L), 0.0);
+  float spec = exp(-pow((nx - 0.55 * L.x) * 7.0, 2.0)) * 0.22;
+  vec3 c = glaze;
+  // the device, a little left of centre, where the turn of the mug shows it whole
+  float mk = vwMark((q - vec2(-0.012, -0.004)) / 0.03) * 0.03;
+  c = mix(c, vec3(0.08, 0.4, 0.44), sdFill(mk, px) * smoothstep(0.95, 0.6, abs(nx)));
+  // a foot ring at the base
+  c *= 1.0 - 0.18 * sdFill(abs(q.y + HH - 0.008) - 0.003, px);
+  vec3 bodyCol = c * (amb + sunL * (0.25 + 0.85 * lam)) + sunL * spec;
+  // inside the opening: a dark ring of what is left of the coffee, the glaze rim around it
+  float inner = length(oq) - (HW - 0.009);
+  vec3 cup = mix(glaze * 0.75, vec3(0.16, 0.09, 0.05), sdFill(inner, px * 5.2));
+  bodyCol = mix(bodyCol, cup * (amb + sunL * 0.7), sdFill(lip, px * 5.2) * step(HH - 0.016, q.y));
+  col = bodyCol * mB;
+  // the handle: the same glaze, lit by its own curve
+  vec2 hq = normalize(q - vec2(HW + 0.004, 0.004) + 1e-5);
+  col += glaze * (amb + sunL * (0.3 + 0.7 * max(dot(hq, L.xy), 0.0) * 0.8 + 0.2 * L.z)) * mH;
+  // the drops: dark, each with a pin of light toward the sun
+  // lit from the sun's side like little spheres, so they read against the dark
+  vec2 dc0 = q - vec2(-0.03, 0.128), dc1 = q - vec2(0.018, 0.146), dc2 = q - vec2(-0.062, 0.152);
+  vec2 dq = dot(dc0, dc0) < dot(dc1, dc1) ? (dot(dc0, dc0) < dot(dc2, dc2) ? dc0 / 0.011 : dc2 / 0.006) : (dot(dc1, dc1) < dot(dc2, dc2) ? dc1 / 0.008 : dc2 / 0.006);
+  vec3 dn = vec3(dq, sqrt(max(0.0, 1.0 - dot(dq, dq))));
+  vec3 dc = vec3(0.42, 0.25, 0.13) * (amb + sunL * (0.2 + 0.9 * max(dot(dn, L), 0.0))) + sunL * 0.5 * pow(max(dot(reflect(-L, dn), vec3(0.0, 0.0, 1.0)), 0.0), 12.0);
+  col += dc * mD;
+  return vec4(col, max(cover, mD));
+}
+
+#endif
+
+#if SD_KIND == 9
+// A "V" in the marker hand's proportions (it has none of its own). p as in sdText's glyph space.
+float sdVee(vec2 p) { return min(sdSeg(p, vec2(0.0, 2.0), vec2(0.5, 0.0)), sdSeg(p, vec2(0.5, 0.0), vec2(1.0, 2.0))); }
+// 110V or 220V on the plate, printed: the digits from the marker set with a V after them, held straight.
+float sdVolts(vec2 p, int id, float h, float px) {
+  float u = h * 0.5;
+  vec2 g = p / u + vec2(3.1, 1.0);                         // four glyphs, 1.6 apart, centred
+  if (g.y < -0.4 || g.y > 2.4 || g.x < -0.4 || g.x > 6.4) return 0.0;
+  float fc = clamp(floor((g.x + 0.3) / 1.6), 0.0, 3.0);
+  vec2 lp = vec2(g.x - fc * 1.6, g.y);
+  float d = 9.0;
+  if (fc > 2.5) d = sdVee(lp);
+  else {
+    int m = SD_TXT[SD_TS[id] + int(fc)];
+    for (int k = 0; k < 10; k++) {
+      if (m == 0) break;
+      int i = int(log2(float(m & -m)) + 0.5);
+      m &= m - 1;
+      d = min(d, sdSeg(lp, SD_SA[i], SD_SB[i]));
+    }
+  }
+  return clamp((0.15 - d) * u / px + 0.5, 0.0, 1.0);
+}
+// The step-down transformer every household ships: a chunky gray box with a carry handle, a plate
+// reading 110V and 220V, a two-pin outlet, a rocker switch, vents, and its cord and plug trailing.
+vec4 sdTransformer(vec2 q, float px, float low, vec3 L, vec3 sunL, vec3 amb) {
+  float body = sdRect(q, vec2(0.0), vec2(0.088, 0.058)) - 0.012;
+  float handle = max(abs(length((q - vec2(0.0, 0.07)) * vec2(1.0, 1.5)) - 0.042) - 0.008, 0.07 - q.y);
+  // the cord leaves the left end and loops away; the plug at its end has two flat prongs
+  float cord = 9.0;
+  vec2 a = vec2(-0.1, -0.03);
+  for (int i = 1; i <= 8; i++) {
+    float t = float(i) / 8.0;
+    vec2 b = vec2(-0.1 - 0.075 * t, -0.03 - 0.06 * t + 0.022 * sin(t * 5.5));
+    cord = min(cord, sdSeg(q, a, b));
+    a = b;
+  }
+  cord -= max(0.005, 0.7 * px);
+  vec2 pe = a;                                            // the cord's end
+  float plug = sdRect(q, pe + vec2(-0.012, -0.004), vec2(0.012, 0.009)) - 0.003;
+  float prongs = min(sdRect(q, pe + vec2(-0.03, -0.0), vec2(0.007, 0.0016)), sdRect(q, pe + vec2(-0.03, -0.009), vec2(0.007, 0.0016)));
+  float mB = sdFill(body, px);
+  float mH = sdFill(handle, px) * (1.0 - mB);
+  float mC = sdFill(min(cord, plug), px) * (1.0 - mB);
+  float mP = sdFill(prongs, px) * (1.0 - mB) * (1.0 - mC);
+  float cover = max(max(mB, mH), max(mC, mP));
+  if (cover <= 0.0) return vec4(0.0);
+  // gray enamel, a soft bevel toward the light, a faint crackle finish
+  vec3 c = vec3(0.47, 0.48, 0.5);
+  if (low < 0.5) c *= 0.96 + 0.04 * noise(q * 160.0);
+  float rim = smoothstep(-0.016, 0.0, body);
+  c *= 1.0 - 0.3 * rim * (1.0 - max(dot(normalize(q + 1e-5), L.xy), 0.0));
+  c *= 1.0 + 0.15 * rim * max(dot(normalize(q + 1e-5), L.xy), 0.0);
+  // vents along the bottom
+  float vent = sdRect(vec2(mod(q.x + 0.06, 0.016) - 0.008, q.y), vec2(0.0, -0.05), vec2(0.0035, 0.006));
+  c *= 1.0 - 0.45 * sdFill(vent, px) * step(abs(q.x), 0.07);
+  // the plate: cream, with the two voltages
+  float plate = sdRect(q, vec2(-0.032, 0.002), vec2(0.04, 0.038)) - 0.003;
+  float mPl = sdFill(plate, px);
+  vec3 pc = vec3(0.86, 0.83, 0.74);
+  float ink = max(sdVolts(q - vec2(-0.032, 0.017), 9, 0.02, px), sdVolts(q - vec2(-0.032, -0.019), 10, 0.02, px));
+  pc = mix(pc, vec3(0.12), ink);
+  pc = mix(pc, vec3(0.6, 0.18, 0.12), sdFill(abs(q.y - 0.0) - 0.0012, px) * step(abs(q.x + 0.032), 0.03)); // a red rule between them
+  c = mix(c, pc, mPl);
+  // the outlet: two round holes in a beige face; the rocker switch above it
+  float face = sdRect(q, vec2(0.05, -0.006), vec2(0.022, 0.022)) - 0.004;
+  c = mix(c, vec3(0.8, 0.77, 0.69), sdFill(face, px));
+  float holes = min(length(q - vec2(0.041, -0.006)), length(q - vec2(0.059, -0.006))) - 0.0045;
+  c = mix(c, vec3(0.08), sdFill(holes, px));
+  float rocker = sdRect(q, vec2(0.05, 0.036), vec2(0.011, 0.0065)) - 0.002;
+  c = mix(c, vec3(0.1), sdFill(rocker, px));
+  float diff = L.z * 0.85 + 0.15;
+  vec3 col = c * mB * (amb + sunL * diff);
+  col += vec3(0.32, 0.33, 0.35) * (amb + sunL * (0.4 + 0.6 * L.z)) * mH;
+  col += vec3(0.3, 0.3, 0.32) * (amb + sunL * (0.3 + 0.6 * L.z)) * mC; // black rubber, but it has to read against space
+  col += vec3(0.72, 0.68, 0.55) * (amb + sunL * 0.9) * mP;
+  return vec4(col, cover);
 }
 
 #endif
@@ -382,6 +520,10 @@ vec4 sdObject(vec2 ps) {
   vec4 o = sdPouch(q, px, low, u_sdB.w, Ll, sunL, amb);
 #elif SD_KIND == 5
   vec4 o = sdRock(q, px, low, Ll, sunL, amb);
+#elif SD_KIND == 8
+  vec4 o = sdMug(q, px, Ll, sunL, amb);
+#elif SD_KIND == 9
+  vec4 o = sdTransformer(q, px, low, Ll, sunL, amb);
 #else
   vec4 o = sdSatellite(q, px, Ll, sunL, amb);
 #endif
@@ -403,7 +545,7 @@ void main() {
 }
 `;
 
-/** The fragment shader for one kind of encounter (1-7). */
+/** The fragment shader for one kind of encounter (1-9). */
 export function buildSpaceDriftShader(kind: number): string {
   return COMMON.replace(/^(#version[^\n]*\n)/, `$1#define SD_KIND ${kind}\n`) + SPACE_DRIFT;
 }

@@ -13,7 +13,7 @@
 import type { WorldId } from './state';
 
 export const WOODS_KINDS = ['border', 'inn', 'relay', 'ferry', 'toll', 'shelter', 'sheep', 'bird', 'crossroads', 'teaCart', 'fallenLog', 'sealRepress', 'carriage', 'delivery'] as const;
-export const SPACE_KINDS = ['box', 'mold', 'suitcase', 'pouch', 'flag', 'satellite', 'meteors'] as const;
+export const SPACE_KINDS = ['box', 'mold', 'suitcase', 'pouch', 'flag', 'satellite', 'meteors', 'mug', 'transformer'] as const;
 export const RANGE_KINDS = ['launch', 'fireworks'] as const;
 
 export type RareId = 'pigeon' | 'visaCourier' | 'motorcade';
