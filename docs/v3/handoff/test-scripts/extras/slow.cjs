@@ -1,6 +1,6 @@
 // The slow endorsements and the promotion toast. Needs the dev server (it imports /src/passport.ts).
 // R&R: the clock jumps past a whole sprint and a whole break (no hours of frames). Hours of the day,
-// Hardship and Language Study: the Passport record itself, fed 30 hours from 00:30. Promotion: a record
+// Night Differential and Language Study: the Passport record itself, fed 30 hours from 00:30. Promotion: a record
 // seeded just under 8 h, then a few seconds of real listening. Usage: BASE=http://localhost:5173/ node slow.cjs
 const { chromium } = require('playwright');
 const BASE = process.env.BASE || 'http://localhost:5173/';
@@ -71,7 +71,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       for (let t = t0; t < t0 + 30 * 3600_000; t += 15_000) {
         pp.addListening(t, t + 15_000, t >= t0 + 26 * 3600_000);
         const r = pp.get();
-        if (!marks.hardship && r.endorsed.hardship) marks.hardship = (t + 15_000 - t0) / 3600_000;
+        if (!marks.night && r.endorsed.night) marks.night = (t + 15_000 - t0) / 3600_000;
         if (!marks.language && r.endorsed.language) marks.language = (t + 15_000 - t0) / 3600_000;
       }
       const r = pp.get();
@@ -81,7 +81,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check('30 h counted', Math.abs(out.listened - 30) < 0.01, out.listened);
     check('minutes filed in the local hour they fell in', out.hourMin.slice(0, 6).every((m) => m === 120) && out.hourMin.slice(6).every((m) => m === 60), out.hourMin);
     // After midnight: 00:30-05:00 (4.5 h) on night one, 00:00-05:00 (5 h) on night two, then 00:00-06:30 on day two is past 30 h...
-    check('HARDSHIP at 10 h after midnight, not before', Math.abs(out.marks.hardship - 29) < 0.01 && out.late >= 10, { at: out.marks.hardship, late: out.late });
+    check('NIGHT DIFFERENTIAL at 10 h after midnight, not before', Math.abs(out.marks.night - 29) < 0.01 && out.late >= 10, { at: out.marks.night, late: out.late });
     check('LANGUAGE-QUALIFIED after 3 h on Language Study', Math.abs(out.marks.language - 29) < 0.01, out.marks.language);
     check('rank ladder thresholds', JSON.stringify(out.ranks) === JSON.stringify(['Third Secretary', 'Third Secretary', 'Second Secretary', 'First Secretary', 'Counselor', 'Minister-Counselor', 'Chargé d’Affaires, a.i.', 'Chargé d’Affaires, a.i.', 'Ambassador Extraordinary and Plenipotentiary']), out.ranks);
     await ctx.close();

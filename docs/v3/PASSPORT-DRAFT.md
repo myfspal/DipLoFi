@@ -67,7 +67,7 @@ Matches the prototype (41 h is First Secretary, "Counselor at 60 h"). At two hou
 | OVERTAKEN BY EVENTS | Twenty new variations in one sitting | |
 | CURTAILED · NO FAULT OF THE BEARER | Resetting a sprint before it finished | |
 | HOME LEAVE | Coming back after a month away | Rewards a return, never an absence of days; flag if it reads as a nudge |
-| HARDSHIP DIFFERENTIAL 25% | Ten hours, in total, between midnight and five | **Owner's call:** it is a joke about night duty, but it rewards late-night listening |
+| NIGHT DIFFERENTIAL | Ten hours, in total, between midnight and five | Named by the owner (was "Hardship differential 25%"). It rewards late-night listening |
 
 ## Duty roster
 

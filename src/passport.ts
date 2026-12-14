@@ -35,7 +35,7 @@ export const ENDORSEMENTS = {
   overtaken: { lines: ['OVERTAKEN BY EVENTS'], ink: 'blue', note: 'Twenty new variations in one sitting.' },
   curtailed: { lines: ['CURTAILED', 'NO FAULT OF THE BEARER'], ink: 'red', note: 'Reset a sprint before it was done.' },
   homeleave: { lines: ['HOME LEAVE'], ink: 'violet', note: 'Came back after a month away.' },
-  hardship: { lines: ['HARDSHIP', 'DIFFERENTIAL 25%'], ink: 'violet', note: 'Ten hours between midnight and five.' },
+  night: { lines: ['NIGHT', 'DIFFERENTIAL'], ink: 'violet', note: 'Ten hours between midnight and five.' },
 } as const;
 export type EndorsementId = keyof typeof ENDORSEMENTS;
 
@@ -166,7 +166,7 @@ export class Passport {
     this.rec.listenedMin += min;
     if (onLanguageStudy) this.rec.languageMin += min;
     if (this.rec.languageMin >= 180) this.endorse('language', false);
-    if (this.lateMinutes() >= 600) this.endorse('hardship', false);
+    if (this.lateMinutes() >= 600) this.endorse('night', false);
     this.changed();
   }
 

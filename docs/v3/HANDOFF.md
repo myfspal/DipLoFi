@@ -199,3 +199,7 @@ Verified, headless Chromium (SwiftShader), on the dev server **and on the produc
 
 **Not verified:** a real Document PiP window (headless draws it at page size; the 340x150 and strip layouts were checked by resizing it), the window's own focus behaviour on a real desktop, Language Study earned end to end through the tasking (checked on the record and by reading the wiring), Firefox and Safari (no PiP there: the dock is what they get), screen readers, real touch devices.
 
+### 14 Dec 2026, Night Differential (later session)
+
+Owner's decision: the Hardship endorsement is now **NIGHT DIFFERENTIAL** (stamp in two lines, "NIGHT / DIFFERENTIAL"; note unchanged: "Ten hours between midnight and five."). Its id in the record is `night` (was `hardship`; nothing had shipped, so no stored record needs it). The dispatch lines that joke about a hardship differential are unrelated and unchanged. Verified: `npm run build`; `slow.cjs` 11/11 on the dev server (earned at exactly 10 h after midnight); the stamp renders in the Passport (checked by screenshot). The rest of the Passport copy and the thresholds still wait for the owner.
+
