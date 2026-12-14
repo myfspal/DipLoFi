@@ -28,7 +28,9 @@ Cable codes, share links and saved mixes from before this release still open, wi
 - **More on the road in 8-Bit Woods:** a tea cart at the bend, a fallen log, a cracked seal re-pressed by candlelight, a carriage procession the courier stands aside for, and a pouch handed in at an inn by day.
 - **Far off over Endless Range:** now and then a distant rocket launch, and at night fireworks over the far ridges.
 - **Very rare visits:** about one load in 25 brings one of three, each only in its own scene: a carrier pigeon with a message for the courier in 8-Bit Woods, the courier himself queuing at the Visa Window, or a neon motorcade down the Rain Corridor. If its scene is not opened, or the hour or setting does not allow it, it does not come.
-- The Passport keeps a quiet note of each encounter the first time it is seen (on this device only, like the rest of the Passport).
+- **The Inbox Desk never quite lets up:** Agenda reminders that snooze themselves, notices across the mail list, a battery that runs down until it is plugged into the step-down transformer, a search box that follows the day, and a steaming mug. Still nothing to click.
+- **Two more strays in space:** a mug, and the step-down transformer every household ships.
+- **Passport:** eight new endorsements, including one for each very rare visit; blank spaces for the ones not yet earned; and Copy passport / Restore passport, to carry it to another browser (restoring merges the two, keeping every stamp). It notes each encounter the first time it is seen, on this device only, like the rest of the Passport.
 
 ## Everything else
 
@@ -41,4 +43,5 @@ Cable codes, share links and saved mixes from before this release still open, wi
 - ↓ lowers the volume without unmuting. Today's mix keeps a pinned backdrop. Picking a drum pattern with the Drums slider at 0 raises it to 55%.
 - The DipLoFi mark on the Passport and the Visa Line mug is the globe with a sound wave.
 - Scene fixes in The Residence, Visa Window, Packout Day and 8-Bit Woods.
+- A new cable code moves the Inbox Desk to another part of its day.
 - The app is about 90 kB smaller (shader comments removed at build time).
