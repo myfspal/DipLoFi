@@ -368,7 +368,7 @@ export const STYLES: Record<GenreId, StyleSpec> = {
     bass: { tones: ['upright', 'upright', 'sub'], lo: 'R.........r.....', hi: ['R......r..f.....', 'R.........r...a.'], legato: 0.9 },
     chords: [
       { mode: 'lofiKeys', min: 0, tones: ['rhodes', 'rhodes', 'piano', 'nylon'], pattern: ['X.........o.....', 'x......o......p.'] },
-      { mode: 'pad', min: 0.78, pad: 'strings', attack: 1.4, bright: 0.32, gain: 0.28 },
+      { mode: 'pad', min: 0.74, pad: 'strings', attack: 1.4, bright: 0.32, gain: 0.28 },
     ],
     lead: {
       tones: ['vibes', 'mutedTrumpet', 'flute', 'piano', 'archtop'],
@@ -549,7 +549,7 @@ export const STYLES: Record<GenreId, StyleSpec> = {
     routing: route([0.12, 0, 0], [0.02, 0, 0], [0.2, 0.02, 0], [0.32, 0.1, 0], [0.42, 0.16, 0]),
     bass: { tones: ['upright'], lo: 'R...v..rR...v...', hi: ['R..vv..rR..vv..a', 'R..vv..rR..rv..a'], legato: 0.92 },
     chords: [
-      { mode: 'pad', min: 0.76, pad: 'strings', attack: 1.5, bright: 0.28, gain: 0.26 },
+      { mode: 'pad', min: 0.73, pad: 'strings', attack: 1.5, bright: 0.28, gain: 0.26 },
     ],
     lead: {
       tones: ['flute', 'tenorSax', 'vibes', 'nylon', 'grand'],

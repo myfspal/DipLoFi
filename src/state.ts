@@ -271,14 +271,14 @@ export const GENRES: Record<GenreId, GenreMeta> = {
     tagline: 'Koto, bamboo flute, a far-off drum. Composure, rendered in pentatonic.',
     defaultBpm: 60, bpmMin: 48, bpmMax: 76,
     defaultWorld: 'cascadeValley', defaultTimeOfDay: 'dawn', defaultWeather: 'mist',
-    defaultMix: { vocals: 0.0, melody: 0.7, chords: 0.7, bass: 0.45, drumsLevel: 0.5, chiptune: 0, rain: 0.2, ambienceMode: 'rain', vinyl: 0.05, warmth: 0.56, energy: 0.4, journey: 0.62, drumPattern: 'auto' },
+    defaultMix: { vocals: 0.0, melody: 0.7, chords: 0.7, bass: 0.45, drumsLevel: 0.6, chiptune: 0, rain: 0.2, ambienceMode: 'rain', vinyl: 0.05, warmth: 0.56, energy: 0.4, journey: 0.62, drumPattern: 'auto' },
   },
   chiptune: {
     id: 'chiptune', name: '8-Bit Quest', shortName: '8-Bit', postTitle: 'Side-Quest Desk',
     tagline: 'Pulse-wave leads, triangle bass, noise-channel drums and frame-fast arpeggios.',
     defaultBpm: 102, bpmMin: 84, bpmMax: 124,
     defaultWorld: 'pixelForest', defaultTimeOfDay: 'golden', defaultWeather: 'starlight',
-    defaultMix: { vocals: 0.45, melody: 0.74, chords: 0.72, bass: 0.72, drumsLevel: 0.68, chiptune: 0.85, rain: 0.0, ambienceMode: 'hearth', vinyl: 0.04, warmth: 0.68, energy: 0.6, journey: 0.68, drumPattern: 'auto' },
+    defaultMix: { vocals: 0.45, melody: 0.74, chords: 0.72, bass: 0.72, drumsLevel: 0.72, chiptune: 0.85, rain: 0.0, ambienceMode: 'hearth', vinyl: 0.04, warmth: 0.68, energy: 0.6, journey: 0.68, drumPattern: 'auto' },
   },
   jazz: {
     id: 'jazz', name: 'Café Jazz', shortName: 'Jazz', postTitle: 'National Day Reception',

@@ -9,6 +9,7 @@ Cable codes, share links and saved mixes from before this release still open, wi
 ## Music
 
 - **Café Jazz plays tunes the way a small band does.** A tune is the head, the lead's solo, a second soloist, the fours and the head again: about 5 minutes for a 32-bar standard (6 and a half with Journey at 60% or more), about 4 for a blues, about 5 for a ballad. Before, every standard ran 11 and a half minutes, and a ballad 15.
+- **Near-misses at the default mix now arrive:** 8-Bit Quest reaches its fullest drums (default Drums 72%), Zen Garden its third drum tier (default Drums 60%), and the Lo-Fi Study and Bossa strings come in at the peaks.
 - **Journey below 5% is a true steady loop** on every station: no builds, breakdowns, fills, drop-outs or endings.
 - **The Handover Note** now also thins Café Jazz (no fours, bass in two, sparse comping) and PCS Packout (second guitar out, bass on the roots) in a sprint's last half-minute.
 - **Chiptune** fades in from 0% instead of jumping in at 18%, at a level matched to each station. The slider is gone from Café Jazz and PCS Packout, where it did nothing.
