@@ -324,3 +324,14 @@ Answered in the session's question prompts. These replace the recommendations ab
 - **Moving browsers:** a transfer code. "Copy passport" gives a short text code; "Restore passport" in the other browser takes it and merges (higher hours, every stamp kept). No server and no network request. The code holds only the Passport record, never cable codes, links or pouch names.
 
 **Order of work:** the no-decision fixes first, then DP-3, DP-4, DP-5, DP-6, DP-11 and DP-12, then the music under DP-1 (DP-7, DP-8 and the rest, each with the audit and a listen), then DP-13, DP-14 and DP-15. New Passport copy goes to the owner before it is final.
+
+## Owner's answers on encounters and open points (14 Dec 2026, later)
+
+- **Very rare encounters:** one roll per page load, 1 in 25. On a hit, one rare encounter not yet seen is armed and appears a few minutes after its world is opened; each has its own Passport stamp. The very rare ones: the 8-Bit Woods courier in the Visa Window line; a neon motorcade passing above or below the viewer in Rain Corridor; a carrier pigeon in 8-Bit Woods bringing a message ("Frequent Walker Club: 1,000,000 steps!", "Per Diem Update: $0 Lodging", "Extra Mile Award: Pouch Quest") shown in a pixel text box in the scene.
+- **Regular rotation (not rare):** on Endless Range a very distant rocket launch (any time) or fireworks (night only); in 8-Bit Woods a horse-and-carriage motorcade the courier waits for (DP-15's motorcade), an inn where the courier hands over the pouch and picks up a new bag, and DP-15's tea cart, fallen log and seal re-press.
+- **BUG-04:** keep the pause (background-tab time pauses the 8-Bit Woods wait).
+- **License:** left to us. The source-available text stays; the contributions clause now grants the owner full rights to a contribution (so a later relicence stays possible). A lawyer's look before the repository goes public is advised.
+- **E2 Solutions / SMART:** neither appears in the app; new lines stay generic.
+- **Above the Weather:** the first story chapter now comes 17-22 min in.
+- **Release notes:** keep the draft current; not releasing yet.
+

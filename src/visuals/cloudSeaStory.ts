@@ -4,11 +4,11 @@ import { hashSeed } from './journey';
  * ABOVE THE WEATHER — the long-haul flight as a story.
  *
  * The longer a listener stays on this flight, the more of the trip unfolds:
- * a rare chapter every hour or so, each lasting several minutes and blending
+ * a first chapter about 20 minutes in, then one every hour or so, each lasting several minutes and blending
  * in and out over a minute or more. Chapters are parameter changes to the
  * existing cloud deck (three uniforms), never new geometry or march loops.
  *
- *   ~45-57 min   the deck thins and breaks over the sea: a coastline, surf,
+ *   ~17-22 min   the deck thins and breaks over the sea: a coastline, surf,
  *                glints by day, a few harbour lights at night
  *   ~1.5-1.9 h   a weather front: a long wall of towering cloud crossing the
  *                track at a shallow angle, a saddle to fly through, then
@@ -161,7 +161,7 @@ export class CloudSeaStory {
       let dur: number;
       if (n < 4) {
         kind = n + 1;
-        start = [44, 92, 150, 181][n] * MIN + r() * [13, 20, 22, 14][n] * MIN;
+        start = [17, 92, 150, 181][n] * MIN + r() * [5, 20, 22, 14][n] * MIN; // the first comes inside a 25-min sprint started on arrival
         dur = (kind === 4 ? 24 + r() * 12 : 6 + r() * 2.5) * MIN;
       } else {
         // later cycles: a seeded order of the four kinds, never twice in a row
