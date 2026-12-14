@@ -36,10 +36,10 @@ function measure(page, sels) {
 const lum = ([r, g, b]) => { const f = (c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
 const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
 
-async function bgPixel(page, box) {
-  // read pixels of the hidden-text screenshot inside the page
-  const buf = await page.screenshot({ clip: box });
-  return page.evaluate(async (b64) => {
+/** One screenshot of the page with all text hidden; the 95th-percentile-brightest pixel inside each box. */
+async function bgPixels(page, boxes) {
+  const buf = await page.screenshot();
+  return page.evaluate(async ([b64, boxes]) => {
     const img = new Image();
     img.src = 'data:image/png;base64,' + b64;
     await img.decode();
@@ -47,27 +47,29 @@ async function bgPixel(page, box) {
     c.width = img.width; c.height = img.height;
     const x = c.getContext('2d');
     x.drawImage(img, 0, 0);
-    const d = x.getImageData(0, 0, c.width, c.height).data;
-    const px = [];
-    for (let i = 0; i < d.length; i += 4) px.push([d[i], d[i + 1], d[i + 2], 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]]);
-    px.sort((a, b) => a[3] - b[3]);
-    return px[Math.floor(px.length * 0.95)].slice(0, 3);
-  }, buf.toString('base64'));
+    return boxes.map((bx) => {
+      const d = x.getImageData(Math.floor(bx.x), Math.floor(bx.y), Math.max(1, Math.floor(bx.width)), Math.max(1, Math.floor(bx.height))).data;
+      const px = [];
+      for (let i = 0; i < d.length; i += 4) px.push([d[i], d[i + 1], d[i + 2], 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]]);
+      px.sort((a, b) => a[3] - b[3]);
+      return px[Math.floor(px.length * 0.95)].slice(0, 3);
+    });
+  }, [buf.toString('base64'), boxes]);
 }
 
 async function sample(page, sels, label, world, tod, rows) {
-  const items = await measure(page, sels);
-  await page.addStyleTag({ content: '* { color: transparent !important; text-shadow: none !important; caret-color: transparent !important; } svg { visibility: hidden !important; }', }).then((h) => h.evaluate((el) => el.setAttribute('data-contrast', '1')));
-  await page.waitForTimeout(80);
-  for (const it of items) {
-    if (it.box.width < 2 || it.box.height < 2) continue;
-    const bg = await bgPixel(page, it.box);
+  const items = (await measure(page, sels)).filter((it) => it.box.width >= 2 && it.box.height >= 2);
+  await page.evaluate(() => { const st = document.createElement('style'); st.dataset.contrast = '1'; st.textContent = '* { color: transparent !important; text-shadow: none !important; caret-color: transparent !important; } svg { visibility: hidden !important; } * { transition: none !important; }'; document.head.appendChild(st); });
+  await page.waitForTimeout(60);
+  const bgs = await bgPixels(page, items.map((i) => i.box));
+  items.forEach((it, k) => {
+    const bg = bgs[k];
     const m = it.color.match(/[\d.]+/g).map(Number);
     const a = (m[3] ?? 1) * it.op;
     const fg = [0, 1, 2].map((i) => m[i] * a + bg[i] * (1 - a));
     const large = it.size >= 24 || (it.size >= 18.66 && it.weight >= 700);
     rows.push({ state: label, world, tod, sel: it.sel, text: it.text, size: it.size, ratio: +ratio(fg, bg).toFixed(2), need: large ? 3 : 4.5 });
-  }
+  });
   await page.evaluate(() => document.querySelectorAll('style[data-contrast]').forEach((s) => s.remove()));
 }
 
@@ -76,10 +78,11 @@ async function sample(page, sels, label, world, tod, rows) {
   const ctx = await b.newContext({ viewport: { width: W, height: H } });
   const page = await ctx.newPage();
   await page.goto(BASE);
-  const worlds = await page.evaluate(async () => (await import('/src/state.ts')).WORLD_ORDER);
+  // WORLDS=a,b and TODS=dawn,golden narrow a re-check; the default is every world at every time of day.
+  const worlds = process.env.WORLDS ? process.env.WORLDS.split(',') : await page.evaluate(async () => (await import('/src/state.ts')).WORLD_ORDER);
   const rows = [];
   for (const world of worlds) {
-    for (const tod of ['dawn', 'golden', 'twilight', 'midnight']) {
+    for (const tod of process.env.TODS ? process.env.TODS.split(',') : ['dawn', 'golden', 'twilight', 'midnight']) {
       const hash = await page.evaluate(async ([world, tod]) => { const st = await import('/src/state.ts'); const c = st.createDefaultConfig('lofi', '26-DUBLIN-3592'); c.world = world; c.timeOfDay = tod; c.weather = 'clear'; return st.encodeConfigToHash(c); }, [world, tod]);
       const p = await ctx.newPage();
       await p.goto(BASE + hash);
@@ -91,7 +94,7 @@ async function sample(page, sels, label, world, tod, rows) {
       await p.waitForTimeout(2500);
       await sample(p, PLAYING, 'playing', world, tod, rows);
       await p.evaluate(() => document.activeElement?.blur());
-      await p.waitForTimeout(6800);
+      await p.waitForTimeout(6500);
       if (await p.evaluate(() => document.body.classList.contains('is-resting'))) await sample(p, RESTING, 'resting', world, tod, rows);
       await p.close();
       process.stderr.write('.');

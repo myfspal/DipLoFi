@@ -27,7 +27,7 @@
   pointer-events: none;
   background:
     linear-gradient(to top, rgba(9, 13, 20, 0.94) 0%, rgba(9, 13, 20, 0.7) 14%, rgba(9, 13, 20, 0) 36%),
-    radial-gradient(125% 120% at 0% 100%, rgba(9, 13, 20, 0.96) 0%, rgba(9, 13, 20, 0.9) 42%, rgba(9, 13, 20, 0.5) 62%, rgba(9, 13, 20, 0) 80%);
+    radial-gradient(125% 120% at 0% 100%, rgba(9, 13, 20, 0.96) 0%, rgba(9, 13, 20, 0.9) 42%, rgba(9, 13, 20, 0.68) 62%, rgba(9, 13, 20, 0) 82%);
 }
 
 .landing-block {
@@ -56,7 +56,7 @@
   max-width: 34em;
   font-size: 19px;
   line-height: 1.4;
-  color: rgba(244, 239, 228, 0.92);
+  color: rgba(244, 239, 228, 0.96);
   text-wrap: balance;
 }
 
@@ -259,7 +259,8 @@
 /* Phones */
 @media (max-width: 760px) {
   .landing-scrim {
-    background: linear-gradient(to top, rgba(9, 13, 20, 0.97) 0%, rgba(9, 13, 20, 0.94) 60%, rgba(9, 13, 20, 0.6) 78%, rgba(9, 13, 20, 0) 96%);
+    /* The words start at the top on a phone, so the night reaches the top too: a bright scene (the inbox at noon) stays readable behind the line. */
+    background: linear-gradient(to top, rgba(9, 13, 20, 0.97) 0%, rgba(9, 13, 20, 0.94) 60%, rgba(9, 13, 20, 0.88) 80%, rgba(9, 13, 20, 0.76) 100%);
   }
 
   .landing-block {
