@@ -408,11 +408,13 @@ export class WorldRenderer {
     this.pfWalker.enc.onSeen = (k) => fn(k === 'pigeon' ? 'rare:pigeon' : `woods:${k}`);
     this.sd.onSeen = fn;
     this.rangeEv.onSeen = fn;
+    this.vwDesk.onSeen = fn;
   }
 
   /** A very rare encounter armed at load: its scene plays it the next time it would show something. */
   armRare(id: RareId): void {
     if (id === 'pigeon') this.pfWalker.enc.armRare('pigeon');
+    if (id === 'visaCourier') this.vwDesk.courierArmed = true;
   }
   /**
    * Optional: tie the sky to a focus sprint. Pass 0..1 as the sprint elapses and

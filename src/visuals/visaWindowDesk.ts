@@ -49,6 +49,7 @@ interface Person {
   quit: boolean; // gave up their place: walking back to the door
   alpha: number;
   gone: boolean; // fading out where they stand
+  courier?: boolean; // the very rare one: the 8-Bit Woods courier, queuing for a visa like anyone else
 }
 
 type Phase = 'serving' | 'gap' | 'called' | 'stepping';
@@ -66,6 +67,10 @@ export class VisaWindowDesk {
   readonly figs = new Float32Array(MAX_FIGS * 4);
   /** Called with a line for the toast when the listener presses the button. */
   onButton: ((line: string) => void) | null = null;
+  /** Called once when the rare courier reaches the window (encounters.ts: rare:visaCourier). */
+  onSeen: ((id: string) => void) | null = null;
+  /** The next one through the door is the courier (armed by the rare roll at load). */
+  courierArmed = false;
 
   private people: Person[] = [];
   private nextId = Math.floor(Math.random() * 40);
@@ -318,6 +323,10 @@ export class VisaWindowDesk {
         const taken = inLine.reduce((mx, p) => Math.max(mx, p.slot), 0);
         if (taken < SLOTS) {
           const p = this.person(taken + 1, this.metres(SLOTS + 1));
+          if (this.courierArmed) {
+            this.courierArmed = false;
+            p.courier = true;
+          }
           p.from = this.metres(SLOTS + 1);
           p.alpha = 0;
           p.dur = Math.max(4, (p.from - p.to) / WALK + 2.2);
@@ -340,6 +349,10 @@ export class VisaWindowDesk {
     for (const p of this.people) {
       if (p.wait > 0) p.wait -= dt;
       else if (p.t < p.dur) p.t = Math.min(p.dur, p.t + dt);
+      if (p.courier && p.slot === 0 && !p.leaving && p.t >= p.dur && this.onSeen) {
+        this.onSeen('rare:visaCourier');
+        this.onSeen = null; // once a load
+      }
       const doorFade = p.leaving || p.quit ? Math.min(1, ((p.dur - p.t) * WALK) / 1.2) : 1;
       const target = p.gone ? 0 : doorFade;
       p.alpha += (target - p.alpha) * (1 - Math.exp(-realDt / (p.gone ? 0.9 : 0.5)));
@@ -354,7 +367,10 @@ export class VisaWindowDesk {
       let pos: [number, number];
       if (p.leaving) pos = this.outAt(ease(p.t / p.dur) * this.outLength());
       else pos = this.wayIn(this.where(p));
-      out.push([pos[0], pos[1], p.alpha, p.id % 1000]);
+      // the courier goes as a negative id: -1 standing, -2 and -3 the two walking frames
+      const walking = p.wait <= 0 && p.dur > 0 && p.t < p.dur;
+      const w = p.courier ? (walking ? (Math.floor(this.clock * 4) % 2 === 0 ? -2 : -3) : -1) : p.id % 1000;
+      out.push([pos[0], pos[1], p.alpha, w]);
     }
     out.sort((x, y) => y[1] - x[1]);
     this.figs.fill(0);

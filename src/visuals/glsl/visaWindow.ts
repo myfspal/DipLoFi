@@ -101,6 +101,15 @@ vec3 vwLight(float X, float Z) {
   return vwCeil + vwDay * (0.4 + 0.6 * wd) + vwAmb + vwClean * exp(-dot(cd, cd) * 0.14);
 }
 
+// The 8-Bit Woods courier, queuing like anyone else (a very rare visit: visaWindowDesk.ts). His own frames
+// from pfTraveller.ts, untouched: 10x13 pixels, bottom row first, 3 bits a pixel (bit 3x = column x).
+const int VW_CR_STAND[13] = int[13](2363904, 266752, 42542216, 323560944, 325670320, 40543360, 41231488, 11084800, 9511936, 3220480, 38347776, 4792320, 0);
+const int VW_CR_WALK_A[13] = int[13](18874440, 262720, 38347912, 575219184, 592008624, 55223424, 58008704, 11084800, 9511936, 3220480, 38347776, 4792320, 0);
+const int VW_CR_WALK_C[13] = int[13](18874440, 262720, 38347912, 310978032, 308893104, 40543360, 41231488, 11084800, 9511936, 3220480, 38347776, 4792320, 0);
+int vwCourierRow(float frame, int y) {
+  return frame > -1.5 ? VW_CR_STAND[y] : frame > -2.5 ? VW_CR_WALK_A[y] : VW_CR_WALK_C[y];
+}
+
 // A calm rounded figure: q in metres, floor at y = 0.
 float vwPerson(vec2 q, float h) {
   float head = length(q - vec2(0.0, h - 0.125)) - 0.125;
@@ -710,6 +719,34 @@ vec3 renderVisaWindow(vec2 uv) {
       vec4 fg = u_vwFig[i];
       if (fg.z < 0.004) continue;
       vec2 m = vec2(r.x * fg.y + cam - fg.x, r.y * fg.y + VW_EYE);
+      if (fg.w < -0.5) {
+        // the courier: square pixels about 10 cm across, a soft dark outline, lit by the room
+        const float PS = 0.105;
+        ivec2 cp = ivec2(floor(m.x / PS + 5.0), floor(m.y / PS));
+        if (cp.x < -1 || cp.x > 10 || cp.y < -1 || cp.y > 13) continue;
+        int c = (cp.x >= 0 && cp.x <= 9 && cp.y >= 0 && cp.y <= 12) ? (vwCourierRow(fg.w, cp.y) >> (3 * cp.x)) & 7 : 0;
+        vec3 Lp = min(vwLight(fg.x, fg.y) * 1.25, vec3(1.25));
+        if (c == 0) {
+          // outline: a clear pixel next to a set one
+          bool near = false;
+          for (int k = 0; k < 4; k++) {
+            ivec2 nb = cp + (k == 0 ? ivec2(1, 0) : k == 1 ? ivec2(-1, 0) : k == 2 ? ivec2(0, 1) : ivec2(0, -1));
+            if (nb.x >= 0 && nb.x <= 9 && nb.y >= 0 && nb.y <= 12 && ((vwCourierRow(fg.w, nb.y) >> (3 * nb.x)) & 7) != 0) near = true;
+          }
+          if (near) col = mix(col, vec3(0.06, 0.05, 0.08), 0.5 * fg.z);
+          continue;
+        }
+        vec3 sc = c == 1 ? vec3(0.13, 0.11, 0.14)
+                : c == 2 ? vec3(0.27, 0.33, 0.54)
+                : c == 3 ? vec3(0.44, 0.52, 0.72)
+                : c == 4 ? vec3(0.9, 0.7, 0.52)
+                : c == 5 ? vec3(0.47, 0.29, 0.16)
+                : c == 6 ? vec3(0.9, 0.66, 0.22)
+                : vec3(0.78, 0.2, 0.18);
+        col = mix(col, sc * Lp, fg.z);
+        if (fg.y < ropeD) nearCov = max(nearCov, fg.z);
+        continue;
+      }
       if (abs(m.x) > 0.3 || m.y < -0.01 || m.y > 1.95) continue;
       float hgt = 1.5 + 0.2 * hash11(fg.w * 7.31 + 2.0);
       float aa = pm * fg.y;

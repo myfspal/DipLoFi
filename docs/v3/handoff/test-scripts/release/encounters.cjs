@@ -132,6 +132,31 @@ const OLD = { since: 1700000000000, seen: 1700000000000, listenedMin: 321, hourM
     await ctx.close();
   }
 
+  // ---- 4. The courier in the Visa line: armed at load, the next one through the door ----
+  {
+    const { ctx, page } = await open('?rare=visaCourier', null);
+    await click(page, '#btn-tune-in');
+    await sleep(1500);
+    await click(page, '#btn-customize');
+    await click(page, '#tab-backdrop');
+    await click(page, '[data-tod="golden"]');
+    await click(page, '[data-world="visaWindow"]');
+    await click(page, '#btn-close-drawer');
+    await sleep(2500);
+    const armed = await page.evaluate(() => window.__r.vwDesk.courierArmed);
+    ok(armed === true, 'the courier is armed for the Visa Window', armed);
+    // make room in the line and open the door now
+    await page.evaluate(() => { const d = window.__r.vwDesk; for (const p of d.people) if (p.slot > 0) p.gone = true; d.arriveIn = 0; });
+    let fig = null;
+    for (let i = 0; i < 80 && !fig; i++) {
+      await sleep(250);
+      fig = await page.evaluate(() => { const d = window.__r.vwDesk; const p = d.people.find((q) => q.courier); return p ? { slot: p.slot, armed: d.courierArmed, w: Array.from(d.figs).filter((_, k) => k % 4 === 3 && d.figs[k - 1] > 0) } : null; });
+    }
+    ok(fig && fig.slot > 0 && fig.armed === false, 'he comes in through the door and joins the line', fig);
+    ok(fig && fig.w.some((w) => w < -0.5), 'and goes to the shader as the courier', fig);
+    await ctx.close();
+  }
+
   ok(errs.length === 0, 'no page errors', errs.slice(0, 3));
   console.log(`encounters: ${pass} passed, ${fail} failed`);
   await browser.close();
