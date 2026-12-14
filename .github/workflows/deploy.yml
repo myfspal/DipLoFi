@@ -1,3 +1,6 @@
+# Deploys the GitHub Pages copy only. The www.myfspal.com/diplofi copy lives in myfspal/myfspal-site and is refreshed there by its
+# daily "Sync DipLoFi to /diplofi" job, which opens a pull request when this repository's main has moved on (README, "The copy on
+# www.myfspal.com/diplofi").
 name: Deploy DipLoFi to GitHub Pages
 
 on:

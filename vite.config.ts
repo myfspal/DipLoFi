@@ -94,11 +94,13 @@ function offlineServiceWorker(): Plugin {
     name: 'diplofi-offline',
     apply: 'build',
     generateBundle(_options, bundle) {
+      // Sorted: the bundle's key order varies from build to build, and the cache name below is a hash of this list, so an
+      // unsorted list gave every build of the same commit a new cache name (and returning listeners a full re-download).
       const files = Object.keys(bundle).filter((name) => {
         if (name.endsWith('.map')) return false;
         if (/\.woff2?$/.test(name)) return /-latin-(wght|opsz|full|standard)-normal/.test(name);
         return true;
-      });
+      }).sort();
       const staticAssets = ['manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];
       const precache = [
         ...staticAssets.map((f) => `./${f}`),

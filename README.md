@@ -118,3 +118,7 @@ This repository includes `.github/workflows/deploy.yml` configured for automatic
 2. Go to **Settings → Pages** in your GitHub repository.
 3. Under **Build and deployment → Source**, select **GitHub Actions**.
 4. Your site will automatically deploy to `https://myfspal.github.io/DipLoFi/` (or any custom `myFSpal` domain you attach in Pages settings).
+
+### The copy on www.myfspal.com/diplofi
+
+A push to `main` deploys **only the GitHub Pages copy**. The copy at [www.myfspal.com/diplofi](https://www.myfspal.com/diplofi) is a separate build kept in the myfspal.com site's repository (`myfspal/myfspal-site`, `apps/diplofi/`). Since 14 Dec 2026 a daily job there ("Sync DipLoFi to /diplofi", 04:47 UTC) notices when this repository's `main` has moved on, rebuilds the copy with the site's settings and opens a pull request in that repository. www changes when that pull request is merged. To refresh straight after a release, run that job by hand (GitHub → myfspal-site → Actions → "Sync DipLoFi to /diplofi" → Run workflow). The steps, and how to do it by hand, are in that repository's `apps/diplofi/README.md`.
