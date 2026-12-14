@@ -245,3 +245,9 @@ All fifteen decision points answered; recorded under "Owner's decisions" in `doc
 - **Not verified:** the audio audit on the music commits (running against a frozen `c432d14`); flows and compat after FEAT-03 and FEAT-04; Audio only and the duck in a real Document Picture-in-Picture window (headless has none, so the tests use the in-page dock); nobody listened.
 - **Note for test runs:** the dev-module tests (`step2`, `quiet`, `duck`) need a dev server that has not hot-reloaded `state.ts`, or the test's import gets a different copy of the store. Start a fresh one.
 - **Copy for the owner (drafts):** the Audio only card and menu text, the duck toasts, and an assessment of the whisper lines (given in chat: lines that are false on some stations, jokes that do not land, repeats, and four intro lines that never show).
+
+### 14 Dec 2026, whisper lines (later session)
+
+**Committed** (`7632a64`): the owner's line edits, and lines that were only sometimes true now show only when they hold (kit, drop, bass first, sprint running, rain sound, felt voice); plainly false lines rewritten or removed.
+- **Verified:** `tsc`; several thousand draws from the real module per station and mix: no kit lines on Felt Piano, Zen or a drumless mix, no drop lines on the seven stations without one, sprint lines only while a sprint runs, the softball line only with the rain sound, the felt-hammer lines only on the felt voice; none of the removed lines drawn in 4,000 tries.
+- **Not verified:** flows and compat after this change (no test reads the line's text). The rewritten wordings (theremin → bassline, soloist, drummer, "The changes keep moving", "The tempo has not", the noise-complaints notice, "until the end of this sprint") are drafts for the owner.
