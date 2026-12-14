@@ -807,3 +807,62 @@ input[type='range']:focus-visible {
   white-space: nowrap;
   border: 0;
 }
+
+/* Audio only: no scene is drawn. The canvases are hidden and a still backdrop stands in for them. */
+html.audio-only body {
+  background:
+    radial-gradient(120% 90% at 50% 38%, #142033 0%, var(--night-1) 58%, var(--night-0) 100%);
+}
+
+html.audio-only #world-canvas,
+html.audio-only #overlay-canvas,
+html.audio-only #crt-overlay {
+  display: none;
+}
+
+.audio-only-card {
+  position: fixed;
+  left: 50%;
+  top: 40%;
+  transform: translate(-50%, -50%);
+  width: min(340px, calc(100vw - 48px));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  text-align: center;
+  color: var(--ink-secondary);
+  pointer-events: auto;
+}
+
+.audio-only-card[hidden] {
+  display: none;
+}
+
+.audio-only-mark {
+  width: 84px;
+  height: 84px;
+  margin-bottom: 6px;
+  fill: none;
+  stroke: var(--brass);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.75;
+}
+
+.audio-only-title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 560;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--brass-bright);
+}
+
+.audio-only-note {
+  margin: 0 0 4px;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--ink-muted);
+}

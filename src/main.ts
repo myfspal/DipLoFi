@@ -89,7 +89,8 @@ function bootstrap(): void {
 
   const worldCanvas = document.getElementById('world-canvas') as HTMLCanvasElement;
   const overlayCanvas = document.getElementById('overlay-canvas') as HTMLCanvasElement;
-  const renderer = new WorldRenderer(worldCanvas, overlayCanvas, store.get().config, () => audio.getMetrics());
+  const renderer = new WorldRenderer(worldCanvas, overlayCanvas, store.get().config, () => audio.getMetrics(), store.get().audioOnly);
+  document.documentElement.classList.toggle('audio-only', store.get().audioOnly);
   let rangeSprints = store.get().timer.completedSprints; // endlessRange
 
   const appRoot = document.getElementById('app') as HTMLElement;
@@ -151,6 +152,11 @@ function bootstrap(): void {
       if (changed.has('config.genre') || changed.has('config.seed')) describeStation();
     }
     if (changed.has('onCall')) renderer.setOnCall(state.onCall);
+    if (changed.has('audioOnly')) {
+      if (!state.audioOnly) audio.brace(); // the world's program is built next
+      renderer.setAudioOnly(state.audioOnly);
+      document.documentElement.classList.toggle('audio-only', state.audioOnly);
+    }
     if (changed.has('quietHours')) renderer.setRainCorridorQuiet(state.quietHours.active); // rainCorridor
     if (changed.has('isPlaying') || changed.has('muted')) renderer.setRainCorridorPlaying(state.isPlaying && !state.muted); // rainCorridor
     if (changed.has('isPlaying') || changed.has('muted')) renderer.deskSetPlaying(state.isPlaying && !state.muted); // deskInbox

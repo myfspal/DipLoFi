@@ -675,6 +675,8 @@ export interface Prefs {
   questIntroDate: string; // questIntro: the local day the 8-Bit Quest opening was last shown
   /** The tasking the last mix was picked by, if it still stood when the page closed. Absent in older saved data. */
   lastTasking: string;
+  /** Audio only: no backdrop is drawn at all. Absent in older saved data. */
+  audioOnly: boolean;
 }
 
 const PREFS_KEY = 'diplofi:v2';
@@ -694,6 +696,7 @@ export function loadPrefs(): Prefs {
     lifetimeSprints: 0, milestones: [], stationsHeard: [],
     questIntroDate: '', // questIntro
     lastTasking: '',
+    audioOnly: false,
   };
   try {
     const raw = window.localStorage.getItem(PREFS_KEY);
@@ -735,6 +738,7 @@ export function loadPrefs(): Prefs {
         : [],
       questIntroDate: typeof p.questIntroDate === 'string' ? p.questIntroDate.slice(0, 10) : '', // questIntro
       lastTasking: TASKINGS.some((t) => t.id === p.lastTasking) ? (p.lastTasking as string) : '',
+      audioOnly: p.audioOnly === true,
     };
   } catch {
     return defaults;
@@ -805,6 +809,8 @@ export interface AppState {
   onCall: boolean;
   /** The tasking the current mix was picked by. Cleared as soon as the listener leaves its station. */
   taskingId: string | null;
+  /** Audio only: the backdrop is not drawn, and the graphics card is left alone. A listener preference, never in a link. */
+  audioOnly: boolean;
 }
 
 /** Everything one "Undo" puts back: the whole mix and what it was picked by. */
@@ -869,6 +875,7 @@ export class Store {
       pouches: prefs.pouches,
       onCall,
       taskingId: tasking?.id ?? null,
+      audioOnly: prefs.audioOnly,
     };
   }
 
@@ -909,6 +916,7 @@ export class Store {
         stationsHeard: this.prefs.stationsHeard,
         questIntroDate: this.prefs.questIntroDate, // questIntro
         lastTasking: s.taskingId ?? '',
+        audioOnly: s.audioOnly,
       };
       savePrefs(this.prefs);
     }, 400);
@@ -1155,7 +1163,7 @@ export class Store {
 
   updateUI(patch: Partial<Omit<AppState, 'config' | 'timer' | 'quietHours'>>): void {
     this.state = { ...this.state, ...patch };
-    if ('volume' in patch || 'followStation' in patch || 'pouches' in patch || 'taskingId' in patch) this.persist();
+    if ('volume' in patch || 'followStation' in patch || 'pouches' in patch || 'taskingId' in patch || 'audioOnly' in patch) this.persist();
     this.emit(Object.keys(patch));
   }
 

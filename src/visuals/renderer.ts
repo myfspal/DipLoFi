@@ -201,6 +201,7 @@ export class WorldRenderer {
 
   private rafId = 0;
   private lastFrameMs = 0;
+  private audioOnly = false;
   private simTime = 0; // seconds fed to u_time; kept small (see wrapClock)
   private pointerX = 0;
   private pointerY = 0;
@@ -280,8 +281,10 @@ export class WorldRenderer {
     worldCanvas: HTMLCanvasElement,
     overlayCanvas: HTMLCanvasElement,
     initialConfig: DipLoFiConfig,
-    getMetrics: () => AudioMetrics
+    getMetrics: () => AudioMetrics,
+    audioOnly = false
   ) {
+    this.audioOnly = audioOnly;
     this.worldCanvas = worldCanvas;
     this.overlayCanvas = overlayCanvas;
     this.overlayCtx = overlayCanvas.getContext('2d');
@@ -291,7 +294,7 @@ export class WorldRenderer {
     this.getMetrics = getMetrics;
     this.activeWorld = WORLD_INDEX[initialConfig.world] ?? 0;
     this.desk = new DeskInboxHost(initialConfig); // deskInbox
-    this.desk.setActive(this.activeWorld === 12); // deskInbox
+    this.desk.setActive(this.activeWorld === 12 && !audioOnly); // deskInbox
     this.sky = skyAt(TOD_INDEX[initialConfig.timeOfDay] ?? 3);
     this.journey.setSeed(initialConfig.seed);
 
@@ -304,7 +307,9 @@ export class WorldRenderer {
     this.worldCanvas.addEventListener('webglcontextlost', this.handleContextLost);
     this.worldCanvas.addEventListener('webglcontextrestored', this.handleContextRestored);
 
-    this.initWebGL();
+    // Audio only: no context is asked for until the backdrop is turned back on. A canvas that has handed
+    // out a 2D context can never give a WebGL one, so nothing may draw on it until then either.
+    if (!audioOnly) this.initWebGL();
     this.buildSprites();
     this.seedParticles(initialConfig.weather);
     this.resetScale();
@@ -313,8 +318,33 @@ export class WorldRenderer {
     window.addEventListener('pointermove', this.handlePointerMove, { passive: true });
     document.addEventListener('visibilitychange', this.handleVisibility);
 
-    this.vwDesk.attach(() => this.activeWorld === 11 && !this.contextLost && !!this.programs.get(11)); // visaWindow
+    this.vwDesk.attach(() => this.activeWorld === 11 && !this.audioOnly && !this.contextLost && !!this.programs.get(11)); // visaWindow
+    if (!audioOnly) this.rafId = requestAnimationFrame(this.loop);
+  }
+
+  /**
+   * Audio only: stop drawing altogether (no frames, no shader builds, no scene timers). The world, the
+   * journey and the config are kept, so turning it off picks the scene up where the listener left it.
+   */
+  setAudioOnly(on: boolean): void {
+    if (on === this.audioOnly) return;
+    this.audioOnly = on;
+    this.desk.setActive(this.activeWorld === 12 && !on); // deskInbox
+    if (on) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = 0;
+      return;
+    }
+    if (!this.gl) this.initWebGL();
+    this.applyCanvasSize();
+    this.lastFrameMs = performance.now();
+    this.emaMs = 0;
+    this.framesSinceChange = 0;
     this.rafId = requestAnimationFrame(this.loop);
+  }
+
+  isAudioOnly(): boolean {
+    return this.audioOnly;
   }
 
   // ---------------------------------------------------------------------
@@ -359,7 +389,7 @@ export class WorldRenderer {
   private switchWorld(world: number): void {
     const profileChanged = HEAVY_WORLDS.has(world) !== HEAVY_WORLDS.has(this.activeWorld);
     this.activeWorld = world;
-    this.desk.setActive(world === 12); // deskInbox
+    this.desk.setActive(world === 12 && !this.audioOnly); // deskInbox
     if (world === 10) this.pfWalker.enc.freshVisit(); // pfEncounter: arriving from another world starts the wait afresh (a hidden tab only pauses it)
     if (world === 14) this.po.resettle(); // packout: props snap to the current time of day
     if (profileChanged) this.resetScale();
@@ -515,6 +545,7 @@ export class WorldRenderer {
 
   /** Test hook: draw one frame immediately (bypasses rAF pacing). */
   debugRenderNow(settleSky = true): void {
+    if (this.audioOnly) return;
     if (settleSky) this.sky = this.targetSky();
     if (settleSky) this.po.resettle(); // packout
     this.fadeAlpha = 0;

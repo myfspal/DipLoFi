@@ -154,7 +154,8 @@ function waveY(x: number): number {
   const env = WAVE.floor + WAVE.amp * Math.exp(-((x / WAVE.width) ** 2));
   return -env * Math.sin((2 * Math.PI * x) / WAVE.period);
 }
-function device(cls: string): string {
+/** The DipLoFi mark: a globe with one meridian and two parallels, and a sound wave along the equator. */
+export function device(cls: string): string {
   const pts: string[] = [];
   for (let x = WAVE.from; x <= WAVE.to + 1e-6; x += 0.5) pts.push(`${(60 + x).toFixed(2)} ${(60 + waveY(x)).toFixed(2)}`);
   const lat = Math.sqrt(44 * 44 - 22 * 22).toFixed(2);

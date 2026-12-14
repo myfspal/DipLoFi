@@ -265,6 +265,7 @@ export class DipLoFiUI {
     fromMenu('btn-zen-mode', () => this.store.updateUI({ zenMode: true, drawerOpen: false, stationsOpen: false }));
     fromMenu('btn-shortcuts', () => this.store.updateUI({ shortcutsOpen: true }));
     $('menu-lowpower').addEventListener('click', () => this.toggleLowPower());
+    $('menu-audioonly').addEventListener('click', () => this.toggleAudioOnly());
     // A press anywhere else puts the menu away.
     document.addEventListener('pointerdown', (e) => {
       if (!this.store.get().menuOpen) return;
@@ -507,6 +508,8 @@ export class DipLoFiUI {
     $('toggle-crt').addEventListener('click', () => this.store.updateConfig({ crt: !this.store.get().config.crt }));
     $('toggle-oncall').addEventListener('click', () => this.store.updateConfig({ onCall: !this.store.get().config.onCall }));
     $('toggle-lowpower').addEventListener('click', () => this.toggleLowPower());
+    $('toggle-audioonly').addEventListener('click', () => this.toggleAudioOnly());
+    $('btn-audioonly-off').addEventListener('click', () => this.toggleAudioOnly());
 
     // ---- Sprint timer, Handover Note & Quiet Hours
     $('btn-timer-toggle').addEventListener('click', () => this.toggleTimer());
@@ -755,6 +758,12 @@ export class DipLoFiUI {
     this.quietDimmed = false;
     this.quietPausedAt = s.isPlaying ? null : now;
     this.showToast(`Quiet hours started. Music and lights easing down over ${s.quietHours.durationMinutes} min.`, 4200);
+  }
+
+  private toggleAudioOnly(): void {
+    const next = !this.store.get().audioOnly;
+    this.store.updateUI({ audioOnly: next });
+    this.showToast(next ? 'Audio only. The backdrop is off; the music plays on.' : 'Backdrop back on.');
   }
 
   private toggleLowPower(): void {
@@ -1285,6 +1294,9 @@ export class DipLoFiUI {
     $('weather-section').hidden = SKYLESS_WORLDS.includes(config.world);
     setSwitch('toggle-lowpower', config.lowPower);
     setSwitch('menu-lowpower', config.lowPower);
+    setSwitch('toggle-audioonly', state.audioOnly);
+    setSwitch('menu-audioonly', state.audioOnly);
+    $('audio-only-card').hidden = !state.audioOnly;
     setSwitch('toggle-quiet', quietHours.active);
     if (!quietHours.active) {
       $('quiet-desc').textContent = 'Gradually fade energy, drums & voices into a midnight hush';

@@ -20,6 +20,7 @@ import {
 } from '../state';
 import { fieldLogSection } from './fieldLogView'; // deepField
 import { ICONS } from './icons';
+import { device as logoMark } from './passportView';
 
 /** Config values that are a 0–1 level and get a percentage slider. */
 export type PctKey = 'vocals' | 'melody' | 'chords' | 'bass' | 'drumsLevel' | 'chiptune' | 'rain' | 'vinyl' | 'warmth' | 'energy' | 'journey';
@@ -220,6 +221,11 @@ function menu(): string {
         <button type="button" class="menu-item" id="menu-lowpower" role="menuitemcheckbox" aria-checked="false" tabindex="-1">
           ${ICONS.leaf}
           <span><span class="menu-title">Laptop saver</span><span class="menu-sub">Lower resolution at 20 fps to keep the fan quiet</span></span>
+          <span class="switch-knob" aria-hidden="true"></span>
+        </button>
+        <button type="button" class="menu-item" id="menu-audioonly" role="menuitemcheckbox" aria-checked="false" tabindex="-1">
+          ${ICONS.headphones}
+          <span><span class="menu-title">Audio only</span><span class="menu-sub">No backdrop at all, so the graphics card can rest</span></span>
           <span class="switch-knob" aria-hidden="true"></span>
         </button>
         ${item('btn-zen-mode', ICONS.eyeOff, 'Hide controls', 'Leave only the view', 'H')}
@@ -447,6 +453,7 @@ function drawer(): string {
         <div id="panel-backdrop" class="panel" role="tabpanel" aria-labelledby="tab-backdrop" hidden>
           <section class="control-section">
             ${switchRow('toggle-lowpower', 'Laptop saver', 'Lower resolution at 20 fps to keep the fan quiet')}
+            ${switchRow('toggle-audioonly', 'Audio only', 'No backdrop at all, so the graphics card can rest')}
             ${switchRow('toggle-follow', 'Backdrop follows station', 'Each station brings its own world. Off keeps this one.')}
           </section>
 
@@ -583,6 +590,12 @@ export function skeleton(): string {
       <button type="button" class="zen-restore-btn" id="btn-zen-restore">
         ${ICONS.eyeOff}<span>Show controls</span><kbd>H</kbd><span class="count" id="zen-sprint" hidden></span>
       </button>
+      <div class="audio-only-card hud-hideable" id="audio-only-card" hidden>
+        ${logoMark('audio-only-mark')}
+        <p class="audio-only-title">Audio only</p>
+        <p class="audio-only-note">The backdrop is off and the graphics card is idle. The music, the timer and the shortcuts carry on.</p>
+        <button type="button" class="text-btn" id="btn-audioonly-off">Show the backdrop</button>
+      </div>
       <div class="bar-scrim hud-hideable" aria-hidden="true"></div>
       ${bar()}
     </div>
