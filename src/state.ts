@@ -873,7 +873,7 @@ export class Store {
       },
       currentChordLabel: '—',
       sectionLabel: '',
-      dispatchLine: pickDispatch({ genre: initialConfig.genre }),
+      dispatchLine: pickDispatch({ genre: initialConfig.genre, config: initialConfig }),
       pouches: prefs.pouches,
       onCall,
       taskingId: tasking?.id ?? null,
@@ -884,6 +884,11 @@ export class Store {
 
   get(): AppState {
     return this.state;
+  }
+
+  /** A focus sprint is running (some whisper lines only make sense then). */
+  sprinting(): boolean {
+    return this.state.timer.running && this.state.timer.mode === 'focus';
   }
 
   subscribe(listener: Listener): () => void {
@@ -1023,7 +1028,7 @@ export class Store {
       next.weather = cur.weather;
       next.crt = cur.crt;
     }
-    this.state = { ...this.state, taskingId: null, dispatchLine: pickDispatch({ genre }) };
+    this.state = { ...this.state, taskingId: null, dispatchLine: pickDispatch({ genre, config: next, sprint: this.sprinting() }) };
     this.updateConfig(next, true);
     this.emit(['dispatchLine', 'onCall', 'taskingId']);
   }
@@ -1054,7 +1059,7 @@ export class Store {
     }
     const quietEnded = this.endQuietHoursForNewMix();
     next.onCall = tasking.id === ON_CALL_TASKING || !!tasking.patch.onCall;
-    this.state = { ...this.state, taskingId: tasking.id, dispatchLine: pickDispatch({ genre: tasking.genre }) };
+    this.state = { ...this.state, taskingId: tasking.id, dispatchLine: pickDispatch({ genre: tasking.genre, config: next, sprint: this.sprinting() }) };
     this.updateConfig(next, true);
     this.emit(['dispatchLine', 'onCall', 'taskingId']);
     // The tasking's sprint cadence, only while no sprint is under way (never one running, paused or on its break).
@@ -1102,7 +1107,8 @@ export class Store {
     const chipEligible = genre === 'chiptune' || genre === 'synthwave' || genre === 'stutter';
 
     const weather = follow ? (Math.random() < 0.6 ? meta.defaultWeather : pick(WEATHERS)) : cur.weather;
-    this.state = { ...this.state, taskingId: null, dispatchLine: pickDispatch({ genre }) };
+    // The line is picked against the station's own mix; the dice below only nudge it.
+    this.state = { ...this.state, taskingId: null, dispatchLine: pickDispatch({ genre, config: { ...m, pianoVoice: cur.pianoVoice }, sprint: this.sprinting() }) };
     this.updateConfig(
       {
         onCall: false,

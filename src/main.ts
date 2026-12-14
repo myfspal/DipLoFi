@@ -72,10 +72,12 @@ function bootstrap(): void {
     onSection: (type, chapter) => {
       const patch: { sectionLabel: string; dispatchLine?: string } = { sectionLabel: sectionLabel(type) };
       // The whisper line reacts to the music's arc: always at a new chapter, often at the big moments.
-      const genre = store.get().config.genre;
-      if (type === 'intro' && chapter > 0) patch.dispatchLine = pickDispatch({ genre, section: 'chapter' });
+      const config = store.get().config;
+      const genre = config.genre;
+      const sprint = store.sprinting();
+      if (type === 'intro' && chapter > 0) patch.dispatchLine = pickDispatch({ genre, config, sprint, section: 'chapter' });
       else if ((type === 'build' || type === 'peak' || type === 'peak2' || type === 'breakdown') && Math.random() < 0.6) {
-        patch.dispatchLine = pickDispatch({ genre, section: type === 'peak2' ? 'peak' : type });
+        patch.dispatchLine = pickDispatch({ genre, config, sprint, section: type === 'peak2' ? 'peak' : type });
       }
       renderer.setRainCorridorSection(type); // rainCorridor: the arrangement drifts the city between districts
       store.updateUI(patch);
@@ -199,7 +201,7 @@ function bootstrap(): void {
   // A fresh line every so often, so the whisper never becomes wallpaper.
   window.setInterval(() => {
     const s = store.get();
-    if (s.isPlaying && !document.hidden) store.updateUI({ dispatchLine: pickDispatch({ genre: s.config.genre }) });
+    if (s.isPlaying && !document.hidden) store.updateUI({ dispatchLine: pickDispatch({ genre: s.config.genre, config: s.config, sprint: store.sprinting() }) });
   }, 95_000);
 
   // ---- Keyboard --------------------------------------------------------------

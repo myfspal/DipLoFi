@@ -1,5 +1,5 @@
 import { ShuffleBag } from './audio/prng';
-import type { GenreId } from './state';
+import type { DipLoFiConfig, GenreId } from './state';
 
 /**
  * The whisper line above the dock. v1 had six static lines chosen once per
@@ -29,7 +29,7 @@ const GENERAL: readonly string[] = [
   'A joint communiqué will follow the next drop.',
   'Summit conclusions, adopted by consensus: carry on.',
   'We have nothing to announce at this time. Except this chord.',
-  'If asked: “We do not comment on ongoing concentrations.”',
+  'If asked: “We do not comment on the beat.”',
   'Readout: the Minister of Treble met the Secretary of Bass. It went well.',
   'Deliverable for this meeting: you, uninterrupted.',
   'On background: this is a very good loop.',
@@ -47,7 +47,7 @@ const GENERAL: readonly string[] = [
   'The Embassy of Focus presents its compliments to your inbox, and declines.',
   'Persona non grata: notifications.',
   'Agrément granted to this bassline.',
-  'Chargé d’affaires a.i. of your attention span.',
+  'Taking Chargé of your attention span.',
   'The démarche has been delivered. To your to-do list.',
   'Constructive ambiguity, resolved to the tonic.',
   'Shuttle diplomacy between your left ear and your right.',
@@ -67,7 +67,6 @@ const GENERAL: readonly string[] = [
   'Open skies. Closed tabs.',
   'Sanctions imposed on the “reply all” button.',
   'Multilateral by design: sixteen stations, one consensus.',
-  'Exequatur granted to this melody.',
   'Note verbale, delivered at a reasonable volume.',
   'Plenipotentiary powers delegated to the hi-hat.',
   'Reciprocity: you give it focus, it gives you flow.',
@@ -103,7 +102,7 @@ const GENERAL: readonly string[] = [
   'ALDAC: all diplomatic and consular posts are advised to keep going.',
   'Talking points: 1. Focus. 2. See point 1.',
   'Cable drafted in one sitting. It could happen.',
-  'Track changes accepted: all of them. It is only a key change.',
+  'Track changes accepted: all of them.',
   'Line clearance complete. The line was a bassline.',
   'This tempo has been deconflicted with your deadline.',
   'The front office is aware. The front office approves.',
@@ -111,9 +110,8 @@ const GENERAL: readonly string[] = [
   'SUBJECT: Focus. REF: Everything else.',
   'SUMMARY: Going well. END SUMMARY.',
   'Comment: this is the part where you finish the paragraph. End comment.',
-  'Paragraph 3 has been moved up. So has the tempo.',
+  'Paragraph 3 has been moved up. The tempo has not.',
   'Please advise. Actually, no rush.',
-  'Spellcheck cleared. The bassline did not need it.',
   'Draft 7 of 7. The final final one.',
   'Formatting fixed. Font: unclassified.',
 
@@ -134,13 +132,13 @@ const GENERAL: readonly string[] = [
   'Home leave for your working memory.',
   'R&R point: wherever these headphones are.',
   'Language-designated position: fluent in ninth chords, 3/3.',
-  'Management notice: quiet hours are in effect. Musically.',
+  'Management notice: noise complaints this week: zero.',
   'Courier run in progress. The pouch contains only vibes.',
   'Wheels up when the timer says so.',
   'Control officer for this visit: you.',
   'Unaccompanied tour? Not with this rhythm section.',
   'Welcome cable for your new assignment: this paragraph.',
-  'The residence has excellent acoustics tonight.',
+  'The residence has excellent acoustics.',
   'Visa interview: “Purpose of visit?” “Deep work.” Approved.',
   'Wait time for focus appointments: zero days.',
   'The Marine at Post One gave this tempo a nod.',
@@ -180,7 +178,7 @@ const GENERAL: readonly string[] = [
   'The DCM would like a word. The word is “nice.”',
   'The DCM read your draft and made one edit. It was a comma.',
   'Country team agenda, per the DCM: 1. Focus. 2. Any other business.',
-  'Acting DCM for the next 25 minutes: you.',
+  'Acting DCM until the end of this sprint: you.',
 
   // Public Affairs
   'Public Affairs would like to post this chord. Pending clearance.',
@@ -223,7 +221,7 @@ const GENERAL: readonly string[] = [
   'FSI language check: you can now explain this melody at a 2i.',
   'Your UAB arrived before the bass dropped. A historic first.',
   'The political section is writing a cable about why this chord feels unresolved.',
-  'The econ section projects a 4% rise in output over the next 25 minutes.',
+  'The econ section projects a 4% rise in output by the end of this sprint.',
   'Consular section reminder: if it is not on fire, it can wait until the break.',
   'The front office moved the deadline up by an hour. Nobody moved the tempo.',
   'Motor pool dispatch: your ride to flow state is waiting at the main gate.',
@@ -255,7 +253,6 @@ const BY_GENRE: Record<GenreId, readonly string[]> = {
     'The Chancery after hours, where the real drafting happens.',
     'The upright bass has asked for the floor. Briefly.',
     'The rain is unclassified. The coffee is cold. The cable is nearly done.',
-    'The tape is a little warped. So is the Wednesday.',
     'Swing: late, on purpose, with full deniability.',
   ],
   piano: [
@@ -299,7 +296,7 @@ const BY_GENRE: Record<GenreId, readonly string[]> = {
   ],
   stutter: [
     'The delegation speaks only in vowels. Progress is being made.',
-    'Control officer cascade: the higher the peak, the better the drop.',
+    'The higher the peak, the better the drop.',
     'Interpretation is provided. The vowels need none.',
     'The interpreter is working from a chopped recording. It is a style.',
     'Re-re-re-reading the cable. It is fine.',
@@ -370,13 +367,13 @@ const BY_GENRE: Record<GenreId, readonly string[]> = {
   ],
   jazz: [
     'National Day reception, 19:00. The quartet in the corner has been accredited.',
-    'The tenor saxophone is working the room. It has already met everyone.',
+    'The soloist is working the room. It has already met everyone.',
     'The bass is walking. Protocol says you may remain seated.',
     'Trading fours: the drummer has the floor for four bars, then yields graciously.',
-    'The bridge changes key. The conversation does not.',
+    'The changes keep moving. The conversation does not.',
     'The drummer keeps time so the Ambassador does not have to.',
     'A two-five-one: the most reliable resolution in the building.',
-    'Canapé update: the trumpet player took the last one.',
+    'Canapé update: the drummer took the last one.',
     'Protocol note: you may nod along, provided you do not spill the sparkling water.',
     'The quartet was booked through representational funds. Worth every cent.',
   ],
@@ -387,7 +384,7 @@ const BY_GENRE: Record<GenreId, readonly string[]> = {
     'Schedule update: everything has moved. The groove has not.',
     'Name cards straightened. Water poured. Name cards straightened again.',
     'The control officer is smiling. That is how you know.',
-    'Arrival time revised again. The theremin saw that coming.',
+    'Arrival time revised again. The bassline saw that coming.',
     'Motorcade route rehearsed twice. So was the snare.',
     'Advance team is at the airport. The delegation has not yet boarded.',
   ],
@@ -493,7 +490,6 @@ export const SPRINT_LINES = {
     'Sprint complete. The delegation may now leave the room.',
     'Sprint complete. Credit to the whole delegation (you).',
     'Time. Please stand, stretch and return to your seat.',
-    'Sprint complete. The paragraph has been notified.',
   ],
   breakOver: [
     'Recess over. Delegations, please return to the table.',
@@ -601,16 +597,71 @@ export type MilestoneId = keyof typeof MILESTONE_LINES;
 
 export interface DispatchContext {
   genre: GenreId;
+  /** The mix the line is for. Without it, lines that depend on the mix (see WHEN) are skipped. */
+  config?: Pick<DipLoFiConfig, 'drumsLevel' | 'rain' | 'ambienceMode' | 'pianoVoice'>;
+  /** A focus sprint is running. */
+  sprint?: boolean;
   /** Arrangement section that just started, if the line should react to the music. */
   section?: string;
   now?: Date;
+}
+
+/** Stations with no drop to speak of (no build-and-release in the electronic sense). */
+const NO_DROP: readonly GenreId[] = ['lofi', 'piano', 'bossa', 'zen', 'ambient', 'jazz', 'packout'];
+/** Stations whose bass comes in late (at the peaks), not first. */
+const LATE_BASS: readonly GenreId[] = ['piano', 'zen'];
+
+type Need = 'kit' | 'drop' | 'bassFirst' | 'sprint' | 'rainSound' | 'feltPiano';
+/** Lines that are only true some of the time, and when. Every other line is true on every station. */
+const WHEN: ReadonlyMap<string, Need> = new Map<string, Need>([
+  ['A frank and candid exchange between kick and snare.', 'kit'],
+  ['No agreement was reached on the snare. Talks continue.', 'kit'],
+  ['Article 27: free communication between kick and bass shall be permitted.', 'kit'],
+  ['Order of precedence: sub, kick, everyone else.', 'kit'],
+  ['Clearance chain: kick, snare, hi-hat, front office.', 'kit'],
+  ['Drafted: you. Cleared: the drummer. Approved: the bass.', 'kit'],
+  ['Plenipotentiary powers delegated to the hi-hat.', 'kit'],
+  ['The motor pool runs on time. So does this hi-hat.', 'kit'],
+  ['Sources close to the hi-hat say something is coming.', 'kit'],
+  ['The meeting has been called to order. By a kick drum.', 'kit'],
+  ['A joint communiqué will follow the next drop.', 'drop'],
+  ['Protocol dictates that the bass enters first.', 'bassFirst'],
+  ['Embassy softball game rained out. Rain sound left on.', 'rainSound'],
+  ['Acting DCM until the end of this sprint: you.', 'sprint'],
+  ['The econ section projects a 4% rise in output by the end of this sprint.', 'sprint'],
+  ['Silence procedure expires at the end of this sprint. No objections received.', 'sprint'],
+  ['Felt on the hammers, so as not to wake the Ambassador.', 'feltPiano'],
+  ['The residence upright has survived four ambassadors and two humidifiers.', 'feltPiano'],
+]);
+
+function holds(need: Need, ctx: DispatchContext): boolean {
+  const c = ctx.config;
+  switch (need) {
+    case 'kit': return !!c && c.drumsLevel >= 0.1 && ctx.genre !== 'zen'; // Zen's percussion is taiko and wood, not a kit
+    case 'drop': return !NO_DROP.includes(ctx.genre);
+    case 'bassFirst': return !LATE_BASS.includes(ctx.genre);
+    case 'sprint': return !!ctx.sprint;
+    case 'rainSound': return !!c && c.ambienceMode === 'rain' && c.rain >= 0.1;
+    case 'feltPiano': return !!c && c.pianoVoice === 'felt';
+  }
+}
+
+/** The next line from a pool that is true for this moment. A line skipped here comes round again with the bag. */
+function drawFor(pool: readonly string[], ctx: DispatchContext): string {
+  let line = draw(pool);
+  for (let i = 0; i < pool.length; i++) {
+    const need = WHEN.get(line);
+    if (!need || holds(need, ctx)) return line;
+    line = draw(pool);
+  }
+  return line;
 }
 
 export function pickDispatch(ctx: DispatchContext): string {
   if (ctx.section) {
     const key = ctx.section === 'build2' ? 'build' : ctx.section === 'peak2' ? 'peak' : ctx.section;
     const pool = BY_SECTION[key];
-    if (pool) return draw(pool);
+    if (pool) return drawFor(pool, ctx);
   }
   const now = ctx.now ?? new Date();
   const hour = now.getHours();
@@ -624,8 +675,8 @@ export function pickDispatch(ctx: DispatchContext): string {
     if (day === 1 && hour >= 8 && hour < 12) return draw(MONDAY);
     if (hour === 12) return draw(LUNCH);
   }
-  if (roll < 0.34) return draw(BY_GENRE[ctx.genre]);
-  return draw(GENERAL);
+  if (roll < 0.34) return drawFor(BY_GENRE[ctx.genre], ctx);
+  return drawFor(GENERAL, ctx);
 }
 
 export const DISPATCH_COUNT =
