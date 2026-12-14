@@ -268,7 +268,9 @@ function bootstrap(): void {
   window.addEventListener('hashchange', () => {
     const decoded = decodeConfigFromHash(window.location.hash);
     if (decoded) setVia('link'); // analytics
-    if (decoded) store.loadMix({ ...decoded, lowPower: store.get().config.lowPower }, false);
+    if (decoded && store.loadMix({ ...decoded, lowPower: store.get().config.lowPower }, false)) {
+      view.showToast('Link followed. Quiet hours cancelled: the new mix plays at its own levels.', 4200);
+    }
     else if (window.location.hash.startsWith('#v=')) view.showToast('That link could not be read, so it was not followed. The mix has not changed.', 0, { persistent: true });
   });
 

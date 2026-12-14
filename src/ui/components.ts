@@ -111,6 +111,8 @@ export class DipLoFiUI {
   private pinHintShown = false;
   private quietGenre: GenreId | null = null;
   private quietDimmed = false;
+  /** When the music was paused during a Quiet Hours fade: the fade waits for the music. */
+  private quietPausedAt: number | null = null;
   private undoEntry: UndoEntry | null = null;
   private lastMayRest: boolean | null = null;
   /** The name waiting for a yes or no to "Replace?". */
@@ -450,7 +452,7 @@ export class DipLoFiUI {
     $('btn-reset-mix').addEventListener('click', () => {
       const meta = GENRES[this.store.get().config.genre];
       this.changeMix(() => {
-        this.store.loadMix({ ...meta.defaultMix, bpm: meta.defaultBpm, stationStyle: 'classic' });
+        this.store.loadMix({ ...meta.defaultMix, bpm: meta.defaultBpm, stationStyle: 'classic', ...(STATION_MODES[meta.id]?.key === 'pianoVoice' ? { pianoVoice: 'felt' as const } : {}) });
         return `${meta.name}: the whole mix is back to station defaults. Status quo ante.`;
       });
     });
@@ -606,7 +608,9 @@ export class DipLoFiUI {
    */
   private changeMix(change: () => string): void {
     const before = this.store.snapshotMix();
-    const message = change();
+    const quietWas = this.store.get().quietHours.active;
+    let message = change();
+    if (quietWas && !this.store.get().quietHours.active) message += ' Quiet hours cancelled: the new mix plays at its own levels.';
     if (!this.store.get().hasEntered) return;
     const after = this.store.snapshotMix();
     const now = (): string => {
@@ -632,10 +636,12 @@ export class DipLoFiUI {
       if (this.store.get().hasEntered) this.showToast('Nothing to undo. The record is clean.');
       return;
     }
+    const quietWas = this.store.get().quietHours.active;
     if (entry.undone) entry.forth();
     else entry.back();
     entry.undone = !entry.undone;
-    this.showToast(entry.describe(entry.undone), UNDO_TOAST_MS, {
+    const quietNote = quietWas && !this.store.get().quietHours.active ? ' Quiet hours cancelled.' : '';
+    this.showToast(entry.describe(entry.undone) + quietNote, UNDO_TOAST_MS, {
       action: { label: entry.undone ? 'Redo' : 'Undo', run: () => this.undo() },
     });
   }
@@ -710,10 +716,14 @@ export class DipLoFiUI {
   toggleQuietHours(): void {
     const s = this.store.get();
     if (s.quietHours.active) {
-      // Cancelling puts back what the fade took away; finishing leaves the hush in place.
+      // Cancelling puts back what the fade took away (the sky too, if it is still the fade's midnight);
+      // finishing leaves the hush in place.
       const q = s.quietHours;
-      this.store.updateQuietHours({ active: false, startedAt: null, endsAt: null });
-      this.store.updateConfig({ energy: q.startEnergy, drumsLevel: q.startDrums, vocals: q.startVocals });
+      this.store.updateQuietHours({ active: false, startedAt: null, endsAt: null, hushed: false });
+      const patch: Partial<DipLoFiConfig> = { energy: q.startEnergy, drumsLevel: q.startDrums, vocals: q.startVocals };
+      if (this.quietDimmed && q.startTimeOfDay && s.config.timeOfDay === 'midnight') patch.timeOfDay = q.startTimeOfDay;
+      this.store.updateConfig(patch);
+      this.quietPausedAt = null;
       this.showToast('Quiet hours cancelled. Mix restored, lights back on.');
       return;
     }
@@ -726,9 +736,12 @@ export class DipLoFiUI {
       startEnergy: s.config.energy,
       startDrums: s.config.drumsLevel,
       startVocals: s.config.vocals,
+      startTimeOfDay: s.config.timeOfDay,
+      hushed: false,
     });
     this.quietGenre = s.config.genre;
     this.quietDimmed = false;
+    this.quietPausedAt = s.isPlaying ? null : now;
     this.showToast(`Quiet hours started. Music and lights easing down over ${s.quietHours.durationMinutes} min.`, 4200);
   }
 
@@ -846,25 +859,42 @@ export class DipLoFiUI {
   }
 
   private tickQuietHours(): void {
-    const { config } = this.store.get();
+    const { config, isPlaying } = this.store.get();
     const { active, startedAt, endsAt } = this.store.get().quietHours;
-    if (!active || !startedAt || !endsAt) return;
+    if (!active || !startedAt || !endsAt) {
+      this.quietPausedAt = null;
+      return;
+    }
+    const now = Date.now();
+    // The fade follows the music: paused music holds it where it is, and it picks up on play.
+    if (!isPlaying) {
+      if (this.quietPausedAt === null) this.quietPausedAt = now;
+      this.el('quiet-desc').textContent = `Paused with the music · ${formatClock(Math.max(0, (endsAt - this.quietPausedAt) / 1000))} left`;
+      return;
+    }
+    if (this.quietPausedAt !== null) {
+      const held = now - this.quietPausedAt;
+      this.quietPausedAt = null;
+      this.store.updateQuietHours({ startedAt: startedAt + held, endsAt: endsAt + held });
+      return;
+    }
     // A new station brings its own levels: carry on fading from those, not from the old station's.
     if (config.genre !== this.quietGenre) {
       this.quietGenre = config.genre;
       this.store.updateQuietHours({ startEnergy: config.energy, startDrums: config.drumsLevel, startVocals: config.vocals });
     }
     const quietHours = { ...this.store.get().quietHours, startedAt, endsAt };
-    const now = Date.now();
     const total = Math.max(1, quietHours.endsAt - quietHours.startedAt);
     const p = Math.max(0, Math.min(1, (now - quietHours.startedAt) / total));
     const energy = Math.max(0.08, quietHours.startEnergy * (1 - p * 0.85));
     const drumsLevel = quietHours.startDrums * Math.pow(1 - p, 1.35);
     const vocals = quietHours.startVocals * Math.max(0.15, 1 - p * 0.85);
     const patch: Partial<DipLoFiConfig> = {};
-    if (Math.abs(energy - config.energy) >= 0.01) patch.energy = energy;
-    if (Math.abs(drumsLevel - config.drumsLevel) >= 0.01) patch.drumsLevel = drumsLevel;
-    if (Math.abs(vocals - config.vocals) >= 0.01) patch.vocals = vocals;
+    // Small steps are skipped while fading; the last step lands exactly on the hush (drums at 0, not 1%).
+    const step = p >= 1 ? 0 : 0.01;
+    if (Math.abs(energy - config.energy) > step || (p >= 1 && energy !== config.energy)) patch.energy = energy;
+    if (Math.abs(drumsLevel - config.drumsLevel) > step || (p >= 1 && drumsLevel !== config.drumsLevel)) patch.drumsLevel = drumsLevel;
+    if (Math.abs(vocals - config.vocals) > step || (p >= 1 && vocals !== config.vocals)) patch.vocals = vocals;
     // Halfway through, the sky goes to midnight once; after that the listener's own choice stands.
     if (p > 0.5 && !this.quietDimmed) {
       this.quietDimmed = true;
@@ -876,7 +906,7 @@ export class DipLoFiUI {
     const leftSec = Math.max(0, (quietHours.endsAt - now) / 1000);
     this.el('quiet-desc').textContent = p >= 1 ? 'Midnight hush reached.' : `Fading into quiet hush · ${formatClock(leftSec)} left`;
     if (p >= 1) {
-      this.store.updateQuietHours({ active: false, startedAt: null, endsAt: null });
+      this.store.updateQuietHours({ active: false, startedAt: null, endsAt: null, hushed: true });
       this.showToast('Quiet hours complete. The building is asleep.', 5000);
     }
   }

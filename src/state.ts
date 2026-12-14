@@ -758,6 +758,14 @@ export interface QuietHoursState {
   startEnergy: number;
   startDrums: number;
   startVocals: number;
+  /** The sky before the fade turned it to midnight; put back if Quiet Hours is cancelled. */
+  startTimeOfDay: TimeOfDayId | null;
+  /**
+   * The fade finished and the hush is still in place: the last mix is saved with the levels from
+   * before the fade, so a reload the next day does not start at a whisper. Cleared by any change
+   * the listener makes to the mix.
+   */
+  hushed: boolean;
 }
 
 export interface AppState {
@@ -840,6 +848,8 @@ export class Store {
         startEnergy: initialConfig.energy,
         startDrums: initialConfig.drumsLevel,
         startVocals: initialConfig.vocals,
+        startTimeOfDay: null,
+        hushed: false,
       },
       currentChordLabel: '—',
       sectionLabel: '',
@@ -869,11 +879,14 @@ export class Store {
     this.saveTimer = window.setTimeout(() => {
       this.saveTimer = null;
       const s = this.state;
+      const q = s.quietHours;
+      // While Quiet Hours fades (or its hush stands), the last mix is the one from before the fade.
+      const lastConfig = q.active || q.hushed ? { ...s.config, energy: q.startEnergy, drumsLevel: q.startDrums, vocals: q.startVocals } : s.config;
       this.prefs = {
         volume: s.volume,
         lowPower: s.config.lowPower,
         keepBackdrop: !s.followStation,
-        lastHash: encodeConfigToHash(s.config),
+        lastHash: encodeConfigToHash(lastConfig),
         focusMinutes: s.timer.focusMinutes,
         breakMinutes: s.timer.breakMinutes,
         sprintDate: todayKey(),
@@ -924,6 +937,10 @@ export class Store {
 
   updateConfig(patch: Partial<DipLoFiConfig>, syncUrl = true): void {
     this.state = { ...this.state, config: { ...this.state.config, ...patch } };
+    // The fade itself never syncs the URL; any other change to the levels or station is the listener's.
+    if (syncUrl && this.state.quietHours.hushed && ('energy' in patch || 'drumsLevel' in patch || 'vocals' in patch || 'genre' in patch)) {
+      this.state = { ...this.state, quietHours: { ...this.state.quietHours, hushed: false } };
+    }
     if (syncUrl) {
       const hash = encodeConfigToHash(this.state.config);
       if (hash && window.location.hash !== hash) {
@@ -986,7 +1003,19 @@ export class Store {
     this.emit(['dispatchLine', 'onCall', 'taskingId']);
   }
 
-  applyTasking(tasking: Tasking): void {
+  /**
+   * A whole new mix (a tasking, a saved mix, a link, Reset, Undo) brings its own levels, so a running
+   * Quiet Hours fade ends there instead of pulling the new mix down. True if one was running.
+   */
+  private endQuietHoursForNewMix(): boolean {
+    const q = this.state.quietHours;
+    if (!q.active && !q.hushed) return false;
+    this.state = { ...this.state, quietHours: { ...q, active: false, startedAt: null, endsAt: null, hushed: false } };
+    this.emit(['quietHours']);
+    return q.active;
+  }
+
+  applyTasking(tasking: Tasking): boolean {
     const cur = this.state.config;
     const next = { ...createDefaultConfig(tasking.genre), ...tasking.patch };
     next.lowPower = cur.lowPower;
@@ -997,9 +1026,11 @@ export class Store {
       next.weather = cur.weather;
       next.crt = cur.crt;
     }
+    const quietEnded = this.endQuietHoursForNewMix();
     this.state = { ...this.state, onCall: tasking.id === ON_CALL_TASKING, taskingId: tasking.id, dispatchLine: pickDispatch({ genre: tasking.genre }) };
     this.updateConfig(next, true);
     this.emit(['dispatchLine', 'onCall', 'taskingId']);
+    return quietEnded;
   }
 
   applyDailyCable(): string {
@@ -1050,7 +1081,9 @@ export class Store {
         timeOfDay: follow ? (Math.random() < 0.55 ? meta.defaultTimeOfDay : pick(TIMES_OF_DAY)) : cur.timeOfDay,
         weather,
         crt: follow ? (genre === 'synthwave' ? Math.random() < 0.4 : Math.random() < 0.08) : cur.crt,
-        stationStyle: STATION_MODES[genre] && Math.random() < 0.35 ? 'alt' : 'classic',
+        // A station's second mode: Felt Piano's is its voice (Felt or Grand); the others' is the style.
+        stationStyle: STATION_MODES[genre]?.key === 'stationStyle' && Math.random() < 0.35 ? 'alt' : 'classic',
+        ...(STATION_MODES[genre]?.key === 'pianoVoice' ? { pianoVoice: Math.random() < 0.35 ? ('grand' as const) : ('felt' as const) } : {}),
       },
       true
     );
@@ -1061,10 +1094,12 @@ export class Store {
    * Replaces the whole mix with one from somewhere else (a saved mix, a pasted link, a station reset).
    * Whatever tasking was set no longer describes it.
    */
-  loadMix(config: Partial<DipLoFiConfig>, syncUrl = true): void {
+  loadMix(config: Partial<DipLoFiConfig>, syncUrl = true): boolean {
+    const quietEnded = this.endQuietHoursForNewMix();
     this.state = { ...this.state, onCall: false, taskingId: null };
     this.updateConfig(config, syncUrl);
     this.emit(['onCall', 'taskingId']);
+    return quietEnded;
   }
 
   snapshotMix(): MixSnapshot {
@@ -1073,10 +1108,12 @@ export class Store {
   }
 
   /** Puts a snapshot back exactly: station, sliders, locks, cable code and backdrop. */
-  restoreMix(snap: MixSnapshot): void {
+  restoreMix(snap: MixSnapshot): boolean {
+    const quietEnded = this.endQuietHoursForNewMix();
     this.state = { ...this.state, onCall: snap.onCall, taskingId: snap.taskingId, dispatchLine: snap.dispatchLine };
     this.updateConfig(snap.config, true);
     this.emit(['dispatchLine', 'onCall', 'taskingId']);
+    return quietEnded;
   }
 
   updateUI(patch: Partial<Omit<AppState, 'config' | 'timer' | 'quietHours'>>): void {
@@ -1093,6 +1130,7 @@ export class Store {
 
   updateQuietHours(patch: Partial<QuietHoursState>): void {
     this.state = { ...this.state, quietHours: { ...this.state.quietHours, ...patch } };
+    if ('hushed' in patch || 'active' in patch) this.persist(); // the saved last mix depends on it
     this.emit(['quietHours']);
   }
 
