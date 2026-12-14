@@ -8,6 +8,7 @@ body.mini-doc {
 }
 
 .mini {
+  position: relative;
   display: grid;
   grid-template-rows: 1fr auto;
   box-sizing: border-box;
@@ -25,6 +26,8 @@ body.mini-doc {
   justify-content: space-between;
   gap: 12px;
   min-width: 0;
+  /* Room for "Return to post", which sits in the top corner: the row below is full with five controls. */
+  padding-right: 128px;
 }
 
 .mini-id {
@@ -96,9 +99,11 @@ body.mini-doc {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  position: absolute;
+  top: 10px;
+  right: 12px;
   min-height: max(36px, var(--target));
-  margin-left: auto;
-  padding: 0 12px 0 8px;
+  padding: 0 12px;
   border: 1px solid var(--hairline-strong);
   border-radius: var(--radius-sm);
   font-size: 13.5px;
@@ -108,6 +113,7 @@ body.mini-doc {
 }
 
 .mini-back svg {
+  display: none;
   flex: none;
   color: var(--ink-muted);
 }
@@ -136,6 +142,7 @@ body.mini-doc {
     flex: 1;
     flex-direction: column;
     gap: 0;
+    padding-right: 0;
   }
 
   .mini-ctl {
@@ -182,11 +189,16 @@ body.mini-doc {
   }
 
   .mini-back {
+    position: static;
     order: 4;
     min-height: 36px;
     margin: 0;
     padding: 0 8px;
     border: 0;
+  }
+
+  .mini-back svg {
+    display: block;
   }
 
   .mini-back span {
