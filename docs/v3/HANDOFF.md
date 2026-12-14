@@ -157,6 +157,7 @@ Two audio workers ended up covering the same ground. The branch keeps the later 
 Measured by that worker, longest main-thread task after context creation, 6 cable codes: 14.9 to 22.1 ms at 1x CPU (before 26.6 to 86.2) and 45 to 56 ms at 4x throttle (before 108 to 314). Trade-off: the first bar starts 70 to 177 ms later at 1x. Sound is unchanged offline (identical hash in the Node mock). Packout notes: 310 silenced notes before, 0 after, across 8 cable codes and 3 chapters.
 
 Checked on the combination: `npm run build` passes; `playback.cjs packout jazz` on a dev server: both play for 30 s, 0 console errors, 0 page errors, 0 other-origin requests, 0 silent seconds. **Not re-run on the combination:** `npm run audit:check` (it passed on each side separately; takes about 29 min). Nobody has listened.
+
 ### 13 Dec 2026, Night Desk flows checked (later session)
 
 `28e0684`: `PANEL_COVERS_BAR` fixed (bar under a panel is now inert from 641 to 760px, measured at 641 and 700). Found and fixed while testing: the resting bar woke by itself at every section change (seen 4 times in 80 s idle; now 0); at 844x390 the volume control overlapped the next-station button; in short landscape the stations panel stayed 18px low after entry (a specificity clash) and a toast covered its tabs; on desktops about 700px tall the panel reached the top and a toast covered its tabs; a few touch targets were 41–43px wide.
@@ -168,3 +169,19 @@ Verified on the dev server, headless Chromium, SwiftShader: `test-scripts/night-
 Behaviour to know: after entry, picking a station leaves the stations panel open (to audition the next one); on the welcome screen a pick closes it.
 
 **Not yet verified at this point:** contrast over every scene, production build under the CSP, real touch devices, screen readers, Firefox and Safari.
+
+### 14 Dec 2026, contrast, production build and smoke run (later session)
+
+Pushing this session's work was rejected once, because the other session had pushed the audio reconciliation above (`6f0264f`, `82ff820`, `3c604d1`). Merged in `b599fdb`, no force-push. **`npm run audit:check` re-run on the merged code: "All levels within tolerance; nothing on the ceiling."**
+
+Contrast (`test-scripts/night-desk/contrast.cjs`): every text element on the welcome screen, the playing bar and the resting line, measured over every world at every time of day (15 worlds × 4 times = 60 scenes, 1860 samples per viewport), WCAG ratio of the composited text colour against the 95th-percentile-brightest background pixel under it with all text hidden. Found: the welcome tagline fell to 3.8:1 over the Inbox Desk at golden hour at 1440x900, and to 2.0:1 on a phone (the words start at the top there, above the scrim). Fixed in `1844bd6` (the scrim holds darker behind the line; on narrow screens it reaches the top). **After the fix: 1860/1860 at 1440x900 and 1860/1860 at 390x844**; tagline minimum 6.65:1 and 10.59:1. Not measured: the other three viewports, panel text (solid surfaces, checked by token), focus rings.
+
+Production build (`npm run build`, then `vite preview`, CSP meta in place):
+- `test-scripts/visual/smoke.js` (run as a `.cjs` copy, since the package is ESM): all 15 worlds become active in normal and in Laptop saver, 30/30; **0 console errors (so 0 CSP refusals), 0 page errors, 0 other-origin requests, 0 failed requests**. Only warnings: SwiftShader's "GPU stall due to ReadPixels".
+- `flows.cjs` against the preview: **454/454** at all five viewports, 0 console errors, 0 other-origin requests.
+- Static: the standalone bundle has no analytics markers and no http(s) URLs; a `DIPLOFI_ANALYTICS=site` build does have them, so the check is real. 0 inline scripts in `dist/index.html`.
+
+Touch targets: covered by `flows.cjs` (44px under a coarse pointer, emulated). Final screenshots: `docs/v3/screens/built/night-desk-<viewport>.jpg` (welcome, playing, stations, Mix at each of the five viewports, from the production build).
+
+**Still not verified:** real touch devices, Firefox, Safari, screen readers, a real GPU. Nobody has listened to the audio.
+
