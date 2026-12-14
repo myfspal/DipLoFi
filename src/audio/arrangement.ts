@@ -141,8 +141,23 @@ export const SECTION_ENERGY: Record<SectionType, number> = {
 };
 
 /** How strongly sections differ from the steady mix, from the Journey slider. */
+/** Journey below this is a true steady loop (DP-6): no section changes the layers, no fills, no breaks. */
+export const STEADY_JOURNEY = 0.05;
+
 export function journeyContrast(journey: number): number {
+  if (journey < STEADY_JOURNEY) return 0;
   return Math.min(1, 0.14 + journey * 1.15);
+}
+
+/**
+ * The section as the band is told it at Journey below 5%: every part of the form is a plain groove in
+ * its own bank, so no station plays a build, a breakdown, a peak, an intro or an ending. The bar
+ * count, the bank and the chords stay as they are.
+ */
+export function steadySection(section: Section, journey: number): Section {
+  if (journey >= STEADY_JOURNEY) return section;
+  const type: SectionType = section.bank === 'A' ? 'grooveA' : 'grooveB';
+  return type === section.type ? section : { ...section, type };
 }
 
 export function layerIntensities(

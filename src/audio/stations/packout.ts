@@ -58,6 +58,8 @@ export interface PackoutStep {
   phraseBars: number;
   seeds: { chords: string; drums: string; melody: string };
   mem: Record<string, unknown>;
+  /** Handover Note: 1 untouched, falling to 0 in the last half-minute of a sprint. */
+  handover?: number;
 }
 
 /* =========================================================================
@@ -1139,6 +1141,8 @@ export function packoutStep(s: PackoutStep): void {
   const phrase = Math.floor(s.barInSection / Math.max(1, s.phraseBars));
   const alone = (intro && phrase === 0) || (outro && phrase >= 1);
   const auto = s.cfg.drumPattern === 'auto';
+  // Handover Note: in the sprint's last quarter-minute the second guitar leaves and the bass holds roots.
+  const thin = (s.handover ?? 1) < 0.5;
   const r = new SeededRng(`${s.seeds.chords}:packout:bar:${s.chapterIndex}:${s.absBar}`);
   const rm = new SeededRng(`${s.seeds.melody}:packout:bar:${s.chapterIndex}:${s.absBar}`);
   const rd = new SeededRng(`${s.seeds.drums}:packout:bar:${s.chapterIndex}:${s.absBar}`);
@@ -1261,7 +1265,7 @@ export function packoutStep(s: PackoutStep): void {
   }
 
   /* ---------------- The second guitar ---------------- */
-  const secondIn = I.chords > 0.35 && (peak || build || (sec === 'grooveB' && s.barInSection >= s.phraseBars));
+  const secondIn = !thin && I.chords > 0.35 && (peak || build || (sec === 'grooveB' && s.barInSection >= s.phraseBars));
   if (secondIn) {
     const sv = 0.32 * (0.4 + 0.6 * I.chords);
     if (L.second === 'strum') {
@@ -1308,10 +1312,10 @@ export function packoutStep(s: PackoutStep): void {
       return n;
     })();
     const lastB = b.rings.get('bass');
-    if (build && s.barInSection >= s.sectionBars - 2) {
+    if (build && !thin && s.barInSection >= s.sectionBars - 2) {
       // The lift: a pedal of eighths on the root.
       for (let e = 0; e < 8; e++) playBass(ctx, bassOut, b.rings, root, at(e) + human(4), beat * 0.42, bv * (e % 2 ? 0.55 : 0.72), L.upright);
-    } else if (outro) {
+    } else if (outro || thin) {
       playBass(ctx, bassOut, b.rings, root, at(0), beat * 3.5, bv * 0.7, L.upright);
     } else {
       playBass(ctx, bassOut, b.rings, root, at(0) + human(4), beat * 1.6, bv * 0.82, L.upright, lastB && r.chance(0.3) ? root - 2 : undefined);

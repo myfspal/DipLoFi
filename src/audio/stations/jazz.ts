@@ -74,6 +74,8 @@ export interface ComboStep {
   seeds: { chords: string; drums: string; melody: string };
   /** Where the room's own sounds go: the background path, beside the music's master chain (the effects layer if absent). */
   ambience?: AudioNode;
+  /** Handover Note: 1 untouched, falling to 0 in the last half-minute of a sprint. Below 0.5 the band thins out. */
+  handover?: number;
   /**
    * Per-sequencer memory (the audit renders several sequencers at once, so no module state).
    * An audit may put an array at `mem.jazzLog`: every bar then adds a line (section, bar, brushes
@@ -2098,7 +2100,9 @@ export function jazzStep(s: ComboStep): void {
       : sec === 'breakdown' || sec === 'grooveB' ? 'second'
         : sec === 'peak2' ? (choruses >= 2 && chorus === choruses - 1 ? 'head' : 'trade')
           : 'solo';
-  if (role === 'trade' && (!auto || s.tier === 0 || ballad || !brushOn)) role = 'solo';
+  // Handover Note: in the sprint's last quarter-minute the band thins out: no fours, the bass in two, sparse comping.
+  const thin = (s.handover ?? 1) < 0.5;
+  if (role === 'trade' && (!auto || s.tier === 0 || ballad || !brushOn || thin)) role = 'solo';
   // A 32-bar tune is not stated twice by the same voice: the piano plays the first chorus of the
   // head (in two, over its own left hand) and the lead takes the tune when the band starts walking.
   const introHead = sec === 'intro' && !blues && leadInst !== compInst;
@@ -2358,8 +2362,9 @@ export function jazzStep(s: ComboStep): void {
   /* ---------------- Bass ---------------- */
   if (I.bass > 0.02 && !drumBreak && !introWait) {
     // Ballads stay in two except at the peaks; medium tunes walk once the band is in.
-    const walking = ballad ? (sec === 'peak' || sec === 'peak2') && I.bass >= 0.5 : !quiet && I.bass >= 0.25;
+    const walking = !thin && (ballad ? (sec === 'peak' || sec === 'peak2') && I.bass >= 0.5 : !quiet && I.bass >= 0.25);
     const notes = bassBar(rB, b, s.chord, s.nextChord, walking, s.tier >= 3 && !ballad);
+    jlog?.push({ ev: 'bass', t: +t0.toFixed(2), ch: s.chapterIndex, sec, walking, notes: notes.length });
     const vel = 0.8 + I.bass * 0.2;
     for (const [bt, midi, len, v, slide] of notes) {
       playBass(ctx, bassOut, midi, at(bt) + human(4), len * beat, v * vel * jitter(0.05), slide);
@@ -2373,7 +2378,7 @@ export function jazzStep(s: ComboStep): void {
   if (I.chords > 0.02 && !drumBreak && !guitarHead) {
     const ic = pianoHead || (pianoSolo && compInst === 'piano') ? Math.min(I.chords, 0.35) : I.chords;
     const behindSolo = role === 'solo' || role === 'trade' || role === 'second';
-    if (compInst === 'guitar' && !ballad && !quiet && s.tier >= 2 && I.chords >= 0.42) {
+    if (compInst === 'guitar' && !ballad && !quiet && !thin && s.tier >= 2 && I.chords >= 0.42) {
       // Four to the bar: a short shell on every beat, a little heavier on 2 and 4, the strum just ahead of the bass.
       for (let bt = 0; bt < 4; bt++) {
         const chord = chordAt(bt);
@@ -2384,7 +2389,7 @@ export function jazzStep(s: ComboStep): void {
       }
       b.pianoTied = false;
     } else {
-      const bank = ballad ? COMP_BALLAD : ic < 0.42 ? COMP_SPARSE : ic < 0.72 || rC.chance(0.5) ? COMP_MED : COMP_BUSY;
+      const bank = ballad ? COMP_BALLAD : ic < 0.42 || thin ? COMP_SPARSE : ic < 0.72 || rC.chance(0.5) ? COMP_MED : COMP_BUSY;
       let idx = rC.int(0, bank.length - 1);
       if (idx === b.lastComp && rC.chance(0.7)) idx = (idx + 1) % bank.length;
       b.lastComp = idx;

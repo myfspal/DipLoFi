@@ -6,6 +6,7 @@ import {
   Chapter,
   Intensities,
   journeyContrast,
+  steadySection,
   layerIntensities,
   LayerName,
   motifBar,
@@ -152,6 +153,8 @@ interface BarState {
   tier: number;
   fillBar: boolean;
   lastBarOfBuild: boolean;
+  /** Handover Note: 1 untouched, 0 fully thinned at the end of a sprint. */
+  handover: number;
 }
 
 export interface SequencerEvents {
@@ -520,9 +523,11 @@ export class Sequencer {
    */
   private planBar(bar = this.bar, absBar = this.absBar): BarState {
     const { cfg, style, chapter } = this;
-    const section = sectionAt(chapter, bar);
-    const idx = chapter.sections.indexOf(section);
-    const nextSection = chapter.sections[idx + 1] ?? null;
+    const real = sectionAt(chapter, bar);
+    const idx = chapter.sections.indexOf(real);
+    const section = steadySection(real, cfg.journey);
+    const nextReal = chapter.sections[idx + 1] ?? null;
+    const nextSection = nextReal && steadySection(nextReal, cfg.journey);
     const barInSection = bar - section.startBar;
     const prog = section.bank === 'A' ? chapter.progA : chapter.progB;
     const barInPhrase = barInSection % chapter.phraseBars;
@@ -578,7 +583,7 @@ export class Sequencer {
       prog, chord, nextChord, chordIndex,
       isChordStart: barInChord === 0,
       chordBarsLeft: prog.barsPerChord - barInChord,
-      I, tier, fillBar,
+      I, tier, fillBar, handover,
       lastBarOfBuild: isLastBar && isBuild && contrast > 0.3,
     };
   }
@@ -673,6 +678,7 @@ export class Sequencer {
       phraseBars: this.chapter.phraseBars, chartBank: b.section.bank, progA: this.chapter.progA, progB: this.chapter.progB,
       seeds: effectiveSeeds(this.cfg), mem,
       ambience: this.bus.ambienceIn, // jazz: the room's applause goes out with the background
+      handover: b.handover,
     };
   } // jazz
 
@@ -1012,7 +1018,7 @@ export class Sequencer {
     const step = this.step;
     const out = this.layerOut('melody');
 
-    if (cfg.genre !== 'chiptune' && cfg.chiptune > 0.18 && cfg.melody > 0.02 && b.I.chords > 0.1) {
+    if (cfg.genre !== 'chiptune' && cfg.chiptune > 0.02 && cfg.melody > 0.02 && b.I.chords > 0.1) {
       const every = cfg.chiptune > 0.6 ? 1 : 2;
       if (step % every === 0 && this.rng.chance(0.55 + cfg.chiptune * 0.4)) {
         const v = b.chord.voicing;
