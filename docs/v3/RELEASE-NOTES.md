@@ -11,6 +11,8 @@ Cable codes, share links and saved mixes from before this release still open, wi
 - **Café Jazz plays tunes the way a small band does.** A tune is the head, the lead's solo, a second soloist, the fours and the head again: about 5 minutes for a 32-bar standard (6 and a half with Journey at 60% or more), about 4 for a blues, about 5 for a ballad. Before, every standard ran 11 and a half minutes, and a ballad 15.
 - **Space Ambient and Zen Garden breathe more slowly:** each groove and peak now holds two phrases (about a minute) instead of one, so a piece is about 5 and a half minutes, not 3 and a half.
 - **The slow stations start sooner:** a new piece on Dub Techno, Space Ambient, Zen Garden, Felt Piano or the Noir station starts partway into its first intro, about 15 seconds before the band, instead of 29 to 43. Later pieces keep their full intros.
+- **Dub Techno and UK Garage** have more chord progressions, so a new piece is seldom the one just heard, and the Dub melody no longer leaves the second half of every long chord empty.
+- **PCS Packout** changes key only among the guitar's open-string keys (G, D, C, A, E), and its tune climbs higher the second time round a phrase.
 - **Near-misses at the default mix now arrive:** 8-Bit Quest reaches its fullest drums (default Drums 72%), Zen Garden its third drum tier (default Drums 60%), and the Lo-Fi Study and Bossa strings come in at the peaks.
 - **Journey below 5% is a true steady loop** on every station: no builds, breakdowns, fills, drop-outs or endings.
 - **The Handover Note** now also thins Café Jazz (no fours, bass in two, sparse comping) and PCS Packout (second guitar out, bass on the roots) in a sprint's last half-minute.

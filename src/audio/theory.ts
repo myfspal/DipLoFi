@@ -236,13 +236,21 @@ const HARMONY: Record<GenreId, HarmonySpec> = {
   },
   dub: {
     scale: 'dorian', melodyScale: 'minPent', keys: [0, 2, 3, 5, 7, 9], barsPerChord: 8,
+    // Two long chords a phrase. More of them (MUS-04), so a new chapter is seldom the one just heard: i to the
+    // flat seven, to the flat three, to the minor five; in the second bank ii, the flat three to IV.
     A: [
       [[0, 'min9'], [0, 'min11']],
       [[0, 'min7'], [5, 'min9']],
+      [[0, 'min11'], [10, 'maj9']],
+      [[0, 'min9'], [3, 'maj9']],
+      [[0, 'min7'], [7, 'min9']],
     ],
     B: [
       [[5, 'min9'], [0, 'min11']],
       [[10, 'maj9'], [0, 'min9']],
+      [[3, 'maj9'], [5, 'min9']],
+      [[2, 'min7'], [0, 'min9']],
+      [[3, 'maj9'], [5, 'dom9']],
     ],
   },
   liquid: {
@@ -262,10 +270,14 @@ const HARMONY: Record<GenreId, HarmonySpec> = {
     A: [
       [[0, 'min9'], [8, 'maj7'], [5, 'min7'], [7, 'min7']],
       [[0, 'madd9'], [3, 'maj7'], [8, 'maj9'], [10, 'sus2']],
+      [[0, 'min9'], [10, 'add9'], [8, 'maj7'], [7, 'min7']],
+      [[5, 'min9'], [0, 'min9'], [8, 'maj9'], [10, 'sus4']],
     ],
     B: [
       [[8, 'maj9'], [10, 'add9'], [0, 'min9'], [0, 'min11']],
       [[5, 'min9'], [8, 'maj7'], [0, 'min7'], [10, 'sus4']],
+      [[3, 'maj9'], [10, 'add9'], [5, 'min9'], [7, 'min7']],
+      [[8, 'maj7'], [0, 'min9'], [3, 'maj7'], [10, 'sus2']],
     ],
   },
   zen: {
@@ -393,9 +405,24 @@ export function buildProgression(genre: GenreId, rootKey: number, bank: 'A' | 'B
 }
 
 /** Related keys for chapter-to-chapter modulation: fourth, fifth, relative, whole step. */
+const KEY_MOVES = [5, 7, 7, 5, 3, 9, 2, 10];
+
 export function relatedKey(key: number, rng: SeededRng): number {
-  const move = rng.pick([5, 7, 7, 5, 3, 9, 2, 10]);
+  const move = rng.pick(KEY_MOVES);
   return (key + move) % 12;
+}
+
+/**
+ * A related key that is one of `keys` (PCS Packout's open-string guitar keys, MUS-04): the move picked as
+ * relatedKey picks it, or the next move in the list that lands on one of them; no move at all if none does.
+ */
+export function relatedKeyIn(key: number, rng: SeededRng, keys: readonly number[]): number {
+  const at = KEY_MOVES.indexOf(rng.pick(KEY_MOVES));
+  for (let i = 0; i < KEY_MOVES.length; i++) {
+    const k = (key + KEY_MOVES[(at + i) % KEY_MOVES.length]) % 12;
+    if (keys.includes(k)) return k;
+  }
+  return key;
 }
 
 /** Ascending list of MIDI notes of the scale between lo and hi (inclusive). */

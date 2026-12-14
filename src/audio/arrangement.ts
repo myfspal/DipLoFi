@@ -8,6 +8,7 @@ import {
   nearestChordIndex,
   Progression,
   relatedKey,
+  relatedKeyIn,
   scaleLadder,
   SCALES,
 } from './theory';
@@ -378,9 +379,12 @@ export function buildMotif(
       }
     }
   } else {
+    // Chords longer than four bars (Dub Techno's eight) are sung in four-bar groups, so the second half of a
+    // chord is not left empty every time (MUS-04).
+    const group = Math.min(4, prog.barsPerChord);
     for (let bar = 0; bar < phraseBars; bar++) {
-      const inChord = bar % prog.barsPerChord;
-      const chordNo = Math.floor(bar / prog.barsPerChord) % 4;
+      const inChord = bar % group;
+      const chordNo = Math.floor(bar / group) % 4;
       const isHalfEnd = bar === half - 1;
       const isPhraseEnd = bar === phraseBars - 1;
       const cad = isPhraseEnd ? 'answer' : isHalfEnd ? 'question' : 'none';
@@ -451,7 +455,7 @@ function chapterKey(seed: string, genre: GenreId, index: number, journey: number
   let key = new SeededRng(`${seed}:${genre}:key`).pick(h.keys);
   for (let i = 1; i <= index; i++) {
     const r = new SeededRng(`${seed}:${genre}:key:${i}`);
-    if (r.chance(0.12 + journey * 0.6)) key = relatedKey(key, r);
+    if (r.chance(0.12 + journey * 0.6)) key = genre === 'packout' ? relatedKeyIn(key, r, h.keys) : relatedKey(key, r); // packout
   }
   return key;
 }

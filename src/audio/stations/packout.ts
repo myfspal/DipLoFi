@@ -1055,7 +1055,10 @@ function tuneBar(s: PackoutStep, bankB: boolean): MelNote[] {
   const contour = [0.45, 0.78, 0.62, 0.32, 0.5, 0.85, 0.66, 0.3];
   const lo = 64;
   const hi = 79;
-  const target = lo + (hi - lo) * (contour[i % 8] + (bankB ? 0.08 : 0));
+  // A four-bar phrase sings the contour's first half, then its second on the next pass (MUS-04), so the second
+  // time round climbs higher before it settles.
+  const step = bars <= 4 ? (Math.floor(s.barInSection / bars) % 2) * 4 + i : i;
+  const target = lo + (hi - lo) * (contour[step % 8] + (bankB ? 0.08 : 0));
   const scale = chordScale(s.chord);
   const cell = last ? r.pick(CADENCES) : r.pick(CELLS);
   let cur = Math.round(target + r.range(-2, 2));
