@@ -560,10 +560,10 @@ body.is-resting .dispatch-whisper {
   }
 
   .bar {
-    grid-template-columns: auto minmax(0, 1fr) auto auto auto auto;
+    grid-template-columns: auto minmax(0, 1fr) auto auto auto;
     grid-template-areas:
-      'tuner tuner tuner tuner tuner tuner'
-      'play vol sprint popout mix more';
+      'tuner tuner tuner tuner tuner'
+      'play vol sprint mix more';
     gap: 8px 4px;
     height: auto;
     min-height: var(--bar-h);
@@ -650,8 +650,9 @@ body.is-resting .dispatch-whisper {
     grid-area: sprint;
   }
 
+  /* No room for it here, and phones have no floating window: the mini player is a desktop thing. */
   .b-popout {
-    grid-area: popout;
+    display: none;
   }
 
   .b-mix {

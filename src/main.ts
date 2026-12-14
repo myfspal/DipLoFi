@@ -13,6 +13,7 @@ import { WorldRenderer } from './visuals/renderer';
 import { fieldLogWhisper, onFieldLogFiled, setFieldLogWatch } from './fieldLog'; // deepField
 import { initQuestIntro } from './ui/questIntro'; // questIntro
 import { applySiteFootnote, initAnalytics, setVia } from './analytics'; // analytics
+import { initMiniPlayer, initPassport } from './ui/extras';
 
 /**
  * A silent, looping <audio> element played alongside the Web Audio graph.
@@ -101,6 +102,8 @@ function bootstrap(): void {
   initQuestIntro(store); // questIntro: the once-a-day opening screen on 8-Bit Quest
   applySiteFootnote(appRoot); // analytics
   initAnalytics(store, { fromLink: !!fromHash, audioRunning: () => audio.playing }); // analytics
+  initMiniPlayer(store, view);
+  initPassport(store, view, appRoot, prefs, { fromLink: !!fromHash && !resumed });
 
   // ---- Hardware media keys / lock-screen controls ---------------------------
   const anchor = createSilentAnchor();

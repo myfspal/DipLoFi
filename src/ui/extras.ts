@@ -1,0 +1,107 @@
+/**
+ * The Mini Player and the Diplomatic Passport, wired onto the hook points the player exposes
+ * (`registerPopOut`, `registerPassport`). Both are optional: the player works the same without them.
+ */
+
+import { Passport, rankFor } from '../passport';
+import type { Prefs, Store } from '../state';
+import type { DipLoFiUI } from './components';
+import { MiniPlayer } from './miniPlayer';
+import { PassportView } from './passportView';
+import '../styles/mini.css';
+import '../styles/passport.css';
+
+export function initMiniPlayer(store: Store, view: DipLoFiUI): MiniPlayer {
+  const mini = new MiniPlayer(store, view);
+  view.registerPopOut((opener) => void mini.open(opener));
+  return mini;
+}
+
+/** Longest gap one listening tick may count: a laptop that slept with the tab open does not earn hours. */
+const MAX_TICK_MS = 90_000;
+const TICK_MS = 15_000;
+
+export function initPassport(store: Store, view: DipLoFiUI, app: HTMLElement, prefs: Prefs, opts: { fromLink: boolean }): Passport {
+  const passport = new Passport({ stationsHeard: prefs.stationsHeard, lifetimeSprints: prefs.lifetimeSprints });
+  const book = new PassportView(passport, app);
+  view.registerPassport((opener) => book.open(opener));
+
+  // ---- Listening time: counted only while music plays, not muted.
+  let last: number | null = null;
+  const listening = (): boolean => {
+    const s = store.get();
+    return s.hasEntered && s.isPlaying && !s.muted;
+  };
+  const settle = (): void => {
+    const now = Date.now();
+    if (last !== null) {
+      const from = Math.max(last, now - MAX_TICK_MS);
+      const before = rankFor(passport.get().listenedMin / 60).title;
+      passport.addListening(from, now, store.get().taskingId === 'language');
+      const after = rankFor(passport.get().listenedMin / 60).title;
+      // Draft, pending the owner: a promotion is mentioned once, here.
+      if (after !== before) view.showToast(`Promoted to ${after}. The cable has cleared.`, 6000);
+    }
+    last = listening() ? now : null;
+  };
+  window.setInterval(settle, TICK_MS);
+  document.addEventListener('visibilitychange', settle);
+  window.addEventListener('pagehide', () => {
+    settle();
+    passport.flush();
+  });
+
+  // ---- Stamps and endorsements, all from what the store already says.
+  let tunedAt = 0;
+  let tunedGenre = store.get().config.genre;
+  let variations = 0;
+  let prevTimer = store.get().timer;
+  const stamp = (): void => {
+    const c = store.get().config;
+    passport.heard(c.genre, c.seed);
+  };
+  store.subscribe((s, changed) => {
+    if (changed.has('isPlaying') || changed.has('muted') || changed.has('hasEntered')) settle();
+    if (s.isPlaying && (changed.has('isPlaying') || changed.has('config'))) stamp();
+    if (s.isPlaying && changed.has('isPlaying') && opts.fromLink) passport.endorse('handshake');
+    if (changed.has('isPlaying') && s.isPlaying && passport.backFromLeave) passport.endorse('homeleave');
+    if (changed.has('config')) {
+      const c = s.config;
+      if (c.genre !== tunedGenre) {
+        if (s.isPlaying && tunedAt && Date.now() - tunedAt < 10_000) passport.endorse('cancelled');
+        tunedGenre = c.genre;
+        tunedAt = s.isPlaying ? Date.now() : 0;
+      }
+      if (c.locks.chords && c.locks.drums && c.locks.melody) passport.endorse('cleared');
+    }
+    if (changed.has('isPlaying') && s.isPlaying && !tunedAt) tunedAt = Date.now();
+    if (changed.has('timer')) {
+      const t = s.timer;
+      if (t.completedSprints > prevTimer.completedSprints) passport.sprintFiled();
+      // A break that ran out on its own (not switched or reset by hand).
+      if (prevTimer.mode === 'break' && prevTimer.running && prevTimer.remainingSeconds <= 2 && t.mode === 'focus' && !t.running) passport.endorse('rnr');
+      prevTimer = t;
+    }
+  });
+
+  // New variations in one sitting: counted where the player makes them (button and N key alike).
+  const newVariation = view.newVariation.bind(view);
+  view.newVariation = (): void => {
+    const before = store.get().config.seed;
+    newVariation();
+    if (store.get().config.seed !== before && ++variations >= 20) passport.endorse('overtaken');
+  };
+
+  // A sprint reset before it was done.
+  document.getElementById('btn-timer-reset')?.addEventListener(
+    'click',
+    () => {
+      const t = store.get().timer;
+      if (t.mode === 'focus' && t.remainingSeconds < t.focusMinutes * 60) passport.endorse('curtailed');
+    },
+    { capture: true }
+  );
+
+  if (store.get().isPlaying) stamp();
+  return passport;
+}

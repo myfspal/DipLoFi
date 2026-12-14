@@ -1,0 +1,372 @@
+/**
+ * The Diplomatic Passport, drawn from the local record (src/passport.ts): a bearer page with rank and
+ * numbers, an entry stamp per station, a round stamp per cable-code city, the unheard stations as a bid
+ * list, endorsements, a duty roster and a burn bag. Opened from the More menu; a modal over the scene.
+ *
+ * All stamps are inline SVG in the page's own fonts. Unofficial, and obviously so: an invented issuing
+ * authority, no real state's design, no emblem.
+ */
+
+import { CITY_COUNT, ENDORSEMENTS, rankFor, STATION_COUNT, type EndorsementId, type Passport } from '../passport';
+import { GENRE_ORDER, GENRES, type GenreId } from '../state';
+import { ICONS } from './icons';
+
+const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+const pad2 = (n: number): string => String(n).padStart(2, '0');
+const stampDate = (ms: number, short = false): string => {
+  if (!ms) return 'ON FILE';
+  const d = new Date(ms);
+  return `${pad2(d.getDate())} ${MONTHS[d.getMonth()]} ${short ? pad2(d.getFullYear() % 100) : d.getFullYear()}`;
+};
+const longDate = (ms: number): string => {
+  const d = new Date(ms);
+  return `${pad2(d.getDate())} ${MONTHS[d.getMonth()].charAt(0)}${MONTHS[d.getMonth()].slice(1).toLowerCase()} ${d.getFullYear()}`;
+};
+const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+type Ink = 'blue' | 'red' | 'green' | 'violet';
+const INKS: Ink[] = ['blue', 'green', 'violet', 'red'];
+const INK: Record<Ink, string> = { blue: 'var(--stamp-blue)', red: 'var(--stamp-red)', green: 'var(--stamp-green)', violet: 'var(--stamp-violet)' };
+
+/** A small stable number from a string, so a stamp keeps its tilt and ink between visits. */
+function hash(s: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+  return (h >>> 0) / 4294967296;
+}
+
+let filterN = 0;
+const filt = (): string => `url(#pp-ink${(filterN++ % 3) + 1})`;
+
+function entryStamp(genre: GenreId, at: number): string {
+  const g = GENRES[genre];
+  const title = g.postTitle.toUpperCase();
+  const k = hash(genre);
+  const shape = k < 0.34 ? 'rect' : k < 0.67 ? 'notch' : 'oval';
+  const c = INK[INKS[Math.floor(hash(genre + 'i') * 4)]];
+  const oval = shape === 'oval';
+  const w = Math.round(Math.max(156, title.length * 9.5 + (oval ? 62 : 30)));
+  const h = oval ? 70 : 62;
+  const date = stampDate(at);
+  let frame: string;
+  let text: string;
+  if (oval) {
+    frame = `<ellipse cx="${w / 2}" cy="35" rx="${w / 2 - 2}" ry="33" stroke-width="2.2"/><ellipse cx="${w / 2}" cy="35" rx="${w / 2 - 6.5}" ry="28.5" stroke-width="0.8"/>`;
+    text = `<text x="${w / 2}" y="19" text-anchor="middle" font-size="8" letter-spacing="1.8">ADMITTED</text>
+      <text x="${w / 2}" y="39.5" text-anchor="middle" font-size="12.5" letter-spacing="0.7" textLength="${title.length * 9.3}">${esc(title)}</text>
+      <text x="${w / 2}" y="55" text-anchor="middle" font-family="JetBrains Mono Variable, monospace" font-weight="600" font-size="9.5" letter-spacing="0.6">${date}</text>`;
+  } else {
+    frame = shape === 'notch'
+      ? `<path d="M9 1.5H${w - 9}L${w - 1.5} 9V${h - 9}L${w - 9} ${h - 1.5}H9L1.5 ${h - 9}V9Z" stroke-width="2.2"/>`
+      : `<rect x="1.5" y="1.5" width="${w - 3}" height="${h - 3}" rx="4" stroke-width="2.2"/><rect x="5.5" y="5.5" width="${w - 11}" height="${h - 11}" rx="2" stroke-width="0.8"/>`;
+    text = `<text x="13" y="19.5" font-size="8" letter-spacing="1.8">ADMITTED</text>
+      <text x="${w - 13}" y="19.5" text-anchor="end" font-family="JetBrains Mono Variable, monospace" font-weight="600" font-size="9.5" letter-spacing="0.4">${date}</text>
+      <text x="${w / 2}" y="38.5" text-anchor="middle" font-size="12.5" letter-spacing="0.7" textLength="${w - 28}">${esc(title)}</text>
+      <path d="M13 44.5H${w - 13}" stroke-width="0.8"/>
+      <text x="13" y="54" font-size="7.5" letter-spacing="1.4">${esc(g.name.toUpperCase())}</text>`;
+  }
+  return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="Admitted, ${esc(g.postTitle)} (${esc(g.name)}), ${at ? longDate(at) : 'date not recorded'}">
+    <g filter="${filt()}" fill="none" stroke="${c}">${frame}<g fill="${c}" stroke="none" font-family="Inter Variable, sans-serif" font-weight="800">${text}</g></g></svg>`;
+}
+
+let arcN = 0;
+function cityStamp(city: string, at: number): string {
+  const c = INK[INKS[Math.floor(hash(city) * 4)]];
+  const id = `pp-arc${arcN++}`;
+  return `<svg width="86" height="86" viewBox="0 0 88 88" role="img" aria-label="Cable-code city, ${esc(city.charAt(0) + city.slice(1).toLowerCase())}, ${longDate(at)}">
+    <defs><path id="${id}t" d="M16 44A28 28 0 0 1 72 44"/><path id="${id}b" d="M9.5 44A34.5 34.5 0 0 0 78.5 44"/></defs>
+    <g filter="${filt()}" fill="none" stroke="${c}">
+      <circle cx="44" cy="44" r="41.5" stroke-width="2"/><circle cx="44" cy="44" r="37.6" stroke-width="0.7"/>
+      <path d="M14 37.5H74M14 51.5H74" stroke-width="0.8"/>
+      <g fill="${c}" stroke="none" font-family="Inter Variable, sans-serif" font-weight="800">
+        <text font-size="${city.length > 7 ? 8.2 : 9.6}" letter-spacing="1.3"><textPath href="#${id}t" startOffset="50%" text-anchor="middle">${esc(city)}</textPath></text>
+        <text font-size="6" letter-spacing="1.5"><textPath href="#${id}b" startOffset="50%" text-anchor="middle">CABLE ROUTE</textPath></text>
+        <text x="44" y="47.6" text-anchor="middle" font-family="JetBrains Mono Variable, monospace" font-weight="600" font-size="9.4" letter-spacing="0.2">${stampDate(at, true)}</text>
+      </g></g></svg>`;
+}
+
+function endorseStamp(lines: readonly string[], ink: Ink, rot: number, label: string): string {
+  const c = INK[ink];
+  const longest = lines.reduce((m, l) => Math.max(m, l.length), 0);
+  const w = Math.round(longest * 7.2 + 20);
+  const h = 12 + lines.length * 12.6;
+  return `<svg width="${w}" height="${h + 6}" viewBox="0 -3 ${w} ${h + 6}" role="img" aria-label="${esc(label)}">
+    <g transform="rotate(${rot} ${w / 2} ${h / 2})" filter="${filt()}" fill="none" stroke="${c}">
+      <rect x="1.5" y="1.5" width="${w - 3}" height="${h - 3}" rx="3" stroke-width="1.8"/>
+      <g fill="${c}" stroke="none" font-family="Inter Variable, sans-serif" font-weight="800" font-size="9.8" letter-spacing="0.85">
+        ${lines.map((l, i) => `<text x="${w / 2}" y="${16.2 + i * 12.6}" text-anchor="middle">${esc(l)}</text>`).join('')}
+      </g></g></svg>`;
+}
+
+function inkFilters(): string {
+  const f = (id: string, seed: number, seed2: number): string => `<filter id="${id}" x="-6%" y="-10%" width="112%" height="120%" color-interpolation-filters="sRGB">
+    <feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="2" seed="${seed}" result="n"/>
+    <feDisplacementMap in="SourceGraphic" in2="n" scale="1.5" xChannelSelector="R" yChannelSelector="G" result="d"/>
+    <feTurbulence type="fractalNoise" baseFrequency="0.03 0.07" numOctaves="3" seed="${seed2}" result="b"/>
+    <feColorMatrix in="b" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -1.9 1.74" result="m"/>
+    <feComposite in="d" in2="m" operator="in"/></filter>`;
+  return `<svg class="pp-defs" width="0" height="0" aria-hidden="true" focusable="false"><defs>${f('pp-ink1', 3, 11)}${f('pp-ink2', 7, 23)}${f('pp-ink3', 12, 5)}</defs></svg>`;
+}
+
+function guilloche(w: number, h: number, variant: number): string {
+  const out: string[] = [];
+  const cx = variant ? w * 0.62 : w * 0.3;
+  const cy = variant ? h * 0.42 : h * 0.6;
+  for (let k = 0; k < 14; k++) {
+    const p: string[] = [];
+    const R = 54 + k * 13;
+    for (let t = 0; t <= 360; t += 2) {
+      const a = (t * Math.PI) / 180;
+      const r = R * (1 + 0.085 * Math.sin(12 * a + k * 0.5));
+      p.push(`${(cx + r * Math.cos(a)).toFixed(1)},${(cy + r * Math.sin(a)).toFixed(1)}`);
+    }
+    out.push(`<path d="M${p.join('L')}Z" stroke="${k % 2 ? 'rgba(160,128,58,0.26)' : 'rgba(62,128,122,0.2)'}"/>`);
+  }
+  return `<svg class="guilloche" viewBox="0 0 ${w} ${h}" preserveAspectRatio="xMidYMid slice" fill="none" stroke-width="0.6" aria-hidden="true" focusable="false">${out.join('')}</svg>`;
+}
+
+function portrait(): string {
+  let rings = '';
+  for (let k = 0; k < 9; k++) {
+    const p: string[] = [];
+    const R = 14 + k * 9;
+    for (let t = 0; t <= 360; t += 3) {
+      const a = (t * Math.PI) / 180;
+      const r = R * (1 + 0.1 * Math.sin(10 * a + k * 0.6));
+      p.push(`${(62 + r * Math.cos(a)).toFixed(1)},${(74 + r * Math.sin(a)).toFixed(1)}`);
+    }
+    rings += `<path d="M${p.join('L')}Z"/>`;
+  }
+  return `<svg viewBox="0 0 124 158" role="img" aria-label="No photograph. A pair of headphones stands in for the bearer.">
+    <g fill="none" stroke="rgba(160,128,58,0.42)" stroke-width="0.6">${rings}</g>
+    <g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M34 92V78a28 28 0 0 1 56 0v14"/><rect x="27" y="88" width="15" height="27" rx="6"/><rect x="82" y="88" width="15" height="27" rx="6"/>
+    </g></svg>`;
+}
+
+function device(cls: string): string {
+  return `<svg class="${cls}" viewBox="0 0 120 120" aria-hidden="true" focusable="false">
+    <circle cx="60" cy="60" r="44"/><circle cx="60" cy="60" r="36"/>
+    <path d="M38 66V58a22 22 0 0 1 44 0v8"/><rect x="33" y="63" width="11" height="19" rx="4"/><rect x="76" y="63" width="11" height="19" rx="4"/>
+    <path d="M60 8v8M60 104v8M8 60h8M104 60h8"/></svg>`;
+}
+
+function roster(hourMin: readonly number[]): string {
+  const max = Math.max(1, ...hourMin);
+  const W = 450;
+  const base = 62;
+  const step = W / 24;
+  const bw = 13;
+  const bars = hourMin
+    .map((v, i) => {
+      const bh = Math.max(1.2, (v / max) * 58);
+      return `<rect x="${(i * step + (step - bw) / 2).toFixed(2)}" y="${(base - bh).toFixed(1)}" width="${bw}" height="${bh.toFixed(1)}" rx="1.5" fill="${i < 5 ? 'var(--stamp-red)' : 'var(--paper-ink)'}"/>`;
+    })
+    .join('');
+  const ticks = [0, 6, 12, 18, 24]
+    .map((t) => {
+      const x = t * step;
+      return `<path d="M${x} ${base + 3}v5" stroke="var(--paper-ink)" stroke-width="0.8"/><text x="${x}" y="${base + 20}" text-anchor="${t === 0 ? 'start' : t === 24 ? 'end' : 'middle'}">${pad2(t)}:00</text>`;
+    })
+    .join('');
+  const busiest = hourMin.indexOf(Math.max(...hourMin));
+  const label = hourMin.some((v) => v > 0) ? `Minutes listened by hour of the day. The busiest hour starts at ${pad2(busiest)}:00.` : 'Minutes listened by hour of the day. Nothing on the roster yet.';
+  return `<svg viewBox="0 0 450 86" role="img" aria-label="${label}">${bars}<path d="M0 ${base + 3}H450" stroke="var(--paper-ink)" stroke-width="0.8"/>
+    <g font-family="JetBrains Mono Variable, monospace" font-size="11" fill="var(--paper-ink)">${ticks}</g></svg>`;
+}
+
+const formatHours = (min: number): string => {
+  const h = Math.floor(min / 60);
+  const m = Math.floor(min % 60);
+  return h ? `${h} h ${m} min` : `${m} min`;
+};
+
+function mrz(code: string, hours: number, posts: number, sprints: number, cities: number): string {
+  const padTo = (s: string): string => (s + '<'.repeat(44)).slice(0, 44);
+  const c = code.replace(/[^A-Z0-9]/gi, '').toUpperCase().slice(0, 14) || 'UNASSIGNED';
+  return `<p class="mrz" aria-hidden="true">${esc(padTo('P<DLF<LISTENER<<THE'))}\n${esc(padTo(`${c}<<${String(hours).padStart(4, '0')}H<<${pad2(posts)}P${STATION_COUNT}<<${String(sprints).padStart(3, '0')}S<<${pad2(cities)}C`))}</p>`;
+}
+
+export class PassportView {
+  private root: HTMLElement | null = null;
+  private opener: HTMLElement | null = null;
+  private confirming = false;
+  private readonly onKey = (e: KeyboardEvent): void => {
+    // A modal: the player's shortcuts wait until it closes. Tab, Enter and Space still work its own controls.
+    e.stopImmediatePropagation();
+    if (e.key === 'Tab') {
+      // Focus stays inside: from the last control Tab comes back round to the first, and Shift+Tab the other way.
+      const all = [...(this.root?.querySelectorAll<HTMLElement>('button, [href], [tabindex]:not([tabindex="-1"])') ?? [])].filter((el) => !el.closest('[hidden]') && el.getClientRects().length);
+      if (!all.length) return;
+      const first = all[0];
+      const last = all[all.length - 1];
+      const at = document.activeElement;
+      const outside = !at || !this.root?.contains(at);
+      if (e.shiftKey && (at === first || outside)) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && (at === last || outside)) {
+        e.preventDefault();
+        first.focus();
+      }
+      return;
+    }
+    if (e.key !== 'Escape') return;
+    e.preventDefault();
+    if (this.confirming) this.setConfirm(false);
+    else this.close();
+  };
+
+  constructor(private readonly passport: Passport, private readonly app: HTMLElement) {
+    passport.onChange(() => {
+      if (this.root && !this.confirming) this.render();
+    });
+  }
+
+  get isOpen(): boolean {
+    return !!this.root;
+  }
+
+  open(opener: HTMLElement | null): void {
+    if (this.root) return;
+    this.opener = opener;
+    this.root = document.createElement('div');
+    this.root.className = 'pp-root';
+    this.root.setAttribute('role', 'dialog');
+    this.root.setAttribute('aria-modal', 'true');
+    this.root.setAttribute('aria-labelledby', 'pp-title');
+    document.body.appendChild(this.root);
+    this.app.setAttribute('inert', '');
+    this.render();
+    window.addEventListener('keydown', this.onKey, true);
+    this.root.querySelector<HTMLElement>('.pp-close')?.focus();
+  }
+
+  close(): void {
+    if (!this.root) return;
+    window.removeEventListener('keydown', this.onKey, true);
+    this.root.remove();
+    this.root = null;
+    this.confirming = false;
+    this.app.removeAttribute('inert');
+    if (this.opener?.isConnected && !this.opener.closest('[inert]')) this.opener.focus({ preventScroll: true });
+  }
+
+  private setConfirm(on: boolean): void {
+    this.confirming = on;
+    if (!this.root) return;
+    this.root.querySelectorAll<HTMLElement>('.burn-confirm').forEach((el) => (el.hidden = !on));
+    this.root.querySelectorAll<HTMLElement>('.burn').forEach((el) => (el.hidden = on));
+    // Burn bag sits in the side column or at the foot, depending on the width: focus the one on screen.
+    const shown = (sel: string): HTMLElement | undefined => [...this.root!.querySelectorAll<HTMLElement>(sel)].find((el) => el.getClientRects().length > 0);
+    if (on) shown('.burn-confirm:not([hidden]) .burn-keep')?.focus();
+    else shown('.burn:not([hidden])')?.focus();
+  }
+
+  private render(): void {
+    if (!this.root) return;
+    filterN = 0;
+    arcN = 0;
+    const r = this.passport.get();
+    const hours = r.listenedMin / 60;
+    const rank = rankFor(hours);
+    const heard = GENRE_ORDER.filter((g) => r.stamped[g] !== undefined).sort((a, b) => (r.stamped[a] ?? 0) - (r.stamped[b] ?? 0));
+    const bid = GENRE_ORDER.filter((g) => r.stamped[g] === undefined);
+    const cities = Object.entries(r.cities).sort((a, b) => a[1] - b[1]);
+    const earned = (Object.keys(ENDORSEMENTS) as EndorsementId[]).filter((id) => r.endorsed[id] !== undefined);
+
+    const field = (label: string, value: string, opts: { mono?: boolean; small?: string; wide?: boolean } = {}): string =>
+      `<div class="field${opts.wide ? ' wide' : ''}"><dt>${label}</dt><dd${opts.mono ? ' class="mono"' : ''}>${value}${opts.small ? `<small>${opts.small}</small>` : ''}</dd></div>`;
+
+    // Stamps: stations and cities in the order they were first stamped, overlapping a little.
+    const stamps = [
+      ...heard.map((g) => ({ at: r.stamped[g] ?? 0, key: g, html: entryStamp(g, r.stamped[g] ?? 0) })),
+      ...cities.map(([c, at]) => ({ at, key: c, html: cityStamp(c, at) })),
+    ].sort((a, b) => a.at - b.at);
+    const stampField = stamps.length
+      ? stamps
+          .map((s, i) => {
+            const k = hash(s.key + i);
+            const rot = (k - 0.5) * (s.html.includes('CABLE ROUTE') ? 24 : 10);
+            return `<div class="stamp" style="--r:${rot.toFixed(1)}deg;--dy:${((hash(s.key) - 0.5) * 14).toFixed(0)}px">${s.html}</div>`;
+          })
+          .join('')
+      : '<p class="pp-empty">No stamps yet. The first one is inked when a station has played for a moment.</p>';
+
+    const endorseCells = earned.length
+      ? earned
+          .map((id, i) => {
+            const e = ENDORSEMENTS[id];
+            const rot = ((hash(id) - 0.5) * 5).toFixed(1);
+            return `<div class="endorse-cell">${endorseStamp(e.lines, e.ink as Ink, +rot, `${e.lines.join(' ')}. ${e.note}`)}<p>${e.note}</p></div>${i === earned.length - 1 ? '' : ''}`;
+          })
+          .join('')
+      : '<p class="pp-empty">None yet. They are earned, never asked for.</p>';
+
+    const burn = `
+      <p class="pp-kept">Kept only in this browser.</p>
+      <button type="button" class="burn"${this.confirming ? ' hidden' : ''}>${ICONS.close}<span>Burn bag: erase this passport</span></button>
+      <div class="burn-confirm" role="group" aria-label="Erase this passport?"${this.confirming ? '' : ' hidden'}>
+        <p>Burn this passport? Hours, stamps and endorsements are erased from this browser. Saved mixes and settings stay.</p>
+        <div><button type="button" class="burn-yes">Burn it</button><button type="button" class="burn-keep">Keep it</button></div>
+      </div>`;
+
+    this.root.innerHTML = `
+      ${inkFilters()}
+      <div class="pp-veil" aria-hidden="true"></div>
+      <button type="button" class="pp-close">${ICONS.close}<span>Close passport</span></button>
+      <div class="pp">
+        <aside class="pp-side">
+          <div class="pp-cover" role="img" aria-label="Passport cover: Diplomatic Passport, DipLoFi, unofficial">
+            <span class="pp-cover-title">Diplomatic<br>Passport</span>${device('pp-device')}
+            <span><span class="pp-cover-mark">DipLoFi</span><br><span class="pp-cover-note">Unofficial</span></span>
+          </div>
+          <p class="pp-blurb">A private record of where you have listened. It is not a travel document, and no border will honour it.</p>
+          <div class="pp-side-foot">${burn}</div>
+        </aside>
+        <div class="booklet">
+          <article class="page page-left" aria-label="Bearer page">
+            ${guilloche(510, 744, 0)}
+            <header class="page-head"><h2 class="pm" id="pp-title">Diplomatic Passport</h2><span class="pd">DipLoFi · unofficial</span></header>
+            <div class="bearer">
+              <div class="portrait">${portrait()}</div>
+              <dl class="fields">
+                ${field('Bearer', 'The Listener')}
+                ${field('Rank', esc(rank.title), { small: rank.next ? `Next: ${esc(rank.next.title)} at ${rank.next.hours} h` : 'The top of the ladder', wide: rank.title.length > 22 })}
+                ${field('Issued', longDate(r.since))}
+                ${field('No.', esc(r.firstCode || '—'), { mono: true })}
+                ${field('Time in service', formatHours(r.listenedMin))}
+                ${field('Posts served', `${heard.length} of ${STATION_COUNT}`)}
+                ${field('Cities passed through', `${cities.length} of ${CITY_COUNT}`)}
+                ${field('Sprints filed', String(r.sprints))}
+              </dl>
+            </div>
+            <section class="endorse"><h3 class="p-h">Endorsements <small>earned, not requested</small></h3><div class="endorse-grid">${endorseCells}</div></section>
+            <section class="roster"><h3 class="p-h">Duty roster <small>hours of the day in service; red is midnight to five</small></h3>${roster(r.hourMin)}</section>
+            ${mrz(r.firstCode, Math.floor(hours), heard.length, r.sprints, cities.length)}
+          </article>
+          <article class="page page-right" aria-label="Stamps">
+            ${guilloche(510, 744, 1)}
+            <h3 class="p-h pp-stamps-head">Posts served <small>${heard.length} of ${STATION_COUNT} stations, ${cities.length} cable-code ${cities.length === 1 ? 'city' : 'cities'}</small></h3>
+            <div class="stamps">${stampField}</div>
+            <section class="bid"${bid.length ? '' : ' hidden'}><h3 class="p-h">Bid list <small>posts not yet served</small></h3>
+              <ul class="bid-grid">${bid.map((g) => `<li class="bid-slot"><b>${esc(GENRES[g].postTitle)}</b>${esc(GENRES[g].name)}</li>`).join('')}</ul>
+            </section>
+          </article>
+        </div>
+        <div class="pp-foot">${burn}</div>
+      </div>`;
+
+    this.root.querySelector('.pp-close')?.addEventListener('click', () => this.close());
+    this.root.querySelectorAll('.burn').forEach((b) => b.addEventListener('click', () => this.setConfirm(true)));
+    this.root.querySelectorAll('.burn-keep').forEach((b) => b.addEventListener('click', () => this.setConfirm(false)));
+    this.root.querySelectorAll('.burn-yes').forEach((b) =>
+      b.addEventListener('click', () => {
+        this.confirming = false;
+        this.passport.burn();
+        this.render();
+        this.root?.querySelector<HTMLElement>('.pp-close')?.focus();
+      })
+    );
+  }
+}

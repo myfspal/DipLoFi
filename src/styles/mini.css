@@ -1,0 +1,216 @@
+/* The mini player: in its own always-on-top window (body.mini-doc), or docked in the page's corner. */
+
+body.mini-doc {
+  display: block;
+  overflow: hidden;
+  background: var(--surface-solid);
+  user-select: none;
+}
+
+.mini {
+  display: grid;
+  grid-template-rows: 1fr auto;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100vh;
+  min-height: 0;
+  padding: 14px 12px 12px 16px;
+  background: var(--surface-solid);
+  color: var(--ink-primary);
+}
+
+.mini-top {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+
+.mini-id {
+  min-width: 0;
+}
+
+.mini-name {
+  overflow: hidden;
+  font-size: 16.5px;
+  font-weight: 620;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mini-post {
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--ink-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mini-sprint {
+  flex: none;
+  padding-right: 4px;
+  line-height: 1.25;
+  text-align: right;
+}
+
+.mini-sprint span {
+  display: block;
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+.mini-sprint .count {
+  font-family: var(--font-mono);
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+  color: var(--brass-bright);
+}
+
+.mini-ctl {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: -8px;
+}
+
+.mini-play {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin: 0 4px;
+  border-radius: 50%;
+  background: var(--brass);
+  color: var(--brass-ink);
+}
+
+.mini-play:hover {
+  background: var(--brass-bright);
+}
+
+.mini-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: max(36px, var(--target));
+  margin-left: auto;
+  padding: 0 12px 0 8px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius-sm);
+  font-size: 13.5px;
+  font-weight: 520;
+  color: var(--ink-primary);
+  white-space: nowrap;
+}
+
+.mini-back svg {
+  flex: none;
+  color: var(--ink-muted);
+}
+
+.mini-back:hover {
+  background: var(--surface-elevated);
+}
+
+/* Made small (about 56px tall), the window folds into a strip: play, the station and its countdown, next, mute, back. */
+@media (max-height: 100px) {
+  .mini {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 0 6px 0 8px;
+  }
+
+  .mini-top {
+    order: 2;
+    flex: 1;
+    flex-direction: column;
+    gap: 0;
+  }
+
+  .mini-ctl {
+    display: contents;
+  }
+
+  .mini-play {
+    order: 1;
+    width: 36px;
+    height: 36px;
+    margin: 0 8px 0 0;
+  }
+
+  [data-mini='prev'],
+  .mini-post {
+    display: none;
+  }
+
+  [data-mini='next'],
+  [data-mini='mute'] {
+    order: 3;
+    width: 32px;
+    height: 36px;
+  }
+
+  .mini-name {
+    font-size: 13.5px;
+  }
+
+  .mini-sprint {
+    display: flex;
+    gap: 4px;
+    padding: 0;
+    text-align: left;
+  }
+
+  .mini-sprint[hidden] {
+    display: none;
+  }
+
+  .mini-sprint .count {
+    font-size: 12px;
+  }
+
+  .mini-back {
+    order: 4;
+    min-height: 36px;
+    margin: 0;
+    padding: 0 8px;
+    border: 0;
+  }
+
+  .mini-back span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+/* ---- docked in the page, where there is no floating window */
+
+.mini-dock {
+  position: fixed;
+  z-index: 6;
+  right: 16px;
+  bottom: 16px;
+  width: min(340px, calc(100vw - 32px));
+  pointer-events: auto;
+}
+
+.mini.is-in-page {
+  height: 150px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-float);
+}
+
+body.mini-docked .dock-wrapper,
+body.mini-docked .bar-scrim {
+  visibility: hidden;
+  opacity: 0;
+}
