@@ -51,6 +51,7 @@ ${SKY3D}
 const float R_TMAX = 26.0;
 uniform vec4 u_rangeX; // overcast (rain), valley mist, sprint progress (-1 = none), motion allowed
 uniform vec4 u_rangeY; // low power, session minutes, seconds since a sprint was completed (-1 = none), courier lantern fade
+uniform vec4 u_rangeE; // far-off sky encounter (rangeSky.ts): kind (0 none, 1 launch, 2 fireworks), seconds in, azimuth, seed
 
 // Horizon haze, greyed under rain cloud.
 vec3 rangeHaze() {
@@ -355,6 +356,115 @@ vec3 rDiscover(vec3 col, vec3 ro, vec3 rd, float tScene, float focal) {
   return col;
 }
 
+// ---- Far off in the sky: a rocket launch, or fireworks over the far ridges (rangeSky.ts) --------------
+// Angles from the encounter's bearing: x along the horizon, y up. Sky pixels only, so ridges hide them.
+float rEvH(int i, int salt) { return hashI2(ivec2(i * 7 + salt, int(u_rangeE.w * 9973.0))); }
+vec2 rLaunchAt(float tau, float dir) {
+  // climbs out from behind the horizon, then pitches over downrange
+  return vec2(dir * 0.000035 * pow(tau, 2.3), -0.02 + 0.0009 * pow(tau, 1.5));
+}
+vec3 rEvent(vec3 col, vec3 rd, float focal) {
+  float kind = u_rangeE.x;
+  if (kind < 0.5) return col;
+  float T = u_rangeE.y;
+  float px = 1.0 / (focal * u_resolution.y); // one pixel, in radians
+  float dAz = atan(rd.x, rd.z) - u_rangeE.z;
+  dAz = mod(dAz + 3.14159265, 6.2831853) - 3.14159265;
+  vec2 q = vec2(dAz, asin(clamp(rd.y, -1.0, 1.0)));
+  float mist = 1.0 - 0.55 * u_rangeX.y;
+  if (kind < 1.5) {
+    // ---- launch: bright engine, a plume left hanging behind it that spreads and fades ----
+    float dur = 72.0;
+    float fade = (1.0 - smoothstep(dur - 3.0, dur, T)) * mist;
+    float dir = rEvH(0, 3) < 0.5 ? -1.0 : 1.0;
+    float burn = 1.0 - smoothstep(50.0, 54.0, T); // main engine cut-off
+    vec2 head = rLaunchAt(T, dir);
+    // only near the path: from the pad to the rocket, with room for the drifting, widening smoke
+    float m = 0.012 + 0.00025 * T + px * 4.0;
+    if (q.x < min(0.0, head.x) - m || q.x > max(0.0, head.x) + m || q.y < -0.05 || q.y > head.y + m) return col;
+    float sunUp = smoothstep(-0.12, 0.05, u_sun.y);
+    // the plume: the path sampled behind the rocket; older smoke is wider and fainter
+    float best = 1e9, age = 0.0;
+    vec2 prev = rLaunchAt(max(T - 0.01, 0.0), dir);
+    for (int i = 1; i <= 18; i++) {
+      float tau = T * (1.0 - float(i) / 18.0);
+      vec2 a = rLaunchAt(tau, dir);
+      // the smoke drifts a little with the high wind
+      float ag = T - tau;
+      a.x += 0.00025 * ag;
+      vec2 ba = a - prev, pa = q - prev;
+      float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-9), 0.0, 1.0);
+      float d = length(pa - ba * h);
+      if (d < best) { best = d; age = mix(T - tau - T / 18.0, ag, h); }
+      prev = a;
+    }
+    float w = px * 0.8 + age * 0.00022;
+    float a = exp(-best * best / (w * w)) * exp(-age / 26.0) * smoothstep(0.0, 3.0, T) * fade;
+    // lit smoke by day; at twilight the high plume catches the sun after the ground has lost it
+    vec3 smoke = vec3(0.86, 0.88, 0.92) * (0.3 + 0.7 * u_sky.z) + u_sunCol * 0.35 * sunUp;
+    float high = smoothstep(0.08, 0.3, q.y) * (1.0 - smoothstep(0.1, 0.3, u_sun.y)) * smoothstep(-0.3, -0.04, u_sun.y);
+    smoke = mix(smoke, vec3(0.75, 0.85, 1.25) * 1.2, high);
+    col = mix(col, smoke, clamp(a * mix(0.55, 0.8, high), 0.0, 1.0));
+    // the engine: a point of light with a soft glow, brighter at night
+    float dh = length(q - head);
+    float core = exp(-dh * dh / (px * px * 1.4)) + 0.25 * exp(-dh / (px * 5.0));
+    col += vec3(1.25, 0.95, 0.62) * core * burn * fade * mix(0.9, 1.6, u_sky.x) * smoothstep(0.0, 1.0, T);
+    return col;
+  }
+  // ---- fireworks: shells rise from behind the far ridges and burst; each burst blooms, droops and fades ----
+  float dur = 42.0;
+  float fade = (1.0 - smoothstep(dur - 3.0, dur, T)) * mist;
+  if (abs(q.x) > 0.25 || q.y < -0.04 || q.y > 0.22) return col;
+  for (int i = 0; i < 18; i++) {
+    float t0 = 1.5 + float(i) * 2.1 + rEvH(i, 5) * 1.6;
+    float s = T - t0;
+    if (s < -0.9 || s > 3.6) continue;
+    vec2 c = vec2((rEvH(i, 11) - 0.5) * 0.3, 0.05 + rEvH(i, 17) * 0.09);
+    float pick = rEvH(i, 23);
+    vec3 tint = pick < 0.2 ? vec3(1.3, 0.95, 0.45) : pick < 0.38 ? vec3(1.3, 0.35, 0.3) : pick < 0.54 ? vec3(0.45, 1.2, 0.55)
+      : pick < 0.7 ? vec3(0.5, 0.7, 1.4) : pick < 0.85 ? vec3(1.2, 0.5, 1.2) : vec3(1.25, 1.2, 1.1);
+    if (s < 0.0) {
+      // the shell going up: a faint spark
+      vec2 sp = c + vec2(0.0, s * 0.035);
+      float d = length(q - sp);
+      col += vec3(1.1, 0.8, 0.5) * exp(-d * d / (px * px)) * 0.5 * fade;
+      continue;
+    }
+    float R = 0.016 + rEvH(i, 29) * 0.016;
+    float r = R * (1.0 - exp(-2.8 * s));
+    vec2 rel = q - c + vec2(0.0, 0.0035 * s * s); // the sparks droop as they fall
+    float lr = length(rel);
+    float glow = exp(-1.1 * s);
+    // the sky around the burst flashes faintly
+    col += tint * 0.05 * exp(-s * 5.0) * exp(-lr / 0.05) * fade;
+    if (lr > r * 1.1 + px * 6.0) continue;
+    // two shells of sparks (outer and inner), each spark a short streak back toward the centre
+    float spark = 0.0;
+    for (int l = 0; l < 2; l++) {
+      float N = l == 0 ? 20.0 : 11.0;
+      float rl = l == 0 ? 1.0 : 0.52;
+      float ph = rEvH(i * 3 + l, 31) * 6.2831853;
+      float ang = atan(rel.y, rel.x) - ph;
+      float k0 = floor(ang * N / 6.2831853 + 0.5);
+      for (int j = -1; j <= 1; j++) {
+        float a = (k0 + float(j)) * 6.2831853 / N + ph;
+        float rr = r * rl * (0.86 + 0.28 * rEvH(i * 61 + l * 29 + int(mod(k0 + float(j) + N, N)), 37));
+        vec2 dirv = vec2(cos(a), sin(a));
+        vec2 p = dirv * rr;
+        vec2 ba = -dirv * min(rr * 0.45, px * 9.0) * (0.35 + 0.65 * exp(-0.9 * s));
+        vec2 pa = rel - p;
+        float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-9), 0.0, 1.0);
+        float ds = length(pa - ba * h);
+        spark += exp(-ds * ds / (px * px * 0.8)) * (1.0 - 0.7 * h) * (l == 0 ? 1.0 : 0.75);
+      }
+    }
+    // late sparks twinkle out
+    float tw = s > 1.9 ? step(0.4, rEvH(i * 101 + int(T * 14.0), 41)) : 1.0;
+    col += tint * spark * glow * tw * 2.0 * fade;
+  }
+  return col;
+}
+
 vec3 renderRange(vec2 uv) {
   float asp = u_resolution.x / u_resolution.y;
   vec2 sp = (uv - 0.5) * vec2(asp, 1.0);
@@ -536,6 +646,7 @@ vec3 renderRange(vec2 uv) {
     float sd = max(dot(rd, u_sun), 0.0);
     vec3 ciCol = mix(u_skyMid * 1.15 + u_horizon * 0.25, u_sunCol, 0.25 + 0.6 * pow(sd, 5.0)) * (0.55 + u_sky.z * 0.7);
     col = mix(col, ciCol, ci * 0.5);
+    col = rEvent(col, rd, focal);
     // horizon haze so distant ridges dissolve into the sky rather than cut out
     col = mix(col, rangeHaze(), exp(-max(rd.y, 0.0) * 26.0) * 0.45);
   }

@@ -14,6 +14,7 @@ import { rainCorridorDefines, setRainCorridorLowPower } from './glsl/rainCorrido
 import { VisaWindowDesk } from './visaWindowDesk'; // visaWindow
 import { DeskInboxHost } from './deskInboxHost'; // deskInbox
 import { PackoutState } from './packoutState'; // packout
+import { RangeSky } from './rangeSky';
 import { SpaceDrift } from './spaceDrift'; // spaceDrift
 
 const WORLD_INDEX: Record<WorldId, number> = {
@@ -96,6 +97,7 @@ const UNIFORM_NAMES = [
   'u_pfEncTex', // pfEncounter
   'u_rangeX', // endlessRange
   'u_rangeY', // endlessRange
+  'u_rangeE', // rangeSky
   'u_ntHalt', // nightTrain
   'u_ntLow', // nightTrain
   'u_ntDate', // nightTrain
@@ -249,6 +251,7 @@ export class WorldRenderer {
   private resPlay = 0; // residence: eased 'the quartet is playing' 0..1
   private desk: DeskInboxHost; // deskInbox: the readable desktop is DOM, loaded on first use
   private po = new PackoutState(); // packout: time-of-day props, the box clock, the sprint box
+  private rangeEv = new RangeSky(); // rangeSky: now and then a far-off launch, or fireworks at night, over Endless Range
   private sd = new SpaceDrift(); // spaceDrift: now and then something drifts past in Orbital Horizon and Deep Field
 
   // Transitions
@@ -404,6 +407,7 @@ export class WorldRenderer {
   onEncounter(fn: (id: string) => void): void {
     this.pfWalker.enc.onSeen = (k) => fn(k === 'pigeon' ? 'rare:pigeon' : `woods:${k}`);
     this.sd.onSeen = fn;
+    this.rangeEv.onSeen = fn;
   }
 
   /** A very rare encounter armed at load: its scene plays it the next time it would show something. */
@@ -980,6 +984,7 @@ export class WorldRenderer {
     if (this.config.skyDrift) this.driftSec += dt;
     if (this.activeWorld === 7) this.journey.ntSpeed = this.ntStop.update(dt, this.journey.ntPoles(), intensity, this.worldCanvas.width / Math.max(1, this.worldCanvas.height), this.reducedMotion); // nightTrain
     this.journey.advance(dt, this.activeWorld, intensity, motion);
+    if (this.activeWorld === 5) this.rangeEv.update(dt, this.sky.night, this.config.weather === 'rain', this.reducedMotion); // rangeSky
     if (this.activeWorld === 10) this.pfWalker.setEnv(this.sky.night, this.config.weather === 'rain', this.config.lowPower); // pfEncounter
     if (this.activeWorld === 10) this.journey.pfPace = this.pfWalker.step(dt, this.journey.pfRef(), this.worldCanvas.width, this.worldCanvas.height, this.pfSprintDoneAt, this.reducedMotion); // pixelForest
 
@@ -1088,6 +1093,8 @@ export class WorldRenderer {
       const holdK = this.sprintProgress === null && this.rangeHold[1] >= 0 ? 1 - (performance.now() - this.rangeHold[1]) / 2500 : 1; // endlessRange
       gl.uniform4f(u.u_rangeX, wx[0], wx[1], this.sprintProgress ?? (holdK > 0 ? this.rangeHold[0] : -1), calm); // endlessRange
       gl.uniform4f(u.u_rangeY, this.config.lowPower ? 1 : 0, (performance.now() - this.rangeT0) / 60000, doneSec > 90 ? -1 : doneSec, Math.max(holdK, 0)); // endlessRange
+      this.rangeEv.aim(j.fw[0], j.fw[2]); // rangeSky
+      gl.uniform4fv(u.u_rangeE, this.rangeEv.uni); // rangeSky
     } else if (world === 6) {
       const j = this.journey.cloudSea(this.pointerX, this.pointerY, s.sunAlt);
       gl.uniform4iv(u.u_cell, j.cell);
