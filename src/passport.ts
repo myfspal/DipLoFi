@@ -31,7 +31,7 @@ export const ENDORSEMENTS = {
   handshake: { lines: ['HANDSHAKE ACCEPTED'], ink: 'green', note: 'Opened a mix someone shared.' },
   cleared: { lines: ['CLEARED BY: EVERYONE'], ink: 'blue', note: 'Locked chords, beat and melody at once.' },
   rnr: { lines: ['R&R TAKEN'], ink: 'green', note: 'Sat through a whole break.' },
-  language: { lines: ['LANGUAGE-QUALIFIED 3/3'], ink: 'violet', note: 'Three hours on Language Study.' },
+  language: { lines: ['LANGUAGE DESIGNATED 3i'], ink: 'violet', note: 'Three hours on Language Study.' },
   overtaken: { lines: ['OVERTAKEN BY EVENTS'], ink: 'blue', note: 'Twenty new variations in one sitting.' },
   curtailed: { lines: ['CURTAILED', 'NO FAULT OF THE BEARER'], ink: 'red', note: 'Reset a sprint before it was done.' },
   homeleave: { lines: ['HOME LEAVE'], ink: 'violet', note: 'Came back after a month away.' },

@@ -47,7 +47,7 @@ Side blurb: "A private record of where you have listened. It is not a travel doc
 | Chargé d’Affaires, a.i. | 200 h |
 | Ambassador Extraordinary and Plenipotentiary | 400 h |
 
-Matches the prototype (41 h is First Secretary, "Counselor at 60 h"). At two hours a day the top rank takes about seven months. A promotion is mentioned once, in a toast: "Promoted to Second Secretary. The cable has cleared." Question for the owner: keep that toast, or let the passport be the only place it shows?
+Matches the prototype (41 h is First Secretary, "Counselor at 60 h"). At two hours a day the top rank takes about seven months. A promotion is mentioned once, in a toast: "Promoted to Second Secretary. Senate confirms." (Owner, 14 Dec 2026: keep the toast, with this wording.)
 
 ## Stamps
 
@@ -63,10 +63,10 @@ Matches the prototype (41 h is First Secretary, "Counselor at 60 h"). At two hou
 | HANDSHAKE ACCEPTED | Opening a mix someone shared (a `#v=` link) | |
 | CLEARED BY: EVERYONE | Locking chords, beat and melody at once | |
 | R&R TAKEN | Sitting through a whole sprint break | |
-| LANGUAGE-QUALIFIED 3/3 | Three hours, in total, on the Language Study tasking | |
+| LANGUAGE DESIGNATED 3i | Three hours, in total, on the Language Study tasking | Named by the owner (was "Language-qualified 3/3") |
 | OVERTAKEN BY EVENTS | Twenty new variations in one sitting | |
 | CURTAILED · NO FAULT OF THE BEARER | Resetting a sprint before it finished | |
-| HOME LEAVE | Coming back after a month away | Rewards a return, never an absence of days; flag if it reads as a nudge |
+| HOME LEAVE | Coming back after a month away | Owner, 14 Dec 2026: keep it (funny), but nothing may encourage going away. It stays silent and is never listed before it is earned |
 | NIGHT DIFFERENTIAL | Ten hours, in total, between midnight and five | Named by the owner (was "Hardship differential 25%"). It rewards late-night listening |
 
 ## Duty roster

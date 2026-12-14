@@ -203,3 +203,7 @@ Verified, headless Chromium (SwiftShader), on the dev server **and on the produc
 
 Owner's decision: the Hardship endorsement is now **NIGHT DIFFERENTIAL** (stamp in two lines, "NIGHT / DIFFERENTIAL"; note unchanged: "Ten hours between midnight and five."). Its id in the record is `night` (was `hardship`; nothing had shipped, so no stored record needs it). The dispatch lines that joke about a hardship differential are unrelated and unchanged. Verified: `npm run build`; `slow.cjs` 11/11 on the dev server (earned at exactly 10 h after midnight); the stamp renders in the Passport (checked by screenshot). The rest of the Passport copy and the thresholds still wait for the owner.
 
+### 14 Dec 2026, owner's Passport wording (later session)
+
+Owner's decisions: keep the promotion toast, worded "Promoted to <rank>. Senate confirms."; keep HOME LEAVE (it is funny), but nothing may encourage going away, so it stays silent and is never listed before it is earned (as built); LANGUAGE-QUALIFIED 3/3 becomes **LANGUAGE DESIGNATED 3i**. Verified: `npm run build`; `slow.cjs` 11/11 on the dev server, including the new toast text; both stamps render (screenshot). Still waiting for the owner: the rank thresholds and the rest of the Passport copy.
+

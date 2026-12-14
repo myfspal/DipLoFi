@@ -82,7 +82,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check('minutes filed in the local hour they fell in', out.hourMin.slice(0, 6).every((m) => m === 120) && out.hourMin.slice(6).every((m) => m === 60), out.hourMin);
     // After midnight: 00:30-05:00 (4.5 h) on night one, 00:00-05:00 (5 h) on night two, then 00:00-06:30 on day two is past 30 h...
     check('NIGHT DIFFERENTIAL at 10 h after midnight, not before', Math.abs(out.marks.night - 29) < 0.01 && out.late >= 10, { at: out.marks.night, late: out.late });
-    check('LANGUAGE-QUALIFIED after 3 h on Language Study', Math.abs(out.marks.language - 29) < 0.01, out.marks.language);
+    check('LANGUAGE DESIGNATED 3i after 3 h on Language Study', Math.abs(out.marks.language - 29) < 0.01, out.marks.language);
     check('rank ladder thresholds', JSON.stringify(out.ranks) === JSON.stringify(['Third Secretary', 'Third Secretary', 'Second Secretary', 'First Secretary', 'Counselor', 'Minister-Counselor', 'Chargé d’Affaires, a.i.', 'Chargé d’Affaires, a.i.', 'Ambassador Extraordinary and Plenipotentiary']), out.ranks);
     await ctx.close();
   }
@@ -101,7 +101,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await p.click('#btn-tune-in');
     await sleep(17_000);
     const r = await rec(p);
-    check('promoted at 8 h, mentioned once in a toast', toasts.filter((t) => /Promoted to Second Secretary/.test(t)).length === 1, toasts);
+    check('promoted at 8 h, mentioned once in a toast', toasts.filter((t) => /Promoted to Second Secretary\. Senate confirms\./.test(t)).length === 1, toasts);
     check('no toast for endorsements', !toasts.some((t) => /endorse/i.test(t)));
     check('record now past 8 h', r?.listenedMin >= 480, r?.listenedMin);
     await ctx.close();

@@ -39,8 +39,8 @@ export function initPassport(store: Store, view: DipLoFiUI, app: HTMLElement, pr
       const before = rankFor(passport.get().listenedMin / 60).title;
       passport.addListening(from, now, store.get().taskingId === 'language');
       const after = rankFor(passport.get().listenedMin / 60).title;
-      // Draft, pending the owner: a promotion is mentioned once, here.
-      if (after !== before) view.showToast(`Promoted to ${after}. The cable has cleared.`, 6000);
+      // A promotion is mentioned once, here (owner's wording, 14 Dec 2026).
+      if (after !== before) view.showToast(`Promoted to ${after}. Senate confirms.`, 6000);
     }
     last = listening() ? now : null;
   };
