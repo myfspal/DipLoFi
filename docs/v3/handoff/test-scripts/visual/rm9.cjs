@@ -1,4 +1,4 @@
-const { launch, sleep, enter } = require('./lib');
+const { launch, sleep, enter } = require('./lib.cjs');
 (async () => {
   for (const rm of ['reduce', 'no-preference']) {
     const { browser, page, errors } = await launch({ reducedMotion: rm });

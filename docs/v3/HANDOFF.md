@@ -68,7 +68,7 @@ Leave two exported, hidden-until-registered hook points: a mini-player "pop out"
 ## Hard rules
 
 - **Zero external runtime requests.** Production CSP is `default-src 'self'` (`vite.config.ts`). No CDNs, remote fonts or inline scripts.
-- **Backwards compatibility:** old `#v=...` share hashes, both cable-code forms (`DUBLIN-3592`, `26-DUBLIN-3592`) and `localStorage` prefs under `diplofi:v2` must decode to the same mix. Add optional pref fields only; never rename or repurpose.
+- **Backwards compatibility:** old `#v=...` share hashes, both cable-code forms (`DUBLIN-3592`, `26-DUBLIN-3592`) and `localStorage` prefs under `diplofi:v2` must decode to the same mix. Add optional pref fields only; never rename or repurpose (the saved tasking is the optional `lastTasking` field). The other stored records are kept the same way: the Diplomatic Passport under its own key `diplofi:passport` (new fields optional; Burn bag erases only it) and the Deep Field field log under `diplofi:fieldlog:v1`. `night-desk/compat.cjs` checks the prefs, links and codes against the old app.
 - **Analytics:** `__DIPLOFI_ANALYTICS__` must tree-shake away in the standalone build; never log cable codes, share hashes, pouch names or free text.
 - Every keyboard shortcut, media keys, tab-title timer, Quiet hours, zen, field log, quest intro and the Esc ladder keep working. Keep element ids that `src/visuals/`, `src/audio/` or `questIntro.ts` look up.
 - No new dependencies. No real flags, seals, agency or airline branding.
@@ -89,15 +89,16 @@ npm run audit:check
 ```
 
 - `npm run build` must pass (runs `tsc --noEmit`). `npm run audit:check` must pass after any audio change.
-- All 15 world shaders compile and link in a real WebGL2 context, normal and Laptop saver variants.
-- Headless smoke run visiting every world: 0 `console.error`, 0 page errors, 0 requests to other origins.
+- All 15 world shaders compile and link in a real WebGL2 context, normal and Laptop saver variants (`visual/shaders.cjs`).
+- Headless smoke run visiting every world: 0 `console.error`, 0 page errors, 0 requests to other origins (`visual/smoke.cjs <url> build`).
+- These gates, the flows (`night-desk/flows.cjs`), compatibility (`night-desk/compat.cjs`) and the release checks (`release/*.cjs`) are scripts under `docs/v3/handoff/test-scripts/`, run with `node` against a dev server or a `vite preview`; they are not npm scripts.
 - In this cloud container Playwright and Chromium are preinstalled (`require('playwright')`, no install). Launch args that give WebGL2 on the software renderer: `--use-angle=swiftshader --enable-unsafe-swiftshader --ignore-gpu-blocklist --autoplay-policy=no-user-gesture-required`.
 - Nobody has listened to any audio change. Audio evidence so far is traces and measurements only; ask the owner to listen to Packout and Café Jazz.
 
 ## Open questions for the owner
 
 - Confirm `PRODUCT.md`.
-- BUG-04 pause semantics (taken on their behalf).
+- BUG-04 pause semantics: answered 14 Dec, keep the pause.
 - The glossary line "BCL: Briefing checklist" (redesign).
 - Whether the fake mail client in the Inbox Desk scene belongs on a government screen (raised by the critique).
 - Passport copy and rank thresholds.
@@ -116,7 +117,7 @@ Updated by the session that wrote this note as workers reported. If an entry say
 - Trays whole at Golden. Space/Enter skip the intro without pausing; Q works on a focused slider. Cursor reset. Encounter wait survives a hidden tab plus a 300 s clock jump and resets on a world switch. Overlay fallback visible after context loss on Inbox Desk, Visa Window and Study Window. Rain Corridor toggle ends on the right variant in 5 patterns. 30 fps cap measured on worlds 11/13/14. Reduced-motion clocks went from 0.400x to 1.000x.
 - **Not verified:** a smoke run against the production build (`vite preview`); real-GPU behaviour; Firefox and Safari for the key swallow; the last one-line change in `freshVisit()` (`uni[3] = 0`) was covered only by build and smoke.
 - Side effect to know: leaving Inbox Desk, weather now fades back in over about 2.5 s instead of 0.9 s.
-- Scripts: `docs/v3/handoff/test-scripts/visual/` (expect a dev server on port 5182; `lib.js` `hook()` grabs the live renderer and only works on the dev server). `smoke.js <url> build` runs the production smoke.
+- Scripts: `docs/v3/handoff/test-scripts/visual/` (a dev server on port 5182, or `BASE=`; `lib.cjs` `hook()` grabs the live renderer and only works on the dev server). `smoke.cjs <url> build` runs the production smoke.
 
 **Night Desk redesign: paused, all 7 areas written, almost nothing tested** (`bc9e98e`). Build passes. One smoke run (landing, Tune in, stations sheet, taskings tab, Mix) at 1440x900, 1366x768, 390x844, 320x568 and 844x390: 0 errors, 0 other-origin requests.
 - **Treat every F-number as written but untested.** Screenshots looked right for landing, stations and Mix at 1440x900 and 390x844 only.
@@ -269,4 +270,10 @@ All fifteen decision points answered; recorded under "Owner's decisions" in `doc
 - **Not verified:** the strays on a real GPU at full resolution (headless renders them soft); nobody listened.
 - **Left out on purpose:** the receiving-line reminder (already a ping), "click to refill" on the mug and every clickable Snooze (DP-9 is visual only), the E2 voucher mail and the commissary container line (near-duplicates or branding), the GSO chair stray (not in DP-15's list).
 - **Drafts for the owner:** the reminder titles and lines, the four notices and the transformer notice, the eight chapter searches, "Snoozed. Courage.", the reworded smart-card line ("Badge removed. Reinsert to continue looking busy."), and the new dispatches.
-- **Main bundle:** 926 kB (884.6 kB after DP-13; the features since added about 40 kB). PERF-01 code-splitting is still in Step 4.
+- **Main bundle:** 926 kB (884.6 kB after DP-13; the features since added about 40 kB). No code splitting before release (DP-13 A, the owner's choice); splitting is DP-13 B, after release.
+
+### 14 Dec 2026, Step 4 closed out; the Travel Desk voucher (later session)
+
+Everything in Step 4 (DP-13 A, FEAT-03, FEAT-04, the Passport additions, DP-9, DP-15) and every item in RUNBOOK-REVIEW's "Real, still open" list is in; checked against the commits. Left: the docs item from that list, now done here (the compatibility rule above names `lastTasking`, `diplofi:passport` and `diplofi:fieldlog:v1`, and the gates are named as the scripts they are). The `visual/` gate scripts are renamed `.cjs` so they run as committed (the package is ESM; they were run as copies before), and `lib.cjs` takes `BASE=`. Correction: the earlier entry's "code splitting still in Step 4" was wrong; DP-13 A means none before release. On the owner's word, the voucher mail is back as the **Travel Desk** ("Voucher returned for correction", Wheels Up chapter; the reply note "Three justifications attached. One is the ticket." is a draft).
+- **Verified:** `npm run build`; `visual/smoke.cjs` on a production build: 15 worlds, normal and Laptop saver, 0 console errors, 0 page errors, 0 other-origin or failed requests; `visual/shaders.cjs`: 17 programs, 0 failures; `release/inbox.cjs` 28/28; the voucher on the timeline and every chapter still landing on a seek.
+- **Still for the owner only:** confirm `PRODUCT.md`; listen (Packout, Café Jazz and the music changes); approve the drafts; review the LICENSE before the repository goes public.

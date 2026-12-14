@@ -15,7 +15,7 @@ const WORLDS = ['studyWindow', 'tropicalCoast', 'cascadeValley', 'neonCity', 'or
   page.on('requestfailed', (r) => failed.push(r.url() + ' ' + (r.failure()?.errorText || '')));
   const click = (s) => page.evaluate((s) => { const el = document.querySelector(s); if (!el) throw new Error('no ' + s); el.click(); }, s);
   await page.goto(URL, { waitUntil: 'load' }); await sleep(1200);
-  if (DEV) await require('./lib').hook(page);
+  if (DEV) await require('./lib.cjs').hook(page);
   await click('#btn-tune-in'); await sleep(1500);
   await click('#btn-customize'); await click('#tab-backdrop');
   const seen = [];

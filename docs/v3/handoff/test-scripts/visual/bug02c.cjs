@@ -1,4 +1,4 @@
-const { launch, sleep, click, ov } = require('./lib');
+const { launch, sleep, click, ov } = require('./lib.cjs');
 const lose = (page) => page.evaluate(() => {
   const c = document.getElementById('world-canvas');
   const gl = c.getContext('webgl2');

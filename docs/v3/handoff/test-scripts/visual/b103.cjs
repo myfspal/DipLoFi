@@ -1,4 +1,4 @@
-const { launch, sleep, click, enter, URL } = require('./lib');
+const { launch, sleep, click, enter, URL } = require('./lib.cjs');
 (async () => {
   const { browser, page, errors } = await launch();
   await enter(page, null, ['[data-weather="clear"]']);

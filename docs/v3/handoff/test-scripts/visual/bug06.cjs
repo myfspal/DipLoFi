@@ -1,4 +1,4 @@
-const { launch, sleep, click } = require('./lib');
+const { launch, sleep, click } = require('./lib.cjs');
 const st = (page) => page.evaluate(() => ({
   intro: !!document.getElementById('questIntro-screen'),
   introCls: document.getElementById('questIntro-screen')?.className ?? null,

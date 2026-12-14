@@ -1,4 +1,4 @@
-const { launch, sleep, click, URL } = require('./lib');
+const { launch, sleep, click, URL } = require('./lib.cjs');
 const st = (page) => page.evaluate(() => JSON.stringify({
   intro: !!document.getElementById('questIntro-screen') && !/questIntro-out|questIntro-slow/.test(document.getElementById('questIntro-screen').className),
   play: document.getElementById('btn-play-pause')?.getAttribute('aria-label'),

@@ -1,4 +1,4 @@
-const { launch, sleep, click, enter, sample, ov } = require('./lib');
+const { launch, sleep, click, enter, sample, ov } = require('./lib.cjs');
 (async () => {
   {
     const { browser, page, errors } = await launch();

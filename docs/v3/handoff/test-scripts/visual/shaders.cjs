@@ -1,4 +1,4 @@
-const { launch, sleep, URL } = require('./lib');
+const { launch, sleep, URL } = require('./lib.cjs');
 (async () => {
   const { browser, page, errors } = await launch();
   await page.goto(URL, { waitUntil: 'load' }); await sleep(1000);

@@ -305,6 +305,7 @@ const SCRIPT = `
 > Front Office | go home. we mean it
 --
 @ Financial Management | Vouchers due | All receipts, including the ones you are pretending not to have. | f
+@ Travel Desk | Voucher returned for correction | Line item 4 ($3.80 metro ticket) requires an itemized hotel folio and three justifications. | r | Three justifications attached. One is the ticket.
 @ Hotel Sales | +Final bill | Includes a minibar charge for one decorative almond. | r | Disputing the almond.
 --
 @ Hotel Sales | Re: Final bill | Almond removed. Our apologies to the almond. | A

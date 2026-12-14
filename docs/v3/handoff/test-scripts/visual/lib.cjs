@@ -44,7 +44,7 @@ exports.sample = async (page, label, secs, stepMs = 150) => {
   console.log(`  end: css="${last.css}" computedOpacity=${last.op} overlayInk=${last.ink}`);
   return out;
 };
-exports.URL = 'http://localhost:5182/';
+exports.URL = process.env.BASE || 'http://localhost:5182/';
 // grab the live renderer instance by wrapping renderFrame on the prototype (dev server only; nothing in the repo changes)
 exports.hook = (page) => page.evaluate(async () => {
   const ent = performance.getEntriesByType('resource').map((e) => e.name).filter((n) => /\/src\/visuals\/renderer\.ts/.test(n));

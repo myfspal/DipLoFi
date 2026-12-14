@@ -1,4 +1,4 @@
-const { launch, sleep, click, enter, hook, URL } = require('./lib');
+const { launch, sleep, click, enter, hook, URL } = require('./lib.cjs');
 (async () => {
   const { browser, page, errors } = await launch();
   // page-local clock: performance.now() and rAF timestamps share one offset; document.hidden can be forced
