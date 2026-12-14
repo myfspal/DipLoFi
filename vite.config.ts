@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { defineConfig, type Plugin } from 'vite';
+import { minifyGlslInModule } from './scripts/glsl-minify.mjs';
 
 /**
  * The promise is "zero external calls". This makes the browser enforce it:
@@ -192,6 +193,19 @@ self.addEventListener('fetch', (event) => {
   };
 }
 
+/** Shader comments and indentation out of the bundle (scripts/glsl-minify.mjs). Build only. */
+function smallerShaders(): Plugin {
+  return {
+    name: 'diplofi-glsl-minify',
+    apply: 'build',
+    enforce: 'pre',
+    transform(code, id) {
+      if (!/[\\/]src[\\/]visuals[\\/].*\.ts$/.test(id.split('?')[0])) return null;
+      return { code: minifyGlslInModule(code), map: null };
+    },
+  };
+}
+
 /** When the page has its own address (DIPLOFI_PAGE), the installed app must start there, not at the files folder. */
 function manifestStartUrl(): Plugin {
   let outDir = 'dist';
@@ -217,7 +231,7 @@ export default defineConfig({
   // (e.g. myfspal.github.io/DipLoFi/), custom domains, and local static servers.
   base: BASE,
   define: { __DIPLOFI_PAGE__: JSON.stringify(PAGE), __DIPLOFI_ANALYTICS__: JSON.stringify(ANALYTICS) },
-  plugins: [contentSecurityPolicy(), offlineServiceWorker(), manifestStartUrl()],
+  plugins: [smallerShaders(), contentSecurityPolicy(), offlineServiceWorker(), manifestStartUrl()],
   build: {
     target: 'es2022',
     outDir: 'dist',
