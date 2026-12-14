@@ -150,6 +150,13 @@ Verified on the dev server at the commit with both changes:
 
 **Not verified:** that a glass or applause actually fell during the crowd run (rare by design); the memory saving of BUG-10.1 (no way to measure buffer retention from the page; checked by reading); nobody has listened. Long main-thread tasks of up to 1.6 s were seen during playback on SwiftShader while the audit ran beside it; not attributed to audio or to the scene. **Ask the owner to listen to Packout and Café Jazz.**
 
+### 13 Dec 2026, audio reconciled
+
+Two audio workers ended up covering the same ground. The branch keeps the later session's BUG-09 (`ed6a884`) and BUG-10.1 (`f34180e`). The first worker's versions of those two (`214f630`, `d15fe63`) were **not** merged, to avoid applying each fix twice. Added from the first worker: two refinements to the Café Jazz first-play fix (`a538f83` orders the background rendering by what the tune needs first; `1cd1912` runs the first four bars, not only the first, before a piece starts).
+
+Measured by that worker, longest main-thread task after context creation, 6 cable codes: 14.9 to 22.1 ms at 1x CPU (before 26.6 to 86.2) and 45 to 56 ms at 4x throttle (before 108 to 314). Trade-off: the first bar starts 70 to 177 ms later at 1x. Sound is unchanged offline (identical hash in the Node mock). Packout notes: 310 silenced notes before, 0 after, across 8 cable codes and 3 chapters.
+
+Checked on the combination: `npm run build` passes; `playback.cjs packout jazz` on a dev server: both play for 30 s, 0 console errors, 0 page errors, 0 other-origin requests, 0 silent seconds. **Not re-run on the combination:** `npm run audit:check` (it passed on each side separately; takes about 29 min). Nobody has listened.
 ### 13 Dec 2026, Night Desk flows checked (later session)
 
 `28e0684`: `PANEL_COVERS_BAR` fixed (bar under a panel is now inert from 641 to 760px, measured at 641 and 700). Found and fixed while testing: the resting bar woke by itself at every section change (seen 4 times in 80 s idle; now 0); at 844x390 the volume control overlapped the next-station button; in short landscape the stations panel stayed 18px low after entry (a specificity clash) and a toast covered its tabs; on desktops about 700px tall the panel reached the top and a toast covered its tabs; a few touch targets were 41–43px wide.
