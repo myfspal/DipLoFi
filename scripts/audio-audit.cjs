@@ -225,6 +225,12 @@ const EXTRA = process.env.AUDIT_CONFIG ? JSON.parse(process.env.AUDIT_CONFIG) : 
         if (CHECK) {
           out[genre].allMax = await render(genre, { ...MAX, energy: 1, rain: 1, vinyl: 0.5 }, null, SECONDS).then((r) => stats(r, 1));
           out[genre].full = await render(genre, {}, null, SECONDS).then((r) => stats(r, 1));
+          // The chiptune effect is off in the default mix, so the solos never hear it. Render it at
+          // half and at full on every station that offers the slider.
+          if (!['chiptune', 'jazz', 'packout'].includes(genre)) {
+            out[genre].chipHalf = await render(genre, { chiptune: 0.5 }, null, SECONDS).then((r) => stats(r, 1));
+            out[genre].chipMax = await render(genre, { ...MAX, energy: 1, rain: 1, vinyl: 0.5, chiptune: 1 }, null, SECONDS).then((r) => stats(r, 1));
+          }
         }
         console.log((CHECK ? 'checked ' : 'calibrated ') + genre);
       }
@@ -287,6 +293,18 @@ const EXTRA = process.env.AUDIT_CONFIG ? JSON.parse(process.env.AUDIT_CONFIG) : 
       if (r.allMax.clipped > 0) problems.push(`${g}: ${r.allMax.clipped} samples on the safety ceiling with every slider at 100 %`);
       if (r.full.rms < -19.5 || r.full.rms > -13) problems.push(`${g}: default mix is ${r.full.rms} dBFS RMS (expected -19.5 to -13)`);
       console.log(pad(g, 11) + cells.join('') + pad(r.full.rms, 14) + `${r.allMax.peak} / ${r.allMax.clipped}`);
+    }
+    const chipRows = Object.entries(result).filter(([, r]) => r.chipHalf);
+    if (chipRows.length) {
+      console.log(`\n=== Chiptune effect: default mix at 0 % vs 50 %, and every slider at 100 % with chiptune at 100 % (tolerance ±${CHECK_TOLERANCE_DB} dB) ===`);
+      console.log(pad('station', 11) + pad('at 0 %', 10) + pad('at 50 %', 10) + pad('change', 10) + 'all-max peak / on ceiling');
+      for (const [g, r] of chipRows) {
+        const d = +(r.chipHalf.rms - r.full.rms).toFixed(1);
+        const bad = Math.abs(d) > CHECK_TOLERANCE_DB;
+        if (bad) problems.push(`${g}: chiptune at 50 % moves the default mix by ${d > 0 ? '+' : ''}${d} dB`);
+        if (r.chipMax.clipped > 0) problems.push(`${g}: ${r.chipMax.clipped} samples on the safety ceiling with chiptune and every slider at 100 %`);
+        console.log(pad(g, 11) + pad(r.full.rms, 10) + pad(r.chipHalf.rms, 10) + pad(`${d > 0 ? '+' : ''}${d}${bad ? ' !' : ''}`, 10) + `${r.chipMax.peak} / ${r.chipMax.clipped}`);
+      }
     }
     if (jsonOut) require('fs').writeFileSync(jsonOut, JSON.stringify(result, null, 2));
     await browser.close();
