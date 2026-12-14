@@ -1437,7 +1437,7 @@ export function packoutStep(s: PackoutStep): void {
   }
 
   /* ---------------- Humming in the next room ---------------- */
-  if (I.vocals > 0.08 && !intro && (bd || sec === 'grooveB' || sec === 'peak2' || sec === 'grooveA' || (outro && phrase === 0) || build)) {
+  if (I.vocals > 0.08 && !intro && (bd || sec === 'grooveB' || sec === 'peak' || sec === 'peak2' || sec === 'grooveA' || (outro && phrase === 0) || build)) {
     const hv = 0.3 + 0.5 * I.vocals;
     const tune = tuneOf();
     const longest = tune.reduce((x, y) => (y.len > x.len ? y : x), tune[0]);

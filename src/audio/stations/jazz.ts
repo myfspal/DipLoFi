@@ -2467,6 +2467,23 @@ export function jazzStep(s: ComboStep): void {
     b.lead.phraseLeft = 0;
     b.lead.restLeft = 0;
   }
+
+  /* ---------------- Voices behind the solos ---------------- */
+  // The Voices slider sings the head with the lead (above). Everywhere else it holds a soft wordless
+  // "oo" on the chord's guide tones, two bars at a time, so a raised slider is heard straight away.
+  // No random choices: the band's lines are the same whatever the slider says.
+  if (I.vocals > 0.02 && (role !== 'head' || introHead) && !drumBreak && barInChorus % 2 === 0 && !ending) {
+    const info = infoAt(0);
+    const guide = [info.tones[1], info.tones[3] ?? info.tones[2]].filter((x): x is number => x !== undefined);
+    const hold = Math.max(0.6, beat * (s.chord.half ? 3.6 : 7.4));
+    guide.forEach((p, i) => {
+      let m = 55 + ((p - 55) % 12 + 12) % 12;
+      if (m > 67) m -= 12;
+      playVocalChop(ctx, mix.vocals, s.bank, buffers, m, at(0) + 0.04 + i * 0.03, hold, clamp(0.22 + 0.3 * I.vocals, 0.2, 0.55), {
+        from: 'oo', to: 'oo', stutter: 1, scoop: 0.06, pan: i === 0 ? -0.28 : 0.22,
+      });
+    });
+  }
 }
 
 /** The station's instruments one by one, for the audio audit scripts (scripts/). */

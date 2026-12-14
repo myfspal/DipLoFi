@@ -364,6 +364,8 @@ export interface StationStep {
   chord: ChordStep;
   nextChord: ChordStep;
   laneBar: number;
+  /** The listener picked "Beatless": no percussion from the hook either. */
+  beatless?: boolean;
 }
 
 /** Tuned roll snare: noise burst + a body whose pitch climbs with the build. */
@@ -407,6 +409,16 @@ export function stutterStep(s: StationStep): boolean {
   const { ctx, mix, buffers, step, time, six } = s;
   const build = s.section === 'build' || s.section === 'build2';
   const lastBar = s.barInSection === s.sectionBars - 1;
+  // "Beatless": the snare rolls and hat rolls are percussion too (the build's shouted chop stays).
+  const beatless = !!s.beatless;
+  if (build && beatless) {
+    if (lastBar && step === 12 && s.vocals > 0.02) {
+      const midi = foldInto(s.nextChord.voicing[s.nextChord.voicing.length - 1], 69, 80);
+      playFutureChop(ctx, mix.vocals, s.bank, buffers, midi, time, six * 3.5, 0.9, { from: 'ah', to: 'eh', scoop: 0.9 });
+    }
+    return false;
+  }
+  if (beatless) return false;
   if (build) {
     // Low tiers still get the tension arc: a quieter roll that stops at eighths, and the same gap.
     const busy = s.tier >= 2;

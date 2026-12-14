@@ -55,6 +55,7 @@ import { grandForget, grandHard, grandReady, grandWant, playGrand, type GrandKey
 import { SeededRng } from './prng';
 import { ChordLayer, DRUM_GRIDS, GridId, Lane, LaneKey, STYLES, StyleSpec, Tone } from './styles';
 import { ChordStep, foldInto, Progression } from './theory';
+import { STATION_MIX_DB } from './engine';
 import { jazzForget, type ComboStep } from './stations/jazz'; // jazz
 import { lofiKeysStep } from './stations/lofi'; // lofi
 import { feltLeftHand, feltRubato, pianoBar, pianoVoice, playFeltBass, playFeltTone } from './stations/piano'; // piano
@@ -66,6 +67,18 @@ import { dubEchoStep } from './stations/dub'; // dub
 import { gardenStep, playMokugyo, playZenBass, playZenKoto, playZenShaku } from './stations/zen'; // zen
 import { playChipLead } from './stations/chiptune'; // chiptune
 import { noirChordStep, playNoirLead } from './stations/downtempo'; // downtempo
+
+/**
+ * The Chiptune blend's arpeggio and swapped-in synth lead play on the station's melody bus, whose
+ * trim is set for that station's own lead (Dub's melodica sits 23 dB above Lo-Fi's keys). This
+ * takes the trim back off, down to Lo-Fi's, so the blend is about as loud on every station at the
+ * same slider setting. It never boosts.
+ */
+function chipBlendGain(genre: DipLoFiConfig['genre']): number {
+  const ref = STATION_MIX_DB.lofi.melody;
+  const trim = STATION_MIX_DB[genre]?.melody ?? ref;
+  return Math.min(1, Math.pow(10, (ref - trim) / 20));
+}
 
 const HAT_TYPES: readonly string[] = ['closed', 'open', 'shaker', 'ride', 'tick', 'dusty', 'chip'];
 
@@ -230,7 +243,7 @@ export class Sequencer {
       this.restart();
     } else if (bpmChanged) {
       // Keep dotted-eighth / quarter echoes tightly locked when the listener drags Tempo.
-      this.bus.setDelayTimeForBpm(next.bpm, this.style.delayFeel);
+      this.bus.setDelayTimeForBpm(next.bpm * this.tempoScale, this.style.delayFeel);
     }
     if (!structural && next.genre === 'piano' && next.pianoVoice !== prev.pianoVoice) pianoVoice(this.ctx, next.pianoVoice, null); // piano
     // The Chiptune blend swaps an acoustic lead for a synth one above 0.5: back below it, a grand lead needs its keys.
@@ -295,7 +308,7 @@ export class Sequencer {
       if (this.comboReady) this.openingUntil = Math.max(this.opening.length ? this.openingUntil : 0, performance.now() + GRAND_HOLD_MS); // jazz
     } // jazz
     this.bus.setRouting(this.style.routing);
-    this.bus.setDelayTimeForBpm(this.cfg.bpm, this.style.delayFeel);
+    this.bus.setDelayTimeForBpm(this.cfg.bpm * this.tempoScale, this.style.delayFeel);
     if (this.cfg.genre === 'piano') { // piano
       const first = this.chapter.sections[0]; // piano
       pianoVoice(this.ctx, this.cfg.pianoVoice ?? 'felt', (first.bank === 'A' ? this.chapter.progA : this.chapter.progB).chords[0]); // piano
@@ -322,6 +335,8 @@ export class Sequencer {
   private loadChapter(opening = false): void {
     const seeds = effectiveSeeds(this.cfg);
     const next = this.chapterAt(this.chapterIndex);
+    // A ballad chapter plays slower than the slider: its echoes follow the tempo actually played.
+    if (next.tempoScale !== this.tempoScale) this.bus.setDelayTimeForBpm(this.cfg.bpm * next.tempoScale, this.style.delayFeel); // jazz
     this.tempoScale = next.tempoScale; // jazz
     this.chapter = next.chapter;
     this.palette = next.palette;
@@ -590,7 +605,7 @@ export class Sequencer {
         playImpact(this.ctx, this.mix.fx, this.mix.wet.fx, this.buffers, time, fx);
       } else if (section.type === 'breakdown' && style.riser && fx > 0.25) {
         playDownlifter(this.ctx, this.mix.fx, this.buffers, time, Math.min(3.5, barSec * 2), fx * 0.5);
-      } else if ((section.type === 'peak' || section.type === 'peak2') && tier >= 2 && fx > 0.25) {
+      } else if ((section.type === 'peak' || section.type === 'peak2') && tier >= 2 && fx > 0.25 && cfg.drumPattern !== 'none') {
         if (style.chip?.drum) style.chip.drum(this.ctx, this.mix.drums, 'crash', time, 0.5 * fx); // chiptune
         else playCrash(this.ctx, this.mix.drums, this.buffers, time, 0.5 * fx);
       }
@@ -756,6 +771,8 @@ export class Sequencer {
     if (style.topHat && gridId === 'melodicHouse') { // indie
       playHouseTop(ctx, out, buffers, time + jitter, houseTop(b.tier, step) * dyn, step % 2 ? 0.32 : -0.28);
     }
+    // "Beatless" means no percussion at all: no rolls, fills or tom runs either.
+    if (cfg.drumPattern === 'none') return;
     if (style.buildRoll) { // indie
       const roll = houseRoll(b.section.type, b.section.bars - b.barInSection, step);
       if (roll > 0) playSnare(ctx, out, wet, buffers, time, roll * dyn, kit.snare);
@@ -1000,7 +1017,7 @@ export class Sequencer {
       if (step % every === 0 && this.rng.chance(0.55 + cfg.chiptune * 0.4)) {
         const v = b.chord.voicing;
         const n = v[(step / every + this.absBar) % v.length] + (step % 8 < 4 ? 12 : 24);
-        playSynthPluck(this.ctx, out, n, human(), six * 0.9, 0.5 * cfg.chiptune, 0.8, 1, step % 4 < 2 ? -0.5 : 0.5);
+        playSynthPluck(this.ctx, out, n, human(), six * 0.9, 0.5 * cfg.chiptune * chipBlendGain(cfg.genre), 0.8, 1, step % 4 < 2 ? -0.5 : 0.5);
       }
     }
 
@@ -1039,14 +1056,17 @@ export class Sequencer {
   private lead(out: AudioNode, midi: number, time: number, dur: number, vel: number): void {
     const chip = this.cfg.chiptune;
     let tone = this.palette.lead;
-    if (this.cfg.genre === 'synthwave' && this.cfg.stationStyle === 'alt') tone = 'tenorSax'; // synthwave: Midnight Sax mode
+    const midnightSax = this.cfg.genre === 'synthwave' && this.cfg.stationStyle === 'alt'; // synthwave
+    if (midnightSax) tone = 'tenorSax'; // synthwave: Midnight Sax mode
     const synth = tone === 'soft' || tone === 'saw' || tone === 'sine' || tone === 'whistle' || tone === 'pluck' || tone === 'spaceBrass' || tone === 'rpgPulse';
     // A high Chiptune blend swaps acoustic leads for a synth one, except on 8-Bit Quest, whose own
     // flute, harp and bell leads are part of the station and would otherwise never be heard.
     const neon = tone === 'neonSaw' || tone === 'neonBrass'; // synthwave
-    if (chip > 0.5 && !synth && !neon && this.cfg.genre !== 'chiptune') tone = 'soft';
+    // Midnight Sax is the whole point of that mode: the blend never swaps it out.
+    const swapped = chip > 0.5 && !synth && !neon && !midnightSax && this.cfg.genre !== 'chiptune';
+    if (swapped) tone = 'soft';
     const trimDb = this.style.lead.trim?.[tone] ?? 0;
-    withVoiceGain(Math.pow(10, trimDb / 20), () => {
+    withVoiceGain(Math.pow(10, trimDb / 20) * (swapped ? chipBlendGain(this.cfg.genre) : 1), () => {
       this.tone(tone, out, midi, time, dur, vel, Math.sin(this.absBar * 0.7 + this.step) * 0.3);
     });
   }
@@ -1162,6 +1182,7 @@ export class Sequencer {
       ctx: this.ctx, mix: this.mix, bank: this.bank, buffers: this.buffers, step: this.step, time, six,
       section: b.section.type, barInSection: b.barInSection, sectionBars: b.section.bars, tier: b.tier,
       drums: b.I.drums, vocals: b.I.vocals, chord: b.chord, nextChord: b.nextChord, laneBar: this.absBar + this.palette.variant,
+      beatless: this.cfg.drumPattern === 'none',
     });
   }
 
