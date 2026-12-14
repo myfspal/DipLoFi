@@ -215,3 +215,7 @@ Verified: `npm run build`; `slow.cjs` 11/11 with every threshold, including 649/
 
 Still open: confirm `PRODUCT.md`; BUG-04 pause semantics; nobody has listened to the audio fixes.
 
+### 14 Dec 2026, master plan and runbook reviewed (later session)
+
+The owner uploaded a newer, larger version of the external spec ("Master Review, Decision Sheet & AI Coding-Agent Runbook", new ids BUG-UI / BUG-AUD / BUG-VIS / MUS / FEAT). Checked against `fc3eac4` and this branch: **`docs/v3/RUNBOOK-REVIEW.md`** lists what is already done, what not to do, the real open defects that need no decision, and decision points DP-1 to DP-15 with recommendations. Biggest finding: many music items would change what existing cable codes play (DP-1). Part V's roster conflicts with the owner's 13 Dec tasking decisions. Part VI's "zero overlap" claim is false. Nothing under `src/` was changed. Verified by reading both commits, computing the numbers, and live checks in headless Chromium (Zen hit-test, landing keys, scene renders); nobody listened. Waiting for the owner's answers before any of it is built.
+
