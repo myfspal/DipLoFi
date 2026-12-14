@@ -41,7 +41,8 @@ export type FormId = 'song' | 'house' | 'drift'
   | 'bossa'
   | 'dnb'
   | 'dub'
-  | 'intimate';
+  | 'intimate'
+  | 'jazz'; // jazz
 
 /** Section lengths in seconds at Journey = 0.5; they are rounded to whole phrases. */
 const FORMS: Record<FormId, Array<[SectionType, number]>> = {
@@ -87,7 +88,40 @@ const FORMS: Record<FormId, Array<[SectionType, number]>> = {
     ['intro', 22], ['grooveA', 32], ['build', 11], ['peak', 32], ['breakdown', 22], // packout
     ['grooveB', 28], ['build2', 11], ['peak2', 34], ['outro', 22], // packout
   ], // packout
+  jazz: [], // jazz: counted in choruses, not seconds (jazzSections)
 };
+
+/**
+ * Café Jazz (DP-7): a tune as a combo plays it, counted in choruses of the tune (`h` bars).
+ *  - 32-bar tunes: the head in (the piano opens the first half, the lead takes the tune at the
+ *    bridge), the lead's solo, the second soloist, half a chorus of fours and the head out from the
+ *    bridge: 4 choruses, about 5 minutes at 100 BPM. At Journey 60% and up the fours and the head
+ *    out are a whole chorus each: 5 choruses, about 6 and a half minutes.
+ *  - Blues (12 bars): the head twice, two choruses for the lead (three at 60% and up), one for the
+ *    second soloist, a chorus of fours, the head out twice. 8 or 9 choruses: about 4 minutes.
+ *  - Ballads: the head, one chorus for the lead, the second soloist for half a chorus at 60% and
+ *    up (the head then comes back at the bridge), the head out. About 3 choruses.
+ * Section roles (stations/jazz.ts): intro and grooveA the head, build and peak the lead's solo,
+ * grooveB the second soloist, peak2 the fours, outro the head out. A section may start mid-chorus:
+ * the phrase position is counted from the top of the chapter.
+ */
+function jazzSections(h: number, slow: boolean, journey: number): Array<[SectionType, number]> {
+  const half = h >= 16 && h % 2 === 0 ? h / 2 : h;
+  const more = journey >= 0.6;
+  if (h === 12) {
+    if (slow) return [['intro', h], ['grooveA', h], ['build', h], ['grooveB', h], ['outro', h]];
+    return [['intro', h], ['grooveA', h], ['build', 2 * h], ...(more ? [['peak', h] as [SectionType, number]] : []),
+      ['grooveB', h], ['peak2', h], ['outro', 2 * h]];
+  }
+  if (slow) {
+    return more
+      ? [['intro', half], ['grooveA', h - half], ['build', h], ['grooveB', half], ['outro', h - half]]
+      : [['intro', half], ['grooveA', h - half], ['build', h], ['outro', h]];
+  }
+  return more
+    ? [['intro', half], ['grooveA', h - half], ['build', h], ['grooveB', h], ['peak2', h], ['outro', h]]
+    : [['intro', half], ['grooveA', h - half], ['build', h], ['grooveB', h], ['peak2', half], ['outro', h - half]];
+}
 
 /** Default section intensity targets (0 = silent, 1 = everything the station has). */
 const TARGETS: Record<SectionType, Intensities> = {
@@ -154,9 +188,12 @@ export function journeyContrast(journey: number): number {
  * its own bank, so no station plays a build, a breakdown, a peak, an intro or an ending. The bar
  * count, the bank and the chords stay as they are.
  */
-export function steadySection(section: Section, journey: number): Section {
+export function steadySection(section: Section, journey: number, form: FormId = 'song'): Section {
   if (journey >= STEADY_JOURNEY) return section;
-  const type: SectionType = section.bank === 'A' ? 'grooveA' : 'grooveB';
+  // A Café Jazz tune keeps its soloists, but no head-in wait, no fours and no ending.
+  const type: SectionType = form === 'jazz' // jazz
+    ? (section.type === 'intro' || section.type === 'outro' ? 'grooveA' : section.type === 'peak' || section.type === 'peak2' ? 'build' : section.type) // jazz
+    : section.bank === 'A' ? 'grooveA' : 'grooveB';
   return type === section.type ? section : { ...section, type };
 }
 
@@ -368,6 +405,8 @@ export interface ChapterSpec {
   form: FormId;
   lead: MelodyProfile;
   vocal: MelodyProfile;
+  /** The chapter plays slower than the station's tempo (a Café Jazz ballad). */
+  slow?: boolean;
 }
 
 export interface ChapterSeeds {
@@ -422,9 +461,10 @@ export function buildChapter(
 
   const sections: Section[] = [];
   let bar = 0;
-  for (const [type, seconds] of FORMS[spec.form]) {
-    const phrases = Math.max(1, Math.round((seconds * lengthScale) / phraseSec));
-    const bars = phrases * phraseBars;
+  const plan: Array<[SectionType, number]> = spec.form === 'jazz' // jazz
+    ? jazzSections(phraseBars, !!spec.slow, journey) // jazz
+    : FORMS[spec.form].map(([type, seconds]) => [type, Math.max(1, Math.round((seconds * lengthScale) / phraseSec)) * phraseBars]);
+  for (const [type, bars] of plan) {
     const useB = type === 'breakdown' || type === 'grooveB' || type === 'build2';
     sections.push({ type, startBar: bar, bars, bank: useB ? 'B' : 'A', motif: useB ? 'B' : 'A' });
     bar += bars;

@@ -692,7 +692,7 @@ export const STYLES: Record<GenreId, StyleSpec> = {
   jazz: {
     grid: 'none',
     kit: { kick: 'soft', snare: 'brush', hat: 'closed', open: 'ride', p: 'rim', q: 'wood', clapTail: 0.1 },
-    swing: 0.24, humanize: 0.008, lateSnare: 0, form: 'song', fill: 'none', riser: false, duck: 0, delayFeel: 'triplet',
+    swing: 0.24, humanize: 0.008, lateSnare: 0, form: 'jazz', fill: 'none', riser: false, duck: 0, delayFeel: 'triplet',
     routing: route([0.1, 0, 0], [0.03, 0, 0], [0.14, 0, 0], [0.17, 0, 0], [0.3, 0.04, 0]),
     bass: { tones: ['upright'], lo: 'R...............', hi: 'R...R...R...R...', legato: 0.9 },
     chords: [],

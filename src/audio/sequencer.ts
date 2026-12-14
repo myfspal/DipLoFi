@@ -323,8 +323,8 @@ export class Sequencer {
   /** The chapter at `index` and the instruments it picks (the same every time for a cable code). */
   private chapterAt(index: number): { chapter: Chapter; palette: Palette; tempoScale: number } {
     const seeds = effectiveSeeds(this.cfg);
-    const spec = { form: this.style.form, lead: this.style.lead.profile, vocal: this.style.vocal.profile };
     const tempoScale = this.style.chapterTempo ? this.style.chapterTempo(seeds, index) : 1; // jazz
+    const spec = { form: this.style.form, lead: this.style.lead.profile, vocal: this.style.vocal.profile, slow: tempoScale < 0.95 };
     const chapter = buildChapter(seeds, this.cfg.genre, index, spec, this.cfg.bpm * tempoScale, this.cfg.journey);
     const palette: Palette = {
       lead: chapter.melodyRng.pick(this.style.lead.tones),
@@ -525,12 +525,14 @@ export class Sequencer {
     const { cfg, style, chapter } = this;
     const real = sectionAt(chapter, bar);
     const idx = chapter.sections.indexOf(real);
-    const section = steadySection(real, cfg.journey);
+    const section = steadySection(real, cfg.journey, style.form);
     const nextReal = chapter.sections[idx + 1] ?? null;
-    const nextSection = nextReal && steadySection(nextReal, cfg.journey);
+    const nextSection = nextReal && steadySection(nextReal, cfg.journey, style.form);
     const barInSection = bar - section.startBar;
     const prog = section.bank === 'A' ? chapter.progA : chapter.progB;
-    const barInPhrase = barInSection % chapter.phraseBars;
+    // Counted from the top of the chapter: the same as from the section for every form whose sections are whole
+    // phrases, and right for a Café Jazz section that starts mid-chorus.
+    const barInPhrase = bar % chapter.phraseBars;
     const chordIndex = Math.floor(barInPhrase / prog.barsPerChord) % prog.chords.length;
     const barInChord = barInPhrase % prog.barsPerChord;
     const chord = prog.chords[chordIndex];
@@ -679,6 +681,7 @@ export class Sequencer {
       seeds: effectiveSeeds(this.cfg), mem,
       ambience: this.bus.ambienceIn, // jazz: the room's applause goes out with the background
       handover: b.handover,
+      nextSection: b.nextSection?.type, // jazz
     };
   } // jazz
 

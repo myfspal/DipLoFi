@@ -16,6 +16,10 @@ import { isBlues, jazzInfo, type JazzChordInfo } from './jazzChart';
  * swing-eighth positions, because jazz swings the eighth note against a triplet, which the app's
  * straight 16-step grid cannot express.
  *
+ * A chapter is one tune in the form a combo plays it (arrangement.ts, jazzSections): the head in,
+ * the lead's solo, the second soloist, the fours, the head out. About 5 to 6 minutes for a 32-bar
+ * tune, 4 for a blues, a little over 5 for a ballad.
+ *
  *  - Drums are brushes, and the brushes are not always playing. When they play: a quiet circular
  *    swish on a coated snare head (one circle every two beats, swelling into 2 and 4, alternating
  *    direction), a brush pat on 2 and 4 with the ride rhythm tapped lightly around it, a feathered
@@ -30,7 +34,7 @@ import { isBlues, jazzInfo, type JazzChordInfo } from './jazzChart';
  *  - The line-up rotates per chapter (and per cable code): a breathy tenor saxophone, a muted
  *    trumpet, a clarinet, a flute, an archtop guitar (melody in octaves), the piano, or the
  *    vibraphone takes the tune; the piano or the archtop guitar comps (rootless voicings, or the
- *    guitar's four-to-the-bar shells); a second soloist takes the quiet chorus. Four voices at most,
+ *    guitar's four-to-the-bar shells); a second soloist follows the lead. Four voices at most,
  *    five when the Voices slider adds a wordless "oo".
  *  - Some chapters are ballads: about three quarters of the tempo, the bass in two, slow sweeps.
  *  - Everything sits in a small warm room (a few early reflections) before the shared reverb.
@@ -76,6 +80,8 @@ export interface ComboStep {
   ambience?: AudioNode;
   /** Handover Note: 1 untouched, falling to 0 in the last half-minute of a sprint. Below 0.5 the band thins out. */
   handover?: number;
+  /** The section after this one in the chapter (undefined in its last section: the next tune opens with its intro). */
+  nextSection?: SectionType;
   /**
    * Per-sequencer memory (the audit renders several sequencers at once, so no module state).
    * An audit may put an array at `mem.jazzLog`: every bar then adds a line (section, bar, brushes
@@ -1787,11 +1793,6 @@ function guitarShell(chord: ChordStep): number[] {
  * Drums: when the brushes play and when they rest
  * ========================================================================= */
 
-/** The order of the sections in a chapter (the 'song' form), to look one bar ahead across a section change. */
-const NEXT_SECTION: Record<SectionType, SectionType> = {
-  intro: 'grooveA', grooveA: 'build', build: 'peak', peak: 'breakdown', breakdown: 'grooveB',
-  grooveB: 'build2', build2: 'peak2', peak2: 'outro', outro: 'intro',
-};
 
 const isHorn = (inst: Lead): boolean => inst === 'tenor' || inst === 'trumpet' || inst === 'clarinet' || inst === 'flute';
 
@@ -2087,7 +2088,7 @@ export function jazzStep(s: ComboStep): void {
   }
   let brushNext = b.brushOn;
   if (phraseEnd) {
-    const nextSec = lastBarOfSection ? NEXT_SECTION[sec] : sec;
+    const nextSec = lastBarOfSection ? s.nextSection ?? 'intro' : sec;
     // The next chapter is another tune, perhaps a ballad, but every tune opens without brushes.
     brushNext = lastBarOfSection ? nextSec !== 'intro' && wanted(nextSec, 0, null) : wanted(sec, s.barInSection + 1, s.sectionBars);
     b.brushPlan = { bar: s.absBar + 1, section: nextSec, on: brushNext };
@@ -2194,13 +2195,15 @@ export function jazzStep(s: ComboStep): void {
       // A solo has just ended. Not every one is applauded: the lead's big chorus most often, the
       // second soloist and the fours now and then. A ballad's last solo runs into its quiet head, so
       // that one never is.
-      const p = sec === 'peak' ? (ballad ? 0.4 : 0.6) : sec === 'grooveB' ? (ballad ? 0.25 : 0.3) : sec === 'peak2' && !ballad ? 0.32 : 0;
+      // The lead's solo is the build, carried into the peak at higher Journey: applause where it ends.
+      const leadSolo = sec === 'peak' || (sec === 'build' && s.nextSection !== 'peak');
+      const p = leadSolo ? (ballad ? 0.4 : 0.6) : sec === 'grooveB' ? (ballad ? 0.25 : 0.3) : sec === 'peak2' && !ballad ? 0.32 : 0;
       if (rR.chance(p)) {
         // Begun over the soloist's last notes and all but over a beat into the next chorus.
         const start = Math.max(t0 + beat * 0.5, barEnd - 1.9 - rR.range(0, 0.3));
         const tail = Math.min(beat, 0.75);
-        const hands = 10 + rR.int(0, 3) + (sec === 'peak' ? 2 : 0);
-        applaud(b, start, barEnd + 0.1, tail, hands, (ballad ? 0.2 : 0.25) * (sec === 'peak' ? 1 : 0.88), false);
+        const hands = 10 + rR.int(0, 3) + (leadSolo ? 2 : 0);
+        applaud(b, start, barEnd + 0.1, tail, hands, (ballad ? 0.2 : 0.25) * (leadSolo ? 1 : 0.88), false);
         jlog?.push({ ev: 'crowd', kind: 'applause', t: +start.toFixed(2), end: +(barEnd + 0.1 + tail).toFixed(2), hands, ch: s.chapterIndex, sec, ballad });
       }
     }
