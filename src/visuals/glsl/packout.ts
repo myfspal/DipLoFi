@@ -79,6 +79,14 @@ const TEXTS = [
   'WORLD', // 17
   'MOLD', // 18
   'GOES HERE', // 19
+  'BOOKS', // 20
+  'OFFICE', // 21
+  'WINTER', // 22
+  'CLOTHES', // 23
+  'BATHROOM', // 24
+  'TOYS', // 25
+  'LINENS', // 26
+  'GARAGE', // 27
 ];
 const starts: number[] = [];
 const codes: number[] = [];
@@ -101,6 +109,13 @@ const LABELS = [
   [9, 10, -1, -1, 0, 0],
   [14, 15, 16, 17, 0, 0], // 8: SEND THIS TO / THE OPPOSITE / SIDE OF THE / WORLD
   [18, 19, -1, -1, 1, 0], // 9: MOLD / GOES HERE
+  [20, -1, -1, -1, 2, 1], // 10: BOOKS
+  [21, -1, -1, -1, 0, 0], // 11: OFFICE
+  [22, 23, -1, -1, 2, 0], // 12: WINTER / CLOTHES
+  [24, -1, -1, -1, 0, 0], // 13: BATHROOM
+  [25, -1, -1, -1, 1, 1], // 14: TOYS
+  [26, -1, -1, -1, 2, 0], // 15: LINENS
+  [27, -1, -1, -1, 0, 1], // 16: GARAGE
 ];
 
 const TABLES = [
@@ -263,7 +278,7 @@ vec3 poInkPending(vec3 alb) {
 vec3 poCard(float v) { return vec3(0.6, 0.44, 0.27) * (0.9 + 0.2 * v) + vec3(0.02, 0.0, -0.02) * v; }
 
 // Front face of a closed box: lp from its bottom-left corner, size sz.
-vec3 poBoxFace(vec2 lp, vec2 sz, int n, int label, float px, float low, out vec4 cell, out vec3 ink, out float amt) {
+vec3 poBoxFace(vec2 lp, vec2 sz, int n, int num, int label, float px, float low, out vec4 cell, out vec3 ink, out float amt) {
   float v = hash11(float(n) * 1.37 + 0.4);
   vec3 c = poCard(v) * (0.9 + 0.1 * smoothstep(0.0, sz.y, lp.y));
   // corrugation catching the light, very faint
@@ -277,7 +292,7 @@ vec3 poBoxFace(vec2 lp, vec2 sz, int n, int label, float px, float low, out vec4
   cell = PO_NONE; ink = vec3(0.08); amt = 0.0;
   if (st > 0.0) {
     c = mix(c, vec3(0.93, 0.92, 0.87), st);
-    cell = poNumberCell(lp - sc, n + 1, 0.015, float(n), px);
+    cell = poNumberCell(lp - sc, num, 0.015, float(n), px);
     amt = st;
   }
   // marker label
@@ -581,7 +596,7 @@ vec3 renderPackout(vec2 uv) {
     // A box front under the pixel is noted here (stacks, then the kitchen box) and drawn once below,
     // so its sticker, label and cardboard are compiled once.
     vec2 fLp = vec2(0.0), fSz = vec2(1.0);
-    int fN = 0, fLab = 0;
+    int fN = 0, fNum = 1, fLab = 0;
     float fPX = px, fM = 0.0;
     float stackVis = wD + wG;
     if (q.x > -0.695 && q.x < -0.11 && q.y > 0.275 && q.y < 0.64 && stackVis + wT > 0.01) {
@@ -601,7 +616,10 @@ vec3 renderPackout(vec2 uv) {
             if (l >= count) break;
             int n = 3 * gS + l;
             float h1 = hash11(float(n) * 5.13 + 0.7), h2 = hash11(float(n) * 2.71 + 3.1), h3 = hash11(float(n) * 9.17 + 1.9);
-            int label = n % 10 == 1 ? 8 : n % 10 == 2 ? 9 : int(hash11(float(n) * 4.47 + 2.2) * 8.0); // a far-flung box and a moldy one in every ten
+            // A far-flung box and a moldy one in every ten; the others step through fifteen labels
+            // (7 is coprime with 15), so the twelve boxes in view never repeat one.
+            int pick = (n * 7 + 3) % 15;
+            int label = n % 10 == 1 ? 8 : n % 10 == 2 ? 9 : pick < 8 ? pick : pick + 2;
             vec2 sz = label == 8 ? vec2(0.134, 0.1) : vec2(0.118 + 0.016 * h1, 0.084 + 0.016 * h2); // the long label gets the biggest box
             float age = (clock - float(n + 1)) * ${(4 * 60).toFixed(1)};
             float drop = (1.0 - smoothstep(0.0, 3.0, age)) * 0.02 * (1.0 - still);
@@ -615,7 +633,7 @@ vec3 renderPackout(vec2 uv) {
               float m;
               if (lp.y <= sz.y) {
                 m = poFill(poRect(lp, sz * 0.5, sz * 0.5), px);
-                fLp = lp; fSz = sz; fN = n; fLab = label; fM = m * vis;
+                fLp = lp; fSz = sz; fN = n; fNum = n + (n >= 22 ? 2 : 1); fLab = label; fM = m * vis; // #23 is the kitchen box's
               } else {
                 // top face of the stack, H-tape along its seam
                 vec3 c = poCard(hash11(float(n) * 1.37 + 0.4)) * 1.14;
@@ -636,7 +654,7 @@ vec3 renderPackout(vec2 uv) {
       vec2 lp = (q - vec2(0.18, 0.14)) / 0.78 + vec2(0.27, 0.035) - vec2(0.195, 0.035);
       float kbV = 1.0 - wM;
       if (kbV > 0.01 && lp.x > -0.015 && lp.x < 0.165 && lp.y > -0.005 && lp.y < 0.1) {
-        fLp = lp; fSz = vec2(0.15, 0.1); fN = 22; fLab = 0; fPX = px / 0.78;
+        fLp = lp; fSz = vec2(0.15, 0.1); fN = 22; fNum = 23; fLab = 0; fPX = px / 0.78;
         fM = poFill(poRect(lp, fSz * 0.5, fSz * 0.5), fPX) * kbV;
       }
     }
@@ -644,7 +662,7 @@ vec3 renderPackout(vec2 uv) {
       vec4 cell;
       vec3 ink;
       float amt;
-      vec3 c = poBoxFace(fLp, fSz, fN, fLab, fPX, low, cell, ink, amt);
+      vec3 c = poBoxFace(fLp, fSz, fN, fNum, fLab, fPX, low, cell, ink, amt);
       poPaint(alb, c, fM);
       poWrite(cell, ink, amt * fM);
     }

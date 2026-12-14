@@ -597,7 +597,7 @@ export class DeskInbox {
   };
 
   private template(): string {
-    const folder = (icon: string, name: string, cls: string, extra = '') => `<li${extra}>${icon}<span>${name}</span><em class="${cls}"></em></li>`;
+    const folder = (icon: string, name: string, cls: string, extra = '', count = '') => `<li${extra}>${icon}<span>${name}</span><em class="${cls}">${count}</em></li>`;
     return `
 <div class="dkx-menubar">
   <span class="dkx-menu-l"><i class="dkx-mark">${ICON.mark}</i><b>Pouch</b><span>File</span><span>Edit</span><span>View</span><span>Mailbox</span><span>Help</span></span>
@@ -611,7 +611,7 @@ export class DeskInbox {
       <ul>
         ${folder(ICON.inbox, 'Inbox', 'dkx-c-inbox', ' class="is-cur"')}
         ${folder(ICON.flag, 'Flagged', 'dkx-c-flag')}
-        ${folder(ICON.draft, 'Drafts', '', '')}
+        ${folder(ICON.draft, 'Drafts', '', '', String(DRAFTS))}
         ${folder(ICON.sent, 'Sent', 'dkx-c-sent')}
         ${folder(ICON.archive, 'Archive', 'dkx-c-arch')}
         ${folder(ICON.trash, 'Trash', 'dkx-c-trash')}

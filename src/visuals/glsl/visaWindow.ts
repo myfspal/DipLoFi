@@ -211,11 +211,26 @@ float vwLabel(vec2 q) {
   return d;
 }
 
-// The invented house mark: an arched window inside a ring. q in units of its radius.
+// The DipLoFi device, as on the Diplomatic Passport's cover (passportView.ts, device()): two rings,
+// a pair of headphones, four ticks at the compass points. q in units of the outer ring's radius / 0.9;
+// the SVG's 120-unit box maps at 0.9 / 44 per unit, its y flipped.
 float vwMark(vec2 q) {
-  float ring = abs(length(q) - 0.9) - 0.075;
-  float arch = min(vwBox(q - vec2(0.0, -0.22), vec2(0.3, 0.3), 0.0), length(q - vec2(0.0, 0.08)) - 0.3);
-  return min(ring, abs(arch) - 0.065);
+  const float S = 0.9 / 44.0;
+  const float W = 0.058;                                   // half a stroke, a little bolder than the cover's for small sizes
+  float r = length(q);
+  float d = min(abs(r - 44.0 * S), abs(r - 36.0 * S)) - W;
+  // the headband: a half circle over the cups, its ends running down into them
+  vec2 h = q - vec2(0.0, 2.0 * S);
+  float band = h.y > 0.0 ? abs(length(h) - 22.0 * S) : vwBox(vec2(abs(h.x) - 22.0 * S, h.y + 4.0 * S), vec2(0.0, 4.0 * S), 0.0);
+  d = min(d, band - W);
+  // the ear cups
+  vec2 c = vec2(abs(q.x) - 21.5 * S, q.y + 12.5 * S);
+  d = min(d, abs(vwBox(c, vec2(5.5 * S, 9.5 * S), 4.0 * S)) - W);
+  // compass ticks just outside the outer ring
+  vec2 a = abs(q);
+  vec2 t = a.x > a.y ? a.yx : a;                           // fold the four ticks onto the top one
+  d = min(d, vwBox(t - vec2(0.0, 48.0 * S), vec2(0.0, 4.0 * S), 0.0) - W);
+  return d;
 }
 
 vec3 renderVisaWindow(vec2 uv) {
@@ -394,7 +409,7 @@ vec3 renderVisaWindow(vec2 uv) {
     vec2 qDir = (qTail - qHead) * 0.25;                 // one place in the line
     float qStep = length(qDir);
     float xDoor = mix(3.3, 5.9, lay);
-    float wide = smoothstep(0.55, 0.8, lay);       // room for the notice board and the house mark
+    float wide = smoothstep(0.55, 0.8, lay);       // room for the notice board and the DipLoFi device
     vec3 amber = vec3(1.0, 0.6, 0.17);
     float signOn = (1.0 - closed) * (1.0 + 0.3 * glow) + closed * 0.4;
     float clearSky = 1.0 - max(rain, mist);
@@ -558,7 +573,7 @@ vec3 renderVisaWindow(vec2 uv) {
           col = sc;
         }
       } else if (wide > 0.0 && abs(X - 4.5) < 0.5 && abs(Y - 0.78) < 0.5) {
-        // the house mark, in brass
+        // the DipLoFi device, in brass
         float md = vwMark(vec2(X - 4.5, Y - 0.78) / 0.44) * 0.44;
         col = mix(col, vec3(0.7, 0.56, 0.3) * (L * 0.95 + 0.03) * (0.85 + 0.3 * smoothstep(0.3, 1.2, Y)), vwIn(md, aaW) * wide);
       } else if (abs(X - xDoor) < 0.75 && Y < 1.3) {
@@ -644,11 +659,15 @@ vec3 renderVisaWindow(vec2 uv) {
     }
 
     // ---- rope line -----------------------------------------------------------
+    // Worked out here but laid on after the queue, so it can go in front of the people standing
+    // behind it and behind the people standing in front of it (ropeD: its depth at this pixel).
+    vec3 ropeC = vec3(0.0);
+    float ropeA = 0.0, ropeD = 1e3;
     vec2 side = vec2(qDir.y, -qDir.x) / qStep * mix(0.45, 0.7, lay);
     float ropeZ = qHead.y - 0.5 * qDir.y + side.y;      // the nearest post; the farthest is 4.2 places on
     if (r.y > -1.5 / ropeZ && r.y < -0.36 / (ropeZ + 4.2 * qDir.y)) {
       vec2 prev = vec2(0.0);
-      float prevSc = 1.0;
+      float prevSc = 1.0, prevZ = 1.0;
       for (int i = 0; i < 4; i++) {
         vec2 pp = qHead + qDir * (float(i) * 1.4 - 0.5) + side;
         float Zp = pp.y;
@@ -663,18 +682,22 @@ vec3 renderVisaWindow(vec2 uv) {
           float s = clamp(dot(p - prev, ab) / dot(ab, ab), 0.0, 1.0);
           vec2 on = mix(prev, top, s) - vec2(0.0, 0.16 * sc * 4.0 * s * (1.0 - s));
           float thick = 0.018 * mix(prevSc, sc, s);
-          col = mix(col, vec3(0.2, 0.3, 0.42) * Lp, vwIn(length(p - on) - thick, px));
+          float ra = vwIn(length(p - on) - thick, px);
+          if (ra > 0.0) { ropeC = ropeA > 0.0 ? mix(ropeC, vec3(0.2, 0.3, 0.42) * Lp, ra) : vec3(0.2, 0.3, 0.42) * Lp; ropeA = max(ropeA, ra); ropeD = min(ropeD, mix(prevZ, Zp, s)); }
         }
         if (abs(q.x) < 0.2 && q.y > -0.02 && q.y < 1.05) {
           float post = min(vwBox(q - vec2(0.0, 0.48), vec2(0.03, 0.48), 0.0), min(vwBox(q - vec2(0.0, 0.02), vec2(0.16, 0.022), 0.02), length(q - vec2(0.0, 0.97)) - 0.055));
-          col = mix(col, vec3(0.5, 0.5, 0.52) * Lp * (0.7 + 0.5 * smoothstep(0.03, -0.03, q.x)), vwIn(post, aa));
+          float pa = vwIn(post, aa);
+          if (pa > 0.0) { vec3 pc = vec3(0.5, 0.5, 0.52) * Lp * (0.7 + 0.5 * smoothstep(0.03, -0.03, q.x)); ropeC = ropeA > 0.0 ? mix(ropeC, pc, pa) : pc; ropeA = max(ropeA, pa); ropeD = min(ropeD, Zp); }
         }
         prev = top;
         prevSc = sc;
+        prevZ = Zp;
       }
     }
 
     // ---- the queue ------------------------------------------------------------
+    float nearCov = 0.0; // how much of this pixel is someone standing nearer than the rope
     for (int i = 0; i < 7; i++) {
       if (r.y > 0.1) break;                              // nobody is that tall
       vec4 fg = u_vwFig[i];
@@ -696,7 +719,9 @@ vec3 renderVisaWindow(vec2 uv) {
       vec3 heldC = (odd > 0.5 ? vec3(0.8, 0.69, 0.47) : vec3(0.95, 0.94, 0.9)) * Lp;
       tone = mix(tone, heldC, vwIn(held, aa));
       col = mix(col, tone, a);
+      if (fg.y < ropeD) nearCov = max(nearCov, a);
     }
+    col = mix(col, ropeC, ropeA * (1.0 - nearCov));
 
     // =====================================================================
     // The pane itself

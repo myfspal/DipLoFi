@@ -132,8 +132,9 @@ vec3 rsOutside(vec2 p, float wx) {
 }
 
 // ---------------------------------------------------------------- silhouettes
-// q: metres, x right, y up from the floor. dress 0..1, lift 0..1 (toast), side +-1 (glass hand).
-float rsFig(vec2 q, float dress, float lift, float side, out vec2 hand) {
+// q: metres, x right, y up from the floor. dress 0..1, lift 0..1 (toast), side +-1 (glass hand),
+// second: 1 draws the other arm hanging relaxed (guests), 0 leaves it to the caller (staff, the band).
+float rsFig(vec2 q, float dress, float lift, float side, float second, out vec2 hand) {
   float d = length(q - vec2(0.0, 1.6)) - 0.105;
   d = min(d, rsBox(q - vec2(0.0, 1.45), vec2(0.045, 0.07)));
   float ty = clamp((q.y - 0.92) / 0.5, 0.0, 1.0);
@@ -148,8 +149,17 @@ float rsFig(vec2 q, float dress, float lift, float side, out vec2 hand) {
   vec2 sh = vec2(side * 0.15, 1.36);
   vec2 el = mix(vec2(side * 0.23, 1.0), vec2(side * 0.29, 1.32), lift);
   hand = mix(vec2(side * 0.2, 1.1), vec2(side * 0.27, 1.62), lift);
-  d = min(d, rsSeg(q, sh, el) - 0.045);
-  d = min(d, rsSeg(q, el, hand) - 0.038);
+  if (second > -0.5) { // second -1: no arms at all (the pianist draws their own)
+    d = min(d, rsSeg(q, sh, el) - 0.045);
+    d = min(d, rsSeg(q, el, hand) - 0.038);
+  }
+  if (second > 0.5) {
+    vec2 sh2 = vec2(-side * 0.15, 1.36);
+    vec2 el2 = vec2(-side * 0.2, 1.04);
+    vec2 hd2 = vec2(-side * 0.185, 0.8);
+    d = min(d, rsSeg(q, sh2, el2) - 0.043);
+    d = min(d, rsSeg(q, el2, hd2) - 0.036);
+  }
   return d;
 }
 
@@ -168,7 +178,8 @@ vec4 rsGuest(vec2 p, vec2 feet, float z, float dress, vec3 cloth, float lift, fl
   q.x += sin(t * 0.21 + seed * 17.0) * 0.012 * u_resC.z;
   float aa = px * z * 10.0 * 1.6;
   vec2 hand;
-  float d = rsFig(q, dress, lift, side, hand);
+  // The one on the phone holds it in the right hand and lets the left hang (no glass: one right arm).
+  float d = extra == 1 ? rsFig(q, dress, 0.0, -1.0, 0.0, hand) : rsFig(q, dress, lift, side, 1.0, hand);
   float glassD = rsFlute(q, hand);
   vec2 phone = vec2(0.07, 1.57);
   if (extra == 1) {
@@ -180,7 +191,8 @@ vec4 rsGuest(vec2 p, vec2 feet, float z, float dress, vec3 cloth, float lift, fl
   float cov = rsFill(d, aa);
   float gcov = rsFill(glassD, aa) * (extra == 0 ? 1.0 : 0.0);
   float shadow = smoothstep(1.0, 0.3, length(q / vec2(0.34, 0.06))) * 0.45;
-  if (cov + gcov <= 0.0 && extra != 1) return vec4(vec3(0.02, 0.015, 0.01), shadow);
+  float phoneCov = extra == 1 ? rsFill(rsBox(q - phone, vec2(0.022, 0.04)), aa) : 0.0;
+  if (cov + gcov + phoneCov <= 0.0) return vec4(vec3(0.02, 0.015, 0.01), shadow);
   vec3 L = rsLight(vec2(feet.x, FL / z * 0.0 + 0.02), z);
   float up = smoothstep(0.2, 1.7, q.y);
   vec3 base = mix(cloth, INK, smoothstep(1.4, 1.5, q.y) * (1.0 - smoothstep(1.4, 1.5, abs(q.x) * 10.0)));
@@ -214,7 +226,7 @@ vec4 rsWaiter(vec2 p, float px, float x, float z, float taken, float flutes, flo
   vec2 hd;
   vec2 wq = q;
   wq.y -= abs(sin(walk)) * 0.018;
-  float body = rsFig(wq, 0.0, 0.0, -1.0, hd);
+  float body = rsFig(wq, 0.0, 0.0, -1.0, 0.0, hd);
   body = min(body, rsSeg(wq, vec2(0.15, 1.36), vec2(0.27, 1.2)) - 0.042);
   body = min(body, rsSeg(wq, vec2(0.27, 1.2), vec2(0.3, 1.42)) - 0.036);
   vec2 tq = wq - vec2(0.3, 1.45);
@@ -570,16 +582,30 @@ vec4 rsQuartet(vec2 p, float px, float play, float present, float bow, float aft
     q = (p - vec2(0.165, FL / 0.88)) * 8.8 - vec2(0.12, 0.0);
     if (abs(q.x) < 0.36) { who = 2; fz = 0.88; fq = rsRot(swB) * q; fq.y += bow * 0.22 * smoothstep(0.9, 1.7, fq.y); }
     q = (p - vec2(0.285, FL / 0.9)) * 9.0 - vec2(-0.32, -0.42);
-    if (abs(q.x) < 0.36) { who = 3; fz = 0.9; fq = q - vec2(sin(t * 0.9) * 0.015 * sway, 0.0); }
+    if (q.x > -0.36 && q.x < 0.56) { who = 3; fz = 0.9; fq = q - vec2(sin(t * 0.9) * 0.015 * sway, 0.0); }
     q = (p - vec2(-0.27, FL / 0.74)) * 7.4;
     if (abs(q.x) < 0.5) { who = 4; fz = 0.74; fq = q; }
   }
   float fa = who == 4 ? after : present;
   if (who >= 0 && fa > 0.0) {
     vec2 hd;
-    float d = rsFig(fq, 0.0, 0.0, who == 2 ? -1.0 : 1.0, hd);
+    float d = rsFig(fq, 0.0, 0.0, who == 2 ? -1.0 : 1.0, who == 3 ? -1.0 : 0.0, hd);
     if (who == 0) d = max(d, 1.0 - fq.y);           // seated behind the kit
-    if (who == 3) d = max(d, 0.97 - fq.y);          // seated at the keyboard
+    if (who == 3) {
+      // Seated at the keyboard: on the bench, thighs forward under the keys, shins down to the
+      // pedals, both hands on the keys (the far one a touch behind), the wrists lifting in turn.
+      d = max(d, 0.95 - fq.y);
+      float bob = sin(t * 3.1) * 0.012 * play * u_resC.z;
+      vec2 sh = vec2(0.12, 1.33), el = vec2(0.25, 1.09);
+      d = min(d, rsSeg(fq, sh, el) - 0.045);
+      d = min(d, rsSeg(fq, el, vec2(0.4, 1.235 + bob)) - 0.036);
+      d = min(d, rsSeg(fq, vec2(0.4, 1.235 + bob), vec2(0.45, 1.225 + bob)) - 0.03);
+      d = min(d, rsSeg(fq, el - vec2(0.03, 0.0), vec2(0.33, 1.24 - bob)) - 0.033);
+      vec2 hip = vec2(0.02, 1.01), knee = vec2(0.33, 1.0), ankle = vec2(0.35, 0.47);
+      d = min(d, rsSeg(fq, hip, knee) - 0.075);
+      d = min(d, rsSeg(fq, knee, ankle) - 0.055);
+      d = min(d, rsBox(fq - vec2(0.39, 0.445), vec2(0.075, 0.028)));
+    }
     if (who == 1) d = min(d, rsSeg(fq, vec2(-0.15, 1.35), vec2(0.02, 1.08)) - 0.04);
     if (who == 4) {
       float mop = sin(t * 0.9) * 0.08 * u_resC.z;
@@ -617,6 +643,7 @@ vec4 rsQuartet(vec2 p, float px, float play, float present, float bow, float aft
     if (q.x > -0.65 && q.x < 1.8 && q.y < 1.75) {
       float aa = px * z * 14.0;
       float bench = rsBox(q - vec2(-0.32, 0.5), vec2(0.28, 0.03));
+      bench = min(bench, min(rsBox(q - vec2(-0.56, 0.245), vec2(0.018, 0.235)), rsBox(q - vec2(-0.08, 0.245), vec2(0.018, 0.235))));
       o = mix(o, vec4(vec3(0.03, 0.025, 0.025), 1.0), rsFill(bench, aa));
       float lidD, keys;
       float pd = rsPiano(q, lidUp, lidD, keys);

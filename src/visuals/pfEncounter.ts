@@ -558,9 +558,11 @@ const KINDS: Record<EncKind, KindDef> = {
       const v = e.v;
       if (t < 15) return { pose: 'stand' };
       if (v.ph === undefined) v.ph = 0;
-      if (v.ph === 0) { if (e.cl >= 18) { v.ph = 1; v.t1 = t; } return { pose: null, to: 18, max: 0.5 }; }
+      // The courier boards at the bow and rides ahead of the ferryman, who poles from the stern,
+      // so stepping off at the far bank never means walking through him.
+      if (v.ph === 0) { if (e.cl >= 28) { v.ph = 1; v.t1 = t; } return { pose: null, to: 28, max: 0.5 }; }
       if (v.ph === 1) { if (t - v.t1 > 2) v.ph = 2; return { pose: 'stand' }; }
-      if (v.ph === 2) { if (e.cl >= 60) { v.ph = 3; v.t3 = t; } return { pose: 'stand', to: 60, max: 0.2 }; }
+      if (v.ph === 2) { if (e.cl >= 70) { v.ph = 3; v.t3 = t; } return { pose: 'stand', to: 70, max: 0.2 }; }
       if (t - v.t3 < 2.5) return { pose: t - v.t3 > 1 ? 'nod' : 'stand' };
       return null;
     },
@@ -584,15 +586,16 @@ const KINDS: Record<EncKind, KindDef> = {
       if (t < 2) rx = 58;
       else if (t < 14) rx = Math.round(58 - smooth(2, 14, t) * 42);
       else rx = 16;
-      if (v.ph === 2) rx = e.cl - 2;
+      if (v.ph === 2) rx = e.cl - 12;
       if (v.ph === 3) rx = 58;
-      const ry = -2;
+      const ry = -1; // the deck is the row under the courier's boots: no water shows between
+
       for (let x = rx; x < rx + 22; x++) {
         o.px(x, ry, (x & 3) === 0 ? [0.36, 0.24, 0.14] : [0.5, 0.35, 0.2]);
         o.px(x, ry - 1, [0.34, 0.22, 0.14]);
       }
-      // ferryman at the raft's far end, poling
-      const fx = rx + 12;
+      // ferryman at the stern, poling
+      const fx = rx + 4;
       o.figure(F_POLE, fx, ry + 1, P, true);
       const moving = (t >= 2 && t < 14) || v.ph === 2;
       const phase = moving ? Math.floor(t / 1.3) & 1 : 0;
@@ -632,6 +635,8 @@ const KINDS: Record<EncKind, KindDef> = {
       for (let x = 20; x <= 46; x++) {
         o.px(x, -1, (x & 1) ? [0.5, 0.36, 0.22] : [0.42, 0.3, 0.18]);
         o.px(x, -2, [0.3, 0.2, 0.13]);
+        // the deck itself, back to the rail: planks across, a darker seam every third
+        for (let y = 0; y < back; y++) o.px(x, y, x % 3 === 0 ? [0.34, 0.23, 0.15] : (y & 1) ? [0.47, 0.34, 0.21] : [0.43, 0.31, 0.19]);
       }
       // the back rail
       for (let x = 20; x <= 46; x++) o.px(x, back + 4, [0.46, 0.32, 0.2]);
