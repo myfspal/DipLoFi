@@ -205,12 +205,15 @@ export class PassportView {
   private root: HTMLElement | null = null;
   private opener: HTMLElement | null = null;
   private confirming = false;
+  private restoring = false;
+  /** A line to show by the transfer buttons after the next render (restore result). */
+  private note = '';
   private readonly onKey = (e: KeyboardEvent): void => {
     // A modal: the player's shortcuts wait until it closes. Tab, Enter and Space still work its own controls.
     e.stopImmediatePropagation();
     if (e.key === 'Tab') {
       // Focus stays inside: from the last control Tab comes back round to the first, and Shift+Tab the other way.
-      const all = [...(this.root?.querySelectorAll<HTMLElement>('button, [href], [tabindex]:not([tabindex="-1"])') ?? [])].filter((el) => !el.closest('[hidden]') && el.getClientRects().length);
+      const all = [...(this.root?.querySelectorAll<HTMLElement>('button, textarea, [href], [tabindex]:not([tabindex="-1"])') ?? [])].filter((el) => !el.closest('[hidden]') && el.getClientRects().length);
       if (!all.length) return;
       const first = all[0];
       const last = all[all.length - 1];
@@ -228,12 +231,13 @@ export class PassportView {
     if (e.key !== 'Escape') return;
     e.preventDefault();
     if (this.confirming) this.setConfirm(false);
+    else if (this.restoring) this.setRestore(false);
     else this.close();
   };
 
   constructor(private readonly passport: Passport, private readonly app: HTMLElement) {
     passport.onChange(() => {
-      if (this.root && !this.confirming) this.render();
+      if (this.root && !this.confirming && !this.restoring) this.render();
     });
   }
 
@@ -262,6 +266,8 @@ export class PassportView {
     this.root.remove();
     this.root = null;
     this.confirming = false;
+    this.restoring = false;
+    this.note = '';
     this.app.removeAttribute('inert');
     if (this.opener?.isConnected && !this.opener.closest('[inert]')) this.opener.focus({ preventScroll: true });
   }
@@ -275,6 +281,21 @@ export class PassportView {
     const shown = (sel: string): HTMLElement | undefined => [...this.root!.querySelectorAll<HTMLElement>(sel)].find((el) => el.getClientRects().length > 0);
     if (on) shown('.burn-confirm:not([hidden]) .burn-keep')?.focus();
     else shown('.burn:not([hidden])')?.focus();
+  }
+
+  /** The restore form: open it (focus in the paste box) or close it (focus back on its button). */
+  private setRestore(on: boolean): void {
+    this.restoring = on;
+    if (!this.root) return;
+    this.root.querySelectorAll<HTMLElement>('.pp-restore-form').forEach((el) => (el.hidden = !on));
+    this.root.querySelectorAll<HTMLElement>('.pp-move-btns').forEach((el) => (el.hidden = on));
+    const shown = (sel: string): HTMLElement | undefined => [...this.root!.querySelectorAll<HTMLElement>(sel)].find((el) => el.getClientRects().length > 0);
+    if (on) shown('.pp-restore-form:not([hidden]) textarea')?.focus();
+    else shown('.pp-restore')?.focus();
+  }
+
+  private say(line: string): void {
+    this.root?.querySelectorAll<HTMLElement>('.pp-move-note').forEach((el) => (el.textContent = line));
   }
 
   private render(): void {
@@ -307,18 +328,33 @@ export class PassportView {
           .join('')
       : '<p class="pp-empty">No stamps yet. The first one is inked when a station has played for a moment.</p>';
 
-    const endorseCells = earned.length
-      ? earned
-          .map((id, i) => {
-            const e = ENDORSEMENTS[id];
-            const rot = ((hash(id) - 0.5) * 5).toFixed(1);
-            return `<div class="endorse-cell">${endorseStamp(e.lines, e.ink as Ink, +rot, `${e.lines.join(' ')}. ${e.note}`)}<p>${e.note}</p></div>${i === earned.length - 1 ? '' : ''}`;
-          })
-          .join('')
-      : '<p class="pp-empty">None yet. They are earned, never asked for.</p>';
+    // Earned ones show their stamp and how; the rest are blank, unlabelled spaces, all alike, so the
+    // book never says how a stamp is earned, or which one is missing (Home Leave included).
+    const total = Object.keys(ENDORSEMENTS).length;
+    const blanks = total - earned.length;
+    const endorseCells =
+      earned
+        .map((id) => {
+          const e = ENDORSEMENTS[id];
+          const rot = ((hash(id) - 0.5) * 5).toFixed(1);
+          return `<div class="endorse-cell">${endorseStamp(e.lines, e.ink as Ink, +rot, `${e.lines.join(' ')}. ${e.note}`)}<p>${e.note}</p></div>`;
+        })
+        .join('') +
+      (blanks
+        ? `<ul class="endorse-blanks" aria-label="${blanks} ${blanks === 1 ? 'space' : 'spaces'} not yet stamped">${'<li class="endorse-blank"></li>'.repeat(blanks)}</ul>`
+        : '');
 
     const burn = `
       <p class="pp-kept">Kept only in this browser.</p>
+      <div class="pp-move">
+        <div class="pp-move-btns"${this.restoring ? ' hidden' : ''}><button type="button" class="pp-copy">Copy passport</button><button type="button" class="pp-restore">Restore passport</button></div>
+        <div class="pp-restore-form"${this.restoring ? '' : ' hidden'}>
+          <label>Paste the code from your other browser<textarea class="pp-code" rows="3" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea></label>
+          <div><button type="button" class="pp-restore-yes">Restore</button><button type="button" class="pp-restore-no">Cancel</button></div>
+        </div>
+        <textarea class="pp-code-out" rows="3" readonly hidden aria-label="Passport code"></textarea>
+        <p class="pp-move-note" aria-live="polite">${esc(this.note)}</p>
+      </div>
       <button type="button" class="burn"${this.confirming ? ' hidden' : ''}>${ICONS.close}<span>Burn bag: erase this passport</span></button>
       <div class="burn-confirm" role="group" aria-label="Erase this passport?"${this.confirming ? '' : ' hidden'}>
         <p>Burn this passport? Hours, stamps and endorsements are erased from this browser. Saved mixes and settings stay.</p>
@@ -355,7 +391,7 @@ export class PassportView {
                 ${field('Sprints filed', String(r.sprints))}
               </dl>
             </div>
-            <section class="endorse"><h3 class="p-h">Endorsements <small>earned, not requested</small></h3><div class="endorse-grid">${endorseCells}</div></section>
+            <section class="endorse"><h3 class="p-h">Endorsements <small>${earned.length} of ${total}, earned, not requested</small></h3><div class="endorse-grid">${endorseCells}</div></section>
             <section class="roster"><h3 class="p-h">Duty roster <small>hours of the day in service; red is midnight to five</small></h3>${roster(r.hourMin)}</section>
             ${mrz(r.firstCode, Math.floor(hours), heard.length, r.sprints, cities.length)}
           </article>
@@ -380,6 +416,44 @@ export class PassportView {
         this.passport.burn();
         this.render();
         this.root?.querySelector<HTMLElement>('.pp-close')?.focus();
+      })
+    );
+    // ---- Moving browsers: copy the code here, restore it there
+    this.root.querySelectorAll<HTMLButtonElement>('.pp-copy').forEach((b) =>
+      b.addEventListener('click', () => {
+        const code = this.passport.exportCode();
+        const fallback = (): void => {
+          // no clipboard (blocked, or an old browser): show the code, selected, to copy by hand
+          this.root?.querySelectorAll<HTMLTextAreaElement>('.pp-code-out').forEach((t) => {
+            t.value = code;
+            t.hidden = false;
+          });
+          const t = [...(this.root?.querySelectorAll<HTMLTextAreaElement>('.pp-code-out') ?? [])].find((el) => el.getClientRects().length > 0);
+          t?.focus();
+          t?.select();
+          this.say('Copy this code, then choose Restore passport in your other browser.');
+        };
+        if (!navigator.clipboard?.writeText) return fallback();
+        navigator.clipboard.writeText(code).then(() => this.say('Passport copied. In your other browser, open the Passport and choose Restore passport.'), fallback);
+      })
+    );
+    this.root.querySelectorAll<HTMLButtonElement>('.pp-restore').forEach((b) => b.addEventListener('click', () => { this.say(''); this.setRestore(true); }));
+    this.root.querySelectorAll<HTMLButtonElement>('.pp-restore-no').forEach((b) => b.addEventListener('click', () => this.setRestore(false)));
+    this.root.querySelectorAll<HTMLButtonElement>('.pp-restore-yes').forEach((b) =>
+      b.addEventListener('click', () => {
+        const box = b.closest('.pp-restore-form')?.querySelector<HTMLTextAreaElement>('textarea');
+        if (!box) return;
+        this.restoring = false;
+        if (!this.passport.restoreCode(box.value)) {
+          this.restoring = true;
+          this.say('That is not a passport code, or part of it is missing.');
+          box.focus();
+          return;
+        }
+        this.note = 'Restored. Hours and stamps from both browsers are now in this passport.';
+        this.render();
+        this.note = '';
+        [...(this.root?.querySelectorAll<HTMLElement>('.pp-restore') ?? [])].find((el) => el.getClientRects().length > 0)?.focus();
       })
     );
   }

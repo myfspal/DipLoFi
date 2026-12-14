@@ -142,6 +142,75 @@
   color: var(--ink-secondary);
 }
 
+/* Moving browsers: copy the passport as a code, restore it in the other browser */
+.pp-move {
+  margin-top: 8px;
+}
+
+.pp-move-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.pp-move-btns[hidden],
+.pp-code-out[hidden] {
+  display: none;
+}
+
+.pp-move-btns button,
+.pp-restore-form button {
+  min-height: max(40px, var(--target));
+  padding: 6px 12px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius-sm);
+  font-size: 13.5px;
+  font-weight: 520;
+  color: var(--ink-primary);
+}
+
+.pp-move-btns button:hover,
+.pp-restore-form button:hover {
+  background: var(--surface-elevated);
+}
+
+.pp-restore-form label {
+  display: block;
+  font-size: 13.5px;
+  color: var(--ink-secondary);
+}
+
+.pp-move textarea {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  padding: 8px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius-sm);
+  background: var(--night-2);
+  color: var(--ink-primary);
+  font: 12px/1.4 var(--font-mono, monospace);
+  word-break: break-all;
+  resize: vertical;
+}
+
+.pp-restore-form div {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.pp-move-note {
+  margin: 6px 0 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--ink-secondary);
+}
+
+.pp-move-note:empty {
+  display: none;
+}
+
 .burn {
   display: inline-flex;
   align-items: center;
@@ -388,6 +457,24 @@
 
 .endorse-cell {
   min-width: 0;
+}
+
+/* Spaces not yet stamped: all alike, unlabelled */
+.endorse-blanks {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.endorse-blank {
+  width: 58px;
+  height: 30px;
+  border: 1.5px dashed rgba(60, 44, 14, 0.26);
+  border-radius: 4px;
 }
 
 .endorse-cell svg {

@@ -21,9 +21,20 @@ Cable codes, share links and saved mixes from before this release still open, wi
 - **Chiptune** fades in from 0% instead of jumping in at 18%, at a level matched to each station. The slider is gone from Café Jazz and PCS Packout, where it did nothing.
 - "Beatless" no longer plays crashes, rolls or fills. Café Jazz "Voices" can be heard behind the solos; PCS Packout hums through its peaks too. The echo follows the tempo of a Café Jazz ballad.
 
+## New
+
+- **Audio only** (Backdrop tab, or the More menu): the scene goes away and the graphics card rests; the music, the timer and every shortcut carry on. Kept across visits.
+- **The hallway knock:** D ducks the music to about a third and brings it back; the arrow keys or the volume slider end a duck. The Mini Player has a duck button too.
+- **More on the road in 8-Bit Woods:** a tea cart at the bend, a fallen log, a cracked seal re-pressed by candlelight, a carriage procession the courier stands aside for, and a pouch handed in at an inn by day.
+- **Far off over Endless Range:** now and then a distant rocket launch, and at night fireworks over the far ridges.
+- **Very rare visits:** about one load in 25 brings one of three, each only in its own scene: a carrier pigeon with a message for the courier in 8-Bit Woods, the courier himself queuing at the Visa Window, or a neon motorcade down the Rain Corridor. If its scene is not opened, or the hour or setting does not allow it, it does not come.
+- The Passport keeps a quiet note of each encounter the first time it is seen (on this device only, like the rest of the Passport).
+
 ## Everything else
 
 - Quiet Hours pauses with the music, and Reset, a saved mix, a tasking, a link or Undo cancels it.
+- Above the Weather's first chapter comes about 20 minutes in, instead of 90.
+- The whisper lines under the scene say only what is true of the music playing (no drum lines on a drumless mix, no "drop" lines where there is no drop, sprint lines only during a sprint), and the lines that did not land are gone.
 - Each tasking sets a matching sprint (for example Long-haul Draft: 90/15) when no sprint is running.
 - Staffer on Duty (the work laptop and phone on Tropical Coast) has its own switch under Backdrop and is kept in links.
 - Only the Rain atmosphere makes a scene look wet. Worlds with no sky visible have no Weather option.

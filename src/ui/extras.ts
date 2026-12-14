@@ -3,8 +3,9 @@
  * (`registerPopOut`, `registerPassport`). Both are optional: the player works the same without them.
  */
 
-import { Passport, rankFor } from '../passport';
-import type { Prefs, Store } from '../state';
+import { onFieldLogFiled } from '../fieldLog';
+import { Passport, rankFor, type EndorsementId } from '../passport';
+import type { Prefs, Store, WorldId } from '../state';
 import type { DipLoFiUI } from './components';
 import { MiniPlayer } from './miniPlayer';
 import { PassportView } from './passportView';
@@ -20,6 +21,8 @@ export function initMiniPlayer(store: Store, view: DipLoFiUI): MiniPlayer {
 /** Longest gap one listening tick may count: a laptop that slept with the tab open does not earn hours. */
 const MAX_TICK_MS = 90_000;
 const TICK_MS = 15_000;
+/** Scenes with a stamp for time spent with them (draft copy in passport.ts). */
+const SCENE_STAMPS: Partial<Record<WorldId, EndorsementId>> = { visaWindow: 'consular', packout: 'movingday' };
 
 export function initPassport(store: Store, view: DipLoFiUI, app: HTMLElement, prefs: Prefs, opts: { fromLink: boolean }): Passport {
   const passport = new Passport({ stationsHeard: prefs.stationsHeard, lifetimeSprints: prefs.lifetimeSprints });
@@ -28,6 +31,7 @@ export function initPassport(store: Store, view: DipLoFiUI, app: HTMLElement, pr
 
   // ---- Listening time: counted only while music plays, not muted.
   let last: number | null = null;
+  const sceneMs: Partial<Record<WorldId, number>> = {};
   const listening = (): boolean => {
     const s = store.get();
     return s.hasEntered && s.isPlaying && !s.muted;
@@ -38,6 +42,14 @@ export function initPassport(store: Store, view: DipLoFiUI, app: HTMLElement, pr
       const from = Math.max(last, now - MAX_TICK_MS);
       const before = rankFor(passport.get().listenedMin / 60).title;
       passport.addListening(from, now, store.get().taskingId === 'language');
+      // a quarter of an hour in one sitting with the scene on screen earns its stamp
+      const s = store.get();
+      const stampFor = SCENE_STAMPS[s.config.world];
+      if (stampFor && !s.audioOnly) {
+        const ms = (sceneMs[s.config.world] ?? 0) + (now - from);
+        sceneMs[s.config.world] = ms;
+        if (ms >= 15 * 60_000) passport.endorse(stampFor);
+      }
       const after = rankFor(passport.get().listenedMin / 60).title;
       // A promotion is mentioned once, here (owner's wording, 14 Dec 2026).
       if (after !== before) view.showToast(`Promoted to ${after}. Senate confirms.`, 6000);
@@ -50,6 +62,9 @@ export function initPassport(store: Store, view: DipLoFiUI, app: HTMLElement, pr
     settle();
     passport.flush();
   });
+
+  // A find filed in the Deep Field log.
+  onFieldLogFiled(() => passport.endorse('deepfield'));
 
   // ---- Stamps and endorsements, all from what the store already says.
   let tunedAt = 0;

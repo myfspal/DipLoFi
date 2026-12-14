@@ -10,10 +10,19 @@
  */
 
 import { DIPLOMATIC_POSTS } from './audio/prng';
-import { ENCOUNTER_IDS } from './encounters';
+import { ENCOUNTER_IDS, RARE, type RareId } from './encounters';
 import { GENRE_ORDER, GENRES, type GenreId } from './state';
 
 const KEY = 'diplofi:passport';
+/** Transfer codes start with this (the version is in it, so a later format can still read this one). */
+const CODE_PREFIX = 'DIPLOFI-PASSPORT-1.';
+
+/** Four characters that catch a code cut short or mistyped. */
+function check(s: string): string {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+  return (h >>> 0).toString(36).slice(-4).padStart(4, '0');
+}
 
 /** Rank, by hours listened. Draft: the owner has not approved the thresholds yet (docs/v3/PASSPORT-DRAFT.md). */
 export const RANKS: Array<{ title: string; hours: number }> = [
@@ -42,8 +51,22 @@ export const ENDORSEMENTS = {
   curtailed: { lines: ['CURTAILED', 'NO FAULT OF THE BEARER'], ink: 'red', note: 'Reset a sprint before it was done.' },
   homeleave: { lines: ['HOME LEAVE'], ink: 'violet', note: 'Came back after a month away.' },
   night: { lines: ['NIGHT', 'DIFFERENTIAL'], ink: 'violet', note: 'Ten hours between midnight and five.' },
+  // Scenes and encounters (DP-14, DP-15). Draft copy for the owner.
+  consular: { lines: ['CONSULAR SECTION', 'NUMBER CALLED'], ink: 'blue', note: 'A quarter of an hour at the Visa Window.' },
+  movingday: { lines: ['MOVING DAY', 'HOUSEHOLD EFFECTS'], ink: 'green', note: 'A quarter of an hour of Packout Day.' },
+  sighting: { lines: ['COURIER SIGHTING', 'POUCH INTACT'], ink: 'green', note: 'Met someone on the road in 8-Bit Woods.' },
+  deepfield: { lines: ['DEEP FIELD', 'OBJECT FILED'], ink: 'violet', note: 'Filed a find in the field log.' },
+  everything: { lines: ['NOTHING FURTHER', 'TO REPORT'], ink: 'blue', note: 'Saw every encounter on every road.' },
+  pigeon: { lines: ['PIGEON POST', 'RECEIVED'], ink: 'red', note: 'A carrier pigeon found the courier.' },
+  visacourier: { lines: ['APPLICANT', 'KNOWN TO US'], ink: 'red', note: 'The courier queued for a visa of his own.' },
+  motorcade: { lines: ['MOTORCADE', 'ROAD CLOSED'], ink: 'red', note: 'A motorcade went by in the rain.' },
 } as const;
 export type EndorsementId = keyof typeof ENDORSEMENTS;
+
+/** Each very rare encounter's own stamp. */
+const RARE_STAMP: Record<RareId, EndorsementId> = { pigeon: 'pigeon', visaCourier: 'visacourier', motorcade: 'motorcade' };
+/** Every encounter on every road, the very rare ones apart (they have stamps of their own). */
+const REGULAR_IDS = ENCOUNTER_IDS.filter((k) => !k.startsWith('rare:'));
 
 export interface PassportRecord {
   /** First visit this record knows of (epoch ms). */
@@ -210,6 +233,10 @@ export class Passport {
   encountered(id: string, now = Date.now()): boolean {
     if (!ENCOUNTER_IDS.includes(id) || id in this.rec.encounters) return false;
     this.rec.encounters[id] = now;
+    if (id.startsWith('woods:')) this.endorse('sighting', false);
+    const rare = id.startsWith('rare:') ? (id.slice(5) as RareId) : null;
+    if (rare && rare in RARE) this.endorse(RARE_STAMP[rare], false);
+    if (REGULAR_IDS.every((k) => k in this.rec.encounters)) this.endorse('everything', false);
     this.changed();
     return true;
   }
@@ -224,6 +251,68 @@ export class Passport {
     if (this.rec.endorsed[id] !== undefined) return false;
     this.rec.endorsed[id] = Date.now();
     if (notify) this.changed();
+    return true;
+  }
+
+  /**
+   * Moving browsers: the record as a short text code. Only the Passport record goes in it, and not its
+   * number (the first cable code on record): no cable code, link or pouch name is ever in a code.
+   */
+  exportCode(): string {
+    const r = this.rec;
+    const m = (ms: number): number => Math.floor(ms / 60000);
+    const map = (o: Record<string, number | undefined>): Record<string, number> => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined).map(([k, v]) => [k, m(v as number)]));
+    const body = JSON.stringify({
+      s: m(r.since),
+      l: Math.round(r.listenedMin * 10) / 10,
+      h: r.hourMin.map((x) => Math.round(x * 10) / 10),
+      g: Math.round(r.languageMin * 10) / 10,
+      n: r.sprints,
+      st: map(r.stamped),
+      c: map(r.cities),
+      e: map(r.endorsed),
+      x: map(r.encounters),
+    });
+    const b64 = btoa(body).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    return `${CODE_PREFIX}${b64}.${check(b64)}`;
+  }
+
+  /**
+   * Restore passport: merge a code from another browser into this one. Hours and counts take the higher
+   * of the two, every stamp is kept (with the earlier date). False, and nothing changed, if it is not a code.
+   */
+  restoreCode(code: string): boolean {
+    const t = code.replace(/\s+/g, '');
+    if (!t.startsWith(CODE_PREFIX)) return false;
+    const [b64, sum] = t.slice(CODE_PREFIX.length).split('.');
+    if (!b64 || sum !== check(b64)) return false;
+    let o: Record<string, unknown>;
+    try {
+      o = JSON.parse(atob(b64.replace(/-/g, '+').replace(/_/g, '/'))) as Record<string, unknown>;
+    } catch {
+      return false;
+    }
+    if (!o || typeof o !== 'object') return false;
+    const ms = (x: unknown): unknown => (typeof x === 'number' ? x * 60000 : x);
+    const msMap = (x: unknown): unknown => (x && typeof x === 'object' ? Object.fromEntries(Object.entries(x as Record<string, unknown>).map(([k, v]) => [k, ms(v)])) : {});
+    // through the same defensive reader as the stored record: anything malformed or unknown is dropped
+    const other = parse(JSON.stringify({ since: ms(o.s), seen: 0, listenedMin: o.l, hourMin: o.h, languageMin: o.g, sprints: o.n, stamped: msMap(o.st), cities: msMap(o.c), endorsed: msMap(o.e), encounters: msMap(o.x) }));
+    if (!other) return false;
+    const r = this.rec;
+    r.since = Math.min(r.since, other.since || r.since);
+    r.listenedMin = Math.max(r.listenedMin, other.listenedMin);
+    r.hourMin = r.hourMin.map((x, i) => Math.max(x, other.hourMin[i] ?? 0));
+    r.languageMin = Math.max(r.languageMin, other.languageMin);
+    r.sprints = Math.max(r.sprints, other.sprints);
+    const keep = <K extends string>(a: Partial<Record<K, number>>, b: Partial<Record<K, number>>): void => {
+      for (const [k, v] of Object.entries(b) as Array<[K, number]>) a[k] = a[k] === undefined ? v : Math.min(a[k] as number, v);
+    };
+    keep(r.stamped, other.stamped);
+    keep(r.cities, other.cities);
+    keep(r.endorsed, other.endorsed);
+    keep(r.encounters, other.encounters);
+    this.changed();
+    this.flush();
     return true;
   }
 
