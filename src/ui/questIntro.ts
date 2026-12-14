@@ -586,13 +586,18 @@ export function initQuestIntro(store: Store): void {
       intro.dismiss();
       return;
     }
+    // Audio only: nothing is drawn, the opening included. It waits, unclaimed, for the backdrop to come back.
+    if (s.audioOnly) {
+      intro.dismiss();
+      return;
+    }
     if (tuned || document.hidden) return; // a hidden tab waits: the arrival counts when the page is seen
     tuned = true;
     if (store.claimQuestIntro()) intro.play();
   };
 
   store.subscribe((_state, changed) => {
-    if (changed.has('config') || changed.has('hasEntered')) check();
+    if (changed.has('config') || changed.has('hasEntered') || changed.has('audioOnly')) check();
   });
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) check();
@@ -634,7 +639,9 @@ export function initQuestIntro(store: Store): void {
       }
       if (typingIn(e.target)) return;
       const s = store.get();
-      if ((e.key || '').toLowerCase() === 'q' && s.hasEntered && s.config.genre === 'chiptune' && !s.shortcutsOpen) intro.play();
+      // Not behind a dialog (the guide or the Passport), and not when the backdrop is off (Audio only).
+      const dialogOpen = !!document.querySelector('.pp-root');
+      if ((e.key || '').toLowerCase() === 'q' && s.hasEntered && s.config.genre === 'chiptune' && !s.shortcutsOpen && !dialogOpen && !s.audioOnly) intro.play();
     },
     true
   );

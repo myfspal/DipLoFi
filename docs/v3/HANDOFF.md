@@ -290,3 +290,42 @@ The owner saw none of the updates on www.myfspal.com/diplofi after the merge to 
 - The www page can still be up to a day behind `main`, or longer if the pull request waits; run the job by hand after a release.
 
 Here: `vite.config.ts` now sorts the offline precache list. The bundle's key order varied between builds, so builds of the same commit got different `sw.js` cache names, and returning listeners re-downloaded the whole app for no change. Builds of one commit are now byte-identical; checked three site builds and two standard builds, and offline reload on a preview. The README ("The copy on www.myfspal.com/diplofi") and a comment in `deploy.yml` now say where the www copy comes from.
+
+### 14 Dec 2026, pre-launch review fixes (later session)
+
+At the owner's word ("fix everything before release"), every finding in the pre-launch review is fixed:
+- **B1:** the Passport no longer breaks the app when storage is blocked. It reads `localStorage` inside a try.
+- **B2:** the Passport no longer redraws on every listening tick. Counts update in place, so scroll, focus, the move note and a copied code survive.
+- **B3:** Audio only keeps world and setting changes made while hidden, and survives a lost GL context. It rebuilds on return.
+- **B4:** with the shortcut guide open, keys no longer reach the app. Esc, ? and Shift+/ close the guide, and the docked mini player goes inert behind it.
+- **B5:** the bar before a new section now leads into that section's first chord, as `planBar` plays it.
+- **M1:** D and the arrow keys wait until you have entered. On the landing page the arrows scroll.
+- **M2:** Esc undocks the mini player before it leaves zen.
+- **M3:** Passport dates are bounded, and a merge keeps the earliest real date. "On file" (0) never replaces a date, and a merge that completes the set earns Everything.
+- **M4:** a Range launch cut short by rain or reduced motion counts as seen once, not again.
+- **M5:** leaving the Inbox Desk clears its reminder and notice timers.
+- **M6:** Today's mix and Surprise me end Quiet Hours, as a new mix does.
+- **M7:** the shader minifier touches only `glsl/` and `rainCorridorLens.ts`.
+- **M8:** scene stamps need the page to have been seen. The README now matches the app: nine Postcards, Audio only, Laptop saver, the Mini player, the Passport, the key list and five environment variables.
+- **Q:** the quest intro stays away under Audio only and over the Passport.
+- **Also:** the mute icon shows muted at volume 0. The zen restore button clears the docked mini player.
+
+**New test:** `release/prelaunch.cjs` runs on the dev server, about 92 checks, one group per finding; `ONLY=B5,B3` runs just those groups. Against the code before these fixes it fails in every group: B1 4, B2 5, keys 8, B5 1, B3 5, M3–M6 8, M8 1. `release/encounters.cjs` now sets clear weather before forcing the Range launch. The old test passed only because of M4.
+- **Verified:** `npm run build` (index 928.8 kB); the dist scan finds no external URL but w3.org. Results:
+  - `prelaunch` 92/92;
+  - `passport-move` 29/29;
+  - `inbox` 28/28;
+  - `encounters` 27/27;
+  - `quiet` 21/21;
+  - `audioonly` 22/22;
+  - `duck` 20/20;
+  - `step2` 30/30;
+  - `analytics` 27/27 against a site build;
+  - `extras` 178/178;
+  - `flows` 454/454 against a production build;
+  - `compat` all passed;
+  - `shaders`: 17 programs, 0 failures;
+  - `smoke` on a production build: 0 errors and 0 other-origin requests;
+  - `npm run audit:check`: AUDIT_RESULT.
+- **Not verified:** a real GPU or phone, and the mini player docked on a phone. Nobody listened to the chord change (B5) or tried Audio only on a laptop for a long session.
+- **Drafts for the owner:** the README feature lines and the six new release-notes lines.

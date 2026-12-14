@@ -1118,6 +1118,8 @@ export class DipLoFiUI {
     this.noteHeard();
     $('workspace-hud').classList.toggle('is-visible', state.hasEntered);
     $('workspace-hud').toggleAttribute('inert', !state.hasEntered || state.shortcutsOpen);
+    // The docked mini player sits outside the app's regions: it waits behind the guide too.
+    document.querySelector('.mini-dock')?.toggleAttribute('inert', state.shortcutsOpen);
     $('control-dock').toggleAttribute('inert', coversBar);
     $('hud-title').textContent = `DipLoFi, ${state.isPlaying ? 'playing' : 'paused on'} ${meta.name}`;
 

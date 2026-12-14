@@ -207,6 +207,10 @@ export class WorldRenderer {
   private rafId = 0;
   private lastFrameMs = 0;
   private audioOnly = false;
+  /** Audio only: the context was restored while nothing was drawn; it is set up again when the backdrop returns. */
+  private glStale = false;
+  /** Audio only: Laptop saver changed while nothing was drawn; the corridor's variant is rebuilt when the backdrop returns. */ // rainCorridor
+  private rcStale = false; // rainCorridor
   private simTime = 0; // seconds fed to u_time; kept small (see wrapClock)
   private pointerX = 0;
   private pointerY = 0;
@@ -340,9 +344,18 @@ export class WorldRenderer {
     if (on) {
       cancelAnimationFrame(this.rafId);
       this.rafId = 0;
+      this.vwDesk.rest(0); // visaWindow: the hand cursor goes with the scene
       return;
     }
-    if (!this.gl) this.initWebGL();
+    // The scene picked meanwhile is already the active one (updateConfig): no old world, no dissolve from it.
+    this.pendingWorld = null;
+    this.holdSnapshot = false;
+    this.fadeAlpha = 0;
+    if (!this.gl || this.glStale) {
+      this.glStale = false;
+      this.initWebGL();
+    } else if (this.rcStale) this.rcRecompile(this.config.lowPower); // rainCorridor
+    this.rcStale = false; // rainCorridor
     this.applyCanvasSize();
     this.lastFrameMs = performance.now();
     this.emaMs = 0;
@@ -368,6 +381,21 @@ export class WorldRenderer {
     const seedChanged = next.seed !== prev.seed;
     const lookChanged = nextWorld !== this.activeWorld || (seedChanged && this.activeWorld >= 5);
     const worldChanged = nextWorld !== this.activeWorld;
+    if (this.audioOnly) {
+      // Audio only: nothing is built or drawn. The scene is only remembered, and built when the backdrop returns.
+      this.pendingWorld = null;
+      this.holdSnapshot = false;
+      if (seedChanged) this.journey.setSeed(next.seed);
+      if (worldChanged) this.switchWorld(nextWorld);
+      if (next.lowPower !== prev.lowPower) {
+        this.resetScale();
+        setRainCorridorLowPower(next.lowPower); // rainCorridor: the next build is the right variant
+        this.rcStale = true; // rainCorridor
+      }
+      if (next.weather !== this.activeWeather) this.seedParticles(next.weather);
+      this.desk.setConfig(next); // deskInbox
+      return;
+    }
     if (worldChanged && !this.programs.has(nextWorld)) {
       // Build the new world's program in the background. A plain world change keeps the old world
       // moving until it is ready, then dissolves; with a new seed too, the last frame is held instead
@@ -780,6 +808,11 @@ export class WorldRenderer {
 
   private handleContextRestored = (): void => {
     this.contextLost = false;
+    // Audio only: nothing is compiled until the backdrop comes back (setAudioOnly sets the context up then).
+    if (this.audioOnly) {
+      this.glStale = true;
+      return;
+    }
     this.initWebGL();
     this.applyCanvasSize();
     // recompiling the shaders stalls a few frames; do not let the governor read that as load

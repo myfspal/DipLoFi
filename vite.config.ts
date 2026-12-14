@@ -202,7 +202,9 @@ function smallerShaders(): Plugin {
     apply: 'build',
     enforce: 'pre',
     transform(code, id) {
-      if (!/[\\/]src[\\/]visuals[\\/].*\.ts$/.test(id.split('?')[0])) return null;
+      // Only the files that hold shaders: everything under glsl/, and the Rain Corridor lens (its own shaders).
+      // Other visual files have template strings of plain text and markup, which must reach the bundle as written.
+      if (!/[\\/]src[\\/]visuals[\\/](?:glsl[\\/].*|rainCorridorLens)\.ts$/.test(id.split('?')[0])) return null;
       return { code: minifyGlslInModule(code), map: null };
     },
   };

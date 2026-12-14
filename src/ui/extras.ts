@@ -32,6 +32,9 @@ export function initPassport(store: Store, view: DipLoFiUI, app: HTMLElement, pr
   // ---- Listening time: counted only while music plays, not muted.
   let last: number | null = null;
   const sceneMs: Partial<Record<WorldId, number>> = {};
+  // Whether the page was on screen over the span a tick settles: a scene's stamp is for time spent looking at it,
+  // so a hidden tab's minutes count as listening but not toward the scene.
+  let seen = !document.hidden;
   const listening = (): boolean => {
     const s = store.get();
     return s.hasEntered && s.isPlaying && !s.muted;
@@ -45,7 +48,7 @@ export function initPassport(store: Store, view: DipLoFiUI, app: HTMLElement, pr
       // a quarter of an hour in one sitting with the scene on screen earns its stamp
       const s = store.get();
       const stampFor = SCENE_STAMPS[s.config.world];
-      if (stampFor && !s.audioOnly) {
+      if (stampFor && !s.audioOnly && seen) {
         const ms = (sceneMs[s.config.world] ?? 0) + (now - from);
         sceneMs[s.config.world] = ms;
         if (ms >= 15 * 60_000) passport.endorse(stampFor);
@@ -55,6 +58,7 @@ export function initPassport(store: Store, view: DipLoFiUI, app: HTMLElement, pr
       if (after !== before) view.showToast(`Promoted to ${after}. Senate confirms.`, 6000);
     }
     last = listening() ? now : null;
+    seen = !document.hidden;
   };
   window.setInterval(settle, TICK_MS);
   document.addEventListener('visibilitychange', settle);

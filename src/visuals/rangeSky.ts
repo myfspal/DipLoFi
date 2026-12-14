@@ -41,7 +41,11 @@ export class RangeSky {
       }
       // rain moving in, or reduced motion switched on: end it here (the shader fades it out quickly)
       if (this.t >= DURATION[this.kind] || ((rain || reducedMotion) && this.t < DURATION[this.kind] - 3)) {
-        if (this.t < DURATION[this.kind] - 3) this.t = DURATION[this.kind] - 3;
+        if (this.t < DURATION[this.kind] - 3) {
+          // cut short before it cleared the ridges: it was not seen, so the Passport is not told
+          this.reported = true;
+          this.t = DURATION[this.kind] - 3;
+        }
         else this.end();
       }
     } else if (this.sceneSec >= this.nextAt && !rain && !reducedMotion) {

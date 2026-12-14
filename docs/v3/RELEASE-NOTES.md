@@ -34,7 +34,7 @@ Cable codes, share links and saved mixes from before this release still open, wi
 
 ## Everything else
 
-- Quiet Hours pauses with the music, and Reset, a saved mix, a tasking, a link or Undo cancels it.
+- Quiet Hours pauses with the music, and Reset, a saved mix, a tasking, a link, Today's mix, Surprise me or Undo cancels it.
 - Above the Weather's first chapter comes about 20 minutes in, instead of 90.
 - The whisper lines under the scene say only what is true of the music playing (no drum lines on a drumless mix, no "drop" lines where there is no drop, sprint lines only during a sprint), and the lines that did not land are gone.
 - Each tasking sets a matching sprint (for example Long-haul Draft: 90/15) when no sprint is running.
@@ -45,3 +45,9 @@ Cable codes, share links and saved mixes from before this release still open, wi
 - Scene fixes in The Residence, Visa Window, Packout Day and 8-Bit Woods.
 - A new cable code moves the Inbox Desk to another part of its day.
 - The app is about 90 kB smaller (shader comments removed at build time).
+- DipLoFi starts even where the browser blocks site storage; the Passport then lasts for the visit.
+- The open Passport stays where you were (scroll, focus, the copied message) while the music plays.
+- The player's keys wait behind the guide; on the welcome screen the arrow keys scroll. Esc closes the docked Mini Player, which shows silent at volume 0.
+- Audio only draws nothing at all, even when you change stations, and turning the scene back on shows the station you picked meanwhile. The 8-Bit Quest opening waits for the scene.
+- Café Jazz walks into the bridge, not back to the top, where a section ends halfway through a chorus.
+- A launch cut short by rain over Endless Range is not stamped; scene stamps count time with the scene on screen; restoring a passport from another browser earns the stamps the two have together.

@@ -177,6 +177,13 @@ const OLD = { since: 1700000000000, seen: 1700000000000, listenedMin: 321, hourM
     const u = await page.evaluate(() => Array.from(window.__r.rcMot.uni));
     ok(u[0] === 1 && u[1] < 46 && Math.abs(u[2]) > 1, 'it comes down the avenue above or below the camera', u);
     await scene('endlessRange');
+    // Rain Corridor's rain came along: rain cuts a launch short, and one cut short is not recorded (the
+    // pre-launch review, M4). Clear skies for this one.
+    await click(page, '#btn-customize');
+    await click(page, '#tab-backdrop');
+    await click(page, '[data-weather="clear"]');
+    await click(page, '#btn-close-drawer');
+    await sleep(800);
     await page.evaluate(() => window.__r.rangeEv.force(1));
     await sleep(19000);
     await sleep(1500);

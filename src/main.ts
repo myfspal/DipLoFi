@@ -109,7 +109,7 @@ function bootstrap(): void {
   initQuestIntro(store); // questIntro: the once-a-day opening screen on 8-Bit Quest
   applySiteFootnote(appRoot); // analytics
   initAnalytics(store, { fromLink: !!fromHash, audioRunning: () => audio.playing }); // analytics
-  initMiniPlayer(store, view);
+  const mini = initMiniPlayer(store, view);
   const passport = initPassport(store, view, appRoot, prefs, { fromLink: !!fromHash && !resumed });
   // Encounters seen go in the Passport; one roll per load may arm a very rare one (encounters.ts).
   renderer.onEncounter((id) => passport.encountered(id));
@@ -214,6 +214,15 @@ function bootstrap(): void {
     const target = e.target as HTMLElement | null;
     const tag = target?.tagName;
     const typing = tag === 'TEXTAREA' || tag === 'SELECT' || (tag === 'INPUT' && (target as HTMLInputElement).type !== 'range');
+    // The guide ("How it works") is a modal: behind it the player's shortcuts wait. Esc and ? close it;
+    // every other key belongs to the guide (arrows and Space scroll it, Tab stays inside it).
+    if (store.get().shortcutsOpen) {
+      if (e.key === 'Escape' || e.key === '?' || (e.shiftKey && e.key === '/')) {
+        e.preventDefault();
+        store.updateUI({ shortcutsOpen: false });
+      }
+      return;
+    }
     // Ctrl/Cmd+Z is Undo here too, outside text fields (where it belongs to the field).
     if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'z' && !typing) {
       e.preventDefault();
@@ -226,12 +235,12 @@ function bootstrap(): void {
     const state = store.get();
     if (e.key === 'Escape') {
       // The ladder: guide, small prompts, text field, menu, stations, settings, hidden controls.
-      if (state.shortcutsOpen) store.updateUI({ shortcutsOpen: false });
-      else if (view.dismissTransient()) return;
+      if (view.dismissTransient()) return;
       else if (typing) target?.blur();
       else if (state.menuOpen) store.updateUI({ menuOpen: false });
       else if (state.stationsOpen) store.updateUI({ stationsOpen: false });
       else if (state.drawerOpen) store.updateUI({ drawerOpen: false });
+      else if (mini.isDocked) mini.close(); // "Return to post (Esc)", as its button says
       else if (state.zenMode) store.updateUI({ zenMode: false });
       return;
     }
@@ -248,7 +257,7 @@ function bootstrap(): void {
       store.updateUI({ muted: !state.muted });
       view.showToast(!state.muted ? 'Muted. The delegation has stepped out.' : 'Sound restored. Relations normalized.');
     } else if (key === 'd') {
-      view.toggleDuck();
+      if (state.hasEntered) view.toggleDuck(); // nothing plays on the landing screen to duck
     } else if (key === 'r') {
       view.randomDispatch();
     } else if (key === 'z') {
@@ -268,7 +277,8 @@ function bootstrap(): void {
       store.updateUI({ shortcutsOpen: !state.shortcutsOpen, menuOpen: false });
     } else if (e.key === '[' || e.key === ']') {
       view.stepStation(e.key === ']' ? 1 : -1);
-    } else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && tag !== 'INPUT') {
+    } else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && tag !== 'INPUT' && state.hasEntered) {
+      // (On the landing screen the arrows scroll the page, as on any page.)
       e.preventDefault();
       const volume = Math.max(0, Math.min(1, state.volume + (e.key === 'ArrowUp' ? 0.05 : -0.05)));
       // Up unmutes (the listener wants sound); down only lowers the level and never brings sound back.

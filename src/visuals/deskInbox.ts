@@ -246,7 +246,12 @@ export class DeskInbox {
       this.tickClock();
     } else {
       window.clearTimeout(this.clockTimer);
-      this.q('.dkx-cal').classList.remove('is-on');
+      // the reminder's snooze and the notice's VPN count belong to the scene: they stop with it
+      for (const id of this.calTimers) window.clearTimeout(id);
+      for (const id of this.noteTimers) window.clearTimeout(id);
+      this.calTimers = [];
+      this.noteTimers = [];
+      this.q('.dkx-cal').classList.remove('is-on', 'is-snoozed');
       this.q('.dkx-notice').classList.remove('is-on');
     }
     this.schedule();

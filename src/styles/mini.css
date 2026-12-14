@@ -228,6 +228,11 @@ body.mini-doc {
   box-shadow: var(--shadow-float);
 }
 
+/* Zen's "Show controls" button sits in the same corner: above the dock, not under it */
+body.mini-docked .zen-restore-btn {
+  bottom: calc(16px + 150px + 12px);
+}
+
 body.mini-docked .dock-wrapper,
 body.mini-docked .bar-scrim {
   visibility: hidden;

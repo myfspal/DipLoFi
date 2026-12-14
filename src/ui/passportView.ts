@@ -237,8 +237,48 @@ export class PassportView {
 
   constructor(private readonly passport: Passport, private readonly app: HTMLElement) {
     passport.onChange(() => {
-      if (this.root && !this.confirming && !this.restoring) this.render();
+      if (!this.root || this.confirming || this.restoring) return;
+      // Listening time ticks every 15 s while the music plays: only the counters change, in place, so the
+      // page keeps its scroll, focus and any copy message. Anything else (a stamp, a rank) redraws the page.
+      if (this.majorKey() === this.shownKey) this.refreshCounts();
+      else this.redraw();
     });
+  }
+
+  /** What the page shows apart from the listening counters (hours, roster, the machine-readable line). */
+  private shownKey = '';
+  private majorKey(): string {
+    const r = this.passport.get();
+    return JSON.stringify([r.since, r.firstCode, r.sprints, r.stamped, r.cities, r.endorsed, r.encounters, rankFor(r.listenedMin / 60).title]);
+  }
+
+  /** The counters only: the bearer fields, the duty roster and the machine-readable line, swapped for fresh ones. */
+  private refreshCounts(): void {
+    if (!this.root) return;
+    const fresh = document.createElement('div');
+    fresh.innerHTML = this.markup();
+    for (const sel of ['.fields', '.roster', '.mrz']) {
+      const next = fresh.querySelector(sel);
+      const now = this.root.querySelector(sel);
+      if (next && now) now.replaceWith(next);
+    }
+  }
+
+  /** The whole page again, keeping where the listener was: scroll, the focused control, the copy message and code. */
+  private redraw(): void {
+    if (!this.root) return;
+    const scroller = this.root.querySelector<HTMLElement>('.pp');
+    const top = scroller?.scrollTop ?? 0;
+    const active = document.activeElement as HTMLElement | null;
+    const focusClass = active && this.root.contains(active) ? [...active.classList].find((c) => c.startsWith('pp-') || c.startsWith('burn')) ?? '' : '';
+    const note = this.root.querySelector<HTMLElement>('.pp-move-note')?.textContent ?? '';
+    const codeOut = this.root.querySelector<HTMLTextAreaElement>('.pp-code-out:not([hidden])')?.value ?? '';
+    this.render();
+    const sc = this.root.querySelector<HTMLElement>('.pp');
+    if (sc) sc.scrollTop = top;
+    if (note) this.say(note);
+    if (codeOut) this.root.querySelectorAll<HTMLTextAreaElement>('.pp-code-out').forEach((t) => { t.value = codeOut; t.hidden = false; });
+    if (focusClass) [...this.root.querySelectorAll<HTMLElement>(`.${focusClass}`)].find((el) => el.getClientRects().length > 0)?.focus({ preventScroll: true });
   }
 
   get isOpen(): boolean {
@@ -255,6 +295,7 @@ export class PassportView {
     this.root.setAttribute('aria-labelledby', 'pp-title');
     document.body.appendChild(this.root);
     this.app.setAttribute('inert', '');
+    document.querySelector('.mini-dock')?.setAttribute('inert', ''); // the docked mini player is outside the app
     this.render();
     window.addEventListener('keydown', this.onKey, true);
     this.root.querySelector<HTMLElement>('.pp-close')?.focus();
@@ -269,6 +310,7 @@ export class PassportView {
     this.restoring = false;
     this.note = '';
     this.app.removeAttribute('inert');
+    document.querySelector('.mini-dock')?.removeAttribute('inert');
     if (this.opener?.isConnected && !this.opener.closest('[inert]')) this.opener.focus({ preventScroll: true });
   }
 
@@ -300,6 +342,12 @@ export class PassportView {
 
   private render(): void {
     if (!this.root) return;
+    this.root.innerHTML = this.markup();
+    this.shownKey = this.majorKey();
+    this.wire();
+  }
+
+  private markup(): string {
     filterN = 0;
     arcN = 0;
     const r = this.passport.get();
@@ -361,7 +409,7 @@ export class PassportView {
         <div><button type="button" class="burn-yes">Burn it</button><button type="button" class="burn-keep">Keep it</button></div>
       </div>`;
 
-    this.root.innerHTML = `
+    return `
       ${inkFilters()}
       <div class="pp-veil" aria-hidden="true"></div>
       <button type="button" class="pp-close">${ICONS.close}<span>Close passport</span></button>
@@ -406,7 +454,10 @@ export class PassportView {
         </div>
         <div class="pp-foot">${burn}</div>
       </div>`;
+  }
 
+  private wire(): void {
+    if (!this.root) return;
     this.root.querySelector('.pp-close')?.addEventListener('click', () => this.close());
     this.root.querySelectorAll('.burn').forEach((b) => b.addEventListener('click', () => this.setConfirm(true)));
     this.root.querySelectorAll('.burn-keep').forEach((b) => b.addEventListener('click', () => this.setConfirm(false)));

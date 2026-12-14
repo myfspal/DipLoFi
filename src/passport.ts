@@ -98,6 +98,9 @@ function blank(now: number): PassportRecord {
 }
 
 const num = (x: unknown, max = Number.MAX_SAFE_INTEGER): number => (typeof x === 'number' && Number.isFinite(x) && x >= 0 ? Math.min(x, max) : 0);
+/** The latest time a Date can hold: a time past it (a damaged or edited code) would print as "NaN". */
+const MAX_TIME = 8.64e15;
+const when = (x: unknown): number => num(x, MAX_TIME);
 
 function parse(raw: string | null): PassportRecord | null {
   if (!raw) return null;
@@ -105,25 +108,25 @@ function parse(raw: string | null): PassportRecord | null {
     const p = JSON.parse(raw) as Record<string, unknown>;
     if (!p || typeof p !== 'object') return null;
     const now = Date.now();
-    const r = blank(num(p.since) || now);
-    r.seen = num(p.seen) || r.since;
+    const r = blank(when(p.since) || now);
+    r.seen = when(p.seen) || r.since;
     r.listenedMin = num(p.listenedMin);
     if (Array.isArray(p.hourMin) && p.hourMin.length === 24) r.hourMin = p.hourMin.map((x) => num(x));
     r.languageMin = num(p.languageMin);
     r.sprints = Math.floor(num(p.sprints));
     if (p.stamped && typeof p.stamped === 'object') {
-      for (const [k, v] of Object.entries(p.stamped as Record<string, unknown>)) if (Object.prototype.hasOwnProperty.call(GENRES, k)) r.stamped[k as GenreId] = num(v);
+      for (const [k, v] of Object.entries(p.stamped as Record<string, unknown>)) if (Object.prototype.hasOwnProperty.call(GENRES, k)) r.stamped[k as GenreId] = when(v);
     }
     if (p.cities && typeof p.cities === 'object') {
-      for (const [k, v] of Object.entries(p.cities as Record<string, unknown>)) if ((DIPLOMATIC_POSTS as readonly string[]).includes(k)) r.cities[k] = num(v);
+      for (const [k, v] of Object.entries(p.cities as Record<string, unknown>)) if ((DIPLOMATIC_POSTS as readonly string[]).includes(k)) r.cities[k] = when(v);
     }
     r.firstCode = typeof p.firstCode === 'string' ? p.firstCode.slice(0, 24) : '';
     if (p.endorsed && typeof p.endorsed === 'object') {
-      for (const [k, v] of Object.entries(p.endorsed as Record<string, unknown>)) if (Object.prototype.hasOwnProperty.call(ENDORSEMENTS, k)) r.endorsed[k as EndorsementId] = num(v);
+      for (const [k, v] of Object.entries(p.endorsed as Record<string, unknown>)) if (Object.prototype.hasOwnProperty.call(ENDORSEMENTS, k)) r.endorsed[k as EndorsementId] = when(v);
     }
     if (p.encounters && typeof p.encounters === 'object') {
       // only real times: a damaged entry is dropped, so the encounter can be recorded again
-      for (const [k, v] of Object.entries(p.encounters as Record<string, unknown>)) if (ENCOUNTER_IDS.includes(k) && num(v) > 0) r.encounters[k] = num(v);
+      for (const [k, v] of Object.entries(p.encounters as Record<string, unknown>)) if (ENCOUNTER_IDS.includes(k) && when(v) > 0) r.encounters[k] = when(v);
     }
     return r;
   } catch {
@@ -145,7 +148,15 @@ export class Passport {
   private listeners = new Set<() => void>();
 
   constructor(known: Known, now = Date.now()) {
-    const stored = parse(window.localStorage.getItem(KEY));
+    // Storage can be blocked outright (site data switched off, some locked-down browsers): reading it then
+    // throws, and the app must still start. The passport then lives for this visit only, as flush() says.
+    let raw: string | null = null;
+    try {
+      raw = window.localStorage.getItem(KEY);
+    } catch {
+      /* blocked: start a fresh record from what the old prefs know */
+    }
+    const stored = parse(raw);
     if (stored) {
       this.rec = stored;
       this.backFromLeave = now - stored.seen > 30 * 86_400_000;
@@ -304,13 +315,20 @@ export class Passport {
     r.hourMin = r.hourMin.map((x, i) => Math.max(x, other.hourMin[i] ?? 0));
     r.languageMin = Math.max(r.languageMin, other.languageMin);
     r.sprints = Math.max(r.sprints, other.sprints);
+    // The earliest real date wins; 0 ("ON FILE", a stamp from before dates were kept) never replaces a date.
     const keep = <K extends string>(a: Partial<Record<K, number>>, b: Partial<Record<K, number>>): void => {
-      for (const [k, v] of Object.entries(b) as Array<[K, number]>) a[k] = a[k] === undefined ? v : Math.min(a[k] as number, v);
+      for (const [k, v] of Object.entries(b) as Array<[K, number]>) {
+        const had = a[k];
+        if (had === undefined || had === 0) a[k] = v;
+        else if (v > 0) a[k] = Math.min(had, v);
+      }
     };
     keep(r.stamped, other.stamped);
     keep(r.cities, other.cities);
     keep(r.endorsed, other.endorsed);
     keep(r.encounters, other.encounters);
+    // Two browsers can each hold half of the encounters: together they may now have them all.
+    if (REGULAR_IDS.every((k) => k in r.encounters)) this.endorse('everything', false);
     this.changed();
     this.flush();
     return true;

@@ -1034,7 +1034,7 @@ export class Store {
   }
 
   /**
-   * A whole new mix (a tasking, a saved mix, a link, Reset, Undo) brings its own levels, so a running
+   * A whole new mix (a tasking, a saved mix, a link, Reset, Undo, Today's mix, Surprise me) brings its own levels, so a running
    * Quiet Hours fade ends there instead of pulling the new mix down. True if one was running.
    */
   private endQuietHoursForNewMix(): boolean {
@@ -1077,6 +1077,7 @@ export class Store {
   }
 
   applyDailyCable(): string {
+    this.endQuietHoursForNewMix();
     const cur = this.state.config;
     const { config, label } = buildDailyCableConfig();
     config.lowPower = cur.lowPower;
@@ -1096,6 +1097,7 @@ export class Store {
   }
 
   randomizeAll(): void {
+    this.endQuietHoursForNewMix();
     const genre = GENRE_ORDER[Math.floor(Math.random() * GENRE_ORDER.length)];
     const meta = GENRES[genre];
     const m = meta.defaultMix;

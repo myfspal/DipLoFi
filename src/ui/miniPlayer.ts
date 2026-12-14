@@ -55,7 +55,7 @@ export class MiniPlayer {
   constructor(private readonly store: Store, private readonly view: DipLoFiUI) {
     store.subscribe((s, changed) => {
       if (!this.root()) return;
-      if (changed.has('config') || changed.has('isPlaying') || changed.has('muted') || changed.has('ducked') || changed.has('timer') || changed.has('quietHours')) this.paint(s);
+      if (changed.has('config') || changed.has('isPlaying') || changed.has('muted') || changed.has('ducked') || changed.has('volume') || changed.has('timer') || changed.has('quietHours')) this.paint(s);
     });
   }
 
@@ -66,6 +66,11 @@ export class MiniPlayer {
 
   get isOpen(): boolean {
     return !!this.root();
+  }
+
+  /** Docked in the page (no floating window in this browser): Esc on the page returns to the full player. */
+  get isDocked(): boolean {
+    return !!this.dock;
   }
 
   private root(): ParentNode | null {
@@ -201,9 +206,11 @@ export class MiniPlayer {
       duck.setAttribute('aria-label', s.ducked ? 'Bring the music back up' : 'Duck the music');
     }
     const mute = q('mute')!;
-    if (this.lastMuted !== s.muted) {
-      this.lastMuted = s.muted;
-      mute.innerHTML = s.muted ? ICONS.volumeMute : ICONS.volume;
+    // Volume all the way down shows as silent too, as the bar's own button does.
+    const silent = s.muted || s.volume === 0;
+    if (this.lastMuted !== silent) {
+      this.lastMuted = silent;
+      mute.innerHTML = silent ? ICONS.volumeMute : ICONS.volume;
       mute.setAttribute('aria-pressed', String(s.muted));
       mute.setAttribute('aria-label', s.muted ? 'Unmute' : 'Mute');
     }

@@ -570,8 +570,14 @@ export class Sequencer {
     const chord = prog.chords[chordIndex];
     const isLastBar = barInSection === section.bars - 1;
     const nextProg = isLastBar && nextSection ? (nextSection.bank === 'A' ? chapter.progA : chapter.progB) : prog;
+    // Across a section boundary the next chord is the one at the next bar's place in the phrase: the first
+    // chord when the section ends with its phrase, but a Café Jazz head that ends halfway through a 32-bar
+    // chorus leads into the bridge, not back to the top.
+    const nextInPhrase = (bar + 1) % chapter.phraseBars;
     const nextChord =
-      isLastBar && nextSection ? nextProg.chords[0] : prog.chords[(chordIndex + 1) % prog.chords.length];
+      isLastBar && nextSection
+        ? nextProg.chords[Math.floor(nextInPhrase / nextProg.barsPerChord) % nextProg.chords.length]
+        : prog.chords[(chordIndex + 1) % prog.chords.length];
     const progress = barInSection / section.bars;
     const contrast = journeyContrast(cfg.journey);
 
