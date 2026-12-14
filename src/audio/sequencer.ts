@@ -157,6 +157,8 @@ interface BarState {
   lastBarOfBuild: boolean;
   /** Handover Note: 1 untouched, 0 fully thinned at the end of a sprint. */
   handover: number;
+  /** MUS-05.2: a soft turnaround on this bar's last beat inside a long peak (1 every fourth bar, 2 every eighth). */
+  turn: 0 | 1 | 2;
 }
 
 export interface SequencerEvents {
@@ -604,6 +606,9 @@ export class Sequencer {
     const isBuild = section.type === 'build' || section.type === 'build2';
     const risingNext = !!nextSection && sectionEnergy(nextSection.type, 1, 1) > sectionEnergy(section.type, 1, 1);
     const fillBar = isLastBar && style.fill !== 'none' && tier >= 2 && (isBuild || risingNext) && contrast > 0.3;
+    // Not on the hypnotic pulses (Dub Techno, Space Ambient), whose point is that the beat does not move.
+    const inPeak = (section.type === 'peak' || section.type === 'peak2') && style.form !== 'dub' && style.form !== 'drift';
+    const turn: 0 | 1 | 2 = inPeak && tier >= 3 && contrast > 0.3 && !isLastBar && barInSection % 4 === 3 ? (barInSection % 8 === 7 ? 2 : 1) : 0;
 
     return {
       section, nextSection, barInSection, barInPhrase,
@@ -611,7 +616,7 @@ export class Sequencer {
       prog, chord, nextChord, chordIndex,
       isChordStart: barInChord === 0,
       chordBarsLeft: prog.barsPerChord - barInChord,
-      I, tier, fillBar, handover,
+      I, tier, fillBar, handover, turn,
       lastBarOfBuild: isLastBar && isBuild && contrast > 0.3,
     };
   }
@@ -757,11 +762,13 @@ export class Sequencer {
     const dubDrop = style.form === 'dub' && b.section.type === 'breakdown' && b.barInSection < Math.min(4, b.section.bars); // dub: subtractive kick dropout into echoing chords
     const vd = style.chip?.drum; // chiptune
 
+    // The second peak plays the grid's two bars the other way round, so it is not the first one again (MUS-05.2).
+    const gridBar = this.absBar + this.palette.variant + (b.section.type === 'peak2' ? 1 : 0);
     const lane = (key: LaneKey): number => {
-      const ch = laneAt(grid[key], this.absBar + this.palette.variant, step);
+      const ch = laneAt(grid[key], gridBar, step);
       return ch === '.' ? 0 : VELOCITY[ch] ?? 0;
     };
-    const isRoll = (key: LaneKey): boolean => laneAt(grid[key], this.absBar + this.palette.variant, step) === 'r';
+    const isRoll = (key: LaneKey): boolean => laneAt(grid[key], gridBar, step) === 'r';
 
     const k = lane('k');
     if (k > 0 && !cleared && !dropKick && !dubDrop) {
@@ -824,6 +831,14 @@ export class Sequencer {
         if (toms[step] && vd) vd(ctx, out, 'fill', time, (0.6 + (step - 10) * 0.07) * dyn, (step - 12.5) * 0.18, step); // chiptune
         else if (toms[step]) playPerc(ctx, out, time, (0.6 + (step - 10) * 0.07) * dyn, toms[step], (step - 12.5) * 0.18);
       }
+    }
+    // MUS-05.2: inside a long peak, a soft turnaround on the last beat of every fourth bar (a little more on the
+    // eighth) so the groove does not repeat itself sixteen times over. Ghost notes only, well under the backbeat.
+    if (b.turn && step >= 13) {
+      const ghost: Record<number, number> = b.turn === 2 ? { 13: 0.2, 14: 0.26, 15: 0.34 } : { 13: 0.18, 15: 0.26 };
+      const v = ghost[step];
+      if (v && vd) vd(ctx, out, 's', time + jitter, v * dyn); // chiptune
+      else if (v) playSnare(ctx, out, wet, buffers, time + jitter, v * dyn, kit.snare);
     }
     if (style.fill === 'neonToms') playNeonToms(ctx, out, wet, buffers, time, step, b.tier, this.absBar + this.palette.variant, b.fillBar, dyn); // synthwave
   }
