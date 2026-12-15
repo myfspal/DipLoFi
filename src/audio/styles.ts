@@ -318,7 +318,7 @@ export interface StyleSpec {
    */ // jazz
   comboOpening?: (bars: ComboStep[]) => (() => boolean) | null; // jazz
   /** Tempo factor per chapter (1 = the slider's tempo); Café Jazz plays some chapters as ballads. */ // jazz
-  chapterTempo?: (seeds: { chords: string; drums: string; melody: string }, chapter: number) => number; // jazz
+  chapterTempo?: (seeds: { chords: string; drums: string; melody: string }, chapter: number, bpm: number) => number; // jazz
 }
 
 /** What a station hook sees at the start of every bar. */

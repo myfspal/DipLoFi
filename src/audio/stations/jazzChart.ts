@@ -99,6 +99,20 @@ const A_SECTIONS: Bar[][] = [
   [[[II, 'm9']], [[V, '13']], [[I, 'M9']], [[I, '69']], [[II, 'm7']], [[bII, '7#11']], [[I, 'M7'], [VI, '7b9']], [[II, 'm7'], [V, '7']]],
   // Chromatic climb through passing diminished chords.
   [[[I, '69']], [[bII, 'dim7']], [[II, 'm7']], [[bIII, 'dim7']], [[III, 'm7']], [[VI, '7b9']], [[II, 'm9']], [[V, '7alt']]],
+  // The minor iv and a backdoor home, then a ii-V a step down.
+  [[[I, 'M7']], [[I, 'M7']], [[IV, 'm7']], [[bVII, '9']], [[I, 'M7']], [[bVII, 'm7'], [bIII, '7']], [[bVI, 'M7']], [[II, 'm7'], [V, '7']]],
+  // Opens on the relative minor and finds the tonic, then a minor ii-V back to vi.
+  [[[VI, 'm7']], [[II, 'm7'], [V, '7']], [[I, 'M7']], [[I, 'M7']], [[VII, 'm7b5'], [III, '7b9']], [[VI, 'm7']], [[II, 'm7']], [[V, '7']]],
+  // Down a whole step: ii-V-I, then the same a tone lower.
+  [[[II, 'm7']], [[V, '7']], [[I, 'M7']], [[I, 'M7']], [[bVII, 'm7']], [[bIII, '7']], [[bVI, 'M7']], [[II, 'm7'], [V, '7alt']]],
+  // A bluesy tonic with its IV7, the turnaround through VI.
+  [[[I, '69']], [[IV, '9']], [[I, '69']], [[VI, '7b9']], [[II, 'm7']], [[V, '13']], [[III, 'm7'], [VI, '7b9']], [[II, 'm7'], [V, '7']]],
+  // ii-V pairs climbing a step, then to IV and home.
+  [[[II, 'm7'], [V, '7']], [[II, 'm7'], [V, '7']], [[III, 'm7'], [VI, '7']], [[III, 'm7'], [VI, '7']], [[V, 'm7'], [I, '7']], [[IV, 'M7'], [sIV, 'dim7']], [[I, '69'], [VI, '7b9']], [[II, 'm7'], [V, '7']]],
+  // The tonic, then the lydian II7 hanging for two bars before the ii-V.
+  [[[I, '69']], [[I, '69']], [[II, '7#11']], [[II, '7#11']], [[II, 'm7']], [[V, '7']], [[I, 'M7'], [VI, '7b9']], [[II, 'm7'], [V, '7']]],
+  // A minor ii-V to the relative minor, then the minor tonic and its IV7.
+  [[[I, 'M7']], [[VII, 'm7b5'], [III, '7b9']], [[VI, 'm7']], [[I, 'm7'], [IV, '7']], [[IV, 'M7']], [[IV, 'm7'], [bVII, '9']], [[III, 'm7'], [VI, '7b9']], [[II, 'm7'], [V, '7']]],
 ];
 
 /** Bridges, each with the bar that leads into it (it replaces the last bar of the second A). */
@@ -111,11 +125,21 @@ const BRIDGES: Array<{ lead: Bar; bars: Bar[] }> = [
   { lead: [[I, '69']], bars: [[[V, 'm7']], [[I, '7']], [[IV, 'M7']], [[IV, 'M7']], [[VI, 'm7']], [[II, '7']], [[II, 'm7']], [[V, '7']]] },
   // Off to the flat third, then ii-Vs sliding down by half steps.
   { lead: [[I, 'M7'], [I, '7']], bars: [[[IV, 'm7']], [[bVII, '9']], [[bIII, 'M7']], [[bIII, 'M7']], [[bVI, 'm7']], [[bII, '9']], [[II, 'm7']], [[V, '7alt']]] },
+  // To IV, its passing diminished, the iii-VI and the tritone home.
+  { lead: [[I, 'M7'], [I, '7']], bars: [[[IV, 'M7']], [[sIV, 'dim7']], [[III, 'm7']], [[VI, '7b9']], [[II, 'm7']], [[bII, '7#11']], [[I, 'M7'], [VI, '7b9']], [[II, 'm7'], [V, '7']]] },
+  // In the relative minor.
+  { lead: [[I, 'M7'], [III, '7b9']], bars: [[[VI, 'm7']], [[VI, 'm6']], [[VII, 'm7b5']], [[III, '7b9']], [[VI, 'm7']], [[II, '7']], [[II, 'm7']], [[V, '7alt']]] },
+  // Up through IV to the flat sixth, then back by way of the flat-six minor.
+  { lead: [[I, 'M7'], [VI, 'm7']], bars: [[[V, 'm7'], [I, '7']], [[IV, 'M7']], [[bVII, 'm7'], [bIII, '7']], [[bVI, 'M7']], [[bVI, 'm7'], [bII, '9']], [[III, 'm7'], [VI, '7b9']], [[II, 'm7']], [[V, '7alt']]] },
+  // A gentle vamp on IV, then the long way home.
+  { lead: [[I, '69']], bars: [[[IV, 'M7']], [[IV, 'M7']], [[III, 'm7']], [[VI, '7b9']], [[II, 'm9']], [[V, '13']], [[III, 'm7'], [VI, '7b9']], [[II, 'm7'], [V, '7']]] },
 ];
 
 /** Last two bars of the last A. */
 const FINAL_ENDINGS: Bar[][] = [
   [[[II, 'm9'], [V, '7alt']], [[I, '69']]],
+  [[[IV, 'm7'], [bVII, '9']], [[I, 'M9']]],
+  [[[bVI, '7'], [bII, '7#11']], [[I, '69']]],
   [[[II, 'm9'], [bII, '7#11']], [[I, 'M9']]],
   [[[III, 'm7'], [VI, '7b9']], [[II, 'm7'], [V, '7']]],
 ];
@@ -145,23 +169,47 @@ const BLUES_TURNAROUNDS: Bar[][] = [
 /** Major keys a jazz group calls most: F, B-flat, E-flat, C, G, A-flat, D. */
 export const JAZZ_KEYS = [5, 10, 3, 0, 7, 8, 2];
 
-/** The tune for one chapter: which form, which changes, and where the B bank modulates to. */
-function composeChart(rng: SeededRng, blues: boolean): Bar[] {
+/**
+ * A shuffle bag over `n` items, deterministic from `seed`: item `i` of an endless sequence in which
+ * every item comes once before any comes again, and no item comes twice in a row across a refill.
+ */
+function bagPick(seed: string, n: number, i: number): number {
+  const perm = (epoch: number): number[] => {
+    const r = new SeededRng(`${seed}:bag:${epoch}`);
+    const p = Array.from({ length: n }, (_, k) => k);
+    for (let k = n - 1; k > 0; k--) {
+      const j = r.int(0, k);
+      [p[k], p[j]] = [p[j], p[k]];
+    }
+    return p;
+  };
+  const epoch = Math.floor(i / n);
+  const p = perm(epoch);
+  if (epoch > 0 && n > 1 && p[0] === perm(epoch - 1)[n - 1]) [p[0], p[1]] = [p[1], p[0]];
+  return p[i % n];
+}
+
+/**
+ * The tune for one chapter: which form, which changes, and where the B bank modulates to. The A
+ * sections, bridges, endings and blues come out of shuffle bags counted by tune (V4-15), so a long
+ * session hears the whole book before a tune's changes come back, and never the same twice running.
+ */
+function composeChart(rng: SeededRng, blues: boolean, seed: string, ordinal: number): Bar[] {
   if (blues) {
-    const pick = rng.int(0, BLUES.length - 1);
+    const pick = bagPick(`${seed}:jazz:blues`, BLUES.length, ordinal);
     const chart = BLUES[pick].map((bar) => bar.map((s) => [...s] as Sym));
     // The minor blues keeps its own ending; the others pick a turnaround.
     if (pick !== 3) chart.splice(10, 2, ...rng.pick(BLUES_TURNAROUNDS).map((bar) => bar.map((s) => [...s] as Sym)));
     return chart;
   }
   const copy = (bars: Bar[]): Bar[] => bars.map((bar) => bar.map((s) => [...s] as Sym));
-  const a = copy(rng.pick(A_SECTIONS));
-  const bridge = rng.pick(BRIDGES);
+  const a = copy(A_SECTIONS[bagPick(`${seed}:jazz:a`, A_SECTIONS.length, ordinal)]);
+  const bridge = BRIDGES[bagPick(`${seed}:jazz:bridge`, BRIDGES.length, ordinal)];
   const a2 = copy(a);
   a2[7] = bridge.lead.map((s) => [...s] as Sym);
   a2[6] = [[II, 'm7'], [V, '7']];
   const a3 = copy(a);
-  const end = rng.pick(FINAL_ENDINGS);
+  const end = FINAL_ENDINGS[bagPick(`${seed}:jazz:end`, FINAL_ENDINGS.length, ordinal)];
   a3[6] = end[0].map((s) => [...s] as Sym);
   a3[7] = end[1].map((s) => [...s] as Sym);
   // A tritone substitute here and there on a half-bar dominant that resolves down a fifth.
@@ -214,8 +262,11 @@ function chordStep(key: number, [semi, q]: Sym, center: number): ChordStep {
 export function jazzProgression(rootKey: number, bank: 'A' | 'B', tune: { seed: string; index: number }): Progression {
   const rng = new SeededRng(`${tune.seed}:jazz:tune:${tune.index}`);
   // The first tune's form follows the cable code; after that the book alternates blues and song form.
-  const blues = (new SeededRng(`${tune.seed}:jazz:form`).int(0, 1) + tune.index) % 2 === 1;
-  const chart = composeChart(rng, blues);
+  const first = new SeededRng(`${tune.seed}:jazz:form`).int(0, 1);
+  const blues = (first + tune.index) % 2 === 1;
+  // Tunes alternate between song form and blues: this is the how-manyth of its kind.
+  const ordinal = Math.floor((tune.index + (blues ? 1 - first : first)) / 2);
+  const chart = composeChart(rng, blues, tune.seed, ordinal);
   const shift = rng.pick([5, 2, 10, 1, 5, 7]);
   const key = bank === 'A' ? rootKey : (rootKey + shift) % 12;
   let center = 60;

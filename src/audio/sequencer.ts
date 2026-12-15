@@ -359,7 +359,7 @@ export class Sequencer {
   /** The chapter at `index` and the instruments it picks (the same every time for a cable code). */
   private chapterAt(index: number): { chapter: Chapter; palette: Palette; tempoScale: number } {
     const seeds = effectiveSeeds(this.cfg);
-    const tempoScale = this.style.chapterTempo ? this.style.chapterTempo(seeds, index) : 1; // jazz
+    const tempoScale = this.style.chapterTempo ? this.style.chapterTempo(seeds, index, this.cfg.bpm) : 1; // jazz
     const spec = { form: this.style.form, lead: this.style.lead.profile, vocal: this.style.vocal.profile, slow: tempoScale < 0.95 };
     const chapter = buildChapter(seeds, this.cfg.genre, index, spec, this.cfg.bpm * tempoScale, this.cfg.journey);
     const L = this.style.lead;
