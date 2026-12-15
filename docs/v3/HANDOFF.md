@@ -329,3 +329,26 @@ At the owner's word ("fix everything before release"), every finding in the pre-
   - `npm run audit:check`: all 16 stations within ±3 dB, nothing on the ceiling (run in three parts, 6 + 6 + 4 stations).
 - **Not verified:** a real GPU or phone, and the mini player docked on a phone. Nobody listened to the chord change (B5) or tried Audio only on a laptop for a long session.
 - **Drafts for the owner:** the README feature lines and the six new release-notes lines.
+
+### 15 Dec 2026, the owner's phone review: visual fixes (later session)
+
+**Committed** (`45c41d3`), from the owner's screenshots of the live site on a phone:
+- **R&R Daydreams:** Tropical House's post title, in the README too. The stations list now escapes the `&`.
+- **Window rain:** the Lo-Fi window rain read as tadpoles (a round head on a wavy tail). It is now still beads that form and dry, plus a few drops that slide down in stops and starts and leave broken beads behind them.
+- **Woods courier:** the 8-Bit Woods courier walked behind the dock and caption on phones, and behind a two-line caption on laptops. The world's lift (`u_pfLift`) is now worked out in `pfTraveller.ts` from the screen's CSS height and what the dock plus the longest caption cover: three lines on portrait, two on landscape. The shader and the courier's feet read the same value.
+- **Bar labels:** since the Mini player button joined the bar, the labels ran into each other between 1040 and 1500 px. Below 1500 px the mini player shows its icon only (its name is read out and is its tooltip). Below 1366 px the bar gives the buttons the room they need and the station picker takes the rest, as below 1040.
+
+**New test:** `release/screens.cjs` (48 checks): the courier clears the longest caption at 11 screen sizes, the bar labels fit at 12 widths, and the new title appears everywhere it is written. Against the code before these fixes it fails 31 checks.
+- **Verified:** results:
+  - `screens` 48/48;
+  - `prelaunch` 102/102 (rerun on a fresh dev server; a dev server that hot-reloaded `state.ts` leaves the test's store hook on a stale module);
+  - `encounters` 27/27 (26/27 on the first run, when the fixed 19 s wait for the launch ran out under slow software rendering);
+  - `extras` 178/178;
+  - `passport-move` 29/29;
+  - `shaders`: 17 programs, 0 failures;
+  - screenshots looked at for the rain on phone and desktop, the rain drop functions rendered alone at full resolution, the Woods on phone and desktop, and the bar at 1280.
+- **Not verified:** a real phone or GPU, and the new rain at full resolution in the scene (headless renders the scene below full resolution).
+- **Open, for the owner:**
+  - Tropical House's own scene (shown so far on Tropical Coast, like Bossa Nova). Proposed: poolside, hammock or catamaran.
+  - Whether Synthwave and Space Ambient go back to Neon Grid City and Orbital Horizon (moved off them in v2.5; no decision recorded).
+  - What the phone's quiet playing screen should show to say that other stations exist.
