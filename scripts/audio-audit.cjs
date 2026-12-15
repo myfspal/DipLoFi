@@ -43,8 +43,11 @@ const CALIBRATE = args.includes('--calibrate');
 const LEADS = args.includes('--leads');
 const CHECK = args.includes('--check');
 const traceIdx = args.indexOf('--trace');
-const TRACE = traceIdx >= 0 ? (args[traceIdx + 1] && !args[traceIdx + 1].startsWith('--') ? args[traceIdx + 1] : 'hero') : null;
-const positional = args.filter((a, i) => !a.startsWith('--') && (jsonIdx < 0 || i !== jsonIdx + 1) && (traceIdx < 0 || i !== traceIdx + 1));
+// `--trace 300` is the hero stations for 300 s: a number after --trace is the duration, not a station (M6).
+const traceArg = traceIdx >= 0 ? args[traceIdx + 1] : undefined;
+const traceNamed = !!traceArg && !traceArg.startsWith('--') && !/^\d+(\.\d+)?$/.test(traceArg);
+const TRACE = traceIdx >= 0 ? (traceNamed ? traceArg : 'hero') : null;
+const positional = args.filter((a, i) => !a.startsWith('--') && (jsonIdx < 0 || i !== jsonIdx + 1) && (!traceNamed || i !== traceIdx + 1));
 const SECONDS = Number(positional[0]) || (TRACE ? 900 : CALIBRATE || LEADS || CHECK ? 120 : 150);
 /** --check: length of the default-mix render whose sections give the arrangement's dynamic range. */
 const ARC_SECONDS = Number(process.env.AUDIT_ARC_SECONDS) || 240;
@@ -289,7 +292,10 @@ const EXTRA = process.env.AUDIT_CONFIG ? JSON.parse(process.env.AUDIT_CONFIG) : 
       const offs = [];
       const andFrac = [];
       let bi = 0;
-      for (const t of onsets.sort((a, b) => a - b)) {
+      // One onset per moment (M6): a note built from several sources (a pluck's five, a piano's thud
+      // and damper) or a chord struck together counts once, within 1 ms.
+      const sorted = onsets.sort((a, b) => a - b).filter((t, i, a) => i === 0 || t - a[i - 1] > 0.001);
+      for (const t of sorted) {
         while (bi + 1 < bars.length && bars[bi + 1].t <= t + 1e-6) bi++;
         const b = bars[bi];
         if (!b || t < b.t - 0.05) continue;

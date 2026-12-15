@@ -600,7 +600,7 @@ export const STYLES: Record<GenreId, StyleSpec> = {
     grid: 'bossaNova',
     kit: { kick: 'soft', snare: 'brush', hat: 'shaker', open: 'ride', p: 'rim', q: 'wood', clapTail: 0.1 },
     swing: 0, humanize: 0.008, lateSnare: 0, form: 'bossa', fill: 'none', riser: false, duck: 0, delayFeel: 'quarter',
-    kickGain: 0.5, // the surdo cushions rather than thumps: 6 dB under the shared grid's soft kick, within the drum layer (V4-21)
+    kickGain: 0.56, // the surdo cushions rather than thumps: 5 dB under the shared grid's soft kick (V4-21, M1)
     routing: route([0.12, 0, 0], [0.02, 0, 0], [0.2, 0.02, 0], [0.32, 0.1, 0], [0.42, 0.16, 0]),
     bass: { tones: ['upright'], lo: 'R...v..rR...v...', hi: ['R..vv..rR..vv..a', 'R..vv..rR..rv..a'], legato: 0.92 },
     chords: [

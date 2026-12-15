@@ -392,8 +392,12 @@ export function createEffectsBus(ctx: BaseAudioContext): AudioEffectsBus {
       g.cancelScheduledValues(time);
       g.setValueAtTime(1, time);
       g.setTargetAtTime(0.03, time, 0.014);
-      // Back in full on the drop's downbeat, not a ramp after it.
-      g.setValueAtTime(1, back);
+      // Back in full on the drop's downbeat, not a ramp after it: a 4 ms ramp that ends exactly there,
+      // anchored where the fall has got to, so tails still ringing don't click (A7).
+      const ramp = 0.004;
+      const from = Math.max(time + 0.01, back - ramp);
+      g.setValueAtTime(0.03 + 0.97 * Math.exp(-(from - time) / 0.014), from);
+      g.linearRampToValueAtTime(1, back);
     },
 
     setDelayBand(centerHz, q) {

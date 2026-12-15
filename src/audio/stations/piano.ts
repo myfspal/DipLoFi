@@ -16,8 +16,8 @@
  * "Piano: Grand" (config.pianoVoice) plays the same music on the shared concert grand
  * (src/audio/grandPiano.ts) instead: see the Grand section at the end of this file.
  */
-import { bufferBytes, cacheCapBytes, renderRate } from '../budget';
-import { grandCached, grandForget, grandPan, grandWant, playGrand, prewarmGrand, type GrandKey } from '../grandPiano';
+import { bufferBytes, cacheCapBytes, isMobileDevice, renderRate } from '../budget';
+import { grandCached, grandForget, grandGridStep, grandPan, grandWant, playGrand, prewarmGrand, type GrandKey } from '../grandPiano';
 import { runNow, runSliced, slicesChanged, type SliceJob } from '../slices';
 import { voiceGainNow } from '../instruments';
 import { midiToFreq } from '../theory';
@@ -69,11 +69,13 @@ function keyDetune(midi: number): number {
 
 /** Renders one felt key, a partial per step (so a live context can do it between other work). */
 function* renderFeltSteps(ctx: Ctx, midi: number): Generator<void, AudioBuffer, void> {
-  const sr = renderRate(ctx);
+  // A phone keeps 3.2-4 s tails at 24 kHz (at most 384 KB a key), so three octaves and more fit in 15 MB (A9).
+  const phone = isMobileDevice();
+  const sr = renderRate(ctx, phone ? 24000 : 32000);
   const f0 = midiToFreq(midi) * Math.pow(2, (keyDetune(midi) * 2.5) / 1200);
   // Pedalled tails: a long aftersound in the bass, a short one in the treble.
   const tauAfter = Math.max(1.4, Math.min(5, 3.4 * Math.pow(220 / f0, 0.5)));
-  const seconds = Math.max(3.2, Math.min(7, tauAfter * 1.7));
+  const seconds = Math.max(3.2, Math.min(phone ? 4 : 7, tauAfter * 1.7));
   const len = Math.floor(sr * seconds);
   const buffer = ctx.createBuffer(1, len, sr);
   const out = buffer.getChannelData(0);
@@ -205,7 +207,16 @@ function storeFelt(s: FeltState, base: number, buffer: AudioBuffer): void {
     if (k === base) continue;
     s.notes.delete(k);
     s.bytes -= bufferBytes(b);
+    FELT_EVICTED.set(s, (FELT_EVICTED.get(s) ?? 0) + 1);
   }
+}
+
+const FELT_EVICTED = new WeakMap<FeltState, number>();
+
+/** Bytes held and the cap, for the audit's mobile check. */
+export function feltCacheStats(ctx: Ctx): { bytes: number; cap: number; keys: number; evicted: number } {
+  const s = state(ctx);
+  return { bytes: s.bytes, cap: cacheCapBytes(FELT_CACHE_BYTES), keys: s.notes.size, evicted: FELT_EVICTED.get(s) ?? 0 };
 }
 
 function* feltWorker(ctx: Ctx, s: FeltState): SliceJob {
@@ -735,7 +746,9 @@ const keyCached = (ctx: Ctx, m: number): boolean => grandCached(ctx, m, false, t
 /** True once a bar on this chord can be played on the grand without rendering anything in the scheduler. */
 function grandReady(ctx: Ctx, g: GrandState, chord: ChordStep): boolean {
   if (!g.live) return true;
-  for (let m = GRAND_TOP_LO; m <= GRAND_HI; m += 2) if (!keyCached(ctx, m)) return false;
+  // (A phone warms the treble's soft strikes only, A9.)
+  const phone = isMobileDevice();
+  for (let m = GRAND_TOP_LO; m <= (phone ? 84 : GRAND_HI); m += grandGridStep(m)) if (!(phone ? grandCached(ctx, m, false, true) : keyCached(ctx, m))) return false;
   return chordKeys(chord).every((m) => keyCached(ctx, m));
 }
 
@@ -745,11 +758,14 @@ function wantAll(ctx: Ctx): void {
   const add = (m: number, hard: boolean): void => {
     if ((!hard || hardKey(m)) && !grandCached(ctx, m, hard, true)) keys.push({ midi: m, hard, pedal: true });
   };
-  for (let m = GRAND_TOP_LO; m <= GRAND_HI; m += 2) {
+  // Every key that has its own buffer (M4: a semitone apart inside C2-C6). A phone, within its 15 MB,
+  // warms the right hand's soft strikes only; the rest come as the chords need them (A9).
+  const phone = isMobileDevice();
+  for (let m = GRAND_TOP_LO; m <= (phone ? 84 : GRAND_HI); m += grandGridStep(m)) {
     add(m, false);
-    add(m, true);
+    if (!phone) add(m, true);
   }
-  for (const hard of [false, true]) for (let m = GRAND_LO; m < GRAND_TOP_LO; m += 2) add(m, hard);
+  if (!phone) for (const hard of [false, true]) for (let m = GRAND_LO; m < GRAND_TOP_LO; m += grandGridStep(m)) add(m, hard);
   // Rendered a few milliseconds at a time by the shared queue; the engine schedules further ahead meanwhile.
   grandWant(ctx, keys, { replace: true });
 }
@@ -785,6 +801,8 @@ export function pianoVoice(ctx: Ctx, voice: PianoVoice, firstChord: ChordStep | 
 }
 
 export interface PianoBar {
+  /** A bar of ringing silence (V4-26): the pedal stays down and nothing changes. */
+  breath?: boolean;
   isChordStart: boolean;
   chordBarsLeft: number;
   chord: ChordStep;
@@ -796,6 +814,8 @@ export interface PianoBar {
  * comes up at each chord change) and hands over between the pianos when the listener switched.
  */
 export function pianoBar(ctx: Ctx, time: number, six: number, b: PianoBar): void {
+  // A breath (A4): no pedal lift and no change of piano, so what was played rings on.
+  if (b.breath) return;
   const g = grandState(ctx);
   if (b.isChordStart) g.pedalUp = time + b.chordBarsLeft * six * 16 + six * 6 + 0.06;
   if (g.want === g.now) {

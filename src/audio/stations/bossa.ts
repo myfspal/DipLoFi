@@ -69,6 +69,17 @@ const FINGERS: string[] = [
 /** Sparse figures for intros, breakdowns and outros. */
 const FINGERS_SPARSE: string[] = ['x.....x.........', '..x.......x..x..', 'x.......x.....x.'];
 
+/**
+ * Which finger figure a bar plays: one per four bars, stepping by one (A1). A step of 1 shares no
+ * factor with any bank size, so a section reaches every figure of its bank (the busy figure only
+ * when busy).
+ */
+export function bossaFigure(barInSection: number, chapterIndex: number, variant: number, quiet: boolean, busy: boolean): number {
+  const bank = quiet ? FINGERS_SPARSE : FINGERS;
+  const n = busy ? bank.length : bank.length - (quiet ? 0 : 1);
+  return (Math.floor(barInSection / 4) + chapterIndex + variant) % n;
+}
+
 const fold = (m: number, lo: number, hi: number): number => {
   let n = m;
   while (n < lo) n += 12;
@@ -157,8 +168,7 @@ function guitar(s: StationStep): void {
   // Fingers: one figure per four bars, chosen per chapter so a long session drifts between them.
   const bank = quiet ? FINGERS_SPARSE : FINGERS;
   const busy = I > 0.82 && !quiet;
-  const pick = (Math.floor(s.barInSection / 4) * 3 + s.chapterIndex + (s.chordVariant ?? s.variant)) % (busy ? bank.length : bank.length - (quiet ? 0 : 1));
-  const fig = bank[pick];
+  const fig = bank[bossaFigure(s.barInSection, s.chapterIndex, s.chordVariant ?? s.variant, quiet, busy)];
   const ch = fig[step];
   if (ch === '.' || ch === undefined) return;
   let gap = 1;
@@ -278,12 +288,13 @@ function percussion(s: StationStep): void {
   // Tier 1 is the guitar and a soft cross-stick (V4-21); the brushes and a gentle shaker come in at tier 2.
   if (tier >= 2) {
     // Brush sweep, one circle per half note of the feel (4 eighths), alternating direction.
-    if (step % 4 === 0) brushSweep(ctx, out, buffers, time, six * 4.05, (tier === 2 ? 0.26 : 0.34) * dyn, step % 8 === 0 ? -0.18 : 0.08);
+    // (M1: with the whole band in, the brushes, shaker and hat stay about where they sat before v4, under the guitar.)
+    if (step % 4 === 0) brushSweep(ctx, out, buffers, time, six * 4.05, (tier === 2 ? 0.26 : 0.24) * dyn, step % 8 === 0 ? -0.18 : 0.08);
     // Shaker: eighths, softly, at tier 2; sixteenths of the feel from tier 3.
     const sub = tier >= 3 ? 2 : 1;
     for (let k = 0; k < sub; k++) {
       const idx = (step % 2) * 2 + (sub === 2 ? k : 0);
-      const v = SHAKE[idx] * (tier === 2 ? 0.6 : 1) * dyn;
+      const v = SHAKE[idx] * (tier === 2 ? 0.52 : 0.62) * dyn;
       playHat(ctx, out, buffers, time + (k * six) / 2 + Math.random() * 0.004, v, 'shaker', 0.32);
     }
   }
@@ -291,10 +302,10 @@ function percussion(s: StationStep): void {
   // Cross-stick on the timeline, from tier 1.
   const lanes = peak ? CLAVE_PEAK : CLAVE;
   const ch = lanes[(s.absBar + s.variant) % 2][step];
-  if (ch !== '.') crossStick(ctx, out, buffers, time + Math.random() * 0.004, (ch === 'x' ? 0.62 : 0.4) * (tier === 1 ? 0.75 : 1) * dyn, -0.2);
+  if (ch !== '.') crossStick(ctx, out, buffers, time + Math.random() * 0.004, (ch === 'x' ? 0.62 : 0.4) * (tier === 1 ? 0.75 : 0.85) * dyn, -0.2);
 
   // Hi-hat foot on 2 and 4 of the feel: barely there once the groove is in, fuller with the whole band.
-  if (tier >= 3 && step % 4 === 2) playHat(ctx, out, buffers, time, (tier >= 4 ? 0.32 : 0.2) * dyn, 'closed', 0.18);
+  if (tier >= 3 && step % 4 === 2) playHat(ctx, out, buffers, time, (tier >= 4 ? 0.22 : 0.14) * dyn, 'closed', 0.18);
 }
 
 /** The station's per-step hook (wired up through StyleSpec.stepHook). */
