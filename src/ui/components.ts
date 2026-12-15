@@ -167,6 +167,7 @@ export class DipLoFiUI {
   registerPopOut(handler: ((opener: HTMLElement) => void) | null, label = 'Mini player'): void {
     this.popOutHandler = handler;
     this.el('popout-label').textContent = label;
+    this.el('btn-popout').title = label; // the name shows as a tooltip where the bar has room for its icon only
     this.el('btn-popout').hidden = !handler;
   }
 

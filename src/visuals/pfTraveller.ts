@@ -57,6 +57,11 @@ const smooth = (a: number, b: number, x: number): number => {
   return t * t * (3 - 2 * t);
 };
 
+/** CSS px the dock and the caption cover at the bottom (three caption lines on portrait screens, two on landscape), and the gap kept above them. */
+const PF_COVER_PORTRAIT = 238;
+const PF_COVER_LANDSCAPE = 162;
+const PF_COVER_MARGIN = 14;
+
 export class PfTraveller {
   /** Set from the timer: a break is running. */
   breakOn = false;
@@ -68,6 +73,10 @@ export class PfTraveller {
   readonly rows = new Int32Array(28);
   /** Encounters on the road (border posts, ferries, sheep...). */
   readonly enc = new PfEncounters();
+  /** Screen height in CSS px (set by the renderer): the dock and caption are a fixed size in CSS px. */
+  viewH = 0;
+  /** How far the world is lifted (fraction of the screen height), read by the shader as u_pfLift. */
+  lift = 0.045;
   private night = 0;
   private rain = false;
   private low = false;
@@ -155,7 +164,13 @@ export class PfTraveller {
     }
 
     // ---- Encounters: only while walking freely, never during a rest or a break ----
-    const foot = Math.floor(((0.108 - 0.27) * zoom + 0.315) * gy);
+    // Lift the world so the courier's feet clear the player dock and the caption: they are a
+    // fixed height in CSS px (taller on portrait, where the tuner sits above the buttons), so on short
+    // or narrow screens they cover more of the picture. Never below the original lift.
+    const cover = gx < gy ? PF_COVER_PORTRAIT : PF_COVER_LANDSCAPE;
+    const need = this.viewH > 0 ? (cover + PF_COVER_MARGIN) / this.viewH : 0;
+    this.lift = Math.min(0.24, Math.max(0.045, need - ((0.108 - 0.27) * zoom + 0.27)));
+    const foot = Math.floor(((0.108 - 0.27) * zoom + 0.27 + this.lift) * gy);
     const walking = this.state === 'walk' && this.ramp >= 1 && !this.breakOn && !want;
     const ctl = this.enc.update(dt, fx, p5, cx - 5, foot, walking, still, { night: this.night, rain: this.rain, low: this.low, rows: rowsW, right: Math.ceil(gx) - (cx - 5), left: cx - 5 });
 

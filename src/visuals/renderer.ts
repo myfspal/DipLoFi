@@ -92,6 +92,7 @@ const UNIFORM_NAMES = [
   'u_rcDistB', // rainCorridor
   'u_rcMot', // rcMotorcade
   'u_pfState', // pixelForest
+  'u_pfLift', // pixelForest
   'u_pfTrav', // pixelForest
   'u_pfTravB', // pixelForest
   'u_pfTravRows', // pixelForest
@@ -1026,6 +1027,7 @@ export class WorldRenderer {
     this.journey.advance(dt, this.activeWorld, intensity, motion);
     if (this.activeWorld === 5) this.rangeEv.update(dt, this.sky.night, this.config.weather === 'rain', this.reducedMotion); // rangeSky
     if (this.activeWorld === 10) this.pfWalker.setEnv(this.sky.night, this.config.weather === 'rain', this.config.lowPower); // pfEncounter
+    if (this.activeWorld === 10) this.pfWalker.viewH = this.worldCanvas.clientHeight || window.innerHeight; // pixelForest
     if (this.activeWorld === 10) this.journey.pfPace = this.pfWalker.step(dt, this.journey.pfRef(), this.worldCanvas.width, this.worldCanvas.height, this.pfSprintDoneAt, this.reducedMotion); // pixelForest
 
     // Selected time of day / drift / sprint ease in over ~2 s instead of cutting.
@@ -1198,6 +1200,7 @@ export class WorldRenderer {
       const pfAge = (performance.now() - this.pfSprintDoneAt) / 1000; // pixelForest
       const pfLantern = pfAge > 150 ? -1 : this.reducedMotion ? 40 : pfAge; // pixelForest: held still under reduced motion
       gl.uniform4f(u.u_pfState, (this.config.lowPower ? 1 : 0) + (this.reducedMotion ? 2 : 0), performance.now() / 60000, this.sprintProgress ?? -1, pfLantern); // pixelForest
+      gl.uniform1f(u.u_pfLift, this.pfWalker.lift); // pixelForest
       gl.uniform4fv(u.u_pfTrav, this.pfWalker.trav); // pixelForest
       gl.uniform4fv(u.u_pfTravB, this.pfWalker.travB); // pixelForest
       gl.uniform2iv(u.u_pfTravRows, this.pfWalker.rows); // pixelForest

@@ -30,6 +30,7 @@ export const PIXEL_FOREST = `
 // x: flags (1 = low power, 2 = reduced motion), y: session minutes,
 // z: focus sprint progress 0..1 (-1 none), w: seconds since a sprint finished (-1 none)
 uniform vec4 u_pfState;
+uniform float u_pfLift; // fraction of the screen height the world is lifted (pfTraveller.ts)
 // The courier on foot (set on the CPU, see pfTraveller.ts): x,y sprite's left column and foot
 // row, z campfire centre column, w fire strength; B: x pouch glint, y flame frame, z campfire
 // logs, w lantern pixel (column + 1 + 16 * row)
@@ -127,9 +128,10 @@ vec3 renderPixelForest(vec2 uv) {
   float asp = pfG.x / pfG.y;
   pfZoom = mix(0.7, 1.0, smoothstep(0.6, 1.3, asp));
   pfRows = pfG.y * pfZoom;
-  // World height: lifted so the path and brook sit above the player dock, and
-  // zoomed out around the tree line on portrait screens.
-  float wy = (sUv.y - 0.045 - 0.27) / pfZoom + 0.27;
+  // World height: lifted so the path, the brook and the courier sit above the player dock and the
+  // caption (u_pfLift, worked out in pfTraveller.ts from the screen's CSS height), and zoomed out
+  // around the tree line on portrait screens.
+  float wy = (sUv.y - u_pfLift - 0.27) / pfZoom + 0.27;
   float wx = 0.5 + (sUv.x - 0.5) / pfZoom;
 
   float dith = bayer4(pfPx);

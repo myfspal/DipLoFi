@@ -11,22 +11,47 @@ export const POSTCARD_FN = ['renderStudyWindow', 'renderTropicalCoast', 'renderC
 
 export const POSTCARDS: string[] = [
   `
-// Tiny procedural raindrop streaks on the windowpane (lean single-pass, Low-Power friendly).
-float windowRain(vec2 p, float t, float scale, float speed) {
-  vec2 g = p * vec2(scale, scale * 0.26);
+// Rain on the windowpane (lean single-pass, Low-Power friendly). p is aspect-correct (x scaled by the
+// aspect), so drops stay round on any screen. Two parts, as real glass shows them: still beads that slowly
+// form and dry, and a few drops that slide down in stops and starts and leave a broken line of tiny beads.
+// No continuous tail: a round head on a thin wavy trail read as a tadpole.
+float paneBeads(vec2 p, float t, float scale) {
+  vec2 g = p * scale;
+  vec2 id = floor(g);
+  vec2 f = fract(g) - 0.5;
+  float r1 = hash21(id), r2 = hash21(id + 7.31);
+  vec2 c = (vec2(r1, r2) - 0.5) * 0.55;
+  float life = fract(t * 0.03 + r1 * 9.1);
+  float fade = smoothstep(0.0, 0.3, life) * smoothstep(1.0, 0.75, life);
+  float rad = 0.06 + 0.12 * r2 * r2;
+  return smoothstep(rad, rad * 0.35, length(f - c)) * fade * step(0.45, r1);
+}
+
+float paneRunnel(vec2 p, float t, float scale) {
+  // Tall cells: one column per cell, four cell-widths high.
+  vec2 g = vec2(p.x * scale, p.y * scale * 0.25);
   vec2 id = floor(g);
   float rnd = hash21(id);
-  float drift = fract(t * speed * (0.45 + 0.55 * rnd) + rnd * 17.3);
+  if (rnd < 0.78) return 0.0;
   vec2 f = fract(g);
-  float xOff = 0.5 + 0.28 * sin(rnd * 23.1 + (f.y + drift) * 6.0);
-  // Head droplet moving slowly downward
-  float headY = 1.0 - drift;
-  vec2 dHead = vec2((f.x - xOff) * 1.15, (f.y - headY) * 3.8);
-  float drop = smoothstep(0.24, 0.05, length(dHead)) * step(0.42, rnd);
-  // Faint moisture trail behind the falling droplet
-  float behind = step(headY, f.y) * smoothstep(headY + 0.55, headY, f.y);
-  float trail = smoothstep(0.085, 0.015, abs(f.x - xOff)) * behind * 0.42 * step(0.42, rnd);
-  return max(drop, trail);
+  // Stop and go: the drop waits, then slips a little, six times a pass.
+  float s = (t * (0.035 + 0.035 * rnd) + rnd * 13.7) * 6.0;
+  // The per-column offset keeps waiting drops from lining up in rows; the head stays clear of the cell edge.
+  float prog = fract((floor(s) + smoothstep(0.55, 1.0, fract(s))) / 6.0 + rnd * 4.37);
+  float headY = 0.93 - prog * 0.86;
+  float xOff = 0.5 + 0.06 * sin(rnd * 31.0 + f.y * 2.5);
+  // Head: a small bead, a touch taller than wide (in cell-width units; a cell is 4 widths high).
+  vec2 dHead = vec2(f.x - xOff, (f.y - headY) * 4.0 * 0.85);
+  float head = smoothstep(0.19, 0.08, length(dHead)) * 0.75 + smoothstep(0.07, 0.02, length(dHead - vec2(-0.05, 0.06))) * 0.5;
+  // What it leaves behind: tiny beads at uneven spacing that thin out with distance, not a line.
+  float along = (f.y - headY) * 4.0;                // cell widths above the head
+  float q = along / 0.42;
+  float n = floor(q);
+  float keep = step(0.45, hash21(id + n * 1.73)) * step(0.5, along) * smoothstep(5.0, 1.0, along);
+  float br = 0.05 + 0.06 * hash21(id + n * 3.1);
+  vec2 dBead = vec2(f.x - xOff, (fract(q) - 0.5) * 0.42);
+  float beads = smoothstep(br, br * 0.3, length(dBead)) * keep;
+  return max(head, beads * 0.8);
 }
 
 vec3 renderStudyWindow(vec2 uv) {
@@ -176,9 +201,9 @@ vec3 renderStudyWindow(vec2 uv) {
   // ---- Subtle windowpane rain droplets when Rain / Ambience moisture is active ----
   if (damp > 0.10) {
     vec2 pIso = vec2(uv.x * asp, uv.y);
-    float drop1 = windowRain(pIso + vec2(0.11, 0.0), t, 14.0, 0.11);
-    float drop2 = windowRain(pIso + vec2(0.47, 0.23), t, 23.0, 0.075) * 0.65;
-    float droplets = clamp(drop1 + drop2, 0.0, 1.0) * smoothstep(0.10, 0.45, damp);
+    float beads = paneBeads(pIso + vec2(0.11, 0.0), t, 34.0) + paneBeads(pIso + vec2(0.47, 0.23), t, 55.0) * 0.6;
+    float runs = paneRunnel(pIso + vec2(0.31, 0.0), t, 16.0);
+    float droplets = clamp(beads * 0.7 + runs, 0.0, 1.0) * smoothstep(0.10, 0.45, damp);
     vec3 glassSpec = mix(horizon, vec3(1.0, 0.88, 0.68), 0.55);
     col += glassSpec * droplets * 0.24;
   }

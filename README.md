@@ -13,7 +13,7 @@ Listen at **[www.myfspal.com/diplofi](https://www.myfspal.com/diplofi)** (a copy
   | | | |
   |---|---|---|
   | **Lo-Fi Study** — *The Chancery Desk* | **Felt Piano** — *The Residence Salon* | **Bossa Nova** — *Consulate Veranda* |
-  | **Tropical House** — *Island Post* | **Melodic House** — *BCL Drafting* | **Stutter Electronic** — *Control Officer Cascade* |
+  | **Tropical House** — *R&R Daydreams* | **Melodic House** — *BCL Drafting* | **Stutter Electronic** — *Control Officer Cascade* |
   | **Synthwave** — *Night Cable ’84* | **Liquid Drum & Bass** — *Country Team Prep* | **Future Garage** — *Night Duty Officer* |
   | **Dub Techno** — *The Back Channel* | **Space Ambient** — *Orbital Attaché* | **Zen Garden** — *The Tea Protocol* |
   | **8-Bit Quest** — *Side-Quest Desk* | **Café Jazz** — *National Day Reception* | **Downtempo** — *Surprise CODEL* |

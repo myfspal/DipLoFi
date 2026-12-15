@@ -211,7 +211,7 @@ export const GENRES: Record<GenreId, GenreMeta> = {
     defaultMix: { vocals: 0.0, melody: 0.68, chords: 0.72, bass: 0.66, drumsLevel: 0.6, chiptune: 0, rain: 0.14, ambienceMode: 'surf', vinyl: 0.08, warmth: 0.62, energy: 0.5, journey: 0.5, drumPattern: 'auto' },
   },
   tropical: {
-    id: 'tropical', name: 'Tropical House', shortName: 'Tropical', postTitle: 'Island Post',
+    id: 'tropical', name: 'Tropical House', shortName: 'Tropical', postTitle: 'R&R Daydreams',
     tagline: 'Wooden marimba, acoustic guitar, pan flute and a four-on-the-floor sea breeze.',
     defaultBpm: 106, bpmMin: 96, bpmMax: 118,
     defaultWorld: 'tropicalCoast', defaultTimeOfDay: 'golden', defaultWeather: 'clear',

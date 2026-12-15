@@ -246,7 +246,7 @@ function stationsSheet(): string {
               return `
                 <li>
                   <button type="button" class="row" data-genre="${id}" title="${s.tagline}">
-                    <span class="row-text"><span class="row-name">${s.name}</span><span class="row-sub">${s.postTitle}</span></span>
+                    <span class="row-text"><span class="row-name">${s.name}</span><span class="row-sub">${s.postTitle.replace(/&/g, "&amp;")}</span></span>
                     <span class="row-key"><span class="row-live">Playing</span>${keycaps(stationKeys(id))}</span>
                   </button>
                 </li>`;
