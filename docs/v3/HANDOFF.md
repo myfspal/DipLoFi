@@ -381,3 +381,29 @@ The owner chose Poolside for Tropical House, in colours unlike Bossa Nova's suns
   - nothing plays under reduced motion.
   
   With the rain and reduced-motion rules removed, it fails 4 checks. `encounters.cjs` now counts 31 ids; `smoke.cjs` lists 16 worlds.
+- **Verified** (a clean run on a fresh dev server, a production build and a site build):
+  - `poolside` 24/24;
+  - `screens` 48/48;
+  - `prelaunch` 102/102;
+  - `passport-move` 29/29;
+  - `inbox` 28/28;
+  - `encounters` 27/27;
+  - `quiet` 21/21;
+  - `audioonly` 22/22;
+  - `duck` 20/20;
+  - `step2` 30/30;
+  - `analytics` 27/27 (site build, with the standalone bundle free of analytics code);
+  - `extras` 178/178;
+  - `flows` 454/454 (production build);
+  - `compat` all passed;
+  - `shaders`: 18 programs, 0 failures;
+  - `smoke` on a production build: 0 errors and 0 other-origin requests.
+  
+  Screenshots looked at: desktop and phone at all four times of day, rain and mist, and each encounter frame by frame.
+
+  (A first run failed in `prelaunch`, `inbox` and `encounters` because the shader was being edited during it and the dev server reloaded the pages under the tests. `shaders` imports from `/src` and needs the dev server, not a preview.)
+- **Not verified:** a real phone or GPU, and the scene's motion watched live (headless renders a few frames a second).
+- **Open, for the owner:**
+  - the three captions;
+  - whether Synthwave goes back to Neon Grid City (it shares Rain Corridor with UK Garage);
+  - the Neon Grid City ideas given in chat: a tail-light convoy, a motorbike courier, an airship with an LED sign, live office windows, rain on the grid.
