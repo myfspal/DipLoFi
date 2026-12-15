@@ -15,6 +15,7 @@ import { rainCorridorDefines, setRainCorridorLowPower } from './glsl/rainCorrido
 import { VisaWindowDesk } from './visaWindowDesk'; // visaWindow
 import { DeskInboxHost } from './deskInboxHost'; // deskInbox
 import { PackoutState } from './packoutState'; // packout
+import { PoolScene } from './poolside'; // poolside
 import { RangeSky } from './rangeSky';
 import { SpaceDrift } from './spaceDrift'; // spaceDrift
 
@@ -34,6 +35,7 @@ const WORLD_INDEX: Record<WorldId, number> = {
   residence: 13, // residence
   deskInbox: 12, // deskInbox
   packout: 14, // packout
+  poolside: 15, // poolside
 };
 
 /**
@@ -117,6 +119,9 @@ const UNIFORM_NAMES = [
   'u_resA', // residence
   'u_resB', // residence
   'u_resC', // residence
+  'u_poolW', // poolside
+  'u_poolE', // poolside
+  'u_poolS', // poolside
   'u_poA', // packout
   'u_poB', // packout
   'u_poT', // packout
@@ -259,6 +264,7 @@ export class WorldRenderer {
   private resPlay = 0; // residence: eased 'the quartet is playing' 0..1
   private desk: DeskInboxHost; // deskInbox: the readable desktop is DOM, loaded on first use
   private po = new PackoutState(); // packout: time-of-day props, the box clock, the sprint box
+  private pool = new PoolScene(); // poolside: its own time-of-day palette, and the encounters on and over the pool
   private rangeEv = new RangeSky(); // rangeSky: now and then a far-off launch, or fireworks at night, over Endless Range
   private sd = new SpaceDrift(); // spaceDrift: now and then something drifts past in Orbital Horizon and Deep Field
 
@@ -428,12 +434,15 @@ export class WorldRenderer {
     this.desk.setActive(world === 12 && !this.audioOnly); // deskInbox
     if (world === 10) this.pfWalker.enc.freshVisit(); // pfEncounter: arriving from another world starts the wait afresh (a hidden tab only pauses it)
     if (world === 14) this.po.resettle(); // packout: props snap to the current time of day
+    if (world === 15) this.pool.resettle(this.poTod()); // poolside: the palette snaps to the time of day
     if (profileChanged) this.resetScale();
   }
 
   pfSprintDone(): void { this.pfSprintDoneAt = performance.now(); } // pixelForest: a focus sprint ran to completion
   pfSetBreak(on: boolean): void { this.pfWalker.breakOn = on; } // pixelForest: a timer break is running (the courier rests)
   pfOnEncounter(fn: (line: string) => void): void { this.pfWalker.enc.onLine = fn; } // pfEncounter: one quiet ticker line per encounter on the road
+  poolOnEncounter(fn: (line: string) => void): void { this.pool.onLine = fn; } // poolside: one quiet caption when something drifts by
+  poolForce(kind: number): void { this.pool.force(kind); } // poolside: tests
 
   /** Every encounter a scene shows, once each time it is seen (ids as in encounters.ts), for the Passport. */
   onEncounter(fn: (id: string) => void): void {
@@ -442,6 +451,7 @@ export class WorldRenderer {
     this.rangeEv.onSeen = fn;
     this.vwDesk.onSeen = fn;
     this.rcMot.onSeen = fn;
+    this.pool.onSeen = fn; // poolside
   }
 
   /** A very rare encounter armed at load: its scene plays it the next time it would show something. */
@@ -1033,6 +1043,7 @@ export class WorldRenderer {
     // Selected time of day / drift / sprint ease in over ~2 s instead of cutting.
     const k = dt <= 0 ? 0 : 1 - Math.exp(-dt / 0.55);
     this.sky = mixSky(this.sky, this.targetSky(), k);
+    if (this.activeWorld === 15) this.pool.update(dt, this.poTod(), this.config.weather === 'rain', this.reducedMotion); // poolside
     if (this.activeWorld === 14) this.po.update(this.poTod(), k, dt, this.reducedMotion, this.config.weather); // packout: the weather shows through its window
     if (this.activeWorld === 4 || this.activeWorld === 8) this.sd.update(_now, this.activeWorld, this.sky.night, this.reducedMotion, this.config.lowPower, this.worldCanvas.width / Math.max(1, this.worldCanvas.height), this.config.seed, [this.pointerX, this.pointerY]); // spaceDrift: strays seen in Deep Field go in its field log
     this.onCall += (this.onCallTarget - this.onCall) * k;
@@ -1207,6 +1218,11 @@ export class WorldRenderer {
       this.pfWalker.enc.upload(gl, u); // pfEncounter: the encounter overlay (nothing bound or read between encounters)
     } else if (world === 11) { // visaWindow
       this.vwDesk.upload(gl, u, this.config.lowPower, this.config.weather === 'starlight'); // visaWindow
+    } else if (world === 15) { // poolside
+      const wx = { clear: 0, rain: 1, mist: 2, starlight: 3 }[this.config.weather] ?? 0; // poolside
+      gl.uniform4fv(u.u_poolW, this.pool.w); // poolside
+      gl.uniform4fv(u.u_poolE, this.pool.uni); // poolside
+      gl.uniform4f(u.u_poolS, this.config.lowPower ? 1 : 0, wx, this.reducedMotion ? 0 : 1, 0); // poolside
     } else if (world === 14) { // packout
       this.po.upload(gl, u, this.config.lowPower, this.reducedMotion, this.sprintProgress, performance.now()); // packout
     }

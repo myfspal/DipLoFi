@@ -34,6 +34,7 @@ export type AmbienceModeId = 'rain' | 'brown' | 'cabin' | 'hearth' | 'cafe' | 's
 
 export type WorldId =
   | 'packout' // packout
+  | 'poolside' // poolside
   | 'rainCorridor'
   | 'pixelForest'
   | 'endlessRange'
@@ -214,7 +215,7 @@ export const GENRES: Record<GenreId, GenreMeta> = {
     id: 'tropical', name: 'Tropical House', shortName: 'Tropical', postTitle: 'R&R Daydreams',
     tagline: 'Wooden marimba, acoustic guitar, pan flute and a four-on-the-floor sea breeze.',
     defaultBpm: 106, bpmMin: 96, bpmMax: 118,
-    defaultWorld: 'tropicalCoast', defaultTimeOfDay: 'golden', defaultWeather: 'clear',
+    defaultWorld: 'poolside', defaultTimeOfDay: 'golden', defaultWeather: 'clear',
     defaultMix: { vocals: 0.44, melody: 0.72, chords: 0.68, bass: 0.7, drumsLevel: 0.74, chiptune: 0, rain: 0.12, ambienceMode: 'surf', vinyl: 0.05, warmth: 0.74, energy: 0.65, journey: 0.65, drumPattern: 'auto' },
   },
   indie: {
@@ -346,6 +347,7 @@ export const WORLDS: Record<WorldId, { name: string; subtitle: string; kind: Wor
   residence: { name: 'The Residence', subtitle: 'Reception room, quartet in the corner', kind: 'postcard' }, // residence
   deskInbox: { name: 'Inbox Desk', subtitle: 'A very busy morning, forever', kind: 'postcard' }, // deskInbox
   packout: { name: 'Packout Day', subtitle: 'Boxes, tape, one last look', kind: 'postcard' }, // packout
+  poolside: { name: 'Poolside', subtitle: 'Infinity pool, out of office', kind: 'postcard' }, // poolside
 };
 
 export const WORLD_ORDER: WorldId[] = [
@@ -357,6 +359,7 @@ export const WORLD_ORDER: WorldId[] = [
   'deepField',
   'studyWindow',
   'tropicalCoast',
+  'poolside', // poolside
   'cascadeValley',
   'neonCity',
   'orbitalHorizon',

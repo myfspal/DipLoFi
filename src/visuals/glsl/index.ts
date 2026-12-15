@@ -11,10 +11,11 @@ import { VISA_WINDOW } from './visaWindow'; // visaWindow
 import { RESIDENCE } from './residence'; // residence
 import { DESK_INBOX } from './deskInbox'; // deskInbox
 import { PACKOUT } from './packout'; // packout
+import { POOLSIDE } from './poolside'; // poolside
 
 export { BLIT_FRAGMENT, VERTEX_SHADER } from './common';
 
-export const WORLD_COUNT = 15;
+export const WORLD_COUNT = 16;
 
 /** Assembles the fragment shader for a single world (index as in WORLD_INDEX). */
 export function buildFragmentShader(world: number): string {
@@ -28,5 +29,6 @@ export function buildFragmentShader(world: number): string {
   if (world === 11) return COMMON + VISA_WINDOW + MAIN('renderVisaWindow'); // visaWindow
   if (world === 12) return COMMON + DESK_INBOX + MAIN('renderDeskInbox'); // deskInbox
   if (world === 14) return COMMON + PACKOUT + MAIN('renderPackout'); // packout
+  if (world === 15) return COMMON + POOLSIDE + MAIN('renderPoolside'); // poolside
   return COMMON + PIXEL_FOREST + MAIN('renderPixelForest');
 }

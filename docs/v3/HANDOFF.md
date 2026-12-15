@@ -352,3 +352,32 @@ At the owner's word ("fix everything before release"), every finding in the pre-
   - Tropical House's own scene (shown so far on Tropical Coast, like Bossa Nova). Proposed: poolside, hammock or catamaran.
   - Whether Synthwave and Space Ambient go back to Neon Grid City and Orbital Horizon (moved off them in v2.5; no decision recorded).
   - What the phone's quiet playing screen should show to say that other stations exist.
+
+### 15 Dec 2026, Poolside: Tropical House's own scene (later session)
+
+The owner chose Poolside for Tropical House, in colours unlike Bossa Nova's sunset, with three encounters: the courier sunbathing, a PCS box floating by, and fireworks in the distance. Bossa Nova keeps Tropical Coast.
+- **The scene** (`src/visuals/glsl/poolside.ts`, world 15): an infinity pool running into the sea. Light ripples on the pool floor and swells with the kick; the pool's own lights come on after dark; there are sky reflections, glitter, and rain rings. In the foreground, the edge of a coral and white parasol overhead (top left, seen from underneath; the sun shows through by day), a palm with feathery fronds leaning in (top right), and string lights. Its own palette for each time of day: a bright turquoise morning and afternoon, a lilac-blue hour, a navy night. No orange or pink sunset at any hour. Phones raise the horizon so the pool clears the dock.
+- **The encounters** (`src/visuals/poolside.ts`, ids `pool:sunbather`, `pool:box`, `pool:fireworks`):
+  - **The courier on a paddle board:** the 8-Bit Woods sprite as he stands there, paddling across and getting pinker as he goes. The owner turned down a lounger version: lying down he was unrecognisable.
+  - **A taped PCS box:** it drifts by half under water.
+  - **Fireworks:** after dark, a shell climbs, then bursts into streaking sparks that sag and crackle out, with a smear on the water.
+  - **The schedule**, as at Endless Range:
+    - the first encounter 4 to 7 minutes in, then one every 9 to 14 minutes;
+    - by day the courier and the box take turns, after dark the box and the fireworks;
+    - none in rain or under reduced motion;
+    - one is wound down at once by rain, reduced motion, the courier at dark or the fireworks at daybreak (cut short before it was seen, it is not recorded).
+  - Each encounter goes in the Passport when seen and shows its caption while playing.
+  - The "everything" endorsement now needs these three too. An endorsement already earned is kept.
+- **Captions (drafts for the owner):**
+  - "The courier is out on a paddle board, working on his tan. The pouch stays dry."
+  - "A PCS box drifts by. HHE goes by sea, apparently."
+  - "Fireworks over the water. Somebody else's National Day."
+- **Size:** the main bundle grows by 22 KB (7 KB gzipped). No external URLs in the build.
+- **New test:** `release/poolside.cjs` (24 checks):
+  - the world's data and the encounter ids;
+  - the schedule rules, run on a fixed clock;
+  - Tropical brings Poolside on the GPU and Bossa keeps the coast;
+  - the sunbather is recorded and captioned;
+  - nothing plays under reduced motion.
+  
+  With the rain and reduced-motion rules removed, it fails 4 checks. `encounters.cjs` now counts 31 ids; `smoke.cjs` lists 16 worlds.
