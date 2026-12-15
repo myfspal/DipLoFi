@@ -253,7 +253,7 @@ const EXTRA = process.env.AUDIT_CONFIG ? JSON.parse(process.env.AUDIT_CONFIG) : 
             let lead = seq.palette.lead;
             if (genre === 'jazz') { const j = jazzLineup?.(seq.comboMem); if (j) lead = `${j.lead}${j.ballad ? ' (ballad)' : ''}`; }
             const pk = seq.comboMem?.packout?.lineup;
-            if (genre === 'packout' && pk) lead = pk.solo ? 'solo guitar' : `guitar + ${pk.guest}`;
+            if (genre === 'packout' && pk) lead = (pk.solo ? 'solo guitar' : `guitar + ${pk.guest}`) + (pk.tuning ? ` [${pk.tuning}${pk.capo ? ' capo ' + pk.capo : ''}, p${pk.pick}/${pk.pickB}]` : '');
             bars.push({
               t: barStart, six, chapter: seq.chapterIndex, section: b.section.type,
               q: [b.chord.quality || b.chord.label, ...(b.chord.half ? [b.chord.half.quality || b.chord.half.label] : [])],
