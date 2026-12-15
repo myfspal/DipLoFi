@@ -368,7 +368,7 @@ The owner chose Poolside for Tropical House, in colours unlike Bossa Nova's suns
     - one is wound down at once by rain, reduced motion, the courier at dark or the fireworks at daybreak (cut short before it was seen, it is not recorded).
   - Each encounter goes in the Passport when seen and shows its caption while playing.
   - The "everything" endorsement now needs these three too. An endorsement already earned is kept.
-- **Captions (drafts for the owner):**
+- **Captions (approved by the owner, 15 Dec 2026):**
   - "The courier is out on a paddle board, working on his tan. The pouch stays dry."
   - "A PCS box drifts by. HHE goes by sea, apparently."
   - "Fireworks over the water. Somebody else's National Day."
@@ -404,6 +404,12 @@ The owner chose Poolside for Tropical House, in colours unlike Bossa Nova's suns
   (A first run failed in `prelaunch`, `inbox` and `encounters` because the shader was being edited during it and the dev server reloaded the pages under the tests. `shaders` imports from `/src` and needs the dev server, not a preview.)
 - **Not verified:** a real phone or GPU, and the scene's motion watched live (headless renders a few frames a second).
 - **Open, for the owner:**
-  - the three captions;
   - whether Synthwave goes back to Neon Grid City (it shares Rain Corridor with UK Garage);
   - the Neon Grid City ideas given in chat: a tail-light convoy, a motorbike courier, an airship with an LED sign, live office windows, rain on the grid.
+- **Neon Grid City ideas, shown as prototypes (later the same day):** the owner asked to see the ideas. Each was built as a throwaway prototype in the real shader and screenshotted on Synthwave at dusk:
+  - a tail-light convoy with light trails;
+  - a living city (a far skyline, windows that come and go, blinking rooftop beacons);
+  - an airship with a scrolling LED sign ("QUIET HOURS 22:00 . TUNE IN");
+  - rain mirroring the city in the wet grid.
+  
+  Nothing of it is committed; the prototype was kept outside the repository as a patch. Seen along the way: at midnight this world comes out grey rather than neon, even on Synthwave's colours, and it looks best at twilight.
