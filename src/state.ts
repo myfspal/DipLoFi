@@ -236,7 +236,7 @@ export const GENRES: Record<GenreId, GenreMeta> = {
     id: 'synthwave', name: 'Synthwave', shortName: 'Synthwave', postTitle: 'Night Cable ’84',
     tagline: 'Gated snares, octave bass and neon rain corridors stretching forever.',
     defaultBpm: 104, bpmMin: 88, bpmMax: 118,
-    defaultWorld: 'rainCorridor', defaultTimeOfDay: 'midnight', defaultWeather: 'rain',
+    defaultWorld: 'neonCity', defaultTimeOfDay: 'midnight', defaultWeather: 'rain',
     defaultMix: { vocals: 0.18, melody: 0.76, chords: 0.7, bass: 0.74, drumsLevel: 0.78, chiptune: 0, rain: 0.28, ambienceMode: 'rain', vinyl: 0.15, warmth: 0.8, energy: 0.72, journey: 0.6, drumPattern: 'auto' },
   },
   liquid: {

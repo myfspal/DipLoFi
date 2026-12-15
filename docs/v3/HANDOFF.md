@@ -413,3 +413,23 @@ The owner chose Poolside for Tropical House, in colours unlike Bossa Nova's suns
   - rain mirroring the city in the wet grid.
   
   Nothing of it is committed; the prototype was kept outside the repository as a patch. Seen along the way: at midnight this world comes out grey rather than neon, even on Synthwave's colours, and it looks best at twilight.
+
+### 15 Dec 2026, Neon Grid City built out; Synthwave moves back (later session)
+
+The owner saw the prototypes and chose these. The tail-light convoy "looks really bad" and is not built.
+- **Synthwave** brings Neon Grid City again (midnight, rain), as before v2.5. UK Garage keeps Rain Corridor.
+- **Living city** (always on):
+  - a second, farther skyline that drifts at its own pace;
+  - office windows that come and go through the night shift (each changes every 5 to 23 seconds);
+  - a few rooftop spires with a blinking red light.
+- **Neon night:** the time-of-day palette is shared by every postcard world, so this world's midnight was the same navy and brass as the rest and looked grey. From the blue hour on, it is now remapped in this world's shader to a violet sky, a magenta horizon and a cyan grid. Dawn, afternoon and dusk are unchanged.
+- **Rain:** the wet grid mirrors the city, broken up by ripples, with a streak of the sun on the road. It eases in and out with the weather (`u_neonS.x`). Before this, the world ignored the weather setting except for the app's rain overlay.
+- **The airship** (`src/visuals/neonSky.ts`, encounter id `neon:airship`):
+  - it drifts across nose first, with a searchlight and an LED band whose two notices take turns: "QUIET HOURS 22:00 . TUNE IN" and "WELCOME CODEL . WHEELS DOWN 0900";
+  - the schedule is the first pass 4 to 7 minutes in, then one every 9 to 14 minutes;
+  - rain does not stop it; none come under reduced motion, which also sends one away at once (unrecorded if not yet seen);
+  - it goes in the Passport and has a caption.
+  
+  Both notices and the caption are drafts for the owner: "An airship drifts over the city. Even the sky has a notice board."
+- **Size:** the main bundle is now 959 KB (310 KB gzipped), 7 KB more than with Poolside alone. No external URLs.
+- **New test:** `release/neon.cjs` (19 checks): the schedule on a fixed clock; Synthwave brings the world on the GPU, in rain, with the grid wet; clear weather dries it; the airship is captioned and stamped. With the reduced-motion rules removed it fails 2 checks. `encounters.cjs` now counts 32 ids.

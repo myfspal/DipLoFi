@@ -7,6 +7,23 @@
  * screens add / remove scenery instead of stretching it, and the synthwave grid
  * scroll uses a wrapped phase so it stays sharp after a full working day.
  */
+// Neon Grid City's airship sign: a 3 x 5 LED font (rows top first, bit = row * 3 + column).
+const LED_FONT: Record<string, string[]> = {
+  A: ['010', '101', '111', '101', '101'], C: ['011', '100', '100', '100', '011'], D: ['110', '101', '101', '101', '110'],
+  E: ['111', '100', '110', '100', '111'], H: ['101', '101', '111', '101', '101'], I: ['111', '010', '010', '010', '111'],
+  L: ['100', '100', '100', '100', '111'], M: ['101', '111', '111', '101', '101'], N: ['101', '111', '111', '111', '101'],
+  O: ['111', '101', '101', '101', '111'], Q: ['010', '101', '101', '110', '011'], R: ['110', '101', '110', '101', '101'],
+  S: ['011', '100', '010', '001', '110'], T: ['111', '010', '010', '010', '010'], U: ['101', '101', '101', '101', '111'],
+  W: ['101', '101', '111', '111', '101'], '0': ['010', '101', '101', '101', '010'], '2': ['110', '001', '010', '100', '111'],
+  '9': ['111', '101', '111', '001', '110'], ':': ['000', '010', '000', '010', '000'], '.': ['000', '000', '010', '000', '000'],
+  ' ': ['000', '000', '000', '000', '000'],
+};
+const ledCodes = (msg: string): number[] => [...msg].map((ch) => (LED_FONT[ch] ?? LED_FONT[' ']).reduce((v, row, r) => v | [...row].reduce((w, b, c) => w | (b === '1' ? 1 << (r * 3 + c) : 0), 0), 0));
+/** What the airship's sign scrolls: one notice a pass (drafts for the owner). Both the same length. */
+const NEON_NOTICES = ['QUIET HOURS 22:00 . TUNE IN . ', 'WELCOME CODEL . WHEELS DOWN 0900 . '].map((m) => m.padEnd(36, ' '));
+const NEON_MSG_LEN = 36;
+const neonMsg = (i: number): string => `int[${NEON_MSG_LEN}](${ledCodes(NEON_NOTICES[i]).join(', ')})`;
+
 export const POSTCARD_FN = ['renderStudyWindow', 'renderTropicalCoast', 'renderCascadeValley', 'renderNeonCity', 'renderOrbitalHorizon'];
 
 export const POSTCARDS: string[] = [
@@ -565,9 +582,59 @@ vec3 renderCascadeValley(vec2 uv) {
 }
 `,
   `
+uniform vec4 u_neonE; // the airship: on (0/1), progress across 0..1, which notice (0/1), direction (+1/-1)
+uniform vec4 u_neonS; // wetness 0..1 (rain), low power, motion (0 under reduced motion), 0
+const int NG_MSG_A[${NEON_MSG_LEN}] = ${neonMsg(0)};
+const int NG_MSG_B[${NEON_MSG_LEN}] = ${neonMsg(1)};
+// The skyline: office windows that come and go through the night shift, and a few spires with a blinking light.
+// Drawn again upside down for the wet grid in rain.
+vec4 ngBuildings(vec2 uv, float hor, float aw, float asp, float t, vec3 skyTop, vec3 accent, vec3 sunCol, out vec3 glow) {
+  glow = vec3(0.0);
+  if (uv.y < hor - 0.004) return vec4(0.0);
+  float ax = (uv.x - 0.5) * aw + 0.5;
+  float scrollX = ax * 26.0 + t * 0.08 + u_pointer.x * 0.3;
+  float bid = floor(scrollX);
+  float bWidthGap = fract(scrollX);
+  float bH = hor + 0.02 + pow(hash11(bid * 2.31), 1.6) * 0.16;
+  float centerDip = 1.0 - 0.62 * exp(-pow((ax - 0.5) * 4.6, 2.0));
+  bH = hor + (bH - hor) * centerDip;
+  if (hash11(bid * 5.7) > 0.8 && bH > hor + 0.09) {
+    // a spire with a blinking red light
+    float sx = (bWidthGap - 0.52) / 26.0 / aw * asp;
+    float spire = step(abs(sx), 0.0012) * step(bH, uv.y) * step(uv.y, bH + 0.035);
+    if (spire > 0.0) return vec4(skyTop * 0.25, 1.0);
+    float blink = smoothstep(0.0, 0.08, fract(t * 0.45 + hash11(bid))) * smoothstep(0.4, 0.25, fract(t * 0.45 + hash11(bid)));
+    float dd = length(vec2(sx, uv.y - bH - 0.037));
+    glow += vec3(1.0, 0.1, 0.12) * (exp(-dd * dd / 0.000006) * 2.5 + exp(-dd * 70.0) * 0.4) * blink;
+  }
+  if (uv.y < bH && bWidthGap > 0.12 && bWidthGap < 0.92) {
+    vec3 bCol = skyTop * 0.32;
+    if (bH - uv.y < 0.004) {
+      bCol += accent * 0.75;
+    } else {
+      vec2 winGrid = vec2(scrollX * 3.0, uv.y * 65.0);
+      vec2 wf = fract(winGrid);
+      float wr = hash21(floor(winGrid));
+      float lit = hash21(floor(winGrid) + floor(t / (5.0 + wr * 18.0) + wr * 13.0) * vec2(0.37, 1.91));
+      if (lit > 0.7 && wf.x > 0.25 && wf.x < 0.75 && wf.y > 0.3 && wf.y < 0.72) {
+        bCol += mix(accent, sunCol, hash11(wr * 17.0)) * (0.55 + u_highs * 0.3);
+      }
+    }
+    return vec4(bCol, 1.0);
+  }
+  return vec4(0.0);
+}
 vec3 renderNeonCity(vec2 uv) {
   float t = u_time;
   vec3 skyTop = u_skyTop, skyMid = u_skyMid, horizon = u_horizon, accent = u_accent, sunCol = u_sunCol;
+  // Deep in the night the shared navy and brass turn neon here: violet sky, magenta horizon, cyan grid.
+  // Dusk keeps its own colours.
+  float nn = smoothstep(0.55, 1.0, u_sky.x);
+  skyTop = mix(skyTop, vec3(0.05, 0.02, 0.11), 0.7 * nn);
+  skyMid = mix(skyMid, vec3(0.16, 0.05, 0.22), 0.7 * nn);
+  horizon = mix(horizon, vec3(0.62, 0.16, 0.5), 0.75 * nn);
+  accent = mix(accent, vec3(0.2, 0.85, 0.95), 0.7 * nn);
+  sunCol = mix(sunCol, vec3(1.0, 0.72, 0.5), 0.6 * nn);
   float asp = u_resolution.x / u_resolution.y;
   float aw = asp / 1.7778;              // 1.0 on a 16:9 screen
   float ax = (uv.x - 0.5) * aw + 0.5;   // aspect-stable horizontal coordinate (== uv.x at 16:9)
@@ -607,32 +674,23 @@ vec3 renderNeonCity(vec2 uv) {
     }
   }
 
-  // Procedural scrolling retro skyline silhouette with glowing windows
-  if (uv.y > hor - 0.004) {
-    float scrollX = ax * 26.0 + t * 0.08 + u_pointer.x * 0.3;
-    float bid = floor(scrollX);
-    float bWidthGap = fract(scrollX);
-    float bH = hor + 0.02 + pow(hash11(bid * 2.31), 1.6) * 0.16;
-    // Keep center avenue slightly lower so sun shines cleanly down the boulevard
-    float centerDip = 1.0 - 0.62 * exp(-pow((ax - 0.5) * 4.6, 2.0));
-    bH = hor + (bH - hor) * centerDip;
-
-    if (uv.y < bH && bWidthGap > 0.12 && bWidthGap < 0.92) {
-      vec3 bCol = skyTop * 0.32;
-      // Glowing roof rim
-      if (bH - uv.y < 0.004) {
-        bCol += accent * 0.75;
-      } else {
-        vec2 winGrid = vec2(scrollX * 3.0, uv.y * 65.0);
-        vec2 wf = fract(winGrid);
-        float wr = hash21(floor(winGrid));
-        if (wr > 0.7 && wf.x > 0.25 && wf.x < 0.75 && wf.y > 0.3 && wf.y < 0.72) {
-          bCol += mix(accent, sunCol, hash11(wr * 17.0)) * (0.55 + u_highs * 0.3);
-        }
-      }
-      col = bCol;
+  if (uv.y > hor) {
+    // a second, farther skyline drifting at its own pace
+    float sx2 = ax * 44.0 + t * 0.03 + u_pointer.x * 0.15 + 100.0;
+    float id2 = floor(sx2), g2 = fract(sx2);
+    float h2 = hor + 0.03 + pow(hash11(id2 * 1.7 + 3.0), 1.3) * 0.22;
+    h2 = hor + (h2 - hor) * (1.0 - 0.8 * exp(-pow((ax - 0.5) * 4.0, 2.0)));
+    if (uv.y < h2 && g2 > 0.08 && g2 < 0.95) {
+      vec3 c2 = mix(skyTop * 0.5, horizon * 0.35, 0.35);
+      vec2 wg = vec2(sx2 * 3.0, uv.y * 90.0); vec2 wf2 = fract(wg);
+      if (hash21(floor(wg) + 7.0) > 0.84 && wf2.x > 0.3 && wf2.x < 0.7 && wf2.y > 0.35 && wf2.y < 0.7) c2 += mix(accent, sunCol, 0.5) * 0.22;
+      col = mix(col, c2, 0.85);
     }
   }
+  vec3 bGlow;
+  vec4 bld = ngBuildings(uv, hor, aw, asp, t, skyTop, accent, sunCol, bGlow);
+  col = mix(col, bld.rgb, bld.a);
+  col += bGlow;
 
   // Perspective glowing horizon grid (y < hor)
   if (uv.y <= hor) {
@@ -653,6 +711,65 @@ vec3 renderNeonCity(vec2 uv) {
     float fade = smoothstep(0.004, 0.08, dy);
     vec3 gridCol = mix(accent, horizon, 0.38);
     col = ground + gridCol * grid * fade * (0.72 + u_bass * 0.35);
+    float wetS = u_neonS.x;
+    if (wetS > 0.001) {
+      // rain: the wet grid mirrors the city, broken up by ripples
+      float rip = (sin(uv.y * 700.0 + t * 5.0) * 0.0012 + (noise(vec2(uv.x * 90.0, uv.y * 260.0 - t * 3.0)) - 0.5) * 0.005) * (u_neonS.y > 0.5 ? 0.5 : 1.0);
+      vec2 ru = vec2(uv.x + rip, 2.0 * hor - uv.y);
+      vec3 rg;
+      vec4 rb = ngBuildings(ru, hor, aw, asp, t, skyTop, accent, sunCol, rg);
+      float wet = smoothstep(0.0, 0.03, dy) * (1.0 - smoothstep(0.1, 0.4, dy));
+      vec3 skyR = mix(horizon, skyMid, smoothstep(hor, hor + 0.28, ru.y));
+      col = mix(col, skyR * 0.55, 0.35 * (1.0 - smoothstep(0.0, 0.3, dy)) * wetS);
+      col = mix(col, rb.rgb * 0.75, rb.a * wet * 0.85 * wetS);
+      col += rg * 0.5 * wet * wetS;
+      col += mix(horizon, sunCol, 0.5) * exp(-pow((uv.x - sunPos.x) * aw * 9.0, 2.0)) * exp(-dy * 3.0) * 0.5 * (0.6 + 0.4 * noise(vec2(uv.x * 40.0, uv.y * 300.0 + t))) * wetS;
+    }
+  }
+
+  if (u_neonE.x > 0.5) {
+    // now and then an airship drifts across over the city, its LED band scrolling a notice
+    float SS = mix(0.62, 1.0, smoothstep(0.6, 1.3, asp));   // smaller on a phone
+    float span = asp * 0.5 + 0.32 * SS;
+    vec2 C0 = vec2(u_neonE.w * (-span + 2.0 * span * u_neonE.y), mix(0.82, 0.8, smoothstep(0.6, 1.3, asp)) + sin(t * 0.21) * 0.004 * u_neonS.z);
+    vec2 P = vec2((uv.x - 0.5) * asp, uv.y);
+    P = C0 + (P - C0) / SS;                                    // draw at 1:1, scaled about its centre
+    vec2 C = C0;
+    if (u_neonE.w > 0.0) P.x = 2.0 * C.x - P.x;               // nose first (drawn facing left), whichever way it goes
+    vec2 q = (P - C) / vec2(0.23, 0.066);
+    float e = length(q);
+    float hull = smoothstep(1.0, 0.96, e);
+    float fin = step(0.78, q.x) * step(q.x, 1.08) * step(abs(q.y), 0.55 + (q.x - 0.78) * 2.2) * step(0.0, 1.08 - q.x);
+    float gond = step(abs(P.x - C.x + 0.01), 0.035) * step(abs(P.y - C.y + 0.058), 0.009);
+    float ship = max(max(hull, fin), gond);
+    vec3 hc = mix(skyTop * 0.1, skyTop * 0.32, smoothstep(-1.0, 1.0, q.y));
+    hc += accent * smoothstep(0.86, 1.0, e) * smoothstep(0.0, 0.6, q.y) * 0.6;
+    col = mix(col, hc, ship);
+    // the LED band
+    float px = 0.0072;
+    vec2 bq = vec2(P.x - C.x + 0.16, C.y + 0.018 - P.y);
+    if (bq.x > 0.0 && bq.x < 0.32 && bq.y > 0.0 && bq.y < 5.0 * px) {
+      float lx = (u_neonE.w > 0.0 ? 0.32 - bq.x : bq.x) + t * 0.035; // the sign reads left to right either way
+      int ci = int(floor(lx / px));
+      int row = int(floor(bq.y / px));
+      int ch = (ci / 4) % ${NEON_MSG_LEN};
+      int cc = ci - (ci / 4) * 4;
+      int glyph = u_neonE.z < 0.5 ? NG_MSG_A[ch] : NG_MSG_B[ch];
+      bool on = cc < 3 && ((glyph >> (row * 3 + cc)) & 1) == 1;
+      vec2 cell = fract(vec2(lx, bq.y) / px) - 0.5;
+      float dot_ = smoothstep(0.42, 0.25, length(cell));
+      col = mix(col, vec3(0.04, 0.03, 0.03), 0.9);
+      col += (on ? vec3(1.0, 0.58, 0.14) * 2.4 : vec3(0.08, 0.05, 0.03)) * dot_;
+    }
+    float bandGlow = exp(-abs(P.y - C.y) * 60.0) * step(abs(P.x - C.x), 0.14) * 0.08;
+    col += vec3(1.0, 0.58, 0.14) * bandGlow;
+    // a slow searchlight sweeping down from the gondola
+    vec2 gv = P - (C - vec2(0.01, 0.065));
+    float ang = sin(t * 0.25) * 0.35;
+    vec2 dir = vec2(sin(ang), -cos(ang));
+    float al = dot(gv, dir);
+    float across = length(gv - dir * al);
+    if (al > 0.0) col += mix(accent, vec3(1.0), 0.5) * smoothstep(0.012 + al * 0.08, 0.0, across) * exp(-al * 3.0) * 0.12;
   }
 
   // Horizon bloom line

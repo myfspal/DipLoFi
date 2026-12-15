@@ -16,6 +16,7 @@ export const WOODS_KINDS = ['border', 'inn', 'relay', 'ferry', 'toll', 'shelter'
 export const SPACE_KINDS = ['box', 'mold', 'suitcase', 'pouch', 'flag', 'satellite', 'meteors', 'mug', 'transformer'] as const;
 export const RANGE_KINDS = ['launch', 'fireworks'] as const;
 export const POOL_KINDS = ['sunbather', 'box', 'fireworks'] as const;
+export const NEON_KINDS = ['airship'] as const;
 
 export type RareId = 'pigeon' | 'visaCourier' | 'motorcade';
 /** Each rare encounter and the world that shows it. */
@@ -31,6 +32,7 @@ export const ENCOUNTER_IDS: readonly string[] = [
   ...SPACE_KINDS.map((k) => `space:${k}`),
   ...RANGE_KINDS.map((k) => `range:${k}`),
   ...POOL_KINDS.map((k) => `pool:${k}`),
+  ...NEON_KINDS.map((k) => `neon:${k}`),
   ...(Object.keys(RARE) as RareId[]).map((k) => `rare:${k}`),
 ];
 
