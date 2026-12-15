@@ -1240,7 +1240,8 @@ function band(s: PackoutStep): Band {
   const r = new SeededRng(`${s.seeds.chords}:packout:lineup:${s.chapterIndex}`);
   const rp = new SeededRng(`${s.seeds.melody}:packout:guest:${s.chapterIndex}`);
   const rd = new SeededRng(`${s.seeds.drums}:packout:kit:${s.chapterIndex}`);
-  const solo = r.chance(0.32);
+  // The first chapter always has the band, so a new listener hears the whole station.
+  const solo = s.chapterIndex > 0 && r.chance(0.32);
   const trip = r.chance(0.2);
   const pool = trip ? TRIPLET_PATTERNS : EVEN_PATTERNS;
   const pick = r.pick(pool);
