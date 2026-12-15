@@ -813,7 +813,7 @@ export class Sequencer {
     if (k > 0 && !cleared && !dropKick && !dubDrop) {
       const kt = at('k');
       if (vd) vd(ctx, out, 'k', kt, k * dyn); // chiptune
-      else playKick(ctx, out, kt, k * dyn, kit.kick);
+      else playKick(ctx, out, kt, k * dyn * (style.kickGain ?? 1), kit.kick);
       this.bus.triggerSidechain(kt, style.duck * k, six * 3);
     }
     const s = lane('s');
@@ -899,13 +899,17 @@ export class Sequencer {
 
     let gap = 1;
     while (this.step + gap < 16 && str[this.step + gap] === '.') gap++;
-    const root = b.chord.rootMidi;
+    // A bar with two chords (ChordStep.half, Bossa Nova's ii-Vs): the second from the middle on, and a pickup root before it.
+    const half = b.chord.half;
+    const cs = half && (this.step >= 8 || (ch === 'r' && this.step === 7)) ? half : b.chord; // bossa
+    const ahead = half && this.step < 8 ? half : b.nextChord; // bossa
+    const root = cs.rootMidi;
     let midi = root;
     if (ch === 'o') midi = root + 12;
     else if (ch === 'f') midi = root + 7 > 47 ? root - 5 : root + 7;
-    else if (ch === 'a') midi = approachNote(b.nextChord.rootMidi, root);
-    else if (ch === 't') midi = root + (b.chord.minor ? 3 : 4);
-    else if (ch === 'v') { const d = b.chord.pcs.includes((b.chord.rootPc + 7) % 12) || !b.chord.pcs.includes((b.chord.rootPc + 6) % 12) ? 7 : 6; midi = root + d > 47 ? root + d - 12 : root + d; } // bossa: the chord's real fifth (b5 on dim/m7b5)
+    else if (ch === 'a') midi = approachNote(ahead.rootMidi, root);
+    else if (ch === 't') midi = root + (cs.minor ? 3 : 4);
+    else if (ch === 'v') { const d = cs.pcs.includes((cs.rootPc + 7) % 12) || !cs.pcs.includes((cs.rootPc + 6) % 12) ? 7 : 6; midi = root + d > 47 ? root + d - 12 : root + d; } // bossa: the chord's real fifth (b5 on dim/m7b5)
     let dur = gap * six * style.bass.legato;
     if (style.bass.sustain && gap + this.step >= 16) dur = Math.max(dur, gap * six + (b.chordBarsLeft - 1) * six * 16 * 0.98);
     const tone: BassStyle = cfg.chiptune > 0.6 ? 'chip' : this.palette.bass;
@@ -951,13 +955,19 @@ export class Sequencer {
       const ch = laneAt(layer.pattern, this.absBar + this.palette.chordVariant, step);
 
       switch (layer.mode) {
-        case 'pad':
+        case 'pad': {
+          // A bar with two chords: each holds half the bar (Bossa Nova).
+          const hc = b.chord.half;
+          const padOpts = {
+            type: layer.pad, attack: layer.attack, brightness: (layer.bright ?? 0.5) * (0.6 + bright * 0.6),
+            release: sustainedForm(style.form) ? 2.6 : 0.7,
+          };
           if (step === 0 && b.isChordStart) {
-            playPad(ctx, out, this.bank, voicing.map((n) => n + oct), time, chordSec * 0.98, gain, {
-              type: layer.pad, attack: layer.attack, brightness: (layer.bright ?? 0.5) * (0.6 + bright * 0.6),
-              release: sustainedForm(style.form) ? 2.6 : 0.7,
-            });
+            playPad(ctx, out, this.bank, voicing.map((n) => n + oct), time, (hc ? barSec * 0.5 : chordSec) * 0.98, gain, padOpts);
+          } else if (step === 8 && hc) {
+            playPad(ctx, out, this.bank, hc.voicing.map((n) => n + oct), time, barSec * 0.5 * 0.98, gain, padOpts);
           }
+        }
           break;
         case 'gated':
           if (step === 0) {
@@ -1294,6 +1304,7 @@ export class Sequencer {
   }
 
   private tone(tone: Tone, out: AudioNode, midi: number, time: number, dur: number, velocity: number, pan = 0, damp = false): void {
+    if (this.style.station?.tone?.(this.ctx, tone, out, midi, time, dur, velocity, pan, damp)) return; // bossa
     playTone(this.ctx, out, this.bank, this.buffers, tone, midi, time, dur, velocity, pan, damp, this.cfg.vinyl, this.cfg.chiptune, !this.style.grandDry);
   }
 }

@@ -74,7 +74,8 @@ export interface Progression {
   barsPerChord: number;
 }
 
-type Deg = [semitone: number, quality: ChordQuality];
+/** A chord for the bar, or two (the second from the middle of the bar on: ChordStep.half). */
+type Deg = [semitone: number, quality: ChordQuality] | [semitone: number, quality: ChordQuality, semitone2: number, quality2: ChordQuality];
 type Bank = Deg[][];
 
 export const SCALES = {
@@ -230,21 +231,30 @@ const HARMONY: Record<GenreId, HarmonySpec> = {
     ],
   },
   bossa: {
-    // One chord per two feel bars. Major-key jazz harmony with the genre's chromatic habits:
-    // I-VI7-ii-V turnarounds, the IV to minor iv drop, passing diminished chords, a tritone-substitute
-    // dominant sliding down by semitone, and a backdoor bVII9.
+    // A bar is two bars of the cut-time feel. A single chord holds both; a pair is a ii-V (or a
+    // tritone slide), one feel bar each (ChordStep.half). Major-key jazz harmony with the genre's
+    // chromatic habits: I-VI7-ii-V turnarounds, the IV to minor iv drop, passing diminished chords,
+    // a tritone-substitute dominant sliding down by semitone, and a backdoor bVII9. The A sections
+    // are eight bars, a statement and an answer with its own cadence; the bridges (bank B, the
+    // breakdown and second groove) lean gently towards another key, the IV, the ii, the bIII or the
+    // vi, and turn for home (V4-23).
     scale: 'major', keys: [0, 2, 5, 7, 9, 10], barsPerChord: 1,
     A: [
-      [[0, 'maj9'], [9, 'dom7b9'], [2, 'min9'], [7, 'dom13']],
-      [[5, 'maj9'], [5, 'min6'], [4, 'min7'], [9, 'dom9']],
-      [[0, 'six9'], [1, 'dim7'], [2, 'min9'], [7, 'dom9']],
-      [[2, 'min9'], [1, 'dom9'], [0, 'maj9'], [9, 'dom7b9']],
+      [[0, 'maj9'], [2, 'dom9'], [2, 'min9', 1, 'dom9'], [0, 'maj9', 1, 'dom9'], [0, 'maj9'], [2, 'dom9'], [2, 'min9', 1, 'dom9'], [0, 'six9']],
+      [[2, 'min9', 7, 'dom13'], [0, 'maj9'], [0, 'min9', 5, 'dom9'], [10, 'maj9'], [10, 'min9', 3, 'dom9'], [8, 'maj9'], [2, 'm7b5', 7, 'dom7b9'], [0, 'six9']],
+      [[0, 'maj9'], [9, 'dom7b9'], [2, 'min9'], [7, 'dom13'], [4, 'min7', 9, 'dom7b9'], [2, 'min9', 7, 'dom13'], [0, 'maj9', 9, 'dom7b9'], [2, 'min9', 7, 'dom9']],
+      [[5, 'maj9'], [5, 'min6'], [4, 'min7', 9, 'dom9'], [2, 'min9', 7, 'dom13'], [5, 'maj9'], [5, 'min6'], [4, 'min7', 3, 'dim7'], [2, 'min9', 7, 'dom7b9']],
+      [[0, 'six9'], [1, 'dim7'], [2, 'min9'], [7, 'dom9'], [4, 'min7', 3, 'dim7'], [2, 'min9', 7, 'dom13'], [0, 'maj9'], [0, 'six9']],
+      [[2, 'min9'], [1, 'dom9'], [0, 'maj9'], [9, 'dom7b9'], [2, 'min9', 1, 'dom9'], [0, 'maj9', 9, 'dom7b9'], [2, 'min9', 7, 'dom13'], [0, 'maj9']],
+      [[0, 'maj9'], [0, 'maj9'], [5, 'min9', 10, 'dom9'], [0, 'maj9'], [4, 'm7b5', 9, 'dom7b9'], [2, 'min9'], [5, 'min6', 10, 'dom9'], [0, 'six9']],
     ],
     B: [
-      [[4, 'm7b5'], [9, 'dom7b9'], [2, 'min9'], [7, 'dom13']],
-      [[2, 'min9'], [7, 'dom13'], [0, 'maj9'], [0, 'six9']],
-      [[4, 'min7'], [3, 'dim7'], [2, 'min9'], [7, 'dom7b9']],
-      [[5, 'maj9'], [10, 'dom9'], [4, 'min7'], [9, 'dom7b9']],
+      [[7, 'min9', 0, 'dom9'], [5, 'maj9'], [5, 'min9', 10, 'dom9'], [3, 'maj9'], [2, 'm7b5', 7, 'dom7b9'], [0, 'maj9'], [4, 'm7b5', 9, 'dom7b9'], [2, 'min9', 7, 'dom13']],
+      [[4, 'm7b5'], [9, 'dom7b9'], [2, 'min9'], [2, 'min9'], [7, 'min9', 0, 'dom9'], [5, 'maj9'], [5, 'min6'], [2, 'min9', 7, 'dom7b9']],
+      [[10, 'min9', 3, 'dom9'], [8, 'maj9'], [8, 'min6'], [2, 'min9', 7, 'dom13'], [10, 'min9', 3, 'dom9'], [8, 'maj9'], [2, 'm7b5', 7, 'dom7b9'], [0, 'maj9']],
+      [[11, 'm7b5', 4, 'dom7b9'], [9, 'min9'], [7, 'min9', 0, 'dom9'], [5, 'maj9'], [5, 'min6'], [4, 'min7', 9, 'dom7b9'], [2, 'min9'], [2, 'min9', 7, 'dom7b9']],
+      [[5, 'maj9'], [4, 'min7'], [3, 'dim7'], [2, 'min9'], [5, 'min9', 10, 'dom9'], [4, 'min7', 9, 'dom7b9'], [2, 'min9', 1, 'dom9'], [0, 'maj9']],
+      [[9, 'min9'], [2, 'dom9'], [7, 'min9', 0, 'dom9'], [5, 'maj9'], [5, 'min9', 10, 'dom9'], [3, 'maj9'], [2, 'min9', 7, 'dom13'], [2, 'min9', 7, 'dom7b9']],
     ],
   },
   dub: {
@@ -401,7 +411,7 @@ export function buildProgression(genre: GenreId, rootKey: number, bank: 'A' | 'B
   if (h.chart && tune) return h.chart(rootKey, bank, tune); // jazz
   const pattern = rng.pick(h[bank]);
   let center = 62;
-  const chords: ChordStep[] = pattern.map(([semi, quality]) => {
+  const step = (semi: number, quality: ChordQuality): ChordStep => {
     const rootPc = (rootKey + semi) % 12;
     // Bass root in A1..A2: low enough to feel like bass, high enough that its
     // second harmonic survives 13" laptop speakers.
@@ -420,6 +430,11 @@ export function buildProgression(genre: GenreId, rootKey: number, bank: 'A' | 'B
       label: `${NOTE_NAMES[rootPc]}${QUALITY_LABELS[quality]}`,
       quality,
     };
+  };
+  const chords: ChordStep[] = pattern.map((d) => {
+    const first = step(d[0], d[1]);
+    if (d.length === 4) first.half = step(d[2], d[3]);
+    return first;
   });
   return { rootKey, scale: [...SCALES[h.scale]], chords, barsPerChord: h.barsPerChord };
 }

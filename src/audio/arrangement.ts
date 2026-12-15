@@ -288,6 +288,12 @@ export interface MelodyProfile {
    * bar 4, an answer at bar 8). Both banks play the same hook.
    */
   hook?: [number, number];
+  /**
+   * Sung phrasing (Bossa Nova, V4-22): `anticipate` is the chance that a note on a chord change is
+   * sung an eighth early (on the last step before it), `chromatic` the chance per bar of a lower
+   * chromatic neighbour leaning into a note.
+   */
+  sung?: { anticipate: number; chromatic: number };
 }
 
 interface Cell {
@@ -333,17 +339,19 @@ function realise(
 ): MotifNote[] {
   let idx = nearestChordIndex(ladder, chord.pcs, anchor);
   return cell.steps.map((step, i) => {
+    // A bar with two chords: the second from the middle on.
+    const ch = chord.half && step >= 8 ? chord.half : chord;
     if (i > 0) idx = Math.max(0, Math.min(ladder.length - 1, idx + cell.deltas[i]));
     const isLast = i === cell.steps.length - 1;
     const strong = step % 4 === 0 || isLast || p.chordOnly;
-    if (strong) idx = nearestChordIndex(ladder, chord.pcs, ladder[idx]);
+    if (strong) idx = nearestChordIndex(ladder, ch.pcs, ladder[idx]);
     // Phrase cadence shaping: antecedent ends on melodic tension (non-tonic chord tone or 2nd/5th),
     // consequent settles warmly home on the tonic or chord 3rd/root.
     if (isLast && cadence === 'question' && !p.chordOnly) {
       const pc = ((ladder[idx] % 12) + 12) % 12;
       if (pc === rootKey && idx + 1 < ladder.length) idx += 1;
     } else if (isLast && cadence === 'answer') {
-      const homePcs = [chord.rootPc, chord.pcs[1] ?? chord.rootPc];
+      const homePcs = [ch.rootPc, ch.pcs[1] ?? ch.rootPc];
       idx = nearestChordIndex(ladder, homePcs, ladder[idx]);
     }
     return { step, midi: ladder[idx], dur: cell.durs[i], vel: cell.vels[i], rank: cell.ranks[i] };
@@ -419,7 +427,7 @@ export function buildMotif(
     }
   }
 
-  return layout.map(([cell, anchor, cad], bar) => {
+  const bars = layout.map(([cell, anchor, cad], bar) => {
     if (!cell) return [];
     const chord = prog.chords[Math.floor(bar / prog.barsPerChord) % prog.chords.length];
     const notes = realise(cell, chord, ladder, anchor, profile, cad, prog.rootKey);
@@ -431,6 +439,52 @@ export function buildMotif(
     }
     return notes;
   });
+  if (profile.sung && prog.barsPerChord === 1) sing(rng, bars, prog, profile.sung);
+  return bars;
+}
+
+/**
+ * Sung phrasing over one-bar chords (V4-22): a note that lands on a chord change is often sung an
+ * eighth early, tied over the change (the singer's anticipation), and now and then a note is
+ * approached from a semitone below.
+ */
+function sing(rng: SeededRng, bars: MotifNote[][], prog: Progression, o: { anticipate: number; chromatic: number }): void {
+  const n = bars.length;
+  const chordOf = (bar: number): ChordStep => prog.chords[bar % prog.chords.length];
+  // Mid-bar changes (a ii-V in one bar): the note on step 8 moves to step 7.
+  for (let bar = 0; bar < n; bar++) {
+    const notes = bars[bar];
+    if (!chordOf(bar).half) continue;
+    const on = notes.find((x) => x.step === 8);
+    if (!on || notes.some((x) => x.step === 7) || !rng.chance(o.anticipate)) continue;
+    for (const x of notes) if (x.step < 7 && x.step + x.dur > 7) x.dur = 7 - x.step;
+    on.step = 7;
+    on.dur += 1;
+  }
+  // Bar-line changes: the downbeat note moves to the last eighth of the bar before.
+  for (let bar = 1; bar < n; bar++) {
+    const here = bars[bar];
+    const prev = bars[bar - 1];
+    const prevChord = chordOf(bar - 1).half ?? chordOf(bar - 1);
+    if (prevChord.label === chordOf(bar).label) continue;
+    const on = here.find((x) => x.step === 0);
+    if (!on || prev.some((x) => x.step >= 14) || !rng.chance(o.anticipate)) continue;
+    here.splice(here.indexOf(on), 1);
+    for (const x of prev) if (x.step + x.dur > 15) x.dur = Math.max(1, 15 - x.step);
+    prev.push({ ...on, step: 15, dur: on.dur + 1, vel: Math.min(1, on.vel * 1.04) });
+  }
+  // A lower chromatic neighbour a step before a note, where there is room.
+  for (const notes of bars) {
+    notes.sort((a, b) => a.step - b.step);
+    if (!rng.chance(o.chromatic)) continue;
+    const room = notes.filter((x, i) => i > 0 && x.step >= 2 && x.step < 15 && notes[i - 1].step + Math.min(notes[i - 1].dur, 1) <= x.step - 1 && !notes.some((y) => y.step === x.step - 1));
+    if (!room.length) continue;
+    const t = rng.pick(room);
+    const before = notes[notes.indexOf(t) - 1];
+    if (before.step + before.dur > t.step - 1) before.dur = Math.max(1, t.step - 1 - before.step);
+    notes.push({ step: t.step - 1, midi: t.midi - 1, dur: 1, vel: t.vel * 0.78, rank: t.rank });
+    notes.sort((a, b) => a.step - b.step);
+  }
 }
 
 /* -------------------------------------------------------------------------

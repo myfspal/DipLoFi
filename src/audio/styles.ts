@@ -2,7 +2,7 @@ import type { GenreId } from '../state';
 import type { FormId, MelodyProfile } from './arrangement';
 import type { BusRouting } from './effects';
 import type { BassStyle, HatType, KickKit, PadType, PercType, SnareKit, Vowel } from './instruments';
-import { bossaStep, type StationStep } from './stations/bossa'; // bossa
+import { bossaStep, bossaTone, type StationStep } from './stations/bossa'; // bossa
 import { tropicalOut, tropicalStep } from './stations/tropical'; // tropical
 import { playFutureChop, stutterStep } from './stations/stutter'; // stutter
 import { NEON_GRID } from './stations/synthwave'; // synthwave
@@ -222,6 +222,8 @@ export interface StyleSpec {
   grid: GridId;
   kit: DrumKitSpec;
   swing: number;
+  /** The shared grid's kick, scaled (Bossa Nova's surdo cushions at half level, V4-21). */
+  kickGain?: number;
   /** Per-lane swing over the station's `swing` (V4-10, V4-25). */
   laneSwing?: Partial<Record<LaneKey, LaneSwing>>;
   /** The last beat before a drop is silent: no new notes, and the dry mix dips while the echoes ring (V4-09). */
@@ -336,6 +338,8 @@ export interface StationHooks { // ambient
   bar?: (info: StationBarInfo) => void;
   /** The station draws its own section-boundary effects (no stock impact / crash / downlifter). */
   ownSectionFx?: boolean;
+  /** Plays a tone itself (true) instead of the stock voice, e.g. Bossa Nova's nylon lead through its guitar body. */
+  tone?: (ctx: BaseAudioContext, tone: Tone, out: AudioNode, midi: number, time: number, dur: number, vel: number, pan: number, damp: boolean) => boolean;
 }
 
 /** One 16th of a station-owned drum lane set (used only with the Auto drum pattern). */ // garage
@@ -587,21 +591,26 @@ export const STYLES: Record<GenreId, StyleSpec> = {
     grid: 'bossaNova',
     kit: { kick: 'soft', snare: 'brush', hat: 'shaker', open: 'ride', p: 'rim', q: 'wood', clapTail: 0.1 },
     swing: 0, humanize: 0.008, lateSnare: 0, form: 'bossa', fill: 'none', riser: false, duck: 0, delayFeel: 'quarter',
+    kickGain: 0.5, // the surdo cushions rather than thumps: 6 dB under the shared grid's soft kick, within the drum layer (V4-21)
     routing: route([0.12, 0, 0], [0.02, 0, 0], [0.2, 0.02, 0], [0.32, 0.1, 0], [0.42, 0.16, 0]),
     bass: { tones: ['upright'], lo: 'R...v..rR...v...', hi: ['R..vv..rR..vv..a', 'R..vv..rR..rv..a'], legato: 0.92 },
     chords: [
       { mode: 'pad', min: 0.73, pad: 'strings', attack: 1.5, bright: 0.28, gain: 0.26 },
     ],
     lead: {
+      // Nylon, vibes and the warm piano lead ~70% of chapters, the flute and breathy tenor the rest (V4-22).
       tones: ['flute', 'tenorSax', 'vibes', 'nylon', 'grand'],
+      weights: [1.6, 1.4, 2.5, 3, 1.8],
       trim: { flute: -0.4, tenorSax: 0, vibes: 0.5, nylon: 1.8, grand: 1.5 },
-      profile: { lo: 67, hi: 84, slots: [0, 2, 3, 6, 8, 10, 11, 14, 5, 13, 15, 7], count: [3, 5], durs: [3, 4, 6, 8], leap: 0.18 },
+      // Sung: few, long notes with rests between, an eighth's anticipation into many chord changes, a chromatic neighbour now and then.
+      profile: { lo: 67, hi: 84, slots: [0, 2, 3, 6, 8, 10, 11, 14, 5, 13], weights: [4, 1, 1.4, 1.6, 3.2, 1, 1.4, 1.2, 0.6, 0.6], count: [2, 4], durs: [4, 6, 8, 10], leap: 0.16, sung: { anticipate: 0.75, chromatic: 0.28 } },
     },
     vocal: {
       profile: { lo: 60, hi: 74, slots: [0, 6, 10], count: [1, 2], durs: [4, 6, 8], chordOnly: true },
       stutter: 0, oohs: 0.62, vowels: [['oo', 'ah'], ['ah', 'oo'], ['oh', 'oo']], chopGain: 0.8,
     },
     stepHook: bossaStep,
+    station: { tone: bossaTone },
   },
 
   dub: {

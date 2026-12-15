@@ -511,6 +511,94 @@ export function playNylonBody(
   src.stop(time + Math.min(hold + (damp ? 0.16 : 0.45), buf.duration));
 }
 
+/** Which part of the hand plucks a nylon string (V4-21). */
+export type NylonPluck = 'thumb' | 'finger';
+
+/**
+ * Bossa Nova's nylon string, dry (V4-21): the body comes from one nylon body IR on the station's
+ * bus (stations/bossa.ts). The thumb is round and dark (flesh only, a smooth excitation, the loop
+ * losing its highs sooner); the fingers are a little brighter and crisper (a touch of nail) and are
+ * damped sooner.
+ */
+function nylonDryBuf(ctx: Ctx, midi: number, pluck: NylonPluck): AudioBuffer {
+  return cachedBuf(ctx, `ac:nylondry:${pluck}:${midi}`, () => {
+    const sr = renderRate(ctx);
+    const thumb = pluck === 'thumb';
+    const f = midiToFreq(midi);
+    const period = sr / f;
+    const blend = thumb ? 0.56 : 0.49;
+    let n = Math.floor(period - blend);
+    let frac = period - blend - n;
+    if (frac < 0.12) { n -= 1; frac += 1; }
+    n = Math.max(2, n);
+    const c = (1 - frac) / (1 + frac);
+    const g = Math.pow(10, -3 / (f * (thumb ? 3.0 : 2.5)));
+    const len = Math.floor(sr * (thumb ? 2.2 : 1.8));
+    const buf = ctx.createBuffer(1, len, sr);
+    const out = buf.getChannelData(0);
+    const rnd = noiseGen(midi * 211 + (thumb ? 5 : 9));
+    const line = new Float32Array(n);
+    let lp = 0;
+    let mean = 0;
+    const smooth = thumb ? 0.22 : 0.46;
+    for (let i = 0; i < n; i++) {
+      lp += smooth * (rnd() - lp);
+      line[i] = lp;
+      mean += lp;
+    }
+    mean /= n;
+    for (let i = 0; i < n; i++) line[i] -= mean;
+    let idx = 0, prev = 0, apX = 0, apY = 0;
+    for (let i = 0; i < len; i++) {
+      const x = line[idx];
+      const filtered = g * ((1 - blend) * x + blend * prev);
+      prev = x;
+      const ap = c * filtered + apX - c * apY;
+      apX = filtered; apY = ap;
+      line[idx] = ap;
+      out[i] = x;
+      if (++idx >= n) idx = 0;
+    }
+    filterInPlace(out, sr, 'hp', 55, 0.7);
+    filterInPlace(out, sr, 'lp', thumb ? 3000 : 5200, 0.65);
+    // The flesh of the thumb, or the fingertip with a little nail.
+    const flesh = new Float32Array(Math.floor(sr * 0.012));
+    for (let i = 0; i < flesh.length; i++) flesh[i] = rnd() * Math.exp(-i / (sr * (thumb ? 0.0034 : 0.0022)));
+    filterInPlace(flesh, sr, 'bp', thumb ? 760 : 1500, 1.0);
+    for (let i = 0; i < flesh.length; i++) out[i] += flesh[i] * (thumb ? 0.12 : 0.09);
+    if (!thumb) {
+      const nail = new Float32Array(Math.floor(sr * 0.004));
+      for (let i = 0; i < nail.length; i++) nail[i] = rnd() * Math.exp(-i / (sr * 0.0009));
+      filterInPlace(nail, sr, 'bp', 2600, 1.3);
+      for (let i = 0; i < nail.length; i++) out[i] += nail[i] * 0.05;
+    }
+    edges(out, sr, thumb ? 0.0026 : 0.0012, 0.14);
+    scale(out, 0.9 / peakOf(out, Math.floor(sr * 0.25)));
+    return buf;
+  });
+}
+
+/** One dry nylon note, by thumb or fingers (stations/bossa.ts adds the body). */
+export function playNylonString(
+  ctx: Ctx, out: AudioNode, midi: number, time: number, dur: number, vel: number, pan = 0, damp = false, pluck: NylonPluck = 'finger'
+): void {
+  const v = new Voice(ctx);
+  const thumb = pluck === 'thumb';
+  const buf = nylonDryBuf(ctx, midi, pluck);
+  const src = v.src(ctx.createBufferSource());
+  src.buffer = buf;
+  src.playbackRate.value = jitter(0.003);
+  const cut = thumb ? (damp ? 1300 : 1600) + vel * 1100 : (damp ? 2400 : 2900) + vel * 2600;
+  const lp = kBiquad(ctx, 'lowpass', cut, 0.55);
+  const amp = ctx.createGain();
+  amp.gain.setValueAtTime(0.46 * vel, time);
+  const hold = damp ? Math.min(dur, thumb ? 0.22 : 0.16) : Math.max(0.08, dur);
+  amp.gain.setTargetAtTime(0.0001, time + hold, damp ? (thumb ? 0.05 : 0.03) : 0.09);
+  src.connect(lp).connect(amp).connect(v.to(out, pan));
+  src.start(time);
+  src.stop(time + Math.min(hold + (damp ? 0.2 : 0.45), buf.duration));
+}
+
 /** Steel-string dreadnought acoustic guitar for crisp Tropical House & breakdown strums. */
 function steelGuitarBuf(ctx: Ctx, midi: number): AudioBuffer {
   return cachedBuf(ctx, `ac:steel:${midi}`, () => {

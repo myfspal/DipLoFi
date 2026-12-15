@@ -1,9 +1,11 @@
+import { playNylonString } from '../acoustic';
 import type { Intensities } from '../arrangement';
 import type { Mix } from '../effects';
 import { playHat, type NoiseBuffers } from '../instruments';
 import type { DipLoFiConfig } from '../../state';
 import type { SectionType } from '../arrangement';
 import type { ChordStep } from '../theory';
+import { bodyIR, convolver } from '../roomIR';
 import type { Tone } from '../styles';
 
 /**
@@ -16,10 +18,12 @@ import type { Tone } from '../styles';
  *
  *  - Guitar: thumb on 1 and 3 of each feel bar (root / fifth, alternating), fingers pinch a rootless
  *    close voicing on a syncopated figure; a figure whose last pluck falls on the final eighths of
- *    the bar anticipates the next chord, as players do.
- *  - Percussion: cross-stick on the bossa timeline, a sixteenth-note shaker with its accent on the
- *    "and", a brush circling on the snare head (one sweep per half note) and a hi-hat foot on 2 & 4
- *    (soft from tier 3).
+ *    the bar anticipates the next chord, as players do. A bar may hold two chords (a ii-V, one feel
+ *    bar each, ChordStep.half). The nylon strings are dry, the thumb darker and rounder than the
+ *    fingers, and all of them go through one nylon guitar body (V4-21).
+ *  - Percussion: tier 1 is the guitar and a soft cross-stick on the bossa timeline; from tier 2 a
+ *    gentle shaker and a brush circling on the snare head (one sweep per half note); from tier 3 the
+ *    shaker in sixteenths with its accent on the "and" and a hi-hat foot on 2 & 4.
  */
 
 /** What the sequencer hands a station's per-step hook. */
@@ -49,15 +53,21 @@ export interface StationStep {
  * Guitar: thumb + fingers
  * ------------------------------------------------------------------------- */
 
-/** Finger figures over two feel bars (16 eighths). x = pluck, o = softer pluck. */
+/** Finger figures over two feel bars (16 eighths), x = pluck, o = softer pluck (V4-23). The last is the busy peak figure. */
 const FINGERS: string[] = [
   'x..x..x...x..x..', // on the timeline, last pluck pushes the next chord
   'x.x..x...x.x..x.', // one, two, and-of-three / and-of-one, and-of-two, four
   '..x..x.x..x..x..', // off the thumb entirely, floating
+  '.x..x..x.x..x...', // the batida's off-beats, leaning into each beat
+  'x..x...x..x..x..', // the timeline with a held breath in the middle
+  'x...x.x...x...x.', // sparer, on the and-of-two
+  '.x.x..x..x.x..x.', // a little conversation of pinches
+  'x..x..x..x..x.x.', // three-three-three, then home
+  'x.x...x.x.x...x.', // pairs, and a push into the next bar
   'x.o..x.o.x.o..x.', // busier peak figure
 ];
 /** Sparse figures for intros, breakdowns and outros. */
-const FINGERS_SPARSE: string[] = ['x.....x.........', '..x.......x..x..'];
+const FINGERS_SPARSE: string[] = ['x.....x.........', '..x.......x..x..', 'x.......x.....x.'];
 
 const fold = (m: number, lo: number, hi: number): number => {
   let n = m;
@@ -81,6 +91,39 @@ function thumbNote(chord: ChordStep, fifth: boolean): number {
   return up > 52 ? up - 12 : up;
 }
 
+/** The chord at an eighth of the bar: the bar's second chord from the middle on, if it has one. */
+const chordAt = (s: StationStep, step: number): ChordStep => (s.chord.half && step >= 8 ? s.chord.half : s.chord);
+
+const NYLON_BUS = new WeakMap<AudioNode, AudioNode>();
+
+/**
+ * One classical guitar body for every nylon note (V4-21): the warmer nylon body IR (V4-02), then a
+ * little gentle compression. Stable per `out`.
+ */
+export function nylonBus(ctx: BaseAudioContext, out: AudioNode): AudioNode {
+  const known = NYLON_BUS.get(out);
+  if (known) return known;
+  const input = ctx.createGain();
+  const comp = ctx.createDynamicsCompressor();
+  comp.threshold.value = -20;
+  comp.knee.value = 10;
+  comp.ratio.value = 2;
+  comp.attack.value = 0.015;
+  comp.release.value = 0.25;
+  const makeup = ctx.createGain();
+  makeup.gain.value = 1.1;
+  input.connect(convolver(ctx, bodyIR(ctx, 'nylon'))).connect(comp).connect(makeup).connect(out);
+  NYLON_BUS.set(out, input);
+  return input;
+}
+
+/** A nylon lead (StyleSpec.station.tone): through the same guitar body, by the fingers. */
+export function bossaTone(ctx: BaseAudioContext, tone: Tone, out: AudioNode, midi: number, time: number, dur: number, vel: number, pan: number, damp: boolean): boolean {
+  if (tone !== 'nylon') return false;
+  playNylonString(ctx, nylonBus(ctx, out), midi, time, damp ? dur : 1.4, vel, pan, damp, 'finger');
+  return true;
+}
+
 function kRate(f: BiquadFilterNode): BiquadFilterNode {
   try {
     f.frequency.automationRate = 'k-rate';
@@ -100,12 +143,15 @@ function guitar(s: StationStep): void {
   const compTone: Tone = s.cfg.stationStyle === 'alt' ? 'rhodes' : 'nylon';
   const epComp = compTone === 'rhodes';
 
-  // Thumb: half notes of the feel (steps 0, 4, 8, 12), root then fifth.
+  const gtr = epComp ? null : nylonBus(s.ctx, mix.chords);
+  // Thumb: half notes of the feel (steps 0, 4, 8, 12), root then fifth (the second chord's from the middle on).
   if (step % 4 === 0 && !(quiet && step % 8 !== 0 && I < 0.5)) {
-    const n = thumbNote(s.chord, step % 8 === 4);
+    const n = thumbNote(chordAt(s, step), step % 8 === 4);
     // With the upright in, the thumb steps back ~3 dB so the two don't stack into one thick low line.
     const under = s.I.bass >= 0.2 ? 0.7 : 1;
-    s.tone(compTone, mix.chords, n + (epComp ? 12 : 0), s.time, six * 3.6, (step === 0 ? 0.78 : 0.66) * gain * under * (epComp ? 0.72 : 1), -0.06, true);
+    const v = (step === 0 || step === 8 ? 0.78 : 0.66) * gain * under;
+    if (gtr) playNylonString(s.ctx, gtr, n, s.time, six * 3.6, v, -0.06, true, 'thumb');
+    else s.tone(compTone, mix.chords, n + 12, s.time, six * 3.6, v * 0.72, -0.06, true);
   }
 
   // Fingers: one figure per four bars, chosen per chapter so a long session drifts between them.
@@ -117,14 +163,18 @@ function guitar(s: StationStep): void {
   if (ch === '.' || ch === undefined) return;
   let gap = 1;
   while (step + gap < 16 && fig[step + gap] === '.') gap++;
-  // Plucks on the last three eighths push the next chord in early.
-  const target = step >= 13 ? s.nextChord : s.chord;
+  // Plucks on the last three eighths push the next chord in early; the eighth before the middle, the bar's second chord.
+  const target = step >= 13 ? s.nextChord : chordAt(s, step === 7 ? 8 : step);
   const notes = fingerVoicing(target, I > 0.45);
   const vel = (ch === 'x' ? 0.56 : 0.4) * (step >= 13 ? 1.08 : 1) * gain * (epComp ? 0.88 : 1);
   const dur = Math.min(gap, 3) * six * (epComp ? 1.08 : 0.86);
   const t0 = s.time + 0.004 + Math.random() * 0.006;
   notes.forEach((n, i) => {
-    s.tone(compTone, mix.chords, n, t0 + i * (epComp ? 0.009 : 0.0035), dur, (vel * 1.5) / Math.sqrt(notes.length), 0.06 + (n - 62) * 0.012, !epComp);
+    const t = t0 + i * (epComp ? 0.009 : 0.0035);
+    const v = (vel * 1.5) / Math.sqrt(notes.length);
+    const pan = 0.04 + (n - 62) * 0.008;
+    if (gtr) playNylonString(s.ctx, gtr, n, t, dur, v, pan, true, 'finger');
+    else s.tone(compTone, mix.chords, n, t, dur, v, pan, false);
   });
 }
 
@@ -225,23 +275,23 @@ function percussion(s: StationStep): void {
   const dyn = (0.84 + s.I.drums * 0.16) * (0.93 + Math.random() * 0.14);
   const peak = s.section === 'peak' || s.section === 'peak2';
 
-  // Brush sweep, one circle per half note of the feel (4 eighths), alternating direction.
-  if (step % 4 === 0) brushSweep(ctx, out, buffers, time, six * 4.05, 0.34 * dyn, step % 8 === 0 ? -0.18 : 0.08);
-
-  // Shaker: eighths when sparse, sixteenths of the feel from tier 3.
-  const sub = tier >= 3 ? 2 : 1;
-  for (let k = 0; k < sub; k++) {
-    const idx = (step % 2) * 2 + (sub === 2 ? k : 0);
-    const v = SHAKE[idx] * (tier === 1 ? 0.75 : 1) * dyn;
-    playHat(ctx, out, buffers, time + (k * six) / 2 + Math.random() * 0.004, v, 'shaker', 0.32);
-  }
-
-  // Cross-stick on the timeline.
+  // Tier 1 is the guitar and a soft cross-stick (V4-21); the brushes and a gentle shaker come in at tier 2.
   if (tier >= 2) {
-    const lanes = peak ? CLAVE_PEAK : CLAVE;
-    const ch = lanes[(s.absBar + s.variant) % 2][step];
-    if (ch !== '.') crossStick(ctx, out, buffers, time + Math.random() * 0.004, (ch === 'x' ? 0.62 : 0.4) * dyn, -0.2);
+    // Brush sweep, one circle per half note of the feel (4 eighths), alternating direction.
+    if (step % 4 === 0) brushSweep(ctx, out, buffers, time, six * 4.05, (tier === 2 ? 0.26 : 0.34) * dyn, step % 8 === 0 ? -0.18 : 0.08);
+    // Shaker: eighths, softly, at tier 2; sixteenths of the feel from tier 3.
+    const sub = tier >= 3 ? 2 : 1;
+    for (let k = 0; k < sub; k++) {
+      const idx = (step % 2) * 2 + (sub === 2 ? k : 0);
+      const v = SHAKE[idx] * (tier === 2 ? 0.6 : 1) * dyn;
+      playHat(ctx, out, buffers, time + (k * six) / 2 + Math.random() * 0.004, v, 'shaker', 0.32);
+    }
   }
+
+  // Cross-stick on the timeline, from tier 1.
+  const lanes = peak ? CLAVE_PEAK : CLAVE;
+  const ch = lanes[(s.absBar + s.variant) % 2][step];
+  if (ch !== '.') crossStick(ctx, out, buffers, time + Math.random() * 0.004, (ch === 'x' ? 0.62 : 0.4) * (tier === 1 ? 0.75 : 1) * dyn, -0.2);
 
   // Hi-hat foot on 2 and 4 of the feel: barely there once the groove is in, fuller with the whole band.
   if (tier >= 3 && step % 4 === 2) playHat(ctx, out, buffers, time, (tier >= 4 ? 0.32 : 0.2) * dyn, 'closed', 0.18);
