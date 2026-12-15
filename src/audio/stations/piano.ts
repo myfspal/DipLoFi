@@ -16,7 +16,9 @@
  * "Piano: Grand" (config.pianoVoice) plays the same music on the shared concert grand
  * (src/audio/grandPiano.ts) instead: see the Grand section at the end of this file.
  */
+import { bufferBytes, cacheCapBytes, renderRate } from '../budget';
 import { grandCached, grandForget, grandPan, grandWant, playGrand, prewarmGrand, type GrandKey } from '../grandPiano';
+import { runNow, runSliced, slicesChanged, type SliceJob } from '../slices';
 import { voiceGainNow } from '../instruments';
 import { midiToFreq } from '../theory';
 import type { ChordStep } from '../theory';
@@ -28,7 +30,13 @@ type Ctx = BaseAudioContext;
  * ----------------------------------------------------------------------- */
 
 interface FeltState {
+  /** Rendered keys, one per semitone; iteration order is least recently used first. */
   notes: Map<number, AudioBuffer>;
+  /** Bytes held in `notes`. */
+  bytes: number;
+  /** Keys to render in the background (live contexts), most wanted first, and whether the job runs. */
+  queue: number[];
+  working: boolean;
   pedalNoise?: AudioBuffer;
   click?: AudioBuffer;
   /**
@@ -47,7 +55,7 @@ const STATE = new WeakMap<Ctx, FeltState>();
 function state(ctx: Ctx): FeltState {
   let s = STATE.get(ctx);
   if (!s) {
-    s = { notes: new Map(), pedalUp: -1, lastLow: -1, held: [] };
+    s = { notes: new Map(), bytes: 0, queue: [], working: false, pedalUp: -1, lastLow: -1, held: [] };
     STATE.set(ctx, s);
   }
   return s;
@@ -59,8 +67,9 @@ function keyDetune(midi: number): number {
   return (x - Math.floor(x) - 0.5) * 2;
 }
 
-function renderFelt(ctx: Ctx, midi: number): AudioBuffer {
-  const sr = ctx.sampleRate;
+/** Renders one felt key, a partial per step (so a live context can do it between other work). */
+function* renderFeltSteps(ctx: Ctx, midi: number): Generator<void, AudioBuffer, void> {
+  const sr = renderRate(ctx);
   const f0 = midiToFreq(midi) * Math.pow(2, (keyDetune(midi) * 2.5) / 1200);
   // Pedalled tails: a long aftersound in the bass, a short one in the treble.
   const tauAfter = Math.max(1.4, Math.min(5, 3.4 * Math.pow(220 / f0, 0.5)));
@@ -106,6 +115,7 @@ function renderFelt(ctx: Ctx, midi: number): AudioBuffer {
       addPartial(fk * Math.pow(2, unison / 1200), amp * 0.55 * 0.33, tauK, 0);
       addPartial(fk * Math.pow(2, (-0.6 * unison) / 1200), amp * 0.55 * 0.22, tauK * 1.1, 0);
     } else addPartial(fk, amp * 0.55, tauK, 0);
+    yield;
   }
 
   // Normalise the tone before the mechanics go in, so every pitch peaks alike.
@@ -181,14 +191,77 @@ function renderClick(ctx: Ctx): AudioBuffer {
   return buffer;
 }
 
+/** Most bytes of felt keys kept on a computer (a phone keeps at most 15 MB). */
+const FELT_CACHE_BYTES = 40_000_000;
+
+const isLive = (ctx: Ctx): boolean => typeof AudioContext !== 'undefined' && ctx instanceof AudioContext;
+
+function storeFelt(s: FeltState, base: number, buffer: AudioBuffer): void {
+  s.notes.set(base, buffer);
+  s.bytes += bufferBytes(buffer);
+  const cap = cacheCapBytes(FELT_CACHE_BYTES);
+  for (const [k, b] of s.notes) {
+    if (s.bytes <= cap) break;
+    if (k === base) continue;
+    s.notes.delete(k);
+    s.bytes -= bufferBytes(b);
+  }
+}
+
+function* feltWorker(ctx: Ctx, s: FeltState): SliceJob {
+  try {
+    for (;;) {
+      const base = s.queue.shift();
+      if (base === undefined) break;
+      if (s.notes.has(base)) continue;
+      const steps = renderFeltSteps(ctx, base);
+      for (;;) {
+        const r = steps.next();
+        if (r.done) {
+          if (!s.notes.has(base)) storeFelt(s, base, r.value);
+          break;
+        }
+        yield;
+      }
+    }
+  } finally {
+    s.working = false;
+  }
+}
+
+function wantFelt(ctx: Ctx, s: FeltState, base: number): void {
+  if (!s.queue.includes(base)) s.queue.unshift(base);
+  if (!s.working) {
+    s.working = true;
+    runSliced(feltWorker(ctx, s), { urgent: () => 1 });
+  } else slicesChanged();
+}
+
+/**
+ * The buffer for a key: one per semitone. On a live context a key not rendered yet borrows the
+ * nearest one that is (up to three semitones away, repitched) and is rendered in the background;
+ * only with nothing near (the first notes) is it rendered on the spot. Offline renders on first use.
+ */
 function feltBuffer(ctx: Ctx, midi: number): { buffer: AudioBuffer; rate: number } {
   const s = state(ctx);
-  const base = Math.round(midi / 3) * 3;
+  const base = Math.max(21, Math.min(108, Math.round(midi)));
   let buffer = s.notes.get(base);
-  if (!buffer) {
-    buffer = renderFelt(ctx, base);
+  if (buffer) {
+    s.notes.delete(base);
     s.notes.set(base, buffer);
+    return { buffer, rate: Math.pow(2, (midi - base) / 12) };
   }
+  if (isLive(ctx)) {
+    for (const d of [1, -1, 2, -2, 3, -3]) {
+      const near = s.notes.get(base + d);
+      if (near) {
+        wantFelt(ctx, s, base);
+        return { buffer: near, rate: Math.pow(2, (midi - base - d) / 12) };
+      }
+    }
+  }
+  buffer = runNow(renderFeltSteps(ctx, base));
+  storeFelt(s, base, buffer);
   return { buffer, rate: Math.pow(2, (midi - base) / 12) };
 }
 
@@ -433,9 +506,11 @@ export function feltLeftHand(
   // At the top of the arc the right hand joins with a soft rolled chord in the middle register.
   if (intensity > 0.78 && (step === 0 || (step === 8 && b.barInPhrase % 2 === 1))) {
     const upper = b.chord.voicing.slice(-3).map((m) => (m < 60 ? m + 12 : m));
+    // Rolled upward 5-18 ms apart, the top voice sung out a little over the inner ones.
+    const roll = 0.005 + Math.random() * 0.006;
     upper.forEach((m, i) => {
-      const t = time + 0.03 + i * 0.028 + Math.random() * 0.01;
-      strike(ctx, out, wet, m, t, held(t), touch(0.3), pitchPan(m), 0.18, true);
+      const t = time + 0.03 + i * roll + Math.random() * 0.002;
+      strike(ctx, out, wet, m, t, held(t), touch(i === upper.length - 1 ? 0.33 : 0.29), pitchPan(m), 0.18, true);
     });
   }
 }

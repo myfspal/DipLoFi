@@ -1,3 +1,4 @@
+import { bufferBytes, cacheCapBytes, renderRate } from './budget';
 import { StationVoice as Voice, type NoiseBuffers } from './instruments';
 import { SeededRng } from './prng';
 import { midiToFreq } from './theory';
@@ -44,15 +45,17 @@ export function kBiquad(ctx: Ctx, type: BiquadFilterType, freq: number, q = 0.70
  * station would keep rebuilding its own notes.
  */
 export const ACOUSTIC_CACHE_SECONDS = 110;
+/** The same ceiling in bytes (at 48 kHz), and at most 15 MB on a phone. Pitched instruments render at 32 kHz. */
+const acousticCapBytes = (): number => cacheCapBytes(ACOUSTIC_CACHE_SECONDS * 48000 * 4);
 
-interface BufCache { map: Map<string, AudioBuffer>; seconds: number; built: number; evicted: number }
+interface BufCache { map: Map<string, AudioBuffer>; seconds: number; bytes: number; built: number; evicted: number }
 const BUF_CACHE = new WeakMap<Ctx, BufCache>();
 const WAVE_CACHE = new WeakMap<Ctx, Map<string, PeriodicWave>>();
 
 function cachedBuf(ctx: Ctx, key: string, make: () => AudioBuffer): AudioBuffer {
   let c = BUF_CACHE.get(ctx);
   if (!c) {
-    c = { map: new Map(), seconds: 0, built: 0, evicted: 0 };
+    c = { map: new Map(), seconds: 0, bytes: 0, built: 0, evicted: 0 };
     BUF_CACHE.set(ctx, c);
   }
   let b = c.map.get(key);
@@ -66,12 +69,15 @@ function cachedBuf(ctx: Ctx, key: string, make: () => AudioBuffer): AudioBuffer 
   c.built++;
   c.map.set(key, b);
   c.seconds += b.duration * b.numberOfChannels;
+  c.bytes += bufferBytes(b);
+  const cap = acousticCapBytes();
   for (const [k, old] of c.map) {
-    if (c.seconds <= ACOUSTIC_CACHE_SECONDS) break;
+    if (c.bytes <= cap) break;
     if (k === key) continue;
     c.map.delete(k);
     c.evicted++;
     c.seconds -= old.duration * old.numberOfChannels;
+    c.bytes -= bufferBytes(old);
   }
   return b;
 }
@@ -200,7 +206,7 @@ function uprightBuffer(ctx: Ctx, midi: number): { buffer: AudioBuffer; rate: num
   // Quantise to every 2 semitones to keep memory compact across long sessions.
   const base = Math.round(midi / 2) * 2;
   const buffer = cachedBuf(ctx, `ac:upright:${base}`, () => {
-    const sr = ctx.sampleRate;
+    const sr = renderRate(ctx);
     const f0 = midiToFreq(base);
     const len = Math.floor(sr * 2.2);
     const buf = ctx.createBuffer(1, len, sr);
@@ -263,7 +269,7 @@ export function playAcousticUpright(
 function vibeBuf(ctx: Ctx, midi: number): { buffer: AudioBuffer; rate: number } {
   const base = Math.round(midi / 2) * 2;
   const buffer = cachedBuf(ctx, `ac:vibe:${base}`, () => {
-    const sr = ctx.sampleRate;
+    const sr = renderRate(ctx);
     const f = midiToFreq(base);
     const tau1 = clamp(2.5 * Math.pow(262 / f, 0.4), 1.1, 3.4);
     const len = Math.floor(sr * Math.min(4.6, tau1 * 1.6));
@@ -321,7 +327,7 @@ export function playAcousticVibe(
 function marimbaBuf(ctx: Ctx, midi: number): { buffer: AudioBuffer; rate: number } {
   const base = Math.round(midi / 2) * 2;
   const buffer = cachedBuf(ctx, `ac:marimba:${base}`, () => {
-    const sr = ctx.sampleRate;
+    const sr = renderRate(ctx);
     const f = midiToFreq(base);
     const tau1 = clamp(0.42 * Math.pow(330 / f, 0.42), 0.16, 0.65);
     const len = Math.floor(sr * Math.min(1.5, tau1 * 3.2));
@@ -369,7 +375,7 @@ export function playAcousticMarimba(
 function steelpanBuf(ctx: Ctx, midi: number): { buffer: AudioBuffer; rate: number } {
   const base = Math.round(midi / 2) * 2;
   const buffer = cachedBuf(ctx, `ac:steelpan:${base}`, () => {
-    const sr = ctx.sampleRate;
+    const sr = renderRate(ctx);
     const f = midiToFreq(base);
     const tau1 = clamp(0.85 * Math.pow(440 / f, 0.35), 0.45, 1.35);
     const len = Math.floor(sr * Math.min(2.2, tau1 * 2.4));
@@ -421,7 +427,7 @@ export function playAcousticSteelpan(
 /** Classical nylon guitar: Karplus-Strong string coupled to 3 wood-box body modes + finger flesh pluck. */
 function nylonBodyBuf(ctx: Ctx, midi: number): AudioBuffer {
   return cachedBuf(ctx, `ac:nylon:${midi}`, () => {
-    const sr = ctx.sampleRate;
+    const sr = renderRate(ctx);
     const f = midiToFreq(midi);
     const period = sr / f;
     const blend = 0.52;
@@ -498,7 +504,7 @@ export function playNylonBody(
 /** Steel-string dreadnought acoustic guitar for crisp Tropical House & breakdown strums. */
 function steelGuitarBuf(ctx: Ctx, midi: number): AudioBuffer {
   return cachedBuf(ctx, `ac:steel:${midi}`, () => {
-    const sr = ctx.sampleRate;
+    const sr = renderRate(ctx);
     const f = midiToFreq(midi);
     const period = sr / f;
     const blend = 0.36;
@@ -573,7 +579,7 @@ export function playAcousticGuitar(
 /** Flatwound hollow-body archtop jazz guitar (warm neck pickup + carved top resonance). */
 function archtopBuf(ctx: Ctx, midi: number): AudioBuffer {
   return cachedBuf(ctx, `ac:archtop:${midi}`, () => {
-    const sr = ctx.sampleRate;
+    const sr = renderRate(ctx);
     const f0 = midiToFreq(midi);
     const len = Math.floor(sr * clamp(2.1 * Math.pow(196 / f0, 0.3), 1.2, 2.5));
     const buf = ctx.createBuffer(1, len, sr);
@@ -789,6 +795,21 @@ function windWaveFor(ctx: Ctx, inst: AcousticWindId, midi: number): PeriodicWave
   });
 }
 
+/** The last note each wind played into each output, so the next one can slur into it (legato). */
+const WIND_LAST = new WeakMap<AudioNode, Map<AcousticWindId, { midi: number; end: number }>>();
+
+/**
+ * One wind note. Its tone is shaped by a control curve at 200 Hz over the whole note (as Café Jazz's
+ * breath groups are), not only on the attack:
+ *  - loudness: an attack, a gentle swell toward the middle of a held note, easing off at its end, a
+ *    breath that wavers a little, and a release;
+ *  - brightness follows loudness: the note enters darker, opens as it swells, and closes as it tapers;
+ *  - breath noise follows the loudness too (more of it when playing softly), with a puff on a fresh attack;
+ *  - pitch: a scoop into a fresh note, a delayed vibrato on held ones, and a small irregular drift of
+ *    a few cents, never a steady electronic pitch.
+ * A note that starts as the previous one on the same output ends, within 3-5 semitones, is slurred:
+ * no scoop or puff, a short attack, and a 35-65 ms glide up or down from the previous pitch.
+ */
 export function playAcousticWind(
   ctx: Ctx, out: AudioNode, buffers: NoiseBuffers, inst: AcousticWindId, midi: number,
   time: number, duration: number, velocity: number, pan = 0
@@ -796,60 +817,104 @@ export function playAcousticWind(
   const spec = WIND_CFG[inst];
   const v = new Voice(ctx);
   const freq = midiToFreq(midi);
-  const rel = Math.min(0.18, Math.max(0.08, duration * 0.25));
-  const stop = time + duration + rel + 0.08;
+  const dur = Math.max(0.06, duration);
+  const rel = Math.min(0.18, Math.max(0.08, dur * 0.25));
+  const len = dur + rel + 0.06;
+  const stop = time + len + 0.02;
+
+  // Legato: does this note follow the last one closely enough to be slurred into it?
+  let last = WIND_LAST.get(out);
+  if (!last) WIND_LAST.set(out, (last = new Map()));
+  const prev = last.get(inst);
+  const gap = prev ? time - prev.end : Infinity;
+  const interval = prev ? midi - prev.midi : 0;
+  const legato = !!prev && gap > -0.1 && gap < 0.07 && Math.abs(interval) >= 1 && Math.abs(interval) <= 5;
+  last.set(inst, { midi, end: time + dur });
+  const glide = legato ? 0.035 + Math.random() * 0.03 : 0;
+
+  const vel = Math.max(0.05, Math.min(1.3, velocity));
+  const peak = spec.gain * vel;
+  const att = legato ? Math.min(0.014, dur * 0.3) : Math.min(spec.attack, dur * 0.35);
+  const vibDelay = Math.min(0.45, Math.max(0.14, dur * 0.55));
+  const vibRate = spec.vibRate * jitter(0.05);
+  const drift = Math.random() * 6.28;
+  // Soft notes are breathier.
+  const breathiness = spec.breath * (1.18 - 0.3 * Math.min(1, vel));
+
+  const rate = 200;
+  const N = Math.max(4, Math.ceil(len * rate));
+  const amp = new Float32Array(N);
+  const air = new Float32Array(N);
+  const cut = new Float32Array(N);
+  const det = new Float32Array(N);
+  let sh = 0;
+  let j1 = 0;
+  let j2 = 0;
+  let held = 1;
+  for (let i = 0; i < N; i++) {
+    const t = i / rate;
+    // Loudness, 0..1 of the note's peak.
+    let e: number;
+    if (t < att) {
+      const x = t / att;
+      e = legato ? 0.6 + 0.4 * x : 0.5 - 0.5 * Math.cos(Math.PI * x);
+    } else if (t < dur) {
+      const x = (t - att) / Math.max(0.02, dur - att);
+      // A held note swells a little toward its middle and eases off toward its end; a short one just sits.
+      const swell = dur > 0.3 ? 0.88 + 0.12 * Math.sin(Math.PI * Math.min(1, x * 1.15)) - (x > 0.75 ? (x - 0.75) * 0.32 : 0) : 0.94;
+      e = swell;
+      held = e;
+    } else e = held * Math.exp(-(t - dur) / (rel / 3));
+    // Breath support wavers (smoothed noise).
+    sh += 0.3 * (Math.random() * 2 - 1 - sh);
+    e *= 1 + 0.03 * sh;
+    if (i === 0) e = 0;
+    amp[i] = Math.max(0, e) * peak;
+    // The air follows the tone, with a puff at a fresh (tongued or breathed) attack.
+    const puff = legato ? 0 : (spec.breath + spec.puff) * Math.exp(-t / 0.022);
+    air[i] = Math.max(0.0001, peak * (1.9 * breathiness * Math.max(e, 0.05) + 2.1 * puff * Math.min(1, t / 0.004)));
+    // Brightness: darker on the way in, opening with the swell, closing as the note tapers.
+    const entry = legato ? 0.82 + 0.18 * Math.min(1, t / 0.04) : Math.min(1, 0.55 + t / 0.13);
+    cut[i] = spec.dark + spec.open * vel * entry * (0.5 + 0.5 * Math.min(1.1, e));
+    // Pitch: scoop or glide in, delayed vibrato on held notes, and a small irregular drift (about ±3 cents).
+    j1 += 0.22 * (Math.random() * 2 - 1 - j1);
+    j2 += 0.05 * (Math.random() * 2 - 1 - j2);
+    let c = 2.2 * j1 + 3.2 * j2 + 1.2 * Math.sin(2 * Math.PI * 0.6 * t + drift);
+    if (legato) {
+      const x = Math.min(1, t / glide);
+      c += -interval * 100 * (1 - x * x * (3 - 2 * x));
+    } else if (spec.scoop > 0) c -= spec.scoop * Math.exp(-t / 0.045);
+    if (t > vibDelay && t < dur + rel) {
+      const ramp = Math.min(1, (t - vibDelay) / 0.3);
+      c += spec.vib * ramp * Math.sin(2 * Math.PI * vibRate * (t - vibDelay));
+    }
+    det[i] = c;
+  }
 
   const osc = v.src(ctx.createOscillator());
   osc.setPeriodicWave(windWaveFor(ctx, inst, midi));
   osc.frequency.setValueAtTime(freq, time);
-  if (spec.scoop > 0) {
-    osc.detune.setValueAtTime(-spec.scoop, time);
-    osc.detune.setTargetAtTime(0, time, 0.045);
-  }
+  osc.detune.setValueCurveAtTime(det, time, len);
 
-  // Delayed lyrical vibrato on sustained notes
-  const vib = v.src(ctx.createOscillator());
-  vib.frequency.value = spec.vibRate * jitter(0.04);
-  const vibG = ctx.createGain();
-  vibG.gain.setValueAtTime(0, time);
-  vibG.gain.linearRampToValueAtTime(spec.vib, time + Math.min(0.45, Math.max(0.14, duration * 0.55)));
-  vib.connect(vibG).connect(osc.detune);
+  const lp = kBiquad(ctx, 'lowpass', spec.dark, 0.65);
+  lp.frequency.setValueCurveAtTime(cut, time, len);
+  const ampG = ctx.createGain();
+  ampG.gain.setValueCurveAtTime(amp, time, len);
 
-  const lp = kBiquad(ctx, 'lowpass', spec.dark + spec.open * velocity, 0.65);
-  lp.frequency.setValueAtTime(spec.dark + spec.open * velocity * 0.45, time);
-  lp.frequency.linearRampToValueAtTime(spec.dark + spec.open * velocity, time + Math.min(0.12, duration * 0.4));
-
-  const amp = ctx.createGain();
-  const peak = spec.gain * velocity;
-  const att = Math.min(spec.attack, duration * 0.35);
-  amp.gain.setValueAtTime(0.0001, time);
-  amp.gain.linearRampToValueAtTime(peak, time + att);
-  amp.gain.setTargetAtTime(peak * 0.86, time + att, 0.25);
-  amp.gain.setTargetAtTime(0.0001, time + duration, rel / 3);
-
-  // Breath air column with initial embouchure puff
-  const air = v.src(ctx.createBufferSource());
-  air.buffer = buffers.pink;
-  air.loop = true;
+  const noise = v.src(ctx.createBufferSource());
+  noise.buffer = buffers.pink;
+  noise.loop = true;
   const airBP = kBiquad(ctx, 'bandpass', spec.breathHz, spec.breathQ);
   const airG = ctx.createGain();
-  const airBase = Math.max(0.0001, peak * spec.breath * 1.9);
-  // The puff settles to the breath level within the note: on a very short note (under 0.11 s) a later
-  // ramp end would override the release, and the air would hang at its level until the voice stops.
-  const settle = Math.max(0.01, Math.min(0.11, duration));
-  airG.gain.setValueAtTime(0.0001, time);
-  airG.gain.linearRampToValueAtTime(peak * (spec.breath + spec.puff) * 2.1, time + Math.min(0.018, settle * 0.5));
-  airG.gain.exponentialRampToValueAtTime(airBase, time + settle);
-  airG.gain.setTargetAtTime(0.0001, time + Math.max(duration, settle), rel / 3);
+  airG.gain.setValueCurveAtTime(air, time, len);
 
   const dest = v.to(out, pan);
-  osc.connect(lp).connect(amp).connect(dest);
-  air.connect(airBP).connect(airG).connect(dest);
+  osc.connect(lp).connect(ampG).connect(dest);
+  noise.connect(airBP).connect(airG).connect(dest);
 
   osc.start(time); osc.stop(stop);
-  vib.start(time); vib.stop(stop);
-  air.start(time, Math.random() * Math.max(0.1, buffers.pink.duration - 0.5));
-  air.stop(stop);
+  noise.start(time, Math.random() * Math.max(0.1, buffers.pink.duration - 0.5));
+  noise.stop(stop);
 }
 
 /* =========================================================================

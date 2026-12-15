@@ -2,7 +2,7 @@ import type { Intensities, SectionType } from '../arrangement';
 import type { Mix } from '../effects';
 import { playVocalChop, StationVoice as Voice, type NoiseBuffers, type SampleBank } from '../instruments';
 import { SeededRng } from '../prng';
-import { grandHard, grandReady, grandWant, playGrand, prewarmGrandIdle, type GrandKey } from '../grandPiano';
+import { grandHard, grandReady, grandWant, playGrand, prewarmGrandIdle, type GrandKey, type GrandNote } from '../grandPiano';
 import { runNow, runSliced, slicesChanged, type SliceJob } from '../slices';
 import { midiToFreq, type ChordStep, type Progression } from '../theory';
 import type { DipLoFiConfig } from '../../state';
@@ -864,16 +864,16 @@ function playBass(ctx: BaseAudioContext, out: AudioNode, midi: number, time: num
 const KEYS_BRIGHT = 0.42;
 
 /** One piano key. `dur` is how long the key is held; `pedal` lifts the dampers (ballads). */
-function playKeys(ctx: BaseAudioContext, out: AudioNode, midi: number, time: number, dur: number, vel: number, pan: number, pedal = false, gain = 1): void {
+function playKeys(ctx: BaseAudioContext, out: AudioNode, midi: number, time: number, dur: number, vel: number, pan: number, pedal = false, gain = 1): GrandNote | null {
   if (noting) {
     // The hammer layer follows the touch, and the touch varies a little from one playing to the
     // next: close to the border between the layers, both are written down.
     const vel01 = clamp(vel, 0.04, 1);
     const layers = new Set([grandHard(vel01 * 0.86, KEYS_BRIGHT), grandHard(vel01, KEYS_BRIGHT), grandHard(Math.min(1, vel01 * 1.16), KEYS_BRIGHT)]);
     for (const hard of layers) noting.grand.push({ midi, hard, pedal });
-    return;
+    return null;
   }
-  playGrand(ctx, out, midi, time, dur, vel, { pan, pedal, bright: KEYS_BRIGHT, gain });
+  return playGrand(ctx, out, midi, time, dur, vel, { pan, pedal, bright: KEYS_BRIGHT, gain });
 }
 
 /* =========================================================================
@@ -1275,6 +1275,9 @@ interface Band {
   second: LineState;
   pianoTied: boolean;
   lastComp: number;
+  /** Ballad comping is pedalled: the notes the pedal is holding, and the chord they belong to. */
+  pedalNotes: GrandNote[];
+  pedalChord: string;
   accentNext: boolean;
   swirlFlip: boolean;
   /** The brushes are playing this phrase (false: they rest, and the hi-hat foot keeps time with the bass). */
@@ -1383,7 +1386,7 @@ function band(s: ComboStep): Band {
       chapter: -1, ballad: false, lineup: LINEUPS[0], lastLead: null, motor: { rate: 4.6, depth: 0.3 }, bassLast: 38,
       lead: { last: 70, dir: 1, phraseLeft: 0, restLeft: 2, next: null },
       second: { last: 70, dir: 1, phraseLeft: 0, restLeft: 2, next: null },
-      pianoTied: false, lastComp: -1, accentNext: false, swirlFlip: false, brushOn: false, brushPlan: null, clappers: [], lastClink: NaN, clinks: [], windEnd: -1, heads: new Map(),
+      pianoTied: false, lastComp: -1, pedalNotes: [], pedalChord: '', accentNext: false, swirlFlip: false, brushOn: false, brushPlan: null, clappers: [], lastClink: NaN, clinks: [], windEnd: -1, heads: new Map(),
     };
     s.mem.jazz = b;
   }
@@ -2417,13 +2420,20 @@ export function jazzStep(s: ComboStep): void {
         const v = (vel0 + (slot % 2 ? 0.04 : 0)) * jitter(0.08);
         if (compInst === 'piano') {
           const voicing = ic < 0.3 || pianoHead ? chord.voicing.slice(0, 3) : chord.voicing;
-          // A pianist's hand: notes a few ms apart (rolled slowly in a ballad), the top voice sung out.
-          const roll = ballad && rC.chance(0.5) ? 0.035 : 0.006;
+          // A pianist's hand: notes 5-18 ms apart (slower in a ballad), the top voice 10-15 % over the inner ones.
+          const roll = ballad ? 0.012 + rC.next() * 0.006 : 0.005 + rC.next() * 0.004;
           const up = rC.chance(0.75);
+          // Ballads are pedalled: the pedal comes up just after a new chord sounds, so the last one stops clean.
+          if (ballad && b.pedalChord !== chord.label) {
+            for (const h of b.pedalNotes) h.damp(tt + 0.035);
+            b.pedalNotes = [];
+            b.pedalChord = chord.label;
+          }
           voicing.forEach((n, i) => {
             const order = up ? i : voicing.length - 1 - i;
-            const top = i === voicing.length - 1 ? 1.08 : i === 0 ? 0.95 : 0.9;
-            playKeys(ctx, chordsOut, n, tt + order * roll * jitter(0.3), dur, clamp(v * top * jitter(0.07), 0.1, 0.9), (n - 60) * 0.025 + compPan, ballad);
+            const top = i === voicing.length - 1 ? 1.0 : i === 0 ? 0.92 : 0.88;
+            const h = playKeys(ctx, chordsOut, n, tt + order * roll * jitter(0.15), dur, clamp(v * top * jitter(0.05), 0.1, 0.9), (n - 60) * 0.025 + compPan, ballad);
+            if (ballad && h) b.pedalNotes.push(h);
           });
         } else {
           const voicing = chord.voicing.map((n) => (n > 67 ? n - 12 : n));
