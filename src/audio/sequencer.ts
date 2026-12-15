@@ -166,12 +166,26 @@ interface BarState {
   handover: number;
   /** MUS-05.2: a soft turnaround on this bar's last beat inside a long peak (1 every fourth bar, 2 every eighth). */
   turn: 0 | 1 | 2;
+  /** A bar of ringing silence (StyleSpec.breathe): nothing new starts. */
+  breath: boolean;
 }
 
 export interface SequencerEvents {
   onChord?: (label: string, time: number) => void;
   onSection?: (type: SectionType, chapter: number, time: number) => void;
 }
+
+/** Which builds (of every three) Melodic House rolls into: 0, 1 or 2, from the drums seed. */
+const ROLL_PHASE = new Map<string, number>();
+function rollPhase(seed: string): number { // indie
+  let p = ROLL_PHASE.get(seed);
+  if (p === undefined) {
+    p = new SeededRng(`${seed}:house:roll`).int(0, 2);
+    if (ROLL_PHASE.size > 64) ROLL_PHASE.clear();
+    ROLL_PHASE.set(seed, p);
+  }
+  return p;
+} // indie
 
 function laneAt(lane: Lane | undefined, bar: number, step: number): string {
   if (!lane) return '.';
@@ -360,7 +374,7 @@ export class Sequencer {
   private chapterAt(index: number): { chapter: Chapter; palette: Palette; tempoScale: number } {
     const seeds = effectiveSeeds(this.cfg);
     const tempoScale = this.style.chapterTempo ? this.style.chapterTempo(seeds, index, this.cfg.bpm) : 1; // jazz
-    const spec = { form: this.style.form, lead: this.style.lead.profile, vocal: this.style.vocal.profile, slow: tempoScale < 0.95 };
+    const spec = { form: this.style.form, lead: this.style.lead.profile, vocal: this.style.vocal.profile, slow: tempoScale < 0.95, breathe: this.style.breathe };
     const chapter = buildChapter(seeds, this.cfg.genre, index, spec, this.cfg.bpm * tempoScale, this.cfg.journey);
     const L = this.style.lead;
     const lead = L.weights ? chapter.melodyRng.weighted(L.tones, L.weights) : chapter.melodyRng.pick(L.tones);
@@ -637,6 +651,7 @@ export class Sequencer {
       chordBarsLeft: prog.barsPerChord - barInChord,
       I, tier, fillBar, handover, turn,
       lastBarOfBuild: isLastBar && isBuild && contrast > 0.3,
+      breath: !!chapter.breaths?.has(bar),
     };
   }
 
@@ -710,6 +725,8 @@ export class Sequencer {
       return;
     }
 
+    // A bar of ringing silence (Felt Piano, V4-26): the tails ring, nothing new starts.
+    if (style.breathe && b.breath) return; // piano
     const hushDrums = style.hook ? this.stationHook(time, six) : false; // stutter
     if (!hushDrums) this.drums(time, six);
     this.bass(time, six);
@@ -859,7 +876,8 @@ export class Sequencer {
     }
     // "Beatless" means no percussion at all: no rolls, fills or tom runs either.
     if (cfg.drumPattern === 'none') return;
-    if (style.buildRoll) { // indie
+    // Melodic House rolls into one build in three (V4-27), the same ones for a cable code.
+    if (style.buildRoll && (this.chapterIndex * 2 + (b.section.type === 'build2' ? 1 : 0) + rollPhase(effectiveSeeds(cfg).drums)) % 3 === 0) { // indie
       const roll = houseRoll(b.section.type, b.section.bars - b.barInSection, step);
       if (roll > 0) playSnare(ctx, out, wet, buffers, time, roll * dyn, kit.snare);
     }
@@ -949,6 +967,7 @@ export class Sequencer {
 
     style.chords.forEach((layer: ChordLayer, li: number) => {
       if (I < layer.min || (layer.max !== undefined && I >= layer.max)) return;
+      if (layer.drumsMin !== undefined && cfg.drumsLevel < layer.drumsMin) return; // ambient
       const gain = (layer.gain ?? 1) * (0.66 + I * 0.34);
       const oct = layer.octave ?? 0;
       const tone = this.palette.chordTones[li];

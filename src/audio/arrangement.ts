@@ -612,6 +612,8 @@ export interface ChapterSpec {
   vocal: MelodyProfile;
   /** The chapter plays slower than the station's tempo (a Café Jazz ballad). */
   slow?: boolean;
+  /** A bar or two of ringing silence in each sixteen (Felt Piano, V4-26). */
+  breathe?: boolean;
 }
 
 export interface ChapterSeeds {
@@ -636,6 +638,8 @@ export interface Chapter {
   rng: SeededRng;
   drumsRng: SeededRng;
   melodyRng: SeededRng;
+  /** Bars of ringing silence (chapter bars; StyleSpec.breathe). */
+  breaths?: Set<number>;
 }
 
 function chapterKey(seed: string, genre: GenreId, index: number, journey: number): number {
@@ -668,11 +672,35 @@ export function buildChapter(
   let bar = 0;
   const plan: Array<[SectionType, number]> = spec.form === 'jazz' // jazz
     ? jazzSections(phraseBars, !!spec.slow, journey) // jazz
-    : FORMS[spec.form].map(([type, seconds]) => [type, Math.max(1, Math.round((seconds * lengthScale) / phraseSec)) * phraseBars]);
+    : FORMS[spec.form].map(([type, seconds]): [SectionType, number] => {
+      const phrases = (seconds * lengthScale) / phraseSec;
+      // Space Ambient's phrases are over a minute (ten-bar chords, V4-24): a short intro or outro is half of one.
+      if (genre === 'ambient' && phrases < 0.75 && phraseBars % 2 === 0) return [type, phraseBars / 2];
+      return [type, Math.max(1, Math.round(phrases)) * phraseBars];
+    });
   for (const [type, bars] of plan) {
+    // Liquid DnB's second drop lands on a 16-bar boundary (V4-27): the lift before it grows to get there.
+    if (spec.form === 'dnb' && type === 'peak2' && bar % 16 !== 0 && sections.length) {
+      const pad = 16 - (bar % 16);
+      sections[sections.length - 1].bars += pad;
+      bar += pad;
+    }
     const useB = type === 'breakdown' || type === 'grooveB' || type === 'build2';
     sections.push({ type, startBar: bar, bars, bank: useB ? 'B' : 'A', motif: useB ? 'B' : 'A' });
     bar += bars;
+  }
+  // Ringing silence (V4-26): the last bar of each sixteen, sometimes the last two, once the intro is over and
+  // before the outro. Nothing new starts in them; what was played rings on under the pedal.
+  let breaths: Set<number> | undefined;
+  if (spec.breathe) {
+    breaths = new Set();
+    const br = new SeededRng(`${seeds.chords}:${genre}:breath:${index}`);
+    const from = sections.find((x) => x.type !== 'intro')?.startBar ?? 0;
+    const to = sections.find((x) => x.type === 'outro')?.startBar ?? bar;
+    for (let b = from + 15; b < to - 1; b += 16) {
+      breaths.add(b);
+      if (br.chance(0.4)) breaths.add(b - 1);
+    }
   }
 
   const melodyScale = SCALES[h.melodyScale ?? h.scale];
@@ -693,6 +721,7 @@ export function buildChapter(
     rng: chordRng,
     drumsRng,
     melodyRng,
+    breaths,
   };
 }
 

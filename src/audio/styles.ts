@@ -185,6 +185,8 @@ export interface DrumKitSpec {
 }
 
 export interface ChordLayer {
+  /** Plays only with the Drums slider at or above this (Space Ambient's pulse, V4-24). */
+  drumsMin?: number;
   mode: 'roll' | 'pad' | 'gated' | 'stabs' | 'arp' | 'comp' | 'broken' | 'dubstab' | 'pulseArp' | 'rpgArp'
     | 'lofiKeys' // lofi
     | 'felt' // piano
@@ -222,6 +224,8 @@ export interface StyleSpec {
   grid: GridId;
   kit: DrumKitSpec;
   swing: number;
+  /** A bar or two of ringing silence in each sixteen: nothing new starts, the tails ring (Felt Piano, V4-26). */
+  breathe?: boolean;
   /** The shared grid's kick, scaled (Bossa Nova's surdo cushions at half level, V4-21). */
   kickGain?: number;
   /** Per-lane swing over the station's `swing` (V4-10, V4-25). */
@@ -393,7 +397,9 @@ export const STYLES: Record<GenreId, StyleSpec> = {
     // bass, and sparse mellow leads (vibes, muted trumpet, flute, archtop, piano).
     grid: 'lofiBap',
     kit: { kick: 'lofiDusty', snare: 'lofiDusty', hat: 'dusty', open: 'open', p: 'rim', q: 'wood', clapTail: 0.1 },
-    swing: 0.2, humanize: 0.012, lateSnare: 0.024, form: 'song', fill: 'drop', riser: false, duck: 0.35, delayFeel: 'dotted',
+    swing: 0.2, humanize: 0.012, lateSnare: 0.014, form: 'song', fill: 'drop', riser: false, duck: 0.35, delayFeel: 'dotted',
+    // Per lane (V4-25): hats at 57 %, the kick nearly straight at 53 %, the snare 14-19 ms late.
+    laneSwing: { h: { mpc: 57 }, o: { mpc: 57 }, k: { mpc: 53 }, s: { mpc: 57 } },
     routing: route([0.05, 0, 0], [0, 0, 0.5], [0.22, 0.04, 0.5], [0.3, 0.22, 0.15], [0.5, 0.3, 0.2]),
     bass: { tones: ['upright', 'upright', 'sub'], lo: 'R.........r.....', hi: ['R......r..f.....', 'R.........r...a.'], legato: 0.9 },
     chords: [
@@ -544,13 +550,15 @@ export const STYLES: Record<GenreId, StyleSpec> = {
     bass: { tones: ['sub'], lo: 'R...............', hi: 'R...............', legato: 1, glide: true, sustain: true },
     chords: [
       { mode: 'pad', min: 0, pad: 'spaceBrass', attack: 3.4, bright: 0.44, gain: 0.74 },
-      { mode: 'pulseArp', min: 0.34, pattern: ['x.o.x.o.x.o.x.o.', 'x.o.x.o.x.o.x...'], order: 'updown', octave: 0, dur: 2.6, gain: 0.68 },
+      // The pulse comes in with the Drums slider (V4-24): off by default.
+      { mode: 'pulseArp', min: 0.34, drumsMin: 0.25, pattern: ['x.o.x.o.x.o.x.o.', 'x.o.x.o.x.o.x...'], order: 'updown', octave: 0, dur: 2.6, gain: 0.68 },
       { mode: 'pad', min: 0.6, pad: 'dark', attack: 4, octave: -12, bright: 0.32, gain: 0.48 },
       { mode: 'pad', min: 0.8, pad: 'glass', attack: 3, octave: 12, bright: 0.55, gain: 0.32 },
     ],
     lead: {
       tones: ['spaceBrass', 'grand', 'glass', 'sine', 'bell'], peakOctave: true,
-      trim: { spaceBrass: -7, grand: 0.8, sine: 1.6, glass: 4.1, bell: 3.9 },
+      // Retrimmed for the sparser lines over ten-bar chords (V4-24).
+      trim: { spaceBrass: -8.5, grand: 4.6, sine: 1.6, glass: 5.3, bell: 5 },
       profile: { lo: 67, hi: 86, slots: [0, 4, 8, 12, 6, 10], weights: [4, 2, 3, 2, 1, 1], count: [1, 2], durs: [8, 10, 12], space: 0.7, leap: 0.3 },
     },
     vocal: {
@@ -582,6 +590,7 @@ export const STYLES: Record<GenreId, StyleSpec> = {
       stutter: 0, oohs: 0.35, vowels: [['oo', 'oo'], ['oo', 'oh']], chopGain: 0.5, choirGain: 0.8,
     },
     rubato: 1,
+    breathe: true,
   },
 
   bossa: {

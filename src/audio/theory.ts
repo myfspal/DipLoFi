@@ -118,9 +118,15 @@ const HARMONY: Record<GenreId, HarmonySpec> = {
       [[0, 'maj9'], [9, 'min9'], [2, 'min11'], [7, 'dom7b9']],
       [[5, 'maj7'], [7, 'dom9'], [4, 'min7'], [9, 'min9']],
       [[9, 'min9'], [2, 'dom9'], [9, 'min9'], [2, 'dom9']],
+      // Two-chord vamps and two-bar holds (V4-25).
+      [[2, 'min9'], [7, 'dom13'], [2, 'min9'], [7, 'dom13']],
+      [[0, 'maj9'], [0, 'maj9'], [9, 'min9'], [9, 'min9']],
+      [[5, 'maj9'], [5, 'maj9'], [4, 'min7'], [9, 'min9']],
     ],
     B: [
       [[9, 'min9'], [2, 'min9'], [7, 'dom13'], [0, 'six9']],
+      [[2, 'min11'], [2, 'min11'], [7, 'dom9'], [7, 'dom9']],
+      [[0, 'maj9'], [5, 'maj9'], [0, 'maj9'], [5, 'maj9']],
       [[5, 'maj9'], [5, 'min6'], [0, 'maj9'], [9, 'dom7b9']],
       [[2, 'min9'], [1, 'dom9'], [0, 'maj9'], [0, 'six9']],
       [[2, 'min11'], [7, 'sus7'], [0, 'maj9'], [5, 'lyd']],
@@ -199,35 +205,42 @@ const HARMONY: Record<GenreId, HarmonySpec> = {
   ambient: {
     // Modal and static: a Dorian shuttle (i <-> IV, the major IV carrying the raised sixth)
     // in bank A, and a Lydian float on the relative bIII (bIII maj7#11 <-> IV, the Lydian
-    // I <-> II) in bank B. Roots repeat with a changed extension, so the real harmonic rhythm
-    // is four bars and the colour still shifts every two. No dominant, no cadence.
-    scale: 'dorian', keys: [2, 4, 5, 7, 9, 0], barsPerChord: 2,
+    // I <-> II) in bank B. Ten bars a chord (V4-24): at the default 64 BPM a move every 37 s,
+    // and never under 30 s below 80 BPM. No dominant, no cadence.
+    scale: 'dorian', keys: [2, 4, 5, 7, 9, 0], barsPerChord: 10,
     A: [
-      [[0, 'min9'], [0, 'min11'], [5, 'six9'], [5, 'add9']],
-      [[0, 'min11'], [0, 'min9'], [10, 'add9'], [5, 'six9']],
-      [[0, 'quartal'], [0, 'min9'], [5, 'add9'], [2, 'min7']],
+      [[0, 'min9'], [5, 'six9']],
+      [[0, 'min11'], [10, 'add9']],
+      [[0, 'quartal'], [5, 'add9']],
+      [[0, 'min11'], [5, 'six9']],
+      [[0, 'min9'], [2, 'min7']],
     ],
     B: [
-      [[3, 'lyd'], [3, 'maj9'], [5, 'six9'], [5, 'add9']],
-      [[3, 'lyd'], [5, 'add9'], [3, 'maj9'], [0, 'min11']],
-      [[10, 'add9'], [3, 'lyd'], [5, 'six9'], [0, 'min9']],
+      [[3, 'lyd'], [5, 'six9']],
+      [[3, 'maj9'], [0, 'min11']],
+      [[10, 'add9'], [3, 'lyd']],
+      [[5, 'add9'], [3, 'maj9']],
     ],
   },
   piano: {
     // Diatonic and unhurried: I, vi, IV and V coloured with added ninths and suspensions,
     // plus the plagal and deceptive turns that keep a quiet piece from ever quite resolving.
-    scale: 'major', keys: [0, 2, 3, 5, 7, 8, 10], barsPerChord: 1,
+    // Two bars a chord, and a chord held twice is a four-bar hold (V4-26); neighbours share notes.
+    scale: 'major', keys: [0, 2, 3, 5, 7, 8, 10], barsPerChord: 2,
     A: [
       [[0, 'add9'], [9, 'min7'], [5, 'maj7'], [7, 'sus4']],
       [[9, 'madd9'], [5, 'maj9'], [0, 'add9'], [4, 'min7']],
       [[5, 'maj7'], [0, 'maj'], [2, 'min7'], [7, 'add9']],
       [[0, 'maj7'], [4, 'min7'], [9, 'madd9'], [5, 'six9']],
       [[5, 'add9'], [0, 'sus2'], [7, 'sus4'], [9, 'min7']],
+      [[0, 'add9'], [0, 'add9'], [5, 'maj9'], [5, 'maj9']],
+      [[9, 'min7'], [9, 'min7'], [5, 'maj7'], [7, 'sus4']],
     ],
     B: [
       [[2, 'min9'], [7, 'sus4'], [4, 'min7'], [9, 'min7']],
       [[5, 'add9'], [7, 'add9'], [9, 'min7'], [0, 'maj9']],
       [[9, 'min7'], [7, 'sus2'], [5, 'maj7'], [5, 'min6']],
+      [[5, 'maj9'], [5, 'maj9'], [0, 'add9'], [7, 'sus4']],
     ],
   },
   bossa: {
@@ -286,6 +299,13 @@ const HARMONY: Record<GenreId, HarmonySpec> = {
     B: [
       [[3, 'maj9'], [5, 'min9'], [0, 'min9'], [10, 'add9']],
       [[8, 'maj7'], [7, 'min7'], [5, 'min9'], [10, 'sus7']],
+      // Five more (V4-27): the rising i-bVII-bVI-bVII, a iv-led lift, the relative-major glow,
+      // the minor-plagal close and a Dorian IV.
+      [[0, 'min9'], [10, 'add9'], [8, 'maj9'], [10, 'sus4']],
+      [[5, 'min9'], [3, 'maj9'], [8, 'maj7'], [10, 'add9']],
+      [[3, 'maj9'], [10, 'add9'], [8, 'maj9'], [7, 'min7']],
+      [[8, 'maj9'], [5, 'min9'], [0, 'min9'], [0, 'min11']],
+      [[0, 'min11'], [5, 'add9'], [3, 'maj9'], [10, 'dom9']],
     ],
   },
   garage: {
