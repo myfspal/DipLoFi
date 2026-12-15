@@ -61,6 +61,8 @@ export interface ChordStep {
   pcs: number[];          // chord pitch classes
   minor: boolean;
   label: string;
+  /** The chord's quality name (theory.ts ChordQuality, or Café Jazz's JazzQuality), for audits and station voices. */
+  quality?: string;
   /** A second chord on beats 3-4 of the bar (only Café Jazz charts have them). */ // jazz
   half?: ChordStep; // jazz
 }
@@ -399,6 +401,7 @@ export function buildProgression(genre: GenreId, rootKey: number, bank: 'A' | 'B
       pcs,
       minor: CHORD_INTERVALS[quality][1] === 3,
       label: `${NOTE_NAMES[rootPc]}${QUALITY_LABELS[quality]}`,
+      quality,
     };
   });
   return { rootKey, scale: [...SCALES[h.scale]], chords, barsPerChord: h.barsPerChord };

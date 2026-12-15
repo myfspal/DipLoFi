@@ -201,6 +201,7 @@ function chordStep(key: number, [semi, q]: Sym, center: number): ChordStep {
     pcs: targets,
     minor: spec.tones[1] === 3,
     label: `${NAMES[rootPc]}${spec.label}`,
+    quality: q,
   };
   INFO.set(step, { quality: q, tones, targets, scale: spec.scale.map((iv) => (rootPc + iv) % 12) });
   return step;

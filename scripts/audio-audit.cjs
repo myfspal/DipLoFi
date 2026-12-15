@@ -20,6 +20,17 @@
  * instruments of one station can be matched to each other (StyleSpec.lead.trim).
  * A new chapter may pick a different lead, and the melody must not jump in level.
  *
+ * --check also renders each station's default mix for AUDIT_ARC_SECONDS (default 240 s) and prints
+ * the full-mix RMS of every section and the station's section `dynamicRange` (loudest minus
+ * quietest section). It warns, without failing, when a station's range is above the focus
+ * ceiling (5 dB) or when Tropical House's breakdown-to-drop lift is outside 2.8-5 dB.
+ *
+ * --trace <station[,station]|hero> [seconds=900] schedules the music symbolically (an
+ * OfflineAudioContext that is never rendered) and prints, per station: the chord-quality
+ * histogram, the lead (or combo line-up) per chapter, how soon a chapter's progression comes
+ * back, and where onsets fall against the grid (swing and timing). `hero` = Tropical House,
+ * Café Jazz, PCS Packout and Bossa Nova. It takes seconds, not minutes.
+ *
  * AUDIT_CONFIG='{"pianoVoice":"grand"}' renders every station with these config fields set
  * (e.g. the Felt Piano station on its grand). Unset: the station defaults, as before.
  */
@@ -31,11 +42,18 @@ const jsonOut = jsonIdx >= 0 ? args[jsonIdx + 1] : null;
 const CALIBRATE = args.includes('--calibrate');
 const LEADS = args.includes('--leads');
 const CHECK = args.includes('--check');
-const positional = args.filter((a, i) => !a.startsWith('--') && (jsonIdx < 0 || i !== jsonIdx + 1));
-const SECONDS = Number(positional[0]) || (CALIBRATE || LEADS || CHECK ? 120 : 150);
+const traceIdx = args.indexOf('--trace');
+const TRACE = traceIdx >= 0 ? (args[traceIdx + 1] && !args[traceIdx + 1].startsWith('--') ? args[traceIdx + 1] : 'hero') : null;
+const positional = args.filter((a, i) => !a.startsWith('--') && (jsonIdx < 0 || i !== jsonIdx + 1) && (traceIdx < 0 || i !== traceIdx + 1));
+const SECONDS = Number(positional[0]) || (TRACE ? 900 : CALIBRATE || LEADS || CHECK ? 120 : 150);
+/** --check: length of the default-mix render whose sections give the arrangement's dynamic range. */
+const ARC_SECONDS = Number(process.env.AUDIT_ARC_SECONDS) || 240;
+/** Focus ceiling for the loudest-to-quietest section difference (dB); --check warns above it. */
+const FOCUS_RANGE_DB = 5;
+const HERO = ['tropical', 'jazz', 'packout', 'bossa'];
 /** Solo loudness (active RMS, dBFS, after the master chain) each layer should reach at slider = 100 %. */
 const TARGETS = { drums: -18, bass: -16.5, chords: -17, melody: -15, vocals: -15.5 };
-const ONLY = positional[1] ? positional[1].split(',') : null;
+const ONLY = TRACE ? (TRACE === 'hero' ? HERO : TRACE.split(',')) : positional[1] ? positional[1].split(',') : null;
 const URL = process.env.AUDIT_URL || 'http://localhost:5173/';
 /** Cable code to render. The lead instrument is picked per seed, so calibrate over a few (AUDIT_SEED=... node ...). */
 const SEED_NAME = process.env.AUDIT_SEED || 'GENEVA-BRIEFING-042';
@@ -58,12 +76,13 @@ const EXTRA = process.env.AUDIT_CONFIG ? JSON.parse(process.env.AUDIT_CONFIG) : 
   await page.route('**/__audit__', (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>audit</title>' }));
   await page.goto(URL + '__audit__');
 
-  const result = await page.evaluate(async ({ SECONDS, ONLY, CALIBRATE, LEADS, CHECK, SEED, CAL_SEEDS, EXTRA }) => {
+  const result = await page.evaluate(async ({ SECONDS, ONLY, CALIBRATE, LEADS, CHECK, TRACE, ARC_SECONDS, SEED, CAL_SEEDS, EXTRA }) => {
     const S = await import('/src/state.ts');
     const E = await import('/src/audio/effects.ts');
     const I = await import('/src/audio/instruments.ts');
     const Q = await import('/src/audio/sequencer.ts');
     const G = await import('/src/audio/engine.ts');
+    const jazzLineup = TRACE ? (await import('/src/audio/stations/jazz.ts')).jazzLineup : null;
     const sr = 44100;
     const LAYERS = ['drums', 'bass', 'chords', 'melody', 'vocals'];
     const db = (x) => 20 * Math.log10(x + 1e-9);
@@ -191,6 +210,119 @@ const EXTRA = process.env.AUDIT_CONFIG ? JSON.parse(process.env.AUDIT_CONFIG) : 
 
     const genres = ONLY || S.GENRE_ORDER;
     const out = {};
+    /**
+     * Symbolic schedule: the real Sequencer on an OfflineAudioContext that is never rendered (8 kHz,
+     * so the few buffers a station makes for itself on first use are cheap). Every source's start
+     * time is noted, and the chord, lead and section of every bar.
+     */
+    async function trace(genre, seconds, seed) {
+      const cfg = { ...S.createDefaultConfig(genre, seed), ...EXTRA };
+      const ctx = new OfflineAudioContext(2, 8000, 8000);
+      const onsets = [];
+      // AudioBufferSourceNode has its own start(); oscillators and constant sources use the parent's.
+      const protos = [AudioScheduledSourceNode.prototype, AudioBufferSourceNode.prototype];
+      const starts = protos.map((p) => Object.getOwnPropertyDescriptor(p, 'start').value);
+      protos.forEach((p, k) => {
+        p.start = function (when = 0, ...rest) {
+          // Sub-audio oscillators are LFOs (vibrato, tremolo), not notes.
+          if (this.context === ctx && !(this instanceof OscillatorNode && this.frequency.value < 30)) onsets.push(when);
+          return starts[k].call(this, when, ...rest);
+        };
+      });
+      const t0 = performance.now();
+      const bars = [];
+      const sections = [];
+      try {
+        const bus = E.createEffectsBus(ctx);
+        const seq = new Q.Sequencer(ctx, bus, I.createNoiseBuffers(ctx), new I.SampleBank(ctx), cfg, {
+          onSection: (type, chapter, time) => sections.push({ type, chapter, time }),
+        });
+        G.applyMixer(bus, cfg);
+        seq.nextTime = 0.05;
+        while (seq.nextTime < seconds) {
+          const atBar = seq.step === 0;
+          const barStart = seq.nextTime;
+          const six = 60 / seq.effectiveBpm / 4;
+          seq.scheduleNext();
+          if (atBar) {
+            const b = seq.barState;
+            const ch = seq.chapter;
+            const prog = b.section.bank === 'A' ? ch.progA : ch.progB;
+            const sig = prog.chords.map((c) => `${(c.rootPc - prog.rootKey + 12) % 12}${c.quality || c.label}`).join(' ');
+            let lead = seq.palette.lead;
+            if (genre === 'jazz') { const j = jazzLineup?.(seq.comboMem); if (j) lead = `${j.lead}${j.ballad ? ' (ballad)' : ''}`; }
+            const pk = seq.comboMem?.packout?.lineup;
+            if (genre === 'packout' && pk) lead = pk.solo ? 'solo guitar' : `guitar + ${pk.guest}`;
+            bars.push({
+              t: barStart, six, chapter: seq.chapterIndex, section: b.section.type,
+              q: [b.chord.quality || b.chord.label, ...(b.chord.half ? [b.chord.half.quality || b.chord.half.label] : [])],
+              sig, lead, bpm: +seq.effectiveBpm.toFixed(1),
+            });
+          }
+        }
+      } finally {
+        protos.forEach((p, k) => { p.start = starts[k]; });
+      }
+      // Chords: quality histogram over bars (a bar with two chords counts both).
+      const qual = {};
+      let qn = 0;
+      for (const b of bars) for (const q of b.q) { qual[q] = (qual[q] || 0) + 1; qn++; }
+      // Chapters: lead, progression signature, and how many chapters until a signature returns.
+      const chapters = [];
+      for (const b of bars) {
+        if (!chapters[b.chapter]) chapters[b.chapter] = { lead: b.lead, sigs: new Set(), bpm: b.bpm, t: b.t };
+        chapters[b.chapter].sigs.add(b.sig);
+      }
+      const seen = new Map();
+      let minGap = Infinity;
+      chapters.forEach((c, i) => {
+        if (!c) return;
+        for (const sig of c.sigs) {
+          if (seen.has(sig)) minGap = Math.min(minGap, i - seen.get(sig));
+          seen.set(sig, i);
+        }
+      });
+      const leads = {};
+      chapters.forEach((c) => { if (c) leads[c.lead] = (leads[c.lead] || 0) + 1; });
+      // Onsets against the grid of the bar they fall in.
+      const offs = [];
+      const andFrac = [];
+      let bi = 0;
+      for (const t of onsets.sort((a, b) => a - b)) {
+        while (bi + 1 < bars.length && bars[bi + 1].t <= t + 1e-6) bi++;
+        const b = bars[bi];
+        if (!b || t < b.t - 0.05) continue;
+        const pos = (t - b.t) / b.six;
+        const n = Math.round(pos);
+        offs.push((t - (b.t + n * b.six)) * 1000);
+        const inBeat = (pos % 4) / 4;
+        if (inBeat > 0.42 && inBeat < 0.8) andFrac.push(inBeat);
+      }
+      const med = (xs) => { if (!xs.length) return NaN; const v = [...xs].sort((a, b) => a - b); return v[Math.floor(v.length / 2)]; };
+      const absOff = offs.map(Math.abs);
+      const and = med(andFrac);
+      return {
+        seconds, ms: Math.round(performance.now() - t0), bars: bars.length, chapters: chapters.filter(Boolean).length,
+        onsets: onsets.length,
+        quality: Object.fromEntries(Object.entries(qual).sort((a, b) => b[1] - a[1]).map(([k, v]) => [k, +(v / qn).toFixed(3)])),
+        leads, minRepeatChapters: Number.isFinite(minGap) ? minGap : null,
+        distinctProgressions: seen.size,
+        bpm: [...new Set(chapters.filter(Boolean).map((c) => c.bpm))],
+        timing: {
+          medianAbsOffsetMs: +med(absOff).toFixed(1),
+          onGrid3ms: +(absOff.filter((x) => x <= 3).length / Math.max(1, absOff.length)).toFixed(2),
+          offbeatAt: +and.toFixed(3),
+          swingMpcPct: +(and * 100).toFixed(1),
+          swingRatio: +(and / (1 - and)).toFixed(2),
+        },
+        sections: sections.slice(0, 12).map((s) => `${s.type}@${Math.round(s.time)}s`),
+      };
+    }
+    if (TRACE) {
+      const res = {};
+      for (const genre of genres) res[genre] = await trace(genre, SECONDS, SEED);
+      return res;
+    }
     if (LEADS) {
       const Y = await import('/src/audio/styles.ts');
       // Default sliders, not 100 %: a solo at full level leans on the master limiter, which hides
@@ -225,6 +357,15 @@ const EXTRA = process.env.AUDIT_CONFIG ? JSON.parse(process.env.AUDIT_CONFIG) : 
         if (CHECK) {
           out[genre].allMax = await render(genre, { ...MAX, energy: 1, rain: 1, vinyl: 0.5 }, null, SECONDS).then((r) => stats(r, 1));
           out[genre].full = await render(genre, {}, null, SECONDS).then((r) => stats(r, 1));
+          // The arrangement: the default mix long enough to reach the breakdown and the second peak.
+          out[genre].arc = await render(genre, {}, null, ARC_SECONDS).then((r) => {
+            const secs = r.sections.map((sct, i) => {
+              const end = r.sections[i + 1]?.time ?? ARC_SECONDS - 0.5;
+              return { type: sct.type, at: +sct.time.toFixed(1), len: +(end - sct.time).toFixed(1), rms: stats(r, sct.time, end).rms };
+            }).filter((sct) => sct.len > 2);
+            const rms = secs.map((sct) => sct.rms);
+            return { sections: secs, dynamicRange: rms.length ? +(Math.max(...rms) - Math.min(...rms)).toFixed(1) : 0 };
+          });
           // The chiptune effect is off in the default mix, so the solos never hear it. Render it at
           // half and at full on every station that offers the slider.
           if (!['chiptune', 'jazz', 'packout'].includes(genre)) {
@@ -262,9 +403,27 @@ const EXTRA = process.env.AUDIT_CONFIG ? JSON.parse(process.env.AUDIT_CONFIG) : 
       console.log('rendered ' + genre + ' in ' + out[genre].renderMs + ' ms');
     }
     return out;
-  }, { SECONDS, ONLY, CALIBRATE, LEADS, CHECK, SEED: SEED_NAME, CAL_SEEDS, EXTRA });
+  }, { SECONDS, ONLY, CALIBRATE, LEADS, CHECK, TRACE, ARC_SECONDS, SEED: SEED_NAME, CAL_SEEDS, EXTRA });
 
   const pad = (s, n) => String(s).padEnd(n);
+  if (TRACE) {
+    console.log(`\n=== Symbolic trace, ${SECONDS}s per station, seed ${SEED_NAME} (no audio rendered) ===`);
+    for (const [g, r] of Object.entries(result)) {
+      const q = Object.entries(r.quality).slice(0, 10).map(([k, v]) => `${k} ${Math.round(v * 100)}%`).join(', ');
+      const total = Object.values(r.leads).reduce((a, v) => a + v, 0);
+      const leads = Object.entries(r.leads).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${Math.round((v / total) * 100)}%`).join(', ');
+      console.log(`\n${g}  (${r.chapters} chapters, ${r.bars} bars, ${r.onsets} onsets, ${r.ms} ms, bpm ${r.bpm.join('/')})`);
+      console.log(`  chords      ${q}`);
+      console.log(`  leads       ${leads}`);
+      console.log(`  progression ${r.distinctProgressions} distinct; nearest repeat ${r.minRepeatChapters === null ? 'none' : r.minRepeatChapters + ' chapter(s) later'}`);
+      const t = r.timing;
+      console.log(`  timing      median |offset| ${t.medianAbsOffsetMs} ms from the 16th grid, ${Math.round(t.onGrid3ms * 100)}% within 3 ms; off-beat 8ths at ${t.swingMpcPct}% of the beat (ratio ${t.swingRatio}:1)`);
+      console.log(`  sections    ${r.sections.join('  ')}`);
+    }
+    if (jsonOut) require('fs').writeFileSync(jsonOut, JSON.stringify(result, null, 2));
+    await browser.close();
+    return;
+  }
   if (LEADS) {
     console.log(`\n=== Melody solo at the default sliders, per lead instrument (active RMS dBFS / peak / presence), ${SECONDS}s, seed ${SEED_NAME} ===`);
     for (const [genre, tones] of Object.entries(result)) {
@@ -306,6 +465,25 @@ const EXTRA = process.env.AUDIT_CONFIG ? JSON.parse(process.env.AUDIT_CONFIG) : 
         console.log(pad(g, 11) + pad(r.full.rms, 10) + pad(r.chipHalf.rms, 10) + pad(`${d > 0 ? '+' : ''}${d}${bad ? ' !' : ''}`, 10) + `${r.chipMax.peak} / ${r.chipMax.clipped}`);
       }
     }
+    console.log(`\n=== Arrangement: default-mix RMS per section (dBFS), ${ARC_SECONDS}s; focus ceiling ${FOCUS_RANGE_DB} dB ===`);
+    const warnings = [];
+    for (const [g, r] of Object.entries(result)) {
+      const a = r.arc;
+      if (!a) continue;
+      let note = '';
+      if (a.dynamicRange > FOCUS_RANGE_DB) { note = ' (above focus ceiling)'; warnings.push(`${g}: section dynamicRange ${a.dynamicRange} dB is above the ${FOCUS_RANGE_DB} dB focus ceiling`); }
+      if (g === 'tropical') {
+        const bd = a.sections.filter((x) => x.type === 'breakdown').map((x) => x.rms);
+        const pk = a.sections.filter((x) => x.type === 'peak' || x.type === 'peak2').map((x) => x.rms);
+        if (bd.length && pk.length) {
+          const lift = +(Math.max(...pk) - Math.min(...bd)).toFixed(1);
+          note += ` breakdown-to-drop lift ${lift} dB`;
+          if (lift < 2.8 || lift > 5) warnings.push(`tropical: breakdown-to-drop lift ${lift} dB is outside 2.8-5 dB`);
+        }
+      }
+      console.log(pad(g, 11) + pad(`dynamicRange ${a.dynamicRange} dB`, 22) + a.sections.map((x) => `${x.type}@${Math.round(x.at)}s:${x.rms}`).join('  ') + note);
+    }
+    if (warnings.length) console.log('\nWarnings (not failures):\n  ' + warnings.join('\n  '));
     if (jsonOut) require('fs').writeFileSync(jsonOut, JSON.stringify(result, null, 2));
     await browser.close();
     if (problems.length) {
