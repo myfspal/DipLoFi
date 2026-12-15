@@ -2,8 +2,9 @@ import type { Intensities, SectionType } from '../arrangement';
 import type { Mix } from '../effects';
 import { playVocalChop, StationVoice as Voice, type NoiseBuffers, type SampleBank } from '../instruments';
 import { SeededRng } from '../prng';
-import { grandHard, grandReady, grandWant, playGrand, prewarmGrandIdle, type GrandKey } from '../grandPiano';
+import { grandHard, grandReady, grandWant, playGrand, prewarmGrandIdle, type GrandKey, type GrandNote } from '../grandPiano';
 import { runNow, runSliced, slicesChanged, type SliceJob } from '../slices';
+import { clubRoomIR, convolver } from '../roomIR';
 import { midiToFreq, type ChordStep, type Progression } from '../theory';
 import type { DipLoFiConfig } from '../../state';
 import { isBlues, jazzInfo, type JazzChordInfo } from './jazzChart';
@@ -97,10 +98,19 @@ export interface ComboStep {
 const pc = (m: number): number => ((m % 12) + 12) % 12;
 const clamp = (x: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, x));
 
-/** Swung eighth: where the "and" falls inside the beat. A triplet at ballad tempo, a little flatter as it moves. */
+/**
+ * Swung eighth for the drummer: where the "and" falls inside the beat (V4-12). Wide at ballad
+ * tempo (about 0.70 at 65-85 BPM), easing through a triplet near 100 BPM to about 0.60 from
+ * 130 BPM up, as measured ride-cymbal swing does; the short note is never shorter than 95 ms.
+ */
 export function swingFraction(bpm: number): number {
-  return clamp(0.665 - (bpm - 84) * 0.0009, 0.625, 0.667);
+  const f = bpm <= 70 ? 0.71 : bpm >= 150 ? 0.59 : 0.71 - ((bpm - 70) / 80) * 0.12;
+  const beat = 60 / Math.max(30, bpm);
+  return clamp(Math.min(f, 1 - 0.095 / beat), 0.55, 0.72);
 }
+
+/** The soloist swings a little straighter than the drummer (a third of the way back toward even eighths). */
+export const soloSwing = (sw: number): number => sw - (sw - 0.5) * 0.33;
 
 /** Ballads: chapter 0 never, then about one chapter in three, never two in a row. */
 function balladChapter(seed: string, chapter: number): boolean {
@@ -113,10 +123,14 @@ function balladChapter(seed: string, chapter: number): boolean {
   return false;
 }
 
-/** Tempo factor for a chapter (StyleSpec.chapterTempo): ballads play at roughly three quarters of the tempo. */
-export function jazzChapterTempo(seeds: { chords: string }, chapter: number): number {
+/**
+ * Tempo factor for a chapter (StyleSpec.chapterTempo): a ballad plays at 60-78 BPM whatever the
+ * slider says (V4-13), and always at most 85 % of the slider's tempo.
+ */
+export function jazzChapterTempo(seeds: { chords: string }, chapter: number, bpm = 100): number {
   if (!balladChapter(seeds.chords, chapter)) return 1;
-  return new SeededRng(`${seeds.chords}:jazz:ballad:tempo:${chapter}`).range(0.72, 0.8);
+  const target = new SeededRng(`${seeds.chords}:jazz:ballad:tempo:${chapter}`).range(60, 78);
+  return Math.min(0.85, target / Math.max(40, bpm));
 }
 
 /** Fallback reading for a chord that did not come from the jazz book. */
@@ -385,36 +399,23 @@ function edges(out: Float32Array, sr: number, sec: number, tail = 0.05): void {
 
 const ROOMS = new WeakMap<AudioNode, AudioNode>();
 
-/** Input for `out` that passes the note through dry and adds a warm, short set of reflections. */
+/**
+ * Input for `out` that passes the note through dry and adds the small club (V4-15): one convolver
+ * per layer with the procedural club impulse (roomIR.ts: smooth early reflections and a short,
+ * band-limited diffuse tail), so the band sounds like one room instead of a comb of fixed echoes.
+ */
 function room(ctx: BaseAudioContext, out: AudioNode, amount: number): AudioNode {
   if (noting) return out;
   let input = ROOMS.get(out);
   if (input) return input;
   const inGain = ctx.createGain();
   inGain.connect(out);
-  const hp = ctx.createBiquadFilter();
-  hp.type = 'highpass';
-  hp.frequency.value = 170;
-  const lp = ctx.createBiquadFilter();
-  lp.type = 'lowpass';
-  lp.frequency.value = 3600;
-  lp.Q.value = 0.5;
-  inGain.connect(hp);
-  hp.connect(lp);
-  // Walls, ceiling and the piano lid of a reception room: 7 to 31 ms, alternating sides.
-  const taps: Array<[number, number, number]> = [[0.0071, 0.32, -0.55], [0.0113, 0.26, 0.6], [0.0167, 0.22, -0.3], [0.0229, 0.17, 0.45], [0.0311, 0.12, -0.6]];
-  for (const [t, g, p] of taps) {
-    const d = ctx.createDelay(0.05);
-    d.delayTime.value = t;
-    const gn = ctx.createGain();
-    gn.gain.value = g * amount;
-    const pan = ctx.createStereoPanner();
-    pan.pan.value = p;
-    lp.connect(d);
-    d.connect(gn);
-    gn.connect(pan);
-    pan.connect(out);
-  }
+  const conv = convolver(ctx, clubRoomIR(ctx));
+  const wet = ctx.createGain();
+  wet.gain.value = amount;
+  inGain.connect(conv);
+  conv.connect(wet);
+  wet.connect(out);
   ROOMS.set(out, inGain);
   input = inGain;
   return input;
@@ -685,12 +686,17 @@ function brushSwish(
     pts.push([4, 0.3]);
   }
   const keys = pts.map(([b, val]) => [at(b) - t0, val] as [number, number]);
+  // The stroke (V4-13): out across the head from each circle's start, turning back on the swung skip
+  // note (the "and" of 2 and 4), then returning into the next tap. The outward stroke is the brighter.
+  const turns: Array<[number, number, number]> = [];
+  for (let c = 0; c < 4; c += 2) turns.push([at(c) - t0, at(c + 1.5) - t0, at(c + 2) - t0]);
   const rate = 150;
   const n = Math.max(4, Math.ceil(dur * rate));
   const env = new Float32Array(n);
   const tone = new Float32Array(n);
   const pan = new Float32Array(n);
   let k = 0;
+  const side = flip ? -1 : 1;
   for (let i = 0; i < n; i++) {
     const t = i / rate;
     while (k < keys.length - 2 && t > keys[k + 1][0]) k++;
@@ -703,11 +709,21 @@ function brushSwish(
     // The last bar before the brushes rest: the circles get lighter until the hand lifts.
     if (leaving) e *= 1 - 0.8 * Math.pow(clamp(t / (beat * 4), 0, 1), 1.3);
     env[i] = Math.max(0.0001, e * level);
-    // The stroke away from the player is brighter than the return.
-    tone[i] = 1900 + 1500 * e;
-    const cyc = (t / (beat * swirlBeats)) % 1;
-    const sweep = Math.sin(2 * Math.PI * cyc);
-    pan[i] = (flip ? -1 : 1) * 0.22 * sweep;
+    const tr = turns.find(([, , end]) => t < end) ?? turns[turns.length - 1];
+    const [start, turn, end] = tr;
+    let pos: number;
+    let outward: boolean;
+    if (t < turn) {
+      const y = clamp((t - start) / Math.max(1e-3, turn - start), 0, 1);
+      pos = -1 + 2 * (0.5 - 0.5 * Math.cos(Math.PI * y));
+      outward = true;
+    } else {
+      const y = clamp((t - turn) / Math.max(1e-3, end - turn), 0, 1);
+      pos = 1 - 2 * (0.5 - 0.5 * Math.cos(Math.PI * y));
+      outward = false;
+    }
+    pan[i] = side * 0.22 * pos;
+    tone[i] = (outward ? 2100 : 1700) + (outward ? 1500 : 1100) * e;
   }
   const lp = ctx.createBiquadFilter();
   lp.type = 'lowpass';
@@ -742,7 +758,7 @@ function sweepOnce(ctx: BaseAudioContext, out: AudioNode, time: number, dur: num
 }
 
 /** One light stroke on the ride with a brush: the wash is cut short so strokes do not pile up. */
-function rideTap(ctx: BaseAudioContext, out: AudioNode, time: number, level: number, pan: number): void {
+function rideTap(ctx: BaseAudioContext, out: AudioNode, time: number, level: number, pan: number, open = false): void {
   if (level <= 0.004) return;
   const ride = rideBuffer(ctx);
   if (noting) return;
@@ -754,7 +770,8 @@ function rideTap(ctx: BaseAudioContext, out: AudioNode, time: number, level: num
   amp.gain.setTargetAtTime(0.0001, time + 0.75, 0.3);
   const lp = ctx.createBiquadFilter();
   lp.type = 'lowpass';
-  lp.frequency.value = 3800;
+  // The solo ride is opened up to a soft 6.8 kHz roll-off (its strokes are short and quiet); the brushed taps stay dark.
+  lp.frequency.value = open ? 6800 : 3800;
   lp.Q.value = 0.5;
   src.connect(lp).connect(amp).connect(v.to(out, pan));
 }
@@ -864,16 +881,16 @@ function playBass(ctx: BaseAudioContext, out: AudioNode, midi: number, time: num
 const KEYS_BRIGHT = 0.42;
 
 /** One piano key. `dur` is how long the key is held; `pedal` lifts the dampers (ballads). */
-function playKeys(ctx: BaseAudioContext, out: AudioNode, midi: number, time: number, dur: number, vel: number, pan: number, pedal = false, gain = 1): void {
+function playKeys(ctx: BaseAudioContext, out: AudioNode, midi: number, time: number, dur: number, vel: number, pan: number, pedal = false, gain = 1): GrandNote | null {
   if (noting) {
     // The hammer layer follows the touch, and the touch varies a little from one playing to the
     // next: close to the border between the layers, both are written down.
     const vel01 = clamp(vel, 0.04, 1);
     const layers = new Set([grandHard(vel01 * 0.86, KEYS_BRIGHT), grandHard(vel01, KEYS_BRIGHT), grandHard(Math.min(1, vel01 * 1.16), KEYS_BRIGHT)]);
     for (const hard of layers) noting.grand.push({ midi, hard, pedal });
-    return;
+    return null;
   }
-  playGrand(ctx, out, midi, time, dur, vel, { pan, pedal, bright: KEYS_BRIGHT, gain });
+  return playGrand(ctx, out, midi, time, dur, vel, { pan, pedal, bright: KEYS_BRIGHT, gain });
 }
 
 /* =========================================================================
@@ -1226,6 +1243,13 @@ interface LineUp {
 }
 
 const LINEUPS: LineUp[] = [
+  // Struck and plucked leads carry the station (V4-11): piano, vibraphone and archtop guitar.
+  { lead: 'piano', comp: 'guitar', second: 'guitar', ballad: true },
+  { lead: 'piano', comp: 'piano', second: 'vibes', ballad: false },
+  { lead: 'vibes', comp: 'guitar', second: 'guitar', ballad: true },
+  { lead: 'vibes', comp: 'piano', second: 'guitar', ballad: true },
+  { lead: 'guitar', comp: 'piano', second: 'vibes', ballad: false },
+  // Horns, a change of colour now and then.
   { lead: 'tenor', comp: 'piano', second: 'piano', ballad: true },
   { lead: 'tenor', comp: 'guitar', second: 'guitar', ballad: false },
   { lead: 'trumpet', comp: 'piano', second: 'piano', ballad: true },
@@ -1256,6 +1280,8 @@ interface LineState {
   last: number;
   dir: number;
   phraseLeft: number;
+  /** Length of the current phrase in beats (for its dynamic arc). */
+  phraseLen?: number;
   restLeft: number;
   next: number | null;
   lastMotif?: LineNote[];
@@ -1275,6 +1301,9 @@ interface Band {
   second: LineState;
   pianoTied: boolean;
   lastComp: number;
+  /** Ballad comping is pedalled: the notes the pedal is holding, and the chord they belong to. */
+  pedalNotes: GrandNote[];
+  pedalChord: string;
   accentNext: boolean;
   swirlFlip: boolean;
   /** The brushes are playing this phrase (false: they rest, and the hi-hat foot keeps time with the bass). */
@@ -1297,10 +1326,17 @@ interface Band {
  * The chapter's band. The comping instrument is the chords' choice (so Lock Chords keeps the piano or
  * the guitar, BUG-AUD-05); the lead and the second soloist the melody's, among the line-ups with it.
  */
+const TRIO_LEADS: readonly Lead[] = ['piano', 'vibes', 'guitar'];
+
 function lineupFor(melodySeed: string, chordsSeed: string, chapter: number, ballad: boolean, lastLead: Lead | null, forced: Lead | undefined): LineUp {
   const r = new SeededRng(`${melodySeed}:jazz:lineup:${chapter}`);
   const comp: Lead = new SeededRng(`${chordsSeed}:jazz:comp:${chapter}`).chance(0.6) ? 'piano' : 'guitar';
-  let pool = LINEUPS.filter((l) => (!ballad || l.ballad) && l.lead !== lastLead);
+  // About three chapters in four belong to the piano, the vibraphone or the guitar; a horn leads
+  // the rest (on a ballad only the muted trumpet or the breathy tenor).
+  const horn = r.chance(0.23);
+  const family = (l: LineUp): boolean => (horn ? !TRIO_LEADS.includes(l.lead) && (!ballad || l.lead === 'trumpet' || l.lead === 'tenor') : TRIO_LEADS.includes(l.lead));
+  let pool = LINEUPS.filter((l) => (!ballad || l.ballad) && l.lead !== lastLead && family(l));
+  if (!pool.length) pool = LINEUPS.filter((l) => (!ballad || l.ballad) && l.lead !== lastLead);
   if (forced) pool = LINEUPS.filter((l) => l.lead === forced);
   const withComp = pool.filter((l) => l.comp === comp);
   return r.pick(withComp.length ? withComp : pool.length ? pool : LINEUPS);
@@ -1383,7 +1419,7 @@ function band(s: ComboStep): Band {
       chapter: -1, ballad: false, lineup: LINEUPS[0], lastLead: null, motor: { rate: 4.6, depth: 0.3 }, bassLast: 38,
       lead: { last: 70, dir: 1, phraseLeft: 0, restLeft: 2, next: null },
       second: { last: 70, dir: 1, phraseLeft: 0, restLeft: 2, next: null },
-      pianoTied: false, lastComp: -1, accentNext: false, swirlFlip: false, brushOn: false, brushPlan: null, clappers: [], lastClink: NaN, clinks: [], windEnd: -1, heads: new Map(),
+      pianoTied: false, lastComp: -1, pedalNotes: [], pedalChord: '', accentNext: false, swirlFlip: false, brushOn: false, brushPlan: null, clappers: [], lastClink: NaN, clinks: [], windEnd: -1, heads: new Map(),
     };
     s.mem.jazz = b;
   }
@@ -1450,6 +1486,11 @@ const CADENCE_CELLS: Array<Array<[number, number]>> = [
 
 interface Phrase { cell: Array<[number, number]>; steps: number[]; anchor: number; }
 
+/** The same rhythm with some of its steps turned the other way: a variation that is still the motif. */
+function varyPhrase(rng: SeededRng, p: Phrase, anchor: number): Phrase {
+  return { cell: p.cell, steps: p.steps.map((d, i) => (i === 0 ? 0 : rng.chance(0.35) ? -d : d)), anchor };
+}
+
 function makePhrase(rng: SeededRng, cells: Array<Array<[number, number]>>, anchor: number): Phrase {
   const cell = rng.pick(cells);
   const steps = cell.map((_, i) => (i === 0 ? 0 : rng.chance(0.2) ? rng.pick([-3, 3, 2, -2]) : rng.pick([-1, -1, 1, 1, 0, 2, -2])));
@@ -1475,7 +1516,10 @@ function fitPhrase(p: Phrase, chords: ChordStep[], bar: number, out: HeadNote[][
       cur = lad[idx];
     }
     const strong = slot % 2 === 0 || len >= 3;
-    if (strong) cur = nearestIn(info.targets, cur, HEAD_LO, HEAD_HI);
+    // A bar's downbeat lands on a guide tone (the third or the seventh), so the tune spells the changes.
+    const guide = [info.tones[1], info.tones[3] ?? info.tones[2]].filter((x): x is number => x !== undefined);
+    if (slot % 8 === 0 && guide.length) cur = nearestIn(guide, cur, HEAD_LO, HEAD_HI);
+    else if (strong) cur = nearestIn(info.targets, cur, HEAD_LO, HEAD_HI);
     cur = clamp(cur, HEAD_LO, HEAD_HI);
     // Accents on the off-beat eighths, a little lift on the long notes: never two notes quite alike.
     const vel = (slot % 2 === 1 ? 0.8 : 0.72) + (len >= 4 ? 0.04 : 0) + ((i * 7) % 5) * 0.012;
@@ -1501,23 +1545,57 @@ function composeHead(prog: Progression, seed: string, chapter: number, ballad: b
     fitPhrase(makePhrase(rng, CADENCE_CELLS, anchor - 2), chords, 10, out);
     return out;
   }
-  // AABA: statement, sequence a step higher, variation, cadence; the bridge gets its own idea.
+  // AABA (V4-14): one two-bar motif makes the A: stated, sequenced, varied (the same rhythm), and a
+  // cadence. The second A repeats the first note for note with a new cadence that leads to the
+  // bridge; the bridge has a rhythm of its own; the last A is the first again.
   const a1 = makePhrase(rng, cells, anchor);
   const a2 = { ...a1, anchor: anchor + rng.pick([2, 3, -2]) };
-  const a3 = makePhrase(rng, cells, anchor + 1);
+  const a3 = varyPhrase(rng, a1, anchor + 1);
   const cad = makePhrase(rng, CADENCE_CELLS, anchor - 1);
-  const bridge = makePhrase(rng, cells, anchor + rng.pick([-3, 4]));
+  const cad2 = makePhrase(rng, CADENCE_CELLS.filter((c) => c !== cad.cell), anchor + 1);
+  const bridgeCells = cells.filter((c) => c !== a1.cell);
+  const bridge = makePhrase(rng, bridgeCells.length ? bridgeCells : cells, anchor + rng.pick([-3, 4]));
   const bridgeCad = makePhrase(rng, CADENCE_CELLS, anchor + 2);
-  for (const start of [0, 8, 24]) {
+  for (const [start, end] of [[0, cad], [8, cad2], [24, cad]] as const) {
     fitPhrase(a1, chords, start, out);
     fitPhrase(a2, chords, start + 2, out);
     fitPhrase(a3, chords, start + 4, out);
-    fitPhrase(cad, chords, start + 6, out);
+    fitPhrase(end, chords, start + 6, out);
   }
   fitPhrase(bridge, chords, 16, out);
   fitPhrase({ ...bridge, anchor: bridge.anchor + 2 }, chords, 18, out);
-  fitPhrase(makePhrase(rng, cells, bridge.anchor - 1), chords, 20, out);
+  fitPhrase(varyPhrase(rng, bridge, bridge.anchor - 1), chords, 20, out);
   fitPhrase(bridgeCad, chords, 22, out);
+  return shapeHead(out);
+}
+
+/**
+ * Breath and dynamics for a head (V4-14), two bars at a time: the notes sound for at most three
+ * quarters of the time (the longest are shortened), the phrase swells toward its highest note and
+ * eases off at its end, and short off-beat passing notes are ghosted.
+ */
+function shapeHead(out: HeadNote[][]): HeadNote[][] {
+  for (let g = 0; g < out.length; g += 2) {
+    const notes = [...(out[g] ?? []).map((n) => ({ n, abs: n.at })), ...(out[g + 1] ?? []).map((n) => ({ n, abs: 4 + n.at }))].sort((x, y) => x.abs - y.abs);
+    if (!notes.length) continue;
+    const span = (out[g + 1] ? 8 : 4);
+    const sound = (): number => notes.reduce((a, x, i) => a + Math.min(x.n.dur, (notes[i + 1]?.abs ?? span) - x.abs), 0);
+    let excess = sound() - span * 0.75;
+    for (const x of [...notes].sort((p, q) => q.n.dur - p.n.dur)) {
+      if (excess <= 0) break;
+      const cut = Math.min(excess, Math.max(0, x.n.dur - 0.5) * 0.5);
+      x.n.dur -= cut;
+      excess -= cut;
+    }
+    let peak = 0;
+    notes.forEach((x, i) => { if (x.n.midi > notes[peak].n.midi) peak = i; });
+    notes.forEach((x, i) => {
+      const dist = Math.abs(i - peak) / Math.max(1, notes.length - 1);
+      x.n.vel *= 0.9 + 0.14 * (1 - dist);
+      if (i === notes.length - 1) x.n.vel *= 0.9;
+      if (Math.abs((x.n.at % 1) - 0.5) < 0.01 && x.n.dur <= 0.5) x.n.vel *= 0.82;
+    });
+  }
   return out;
 }
 
@@ -1610,17 +1688,21 @@ function improviseBar(
     }
     if (st.phraseLeft <= 0) {
       st.phraseLeft = rng.int(Math.round(3 + 3 * I), Math.round(6 + 8 * I));
+      st.phraseLen = st.phraseLeft;
       st.next = null;
     }
+    // The phrase's arc (V4-14): it swells toward its middle and eases off at its end.
+    const prog = 1 - st.phraseLeft / Math.max(1, st.phraseLen ?? st.phraseLeft);
+    const arcVel = 0.9 + 0.16 * Math.sin(Math.PI * clamp(prog, 0, 1));
     const target = st.next !== null && info.scale.concat(info.targets).includes(pc(st.next)) ? st.next : pickTarget(info, st.last);
     st.next = null;
     const lastBeat = st.phraseLeft === 1;
     const arc = (target - (lo + hi) / 2) / 24;
-    const base = (0.6 + 0.22 * I + arc * 0.15) * (0.94 + rng.next() * 0.12);
+    const base = (0.6 + 0.22 * I + arc * 0.15) * (0.94 + rng.next() * 0.12) * arcVel;
     if (lastBeat) {
       // End of a breath: a long chord tone, or a short accented "bop" on the "and".
       if (rng.chance(0.35)) notes.push({ at: beat + 0.5, dur: 0.4, midi: target, vel: base + 0.12 });
-      else notes.push({ at: beat, dur: rng.pick([1, 1.5, 2, 2.5]), midi: target, vel: base });
+      else notes.push({ at: beat, dur: rng.pick([1, 1.5, 2, 2.5]), midi: target, vel: base * 0.92 });
       st.last = target;
       st.phraseLeft = 0;
       st.restLeft = rng.int(Math.round(1 + (1 - I) * 2), Math.round(3 + (1 - I) * 5));
@@ -1649,9 +1731,10 @@ function improviseBar(
       else if (q < 0.75) app = next + (next > target ? -1 : 1);
       else app = nearestIn(info.scale, next + (next > target ? 2 : -2), lo, hi, next);
       if (app === target) app = next - 1;
-      const ghost = rng.chance(0.12);
+      // Passing notes on the "and" are often ghosted, the way a horn or a right hand lets them fall.
+      const ghost = rng.chance(0.3);
       notes.push({ at: beat, dur: 0.62, midi: target, vel: base });
-      notes.push({ at: beat + 0.5, dur: 0.45, midi: clamp(app, lo, hi), vel: (base + 0.05) * (ghost ? 0.6 : 1) });
+      notes.push({ at: beat + 0.5, dur: 0.45, midi: clamp(app, lo, hi), vel: (base + 0.05) * (ghost ? 0.62 : 1) });
       st.next = next;
       st.last = app;
     } else if (rng.chance(0.15)) {
@@ -1822,7 +1905,12 @@ function brushesWanted(
   section: SectionType, barInSection: number, sectionBars: number | null, phraseLen: number, tuneBars: number,
   ballad: boolean, lineup: LineUp, energy: number
 ): boolean {
-  if (ballad) return section === 'build' || section === 'peak' || section === 'build2' || section === 'peak2';
+  // Ballads (V4-13): soft brush circles throughout, after the opening phrase and before the last one.
+  if (ballad) {
+    if (section === 'intro') return barInSection >= phraseLen;
+    if (section === 'outro') return sectionBars === null || barInSection < sectionBars - phraseLen;
+    return true;
+  }
   switch (section) {
     case 'intro':
     case 'breakdown':
@@ -2126,6 +2214,28 @@ export function jazzStep(s: ComboStep): void {
   const rM = rng(s.seeds.melody);
   // Never before the bar's own start, so a note can't land in the past at the very first downbeat.
   const human = (ms: number): number => Math.max(-0.003, (Math.random() - 0.5) * ms * 0.002);
+  // The pocket (V4-12): each player's own place against the beat, fixed for a chorus. The ride,
+  // brushes and hi-hat a few ms ahead; the bass sitting back on 1 and 3; the soloist relaxed behind
+  // the downbeats (more at slow tempos) but with the ride on the off-beats; the comping a little loose.
+  const rP = new SeededRng(`${s.seeds.drums}:jazz:pocket:${s.chapterIndex}:${sec}:${chorus}`);
+  const pk = {
+    ride: -rP.range(0.003, 0.008),
+    bass13: rP.range(0.002, 0.007),
+    bass24: rP.range(-0.001, 0.002),
+    lay: ballad ? rP.range(0.018, 0.032) : bpm < 92 ? rP.range(0.01, 0.02) : rP.range(0.004, 0.012),
+    layOff: rP.range(0, 0.004),
+    comp: rP.range(-0.004, 0.01),
+  };
+  /** A drum or cymbal stroke at `beats`, in the drummer's pocket. */
+  const dt = (beats: number): number => Math.max(0.001, at(beats) + pk.ride + human(2));
+  // The soloist swings a little straighter than the drummer.
+  const swSolo = soloSwing(sw);
+  const atSolo = (beats: number): number => {
+    const whole = Math.floor(beats + 1e-6);
+    const frac = beats - whole;
+    const f = Math.abs(frac - 0.5) < 1e-6 ? swSolo : frac;
+    return t0 + beat * (whole + f);
+  };
 
   const drumsOut = room(ctx, mix.drums, 0.9);
   const bassOut = room(ctx, mix.bass, 0.35);
@@ -2138,8 +2248,9 @@ export function jazzStep(s: ComboStep): void {
   const playLine = (inst: Lead, notes: LineNote[], level: number, pan: number, head: boolean, out: AudioNode = melodyOut): void => {
     const g = level * LEAD_GAIN[inst];
     const oct = head ? RANGE[inst].head : 0;
-    // Soloists sit a little behind the beat; the bass and brushes stay on top of it.
-    const lay = ballad ? 0.02 : 0.012;
+    // Soloists sit a little behind the downbeats and swing a little straighter; the bass and brushes stay on top.
+    const layAt = (pos: number): number => (Math.abs(pos - Math.round(pos)) < 1e-6 ? pk.lay : pk.layOff);
+    const lay = pk.lay;
     if (inst === 'tenor' || inst === 'trumpet' || inst === 'clarinet' || inst === 'flute') {
       const sorted = [...notes].sort((x, y) => x.at - y.at);
       let group: WindNote[] = [];
@@ -2153,8 +2264,8 @@ export function jazzStep(s: ComboStep): void {
       };
       const barEnd = at(4) + lay;
       sorted.forEach((n, i) => {
-        const t = at(n.at) + lay + human(8);
-        const nextAt = sorted[i + 1] ? at(sorted[i + 1].at) + lay : Infinity;
+        const t = atSolo(n.at) + layAt(n.at) + human(4);
+        const nextAt = sorted[i + 1] ? atSolo(sorted[i + 1].at) + layAt(sorted[i + 1].at) : Infinity;
         let end = t + n.dur * beat * 0.97;
         // A line is legato up to the next note; a long gap is a breath. A note that runs into the bar
         // line is held to it, so the next bar can carry the line on.
@@ -2171,8 +2282,8 @@ export function jazzStep(s: ComboStep): void {
       return;
     }
     for (const n of notes) {
-      const t = at(n.at) + lay + human(8);
-      const v = clamp(n.vel * jitter(0.06), 0.15, 1);
+      const t = atSolo(n.at) + layAt(n.at) + human(4);
+      const v = clamp(n.vel * jitter(0.04), 0.15, 1);
       if (inst === 'guitar') playGuitar(ctx, out, n.midi + oct, t, n.dur * beat * 0.92, v * level, pan, head, LEAD_GAIN.guitar);
       else if (inst === 'piano') playKeys(ctx, out, n.midi + oct, t, n.dur * beat * 0.92, clamp(v * 0.92 * level, 0.2, 0.95), pan, ballad, LEAD_GAIN.piano);
       else playVibe(ctx, out, n.midi + oct, t, n.dur * beat, clamp(v * level, 0.2, 1), pan, b.motor, n.dur >= 1 ? 0.3 : 0.06, LEAD_GAIN.vibes);
@@ -2279,7 +2390,7 @@ export function jazzStep(s: ComboStep): void {
     if (!brushOn) {
       // The brushes rest. The hi-hat foot on 2 and 4 keeps the time with the bass (and waits with it
       // while the piano opens the tune alone).
-      if (!introWait) for (const bt of [1, 3]) hat(at(bt) + human(3), (ballad ? 0.17 : 0.22) * dyn * jitter(0.1));
+      if (!introWait) for (const bt of [1, 3]) hat(dt(bt), (ballad ? 0.12 : 0.22) * dyn * jitter(0.1));
       if (brushNext) {
         // Coming in: one soft sweep across the head that swells into the downbeat of the next phrase.
         sweepOnce(ctx, out, at(3) - beat * 0.15, beat * 1.3, (ballad ? 0.15 : 0.21) * dyn, -0.1, 0.85);
@@ -2294,7 +2405,7 @@ export function jazzStep(s: ComboStep): void {
         const lift = 0.8 + barOf4 * 0.05 + bt * 0.015;
         for (let k = 0; k < 3; k++) {
           const ch = cell[k];
-          const tt = at(bt + k / 3) + human(6);
+          const tt = dt(bt + k / 3);
           const v = lift * dyn * jitter(0.08);
           if (ch === 'S') pat(tt, 0.62 * v);
           else if (ch === 's') pat(tt, 0.24 * v);
@@ -2303,21 +2414,26 @@ export function jazzStep(s: ComboStep): void {
           else if (ch === 'L') hit(ctx, out, tomBuffer(ctx, false), tt, 0.55 * v, 0.25);
           else if (ch === 'K') kick(tt, 0.4 * v);
         }
-        if (bt % 2 === 1) hat(at(bt), 0.3 * dyn);
+        if (bt % 2 === 1) hat(dt(bt), 0.3 * dyn);
       }
       b.accentNext = barOf4 === 3;
     } else {
       // Left hand: the circles, well under the taps. Ballads take a whole bar for one circle.
       const swirl = (quiet ? 0.14 : 0.16 + 0.02 * (tier - 2)) * dyn * (ballad ? 0.7 : 1);
-      brushSwish(ctx, out, t0, beat, at, swirl, ballad ? 4 : 2, b.swirlFlip, leaving);
+      const rideNow = !ballad && role === 'solo' && tier >= 2 && bpm >= 90 && bpm <= 150 && !thin;
+      brushSwish(ctx, out, t0, beat, at, swirl * (rideNow ? 0.55 : 1), ballad ? 4 : 2, b.swirlFlip, leaving);
       b.swirlFlip = !b.swirlFlip;
       // The very top of the set: for the last four bars the band plays in the final peak, the right
       // hand moves to the ride cymbal, lightly. A few bars, never a whole section, never in a ballad.
       const lastGroup = bars / 4 - 1;
       const rideGroup = role === 'trade' && lastGroup % 2 === 1 ? lastGroup - 1 : lastGroup;
       const topRide = !ballad && sec === 'peak2' && tier >= 3 && chorus === choruses - 1 && Math.floor(barInChorus / 4) === rideGroup;
-      if (topRide) jlog?.push({ ev: 'cymbal', kind: 'ride', t: +t0.toFixed(2), ch: s.chapterIndex, sec, bar: s.barInSection });
+      // A medium-tempo solo chorus swings on the ride (V4-13), kept well under the soloist and dark.
+      const soloRide = !ballad && !topRide && role === 'solo' && tier >= 2 && bpm >= 90 && bpm <= 150 && !thin;
+      if (topRide || soloRide) jlog?.push({ ev: 'cymbal', kind: 'ride', t: +t0.toFixed(2), ch: s.chapterIndex, sec, bar: s.barInSection, solo: soloRide });
       const rideLvl = (barInChorus % 4 === 0 ? 0.1 : 0.13) * dyn;
+      // Spang-a-lang: a stroke on every beat, 2 and 4 leaned on, the swung skip note before them.
+      const soloLvl = 0.085 * dyn;
       // Right hand: a slap on 2 and 4, the ride rhythm tapped lightly around it.
       const accent = b.accentNext;
       b.accentNext = false;
@@ -2325,19 +2441,25 @@ export function jazzStep(s: ComboStep): void {
       for (let bt = 0; bt < 4; bt++) {
         if (fill && bt === 3) continue;
         const skip = !ballad && bt % 2 === 1 && tier >= 2 && !(fill && bt >= 2) && rD.chance(0.7);
-        if (topRide) {
-          rideTap(ctx, out, at(bt) + human(4), rideLvl * (bt % 2 === 1 ? 1 : 0.8) * jitter(0.1), 0.28);
-          if (skip) rideTap(ctx, out, at(bt + 0.5) + human(5), rideLvl * 0.62 * jitter(0.12), 0.3);
-          if (bt % 2 === 1) pat(at(bt) + human(4), patLvl * 0.6 * jitter(0.08));
+        if (soloRide) {
+          rideTap(ctx, out, dt(bt), soloLvl * (bt % 2 === 1 ? 1 : 0.78) * jitter(0.08), 0.3, true);
+          // The skip note: the swung "and" after 2 and after 4, leading into 3 and into the next bar.
+          if (bt % 2 === 1) rideTap(ctx, out, dt(bt + 0.5), soloLvl * 0.55 * jitter(0.1), 0.32, true);
+          if (bt % 2 === 1) pat(dt(bt), patLvl * 0.42 * jitter(0.08));
+        } else if (topRide) {
+          rideTap(ctx, out, dt(bt), rideLvl * (bt % 2 === 1 ? 1 : 0.8) * jitter(0.1), 0.28);
+          if (skip) rideTap(ctx, out, dt(bt + 0.5), rideLvl * 0.62 * jitter(0.12), 0.3);
+          if (bt % 2 === 1) pat(dt(bt), patLvl * 0.6 * jitter(0.08));
         } else {
-          if (bt % 2 === 1) pat(at(bt) + human(4), patLvl * jitter(0.08));
-          else if (!ballad && tier >= 2) pat(at(bt) + human(5), patLvl * (accent && bt === 0 ? 0.9 : 0.32) * jitter(0.12), -0.05);
+          if (bt % 2 === 1) pat(dt(bt), patLvl * jitter(0.08));
+          else if (!ballad && tier >= 2) pat(dt(bt), patLvl * (accent && bt === 0 ? 0.9 : 0.32) * jitter(0.12), -0.05);
           // The skip note of the ride rhythm, on the swung "and" of 2 and 4.
-          if (skip) pat(at(bt + 0.5) + human(5), patLvl * 0.28 * jitter(0.15), 0.08);
+          if (skip) pat(dt(bt + 0.5), patLvl * 0.28 * jitter(0.15), 0.08);
         }
         // Feathered bass drum: felt more than heard.
-        kick(at(bt) + human(4), (ballad ? (bt % 2 ? 0 : 0.06) : 0.075) * dyn * jitter(0.15));
-        if (bt % 2 === 1) hat(at(bt) + human(3), (quiet || ballad ? 0.16 : 0.24) * dyn * jitter(0.1));
+        kick(dt(bt), (ballad ? (bt % 2 ? 0 : 0.06) : 0.075) * dyn * jitter(0.15));
+        // The hi-hat foot on 2 and 4, under the brush taps (well under them in a ballad).
+        if (bt % 2 === 1) hat(dt(bt), (ballad ? 0.11 : quiet ? 0.16 : 0.24) * dyn * jitter(0.1));
       }
       if (accent) kick(at(0), 0.26 * dyn);
       // A soft comment from the snare hand now and then (more in the peaks).
@@ -2345,7 +2467,7 @@ export function jazzStep(s: ComboStep): void {
       for (let k = 0; k < drops; k++) {
         const pos = rD.weighted([1.5, 2.5, 3 + 2 / 3, 0.5, 2 + 2 / 3], [3, 2, 1.5, 1.5, 1]);
         if (fill && pos >= 3) continue;
-        pat(at(pos) + human(5), patLvl * (0.45 + rD.next() * 0.25), rD.chance(0.5) ? 0.1 : -0.02);
+        pat(dt(pos), patLvl * (0.45 + rD.next() * 0.25), rD.chance(0.5) ? 0.1 : -0.02);
       }
       if (fill) {
         // Into the next phrase: a sweep that swells into a triplet of slaps (or slap-to-toms).
@@ -2353,7 +2475,7 @@ export function jazzStep(s: ComboStep): void {
         const toms = rD.chance(0.3);
         const lv = [0.32, 0.4, 0.5];
         for (let k = 0; k < 3; k++) {
-          const tt = at(3 + k / 3) + human(4);
+          const tt = dt(3 + k / 3);
           if (toms && k > 0) hit(ctx, out, tomBuffer(ctx, k === 1), tt, lv[k] * dyn, k === 1 ? -0.15 : 0.25);
           else pat(tt, lv[k] * dyn);
         }
@@ -2376,11 +2498,43 @@ export function jazzStep(s: ComboStep): void {
     jlog?.push({ ev: 'bass', t: +t0.toFixed(2), ch: s.chapterIndex, sec, walking, notes: notes.length });
     const vel = 0.8 + I.bass * 0.2;
     for (const [bt, midi, len, v, slide] of notes) {
-      playBass(ctx, bassOut, midi, at(bt) + human(4), len * beat, v * vel * jitter(0.05), slide);
+      playBass(ctx, bassOut, midi, at(bt) + (bt % 2 === 0 ? pk.bass13 : pk.bass24) + human(2), len * beat, v * vel * jitter(0.05), slide);
     }
   } else if (drumBreak) {
     b.bassLast = clamp(b.bassLast, BASS_LO, BASS_HI);
   }
+
+  /* ---------------- The soloist's bar, planned first so the band can listen (V4-14) ---------------- */
+  let lineNotes: LineNote[] = [];
+  let lineHead = false;
+  let soloLine: LineNote[] | null = null;
+  if (I.melody > 0.02 && !drumBreak) {
+    if (introHead || role === 'head') {
+      lineNotes = headFor(s, b)[barInChorus] ?? [];
+      lineHead = true;
+    } else {
+      const st = role === 'second' ? b.second : b.lead;
+      const base = role === 'trade' ? Math.min(1, I.melody + 0.15) : I.melody;
+      const intensity = ballad ? base * 0.45 : role === 'second' ? base * 0.85 : base;
+      soloLine = improviseBar(rM, st, infoAt, intensity, RANGE[soloist].lo, RANGE[soloist].hi);
+      lineNotes = soloLine;
+    }
+  }
+  const lineOct = lineHead ? RANGE[introHead ? compInst : leadInst].head : 0;
+  const soloLow = lineNotes.length ? Math.min(...lineNotes.map((n) => n.midi + lineOct)) : 127;
+  const soloAttacks = lineNotes.map((n) => n.at);
+  const soloSounds = (bt: number): boolean => lineNotes.some((n) => bt >= n.at - 0.05 && bt < n.at + n.dur);
+  /** Comping voicings stay under the soloist's lowest note (an octave down, or a voice left out). */
+  const underSolo = (v: number[]): number[] => {
+    if (!lineNotes.length) return v;
+    const out: number[] = [];
+    for (const n of v) {
+      let m = n;
+      while (m >= soloLow - 1 && m - 12 >= 48) m -= 12;
+      if (m < soloLow - 1 && !out.includes(m)) out.push(m);
+    }
+    return out.length >= 2 ? out.sort((x, y) => x - y) : v.filter((n) => n < soloLow - 1).length >= 2 ? v.filter((n) => n < soloLow - 1) : v;
+  };
 
   /* ---------------- Comping ---------------- */
   const pianoSolo = (role === 'second' && secondInst === 'piano') || (leadInst === 'piano' && role !== 'second');
@@ -2391,14 +2545,17 @@ export function jazzStep(s: ComboStep): void {
       // Four to the bar: a short shell on every beat, a little heavier on 2 and 4, the strum just ahead of the bass.
       for (let bt = 0; bt < 4; bt++) {
         const chord = chordAt(bt);
-        const shell = guitarShell(chord);
+        const shell = underSolo(guitarShell(chord));
         const v = (bt % 2 ? 0.52 : 0.44) * (0.85 + 0.2 * ic) * jitter(0.07) * (behindSolo ? 0.92 : 1);
-        const tt = at(bt) - 0.004 + human(5);
+        const tt = at(bt) - 0.004 + pk.comp * 0.5 + human(3);
         shell.forEach((n, i) => playGuitar(ctx, chordsOut, n, tt + i * 0.009, beat * (bt % 2 ? 0.5 : 0.62), v * (i === 0 ? 0.7 : 1) * jitter(0.06), compPan));
       }
       b.pianoTied = false;
     } else {
-      const bank = ballad ? COMP_BALLAD : ic < 0.42 || thin ? COMP_SPARSE : ic < 0.72 || rC.chance(0.5) ? COMP_MED : COMP_BUSY;
+      // A busy soloist thins the comping out (V4-14).
+      const level = ic < 0.42 || thin ? 0 : ic < 0.72 || rC.chance(0.5) ? 1 : 2;
+      const dense = behindSolo ? (lineNotes.length >= 6 ? 2 : lineNotes.length >= 4 ? 1 : 0) : 0;
+      const bank = ballad ? COMP_BALLAD : [COMP_SPARSE, COMP_MED, COMP_BUSY][Math.max(0, level - dense)];
       let idx = rC.int(0, bank.length - 1);
       if (idx === b.lastComp && rC.chance(0.7)) idx = (idx + 1) % bank.length;
       b.lastComp = idx;
@@ -2407,26 +2564,48 @@ export function jazzStep(s: ComboStep): void {
       // A bar with two chords needs a hit on (or pushing) the second one.
       if (s.chord.half && !comp.some(([sl]) => sl >= 3 && sl <= 6)) comp.push([4, ballad ? 1.8 : 0.6]);
       if (ballad && s.chord.half) comp = comp.map(([sl, d]) => [sl, sl < 4 ? Math.min(d, 1.8) : d] as [number, number]);
+      if (behindSolo && lineNotes.length && !ballad) {
+        // Stay out of the soloist's way: a hit that lands on one of the soloist's notes goes (unless
+        // it is the bar's only hit or the second chord's) ...
+        const needed = (sl: number): boolean => !!s.chord.half && sl >= 3 && sl <= 6;
+        const clear = comp.filter(([sl]) => needed(sl) || !soloAttacks.some((a) => Math.abs(a - sl / 2) < 0.26));
+        if (clear.length) comp = clear;
+        // ... and the comping answers in the soloist's rests: one short hit on the "and" of a beat-and-a-half of space.
+        for (let bt = 0; bt <= 2.5; bt += 0.5) {
+          if (soloSounds(bt) || soloSounds(bt + 0.5) || soloSounds(bt + 1)) continue;
+          const sl = Math.round(bt * 2) + 1;
+          if (sl <= 7 && !comp.some(([c]) => Math.abs(c - sl) <= 1)) comp.push([sl, 0.5]);
+          break;
+        }
+        comp.sort((x, y) => x[0] - y[0]);
+      }
       const tiedOver = comp.some(([, d]) => d < 0);
       const vel0 = (0.36 + 0.2 * ic) * (behindSolo ? 0.9 : 1) * (ballad ? 0.9 : 1);
       for (const [slot, len] of comp) {
         const anticip = len < 0 || (slot === 3 && !!s.chord.half);
         const chord = len < 0 ? s.nextChord : anticip ? (s.chord.half as ChordStep) : chordAt(Math.floor(slot / 2));
         const dur = (len < 0 ? 1.1 : len) * beat;
-        const tt = at(slot / 2) + 0.008 + human(6);
+        const tt = at(slot / 2) + 0.004 + pk.comp + human(4);
         const v = (vel0 + (slot % 2 ? 0.04 : 0)) * jitter(0.08);
         if (compInst === 'piano') {
-          const voicing = ic < 0.3 || pianoHead ? chord.voicing.slice(0, 3) : chord.voicing;
-          // A pianist's hand: notes a few ms apart (rolled slowly in a ballad), the top voice sung out.
-          const roll = ballad && rC.chance(0.5) ? 0.035 : 0.006;
+          const voicing = underSolo(ic < 0.3 || pianoHead ? chord.voicing.slice(0, 3) : chord.voicing);
+          // A pianist's hand: notes 5-18 ms apart (slower in a ballad), the top voice 10-15 % over the inner ones.
+          const roll = ballad ? 0.012 + rC.next() * 0.006 : 0.005 + rC.next() * 0.004;
           const up = rC.chance(0.75);
+          // Ballads are pedalled: the pedal comes up just after a new chord sounds, so the last one stops clean.
+          if (ballad && b.pedalChord !== chord.label) {
+            for (const h of b.pedalNotes) h.damp(tt + 0.035);
+            b.pedalNotes = [];
+            b.pedalChord = chord.label;
+          }
           voicing.forEach((n, i) => {
             const order = up ? i : voicing.length - 1 - i;
-            const top = i === voicing.length - 1 ? 1.08 : i === 0 ? 0.95 : 0.9;
-            playKeys(ctx, chordsOut, n, tt + order * roll * jitter(0.3), dur, clamp(v * top * jitter(0.07), 0.1, 0.9), (n - 60) * 0.025 + compPan, ballad);
+            const top = i === voicing.length - 1 ? 1.0 : i === 0 ? 0.92 : 0.88;
+            const h = playKeys(ctx, chordsOut, n, tt + order * roll * jitter(0.15), dur, clamp(v * top * jitter(0.05), 0.1, 0.9), (n - 60) * 0.025 + compPan, ballad);
+            if (ballad && h) b.pedalNotes.push(h);
           });
         } else {
-          const voicing = chord.voicing.map((n) => (n > 67 ? n - 12 : n));
+          const voicing = underSolo(chord.voicing.map((n) => (n > 67 ? n - 12 : n)));
           voicing.forEach((n, i) => playGuitar(ctx, chordsOut, n, tt + i * (ballad ? 0.03 : 0.011), dur, v * 1.15 * jitter(0.07), compPan));
         }
       }
@@ -2440,7 +2619,6 @@ export function jazzStep(s: ComboStep): void {
   if (I.melody > 0.02 && !drumBreak) {
     const lvl = 0.78 + 0.22 * I.melody;
     const soloOn = soloist;
-    const r = RANGE[soloOn];
     if (introHead) {
       // The comping instrument states the tune; the lead waits (the vibraphone answers the last A with soft chords).
       const head = (headFor(s, b)[barInChorus] ?? []).map((n) => ({ ...n, vel: n.vel * 0.88 }));
@@ -2462,10 +2640,7 @@ export function jazzStep(s: ComboStep): void {
       }
     } else {
       // Solos. In a ballad the line keeps to longer notes; trading fours pushes a little harder.
-      const st = role === 'second' ? b.second : b.lead;
-      const base = role === 'trade' ? Math.min(1, I.melody + 0.15) : I.melody;
-      const intensity = ballad ? base * 0.45 : role === 'second' ? base * 0.85 : base;
-      const line = improviseBar(rM, st, infoAt, intensity, r.lo, r.hi);
+      const line = soloLine ?? [];
       const pan = role === 'second' && soloOn !== 'piano' ? -0.14 : soloOn === 'piano' ? 0.08 : leadPan;
       playLine(soloOn, line, lvl * (role === 'second' ? 0.95 : 1), pan, false);
       // The vibraphone comps softly when it is not the soloist in its own chapter.

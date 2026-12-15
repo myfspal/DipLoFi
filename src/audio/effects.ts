@@ -46,6 +46,10 @@ export interface AudioEffectsBus {
   rampChordTone(open: number, time: number, durationSec: number): void;
   /** Arrangement high-pass lift on bass + chords used by builds (0 = off, 1 = thin). */
   rampLift(amount: number, time: number, durationSec: number): void;
+  /** A silent beat before a drop: the dry mix dips from `time` for `durationSec` while reverb and echoes ring on. */
+  gap(time: number, durationSec: number): void;
+  /** Centre (Hz) and Q of the band-pass the echoes run through. */
+  setDelayBand(centerHz: number, q: number): void;
 }
 
 function createHallImpulse(ctx: BaseAudioContext, durationSec: number, decay: number): AudioBuffer {
@@ -380,6 +384,21 @@ export function createEffectsBus(ctx: BaseAudioContext): AudioEffectsBus {
     rampLift(amount, time, durationSec) {
       const f = 20 * Math.pow(22, Math.max(0, Math.min(1, amount)));
       lift.frequency.setTargetAtTime(f, time, Math.max(0.05, durationSec / 3));
+    },
+
+    gap(time, durationSec) {
+      const g = preMaster.gain;
+      const back = time + Math.max(0.05, durationSec);
+      g.cancelScheduledValues(time);
+      g.setValueAtTime(1, time);
+      g.setTargetAtTime(0.03, time, 0.014);
+      // Back in full on the drop's downbeat, not a ramp after it.
+      g.setValueAtTime(1, back);
+    },
+
+    setDelayBand(centerHz, q) {
+      delayFilter.frequency.setTargetAtTime(centerHz, ctx.currentTime, 0.1);
+      delayFilter.Q.setTargetAtTime(q, ctx.currentTime, 0.1);
     },
   };
 

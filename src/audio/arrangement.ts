@@ -37,6 +37,7 @@ export interface Section {
 }
 
 export type FormId = 'song' | 'house' | 'drift'
+  | 'tropical' // tropical
   | 'packout' // packout
   | 'scene' // downtempo
   | 'bossa'
@@ -49,6 +50,11 @@ export type FormId = 'song' | 'house' | 'drift'
 /** Section lengths in seconds at Journey = 0.5; they are rounded to whole phrases. */
 const FORMS: Record<FormId, Array<[SectionType, number]>> = {
   song: [
+    ['intro', 13], ['grooveA', 28], ['build', 13], ['peak', 30], ['breakdown', 18],
+    ['grooveB', 28], ['build2', 10], ['peak2', 36], ['outro', 12],
+  ],
+  // tropical: the song form; its breakdown, intro and outro are its own (FORM_OVERRIDES).
+  tropical: [
     ['intro', 13], ['grooveA', 28], ['build', 13], ['peak', 30], ['breakdown', 18],
     ['grooveB', 28], ['build2', 10], ['peak2', 36], ['outro', 12],
   ],
@@ -146,6 +152,13 @@ const TARGETS: Record<SectionType, Intensities> = {
 
 /** Per-form target overrides so acoustic/dub/dnb genres never get forced into EDM cutouts. */
 const FORM_OVERRIDES: Partial<Record<FormId, Partial<Record<SectionType, Partial<Intensities>>>>> = {
+  // Tropical House (V4-09): the breakdown strips kick and bass and thins the pads, so the drop
+  // (kick, a sine sub and the hook an octave up) lands about 3-4.5 dB above it, no more.
+  tropical: {
+    intro: { drums: 0.12, bass: 0.0, chords: 0.6, melody: 0.34, vocals: 0.24 },
+    breakdown: { drums: 0.07, bass: 0.0, chords: 0.42, melody: 0.34, vocals: 0.24 },
+    outro: { drums: 0.2, bass: 0.3, chords: 0.6, melody: 0.3, vocals: 0.24 },
+  },
   packout: { // packout: the breakdown keeps a knock on a box (drums), the intro and outro a tune // packout
     intro: { drums: 0.1, bass: 0.0, chords: 0.6, melody: 0.42, vocals: 0.2 }, // packout
     breakdown: { drums: 0.44, bass: 0.1, chords: 0.6, melody: 0.5, vocals: 0.85 }, // packout
@@ -269,6 +282,18 @@ export interface MelodyProfile {
   space?: number;
   /** Heroic 8-bar A-A'-B-C contour (used for 8-Bit Quest RPG themes). */
   heroic?: boolean;
+  /**
+   * One short hook per chapter (Tropical House, V4-08): a 1- or 2-bar riff of `hook` [min, max]
+   * notes repeated literally bar after bar, only every fourth bar turning it round (a question at
+   * bar 4, an answer at bar 8). Both banks play the same hook.
+   */
+  hook?: [number, number];
+  /**
+   * Sung phrasing (Bossa Nova, V4-22): `anticipate` is the chance that a note on a chord change is
+   * sung an eighth early (on the last step before it), `chromatic` the chance per bar of a lower
+   * chromatic neighbour leaning into a note.
+   */
+  sung?: { anticipate: number; chromatic: number };
 }
 
 interface Cell {
@@ -314,17 +339,19 @@ function realise(
 ): MotifNote[] {
   let idx = nearestChordIndex(ladder, chord.pcs, anchor);
   return cell.steps.map((step, i) => {
+    // A bar with two chords: the second from the middle on.
+    const ch = chord.half && step >= 8 ? chord.half : chord;
     if (i > 0) idx = Math.max(0, Math.min(ladder.length - 1, idx + cell.deltas[i]));
     const isLast = i === cell.steps.length - 1;
     const strong = step % 4 === 0 || isLast || p.chordOnly;
-    if (strong) idx = nearestChordIndex(ladder, chord.pcs, ladder[idx]);
+    if (strong) idx = nearestChordIndex(ladder, ch.pcs, ladder[idx]);
     // Phrase cadence shaping: antecedent ends on melodic tension (non-tonic chord tone or 2nd/5th),
     // consequent settles warmly home on the tonic or chord 3rd/root.
     if (isLast && cadence === 'question' && !p.chordOnly) {
       const pc = ((ladder[idx] % 12) + 12) % 12;
       if (pc === rootKey && idx + 1 < ladder.length) idx += 1;
     } else if (isLast && cadence === 'answer') {
-      const homePcs = [chord.rootPc, chord.pcs[1] ?? chord.rootPc];
+      const homePcs = [ch.rootPc, ch.pcs[1] ?? ch.rootPc];
       idx = nearestChordIndex(ladder, homePcs, ladder[idx]);
     }
     return { step, midi: ladder[idx], dur: cell.durs[i], vel: cell.vels[i], rank: cell.ranks[i] };
@@ -400,7 +427,7 @@ export function buildMotif(
     }
   }
 
-  return layout.map(([cell, anchor, cad], bar) => {
+  const bars = layout.map(([cell, anchor, cad], bar) => {
     if (!cell) return [];
     const chord = prog.chords[Math.floor(bar / prog.barsPerChord) % prog.chords.length];
     const notes = realise(cell, chord, ladder, anchor, profile, cad, prog.rootKey);
@@ -412,6 +439,167 @@ export function buildMotif(
     }
     return notes;
   });
+  if (profile.sung && prog.barsPerChord === 1) sing(rng, bars, prog, profile.sung);
+  return bars;
+}
+
+/**
+ * Sung phrasing over one-bar chords (V4-22): a note that lands on a chord change is often sung an
+ * eighth early, tied over the change (the singer's anticipation), and now and then a note is
+ * approached from a semitone below.
+ */
+function sing(rng: SeededRng, bars: MotifNote[][], prog: Progression, o: { anticipate: number; chromatic: number }): void {
+  const n = bars.length;
+  const chordOf = (bar: number): ChordStep => prog.chords[bar % prog.chords.length];
+  // Mid-bar changes (a ii-V in one bar): the note on step 8 moves to step 7.
+  for (let bar = 0; bar < n; bar++) {
+    const notes = bars[bar];
+    if (!chordOf(bar).half) continue;
+    const on = notes.find((x) => x.step === 8);
+    if (!on || notes.some((x) => x.step === 7) || !rng.chance(o.anticipate)) continue;
+    for (const x of notes) if (x.step < 7 && x.step + x.dur > 7) x.dur = 7 - x.step;
+    on.step = 7;
+    on.dur += 1;
+  }
+  // Bar-line changes: the downbeat note moves to the last eighth of the bar before.
+  for (let bar = 1; bar < n; bar++) {
+    const here = bars[bar];
+    const prev = bars[bar - 1];
+    const prevChord = chordOf(bar - 1).half ?? chordOf(bar - 1);
+    if (prevChord.label === chordOf(bar).label) continue;
+    const on = here.find((x) => x.step === 0);
+    if (!on || prev.some((x) => x.step >= 14) || !rng.chance(o.anticipate)) continue;
+    here.splice(here.indexOf(on), 1);
+    for (const x of prev) if (x.step + x.dur > 15) x.dur = Math.max(1, 15 - x.step);
+    prev.push({ ...on, step: 15, dur: on.dur + 1, vel: Math.min(1, on.vel * 1.04) });
+  }
+  // A lower chromatic neighbour a step before a note, where there is room.
+  for (const notes of bars) {
+    notes.sort((a, b) => a.step - b.step);
+    if (!rng.chance(o.chromatic)) continue;
+    const room = notes.filter((x, i) => i > 0 && x.step >= 2 && x.step < 15 && notes[i - 1].step + Math.min(notes[i - 1].dur, 1) <= x.step - 1 && !notes.some((y) => y.step === x.step - 1));
+    if (!room.length) continue;
+    const t = rng.pick(room);
+    const before = notes[notes.indexOf(t) - 1];
+    if (before.step + before.dur > t.step - 1) before.dur = Math.max(1, t.step - 1 - before.step);
+    notes.push({ step: t.step - 1, midi: t.midi - 1, dur: 1, vel: t.vel * 0.78, rank: t.rank });
+    notes.sort((a, b) => a.step - b.step);
+  }
+}
+
+/* -------------------------------------------------------------------------
+ * Hooks (Tropical House): one riff per chapter, repeated literally
+ * ----------------------------------------------------------------------- */
+
+/** One-bar rhythm templates (16th slots) in the island-pop feel: tresillo pushes and off-beat answers. */
+const HOOK_RHYTHMS: number[][] = [
+  [0, 3, 6, 8, 10, 12, 14],
+  [0, 2, 3, 6, 8, 11, 14],
+  [0, 3, 6, 10, 12, 14],
+  [2, 4, 6, 8, 11, 14],
+  [0, 3, 6, 9, 12],
+  [0, 2, 4, 7, 10, 12],
+  [0, 3, 4, 6, 8, 10, 11, 14],
+  [0, 6, 8, 11, 12, 14],
+];
+
+/** The chapter's hook: pitches and rhythm for each of its bars (1 or 2), fixed once. */
+export interface Hook { bars: MotifNote[][] }
+
+export function buildHook(rng: SeededRng, prog: Progression, profile: MelodyProfile, melodyScale: readonly number[]): Hook {
+  const [nMin, nMax] = profile.hook ?? [5, 9];
+  const length = rng.chance(0.6) ? 2 : 1;
+  const ladder = scaleLadder(prog.rootKey, melodyScale, profile.lo, profile.hi);
+  const want = rng.int(nMin, nMax);
+  // Rhythm: one template, or a template and a sparser answer for a two-bar hook.
+  const first = rng.pick(HOOK_RHYTHMS);
+  const slots: number[] = [...first];
+  if (length === 2) {
+    const second = rng.pick(HOOK_RHYTHMS).filter((x) => x < 12);
+    for (const x of second) slots.push(16 + x);
+  }
+  // Keep `want` notes, always the downbeat and the last one, dropping from the busiest places.
+  while (slots.length > want) {
+    const drop = rng.int(1, slots.length - 2);
+    slots.splice(drop, 1);
+  }
+  while (slots.length < want && slots.length < length * 8) {
+    const gaps = slots.map((x, i) => (slots[i + 1] ?? length * 16) - x);
+    const at = gaps.indexOf(Math.max(...gaps));
+    if (gaps[at] < 3) break;
+    slots.splice(at + 1, 0, slots[at] + Math.floor(gaps[at] / 2));
+  }
+  // Pitch: start on a chord tone near the middle, move by scale steps with one leap, arch up and settle.
+  const mid = (profile.lo + profile.hi) / 2;
+  let idx = nearestChordIndex(ladder, prog.chords[0].pcs, mid + rng.int(-2, 2));
+  const leapAt = rng.int(1, Math.max(1, slots.length - 2));
+  const pitches: number[] = [];
+  slots.forEach((sl, i) => {
+    if (i > 0) {
+      const up = i < slots.length * 0.55;
+      const stepBy = i === leapAt ? (up ? rng.pick([2, 3]) : -rng.pick([2, 3])) : up ? rng.pick([1, 1, 0, -1, 2]) : rng.pick([-1, -1, 0, 1, -2]);
+      idx = Math.max(0, Math.min(ladder.length - 1, idx + stepBy));
+    }
+    // Downbeats and the last note sit on a tone of the chord under them.
+    const chord = prog.chords[Math.floor(sl / 16) % prog.chords.length];
+    if (sl % 8 === 0 || i === slots.length - 1) idx = nearestChordIndex(ladder, chord.pcs, ladder[idx]);
+    pitches.push(ladder[idx]);
+  });
+  const bars: MotifNote[][] = Array.from({ length }, () => []);
+  slots.forEach((sl, i) => {
+    const next = slots[i + 1] ?? length * 16;
+    const gap = next - sl;
+    const bar = Math.floor(sl / 16);
+    bars[bar].push({
+      step: sl % 16,
+      midi: pitches[i],
+      dur: Math.max(1, Math.min(gap, i === slots.length - 1 ? 4 : rng.pick([1, 2, 2, 3]))),
+      vel: sl % 8 === 0 ? 0.95 : sl % 4 === 0 ? 0.84 : 0.74,
+      // The hook's spine plays even when the lead is quiet; its pick-ups come in with the groove.
+      rank: i === 0 || sl % 8 === 0 || i === slots.length - 1 ? 0.14 : 0.28 + (i % 3) * 0.06,
+    });
+  });
+  return { bars };
+}
+
+/**
+ * The hook laid over a phrase: the same notes every bar (or pair of bars), every fourth bar turned
+ * round: its last notes lifted to a question (bar 4) or brought home to the tonic chord (bar 8).
+ */
+export function hookMotif(hook: Hook, prog: Progression, profile: MelodyProfile, melodyScale: readonly number[], phraseBars: number): Motif {
+  const ladder = scaleLadder(prog.rootKey, melodyScale, profile.lo, profile.hi);
+  const L = hook.bars.length;
+  const motif: Motif = [];
+  for (let bar = 0; bar < phraseBars; bar++) {
+    const src = hook.bars[bar % L].map((n) => ({ ...n }));
+    if (bar % 4 === 3 && src.length) {
+      const answer = bar === phraseBars - 1;
+      const chord = prog.chords[Math.floor(bar / prog.barsPerChord) % prog.chords.length];
+      const last = src[src.length - 1];
+      let i = ladder.indexOf(last.midi);
+      if (i < 0) i = nearestChordIndex(ladder, chord.pcs, last.midi);
+      if (answer) {
+        // Home: the root or third of the chord, held.
+        i = nearestChordIndex(ladder, [prog.rootKey % 12, chord.rootPc, chord.pcs[1] ?? chord.rootPc], ladder[Math.max(0, i - 1)]);
+        last.dur = Math.max(last.dur, Math.min(6, 16 - last.step));
+      } else {
+        // A question: one scale step up from where the hook would have landed, off the tonic.
+        i = Math.min(ladder.length - 1, i + 1);
+        if (((ladder[i] % 12) + 12) % 12 === prog.rootKey % 12 && i + 1 < ladder.length) i++;
+        last.dur = Math.max(last.dur, Math.min(4, 16 - last.step));
+      }
+      last.midi = ladder[i];
+      last.rank = Math.min(last.rank, 0.2);
+      // The note before the turn steps toward it.
+      if (src.length >= 3) {
+        const pre = src[src.length - 2];
+        const pi = ladder.indexOf(pre.midi);
+        if (pi >= 0) pre.midi = ladder[Math.max(0, Math.min(ladder.length - 1, pi + (ladder[i] > pre.midi ? 1 : -1)))];
+      }
+    }
+    motif.push(src);
+  }
+  return motif;
 }
 
 /* -------------------------------------------------------------------------
@@ -424,6 +612,8 @@ export interface ChapterSpec {
   vocal: MelodyProfile;
   /** The chapter plays slower than the station's tempo (a Café Jazz ballad). */
   slow?: boolean;
+  /** A bar or two of ringing silence in each sixteen (Felt Piano, V4-26). */
+  breathe?: boolean;
 }
 
 export interface ChapterSeeds {
@@ -448,6 +638,8 @@ export interface Chapter {
   rng: SeededRng;
   drumsRng: SeededRng;
   melodyRng: SeededRng;
+  /** Bars of ringing silence (chapter bars; StyleSpec.breathe). */
+  breaths?: Set<number>;
 }
 
 function chapterKey(seed: string, genre: GenreId, index: number, journey: number): number {
@@ -480,14 +672,40 @@ export function buildChapter(
   let bar = 0;
   const plan: Array<[SectionType, number]> = spec.form === 'jazz' // jazz
     ? jazzSections(phraseBars, !!spec.slow, journey) // jazz
-    : FORMS[spec.form].map(([type, seconds]) => [type, Math.max(1, Math.round((seconds * lengthScale) / phraseSec)) * phraseBars]);
+    : FORMS[spec.form].map(([type, seconds]): [SectionType, number] => {
+      const phrases = (seconds * lengthScale) / phraseSec;
+      // Space Ambient's phrases are over a minute (ten-bar chords, V4-24): a short intro or outro is half of one.
+      if (genre === 'ambient' && phrases < 0.75 && phraseBars % 2 === 0) return [type, phraseBars / 2];
+      return [type, Math.max(1, Math.round(phrases)) * phraseBars];
+    });
   for (const [type, bars] of plan) {
+    // Liquid DnB's second drop lands on a 16-bar boundary (V4-27): the lift before it grows to get there.
+    if (spec.form === 'dnb' && type === 'peak2' && bar % 16 !== 0 && sections.length) {
+      const pad = 16 - (bar % 16);
+      sections[sections.length - 1].bars += pad;
+      bar += pad;
+    }
     const useB = type === 'breakdown' || type === 'grooveB' || type === 'build2';
     sections.push({ type, startBar: bar, bars, bank: useB ? 'B' : 'A', motif: useB ? 'B' : 'A' });
     bar += bars;
   }
+  // Ringing silence (V4-26): the last bar of each sixteen, sometimes the last two, once the intro is over and
+  // before the outro. Nothing new starts in them; what was played rings on under the pedal.
+  let breaths: Set<number> | undefined;
+  if (spec.breathe) {
+    breaths = new Set();
+    const br = new SeededRng(`${seeds.chords}:${genre}:breath:${index}`);
+    const from = sections.find((x) => x.type !== 'intro')?.startBar ?? 0;
+    const to = sections.find((x) => x.type === 'outro')?.startBar ?? bar;
+    for (let b = from + 15; b < to - 1; b += 16) {
+      breaths.add(b);
+      if (br.chance(0.4)) breaths.add(b - 1);
+    }
+  }
 
   const melodyScale = SCALES[h.melodyScale ?? h.scale];
+  // A hook station (Tropical House) plays one riff per chapter in both banks.
+  const hook = spec.lead.hook ? buildHook(melodyRng, progA, spec.lead, melodyScale) : null;
   return {
     index,
     key,
@@ -496,13 +714,14 @@ export function buildChapter(
     phraseBars,
     sections,
     totalBars: bar,
-    motifA: buildMotif(melodyRng, progA, spec.lead, melodyScale),
-    motifB: buildMotif(melodyRng, progB, spec.lead, melodyScale),
+    motifA: hook ? hookMotif(hook, progA, spec.lead, melodyScale, phraseBars) : buildMotif(melodyRng, progA, spec.lead, melodyScale),
+    motifB: hook ? hookMotif(hook, progB, spec.lead, melodyScale, phraseBars) : buildMotif(melodyRng, progB, spec.lead, melodyScale),
     vocalA: buildMotif(melodyRng, progA, spec.vocal, melodyScale),
     vocalB: buildMotif(melodyRng, progB, spec.vocal, melodyScale),
     rng: chordRng,
     drumsRng,
     melodyRng,
+    breaths,
   };
 }
 

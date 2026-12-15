@@ -61,6 +61,8 @@ export interface ChordStep {
   pcs: number[];          // chord pitch classes
   minor: boolean;
   label: string;
+  /** The chord's quality name (theory.ts ChordQuality, or Café Jazz's JazzQuality), for audits and station voices. */
+  quality?: string;
   /** A second chord on beats 3-4 of the bar (only Café Jazz charts have them). */ // jazz
   half?: ChordStep; // jazz
 }
@@ -72,7 +74,8 @@ export interface Progression {
   barsPerChord: number;
 }
 
-type Deg = [semitone: number, quality: ChordQuality];
+/** A chord for the bar, or two (the second from the middle of the bar on: ChordStep.half). */
+type Deg = [semitone: number, quality: ChordQuality] | [semitone: number, quality: ChordQuality, semitone2: number, quality2: ChordQuality];
 type Bank = Deg[][];
 
 export const SCALES = {
@@ -115,24 +118,41 @@ const HARMONY: Record<GenreId, HarmonySpec> = {
       [[0, 'maj9'], [9, 'min9'], [2, 'min11'], [7, 'dom7b9']],
       [[5, 'maj7'], [7, 'dom9'], [4, 'min7'], [9, 'min9']],
       [[9, 'min9'], [2, 'dom9'], [9, 'min9'], [2, 'dom9']],
+      // Two-chord vamps and two-bar holds (V4-25).
+      [[2, 'min9'], [7, 'dom13'], [2, 'min9'], [7, 'dom13']],
+      [[0, 'maj9'], [0, 'maj9'], [9, 'min9'], [9, 'min9']],
+      [[5, 'maj9'], [5, 'maj9'], [4, 'min7'], [9, 'min9']],
     ],
     B: [
       [[9, 'min9'], [2, 'min9'], [7, 'dom13'], [0, 'six9']],
+      [[2, 'min11'], [2, 'min11'], [7, 'dom9'], [7, 'dom9']],
+      [[0, 'maj9'], [5, 'maj9'], [0, 'maj9'], [5, 'maj9']],
       [[5, 'maj9'], [5, 'min6'], [0, 'maj9'], [9, 'dom7b9']],
       [[2, 'min9'], [1, 'dom9'], [0, 'maj9'], [0, 'six9']],
       [[2, 'min11'], [7, 'sus7'], [0, 'maj9'], [5, 'lyd']],
     ],
   },
   tropical: {
+    // Sunny and plain (V4-05): triads first, add9 and sus4 for colour, a seventh now and then (about 5 %).
+    // Every progression is eight bars, a four-bar idea and its answer, so a phrase is eight bars in both banks.
     scale: 'major', melodyScale: 'majPent', keys: [0, 2, 4, 5, 7, 9, 10], barsPerChord: 1,
     A: [
-      [[9, 'min7'], [5, 'maj7'], [0, 'add9'], [7, 'maj']],
-      [[0, 'add9'], [7, 'maj'], [9, 'min7'], [5, 'maj9']],
-      [[5, 'maj9'], [0, 'add9'], [7, 'sus4'], [9, 'min7']],
+      [[9, 'min'], [5, 'maj'], [0, 'maj'], [7, 'maj'], [9, 'min'], [5, 'maj'], [0, 'add9'], [7, 'sus4']],
+      [[0, 'add9'], [7, 'maj'], [9, 'min'], [5, 'maj'], [0, 'maj'], [7, 'maj'], [9, 'min7'], [5, 'add9']],
+      [[5, 'maj'], [0, 'add9'], [7, 'maj'], [9, 'min'], [5, 'maj7'], [0, 'maj'], [7, 'sus4'], [7, 'maj']],
+      [[0, 'maj'], [9, 'min'], [5, 'add9'], [7, 'maj'], [0, 'maj'], [9, 'min7'], [5, 'maj'], [7, 'sus4']],
+      [[9, 'min'], [7, 'maj'], [5, 'maj'], [7, 'maj'], [9, 'min'], [7, 'maj'], [5, 'add9'], [7, 'sus4']],
+      [[0, 'add9'], [4, 'min'], [5, 'maj'], [0, 'maj'], [9, 'min'], [7, 'maj'], [5, 'maj'], [5, 'add9']],
+      [[5, 'add9'], [7, 'maj'], [0, 'maj'], [9, 'min'], [5, 'maj'], [7, 'sus4'], [0, 'add9'], [0, 'maj']],
+      [[0, 'maj'], [7, 'maj'], [5, 'maj'], [5, 'add9'], [9, 'min'], [7, 'maj'], [5, 'maj'], [7, 'sus4']],
     ],
     B: [
-      [[5, 'maj9'], [7, 'add9'], [9, 'min7'], [4, 'min7']],
-      [[2, 'min7'], [5, 'maj7'], [0, 'add9'], [7, 'sus4']],
+      [[9, 'min'], [5, 'maj'], [0, 'maj'], [7, 'maj'], [2, 'min'], [5, 'maj'], [0, 'add9'], [7, 'sus4']],
+      [[5, 'maj'], [9, 'min'], [7, 'maj'], [7, 'sus4'], [5, 'add9'], [9, 'min'], [0, 'maj'], [7, 'maj']],
+      [[2, 'min7'], [5, 'maj'], [0, 'add9'], [7, 'maj'], [2, 'min'], [5, 'maj'], [0, 'maj'], [7, 'sus4']],
+      [[9, 'min'], [4, 'min'], [5, 'maj'], [0, 'maj'], [9, 'min7'], [4, 'min'], [5, 'add9'], [7, 'sus4']],
+      [[5, 'maj'], [0, 'maj'], [10, 'maj'], [5, 'maj'], [5, 'maj'], [0, 'add9'], [7, 'sus4'], [7, 'maj']],
+      [[0, 'add9'], [7, 'maj'], [9, 'min'], [4, 'min'], [5, 'maj'], [0, 'maj'], [5, 'maj'], [7, 'sus4']],
     ],
   },
   indie: {
@@ -185,53 +205,69 @@ const HARMONY: Record<GenreId, HarmonySpec> = {
   ambient: {
     // Modal and static: a Dorian shuttle (i <-> IV, the major IV carrying the raised sixth)
     // in bank A, and a Lydian float on the relative bIII (bIII maj7#11 <-> IV, the Lydian
-    // I <-> II) in bank B. Roots repeat with a changed extension, so the real harmonic rhythm
-    // is four bars and the colour still shifts every two. No dominant, no cadence.
-    scale: 'dorian', keys: [2, 4, 5, 7, 9, 0], barsPerChord: 2,
+    // I <-> II) in bank B. Ten bars a chord (V4-24): at the default 64 BPM a move every 37 s,
+    // and never under 30 s below 80 BPM. No dominant, no cadence.
+    scale: 'dorian', keys: [2, 4, 5, 7, 9, 0], barsPerChord: 10,
     A: [
-      [[0, 'min9'], [0, 'min11'], [5, 'six9'], [5, 'add9']],
-      [[0, 'min11'], [0, 'min9'], [10, 'add9'], [5, 'six9']],
-      [[0, 'quartal'], [0, 'min9'], [5, 'add9'], [2, 'min7']],
+      [[0, 'min9'], [5, 'six9']],
+      [[0, 'min11'], [10, 'add9']],
+      [[0, 'quartal'], [5, 'add9']],
+      [[0, 'min11'], [5, 'six9']],
+      [[0, 'min9'], [2, 'min7']],
     ],
     B: [
-      [[3, 'lyd'], [3, 'maj9'], [5, 'six9'], [5, 'add9']],
-      [[3, 'lyd'], [5, 'add9'], [3, 'maj9'], [0, 'min11']],
-      [[10, 'add9'], [3, 'lyd'], [5, 'six9'], [0, 'min9']],
+      [[3, 'lyd'], [5, 'six9']],
+      [[3, 'maj9'], [0, 'min11']],
+      [[10, 'add9'], [3, 'lyd']],
+      [[5, 'add9'], [3, 'maj9']],
     ],
   },
   piano: {
     // Diatonic and unhurried: I, vi, IV and V coloured with added ninths and suspensions,
     // plus the plagal and deceptive turns that keep a quiet piece from ever quite resolving.
-    scale: 'major', keys: [0, 2, 3, 5, 7, 8, 10], barsPerChord: 1,
+    // Two bars a chord, and a chord held twice is a four-bar hold (V4-26); neighbours share notes.
+    scale: 'major', keys: [0, 2, 3, 5, 7, 8, 10], barsPerChord: 2,
     A: [
       [[0, 'add9'], [9, 'min7'], [5, 'maj7'], [7, 'sus4']],
       [[9, 'madd9'], [5, 'maj9'], [0, 'add9'], [4, 'min7']],
       [[5, 'maj7'], [0, 'maj'], [2, 'min7'], [7, 'add9']],
       [[0, 'maj7'], [4, 'min7'], [9, 'madd9'], [5, 'six9']],
       [[5, 'add9'], [0, 'sus2'], [7, 'sus4'], [9, 'min7']],
+      [[0, 'add9'], [0, 'add9'], [5, 'maj9'], [5, 'maj9']],
+      [[9, 'min7'], [9, 'min7'], [5, 'maj7'], [7, 'sus4']],
     ],
     B: [
       [[2, 'min9'], [7, 'sus4'], [4, 'min7'], [9, 'min7']],
       [[5, 'add9'], [7, 'add9'], [9, 'min7'], [0, 'maj9']],
       [[9, 'min7'], [7, 'sus2'], [5, 'maj7'], [5, 'min6']],
+      [[5, 'maj9'], [5, 'maj9'], [0, 'add9'], [7, 'sus4']],
     ],
   },
   bossa: {
-    // One chord per two feel bars. Major-key jazz harmony with the genre's chromatic habits:
-    // I-VI7-ii-V turnarounds, the IV to minor iv drop, passing diminished chords, a tritone-substitute
-    // dominant sliding down by semitone, and a backdoor bVII9.
+    // A bar is two bars of the cut-time feel. A single chord holds both; a pair is a ii-V (or a
+    // tritone slide), one feel bar each (ChordStep.half). Major-key jazz harmony with the genre's
+    // chromatic habits: I-VI7-ii-V turnarounds, the IV to minor iv drop, passing diminished chords,
+    // a tritone-substitute dominant sliding down by semitone, and a backdoor bVII9. The A sections
+    // are eight bars, a statement and an answer with its own cadence; the bridges (bank B, the
+    // breakdown and second groove) lean gently towards another key, the IV, the ii, the bIII or the
+    // vi, and turn for home (V4-23).
     scale: 'major', keys: [0, 2, 5, 7, 9, 10], barsPerChord: 1,
     A: [
-      [[0, 'maj9'], [9, 'dom7b9'], [2, 'min9'], [7, 'dom13']],
-      [[5, 'maj9'], [5, 'min6'], [4, 'min7'], [9, 'dom9']],
-      [[0, 'six9'], [1, 'dim7'], [2, 'min9'], [7, 'dom9']],
-      [[2, 'min9'], [1, 'dom9'], [0, 'maj9'], [9, 'dom7b9']],
+      [[0, 'maj9'], [2, 'dom9'], [2, 'min9', 1, 'dom9'], [0, 'maj9', 1, 'dom9'], [0, 'maj9'], [2, 'dom9'], [2, 'min9', 1, 'dom9'], [0, 'six9']],
+      [[2, 'min9', 7, 'dom13'], [0, 'maj9'], [0, 'min9', 5, 'dom9'], [10, 'maj9'], [10, 'min9', 3, 'dom9'], [8, 'maj9'], [2, 'm7b5', 7, 'dom7b9'], [0, 'six9']],
+      [[0, 'maj9'], [9, 'dom7b9'], [2, 'min9'], [7, 'dom13'], [4, 'min7', 9, 'dom7b9'], [2, 'min9', 7, 'dom13'], [0, 'maj9', 9, 'dom7b9'], [2, 'min9', 7, 'dom9']],
+      [[5, 'maj9'], [5, 'min6'], [4, 'min7', 9, 'dom9'], [2, 'min9', 7, 'dom13'], [5, 'maj9'], [5, 'min6'], [4, 'min7', 3, 'dim7'], [2, 'min9', 7, 'dom7b9']],
+      [[0, 'six9'], [1, 'dim7'], [2, 'min9'], [7, 'dom9'], [4, 'min7', 3, 'dim7'], [2, 'min9', 7, 'dom13'], [0, 'maj9'], [0, 'six9']],
+      [[2, 'min9'], [1, 'dom9'], [0, 'maj9'], [9, 'dom7b9'], [2, 'min9', 1, 'dom9'], [0, 'maj9', 9, 'dom7b9'], [2, 'min9', 7, 'dom13'], [0, 'maj9']],
+      [[0, 'maj9'], [0, 'maj9'], [5, 'min9', 10, 'dom9'], [0, 'maj9'], [4, 'm7b5', 9, 'dom7b9'], [2, 'min9'], [5, 'min6', 10, 'dom9'], [0, 'six9']],
     ],
     B: [
-      [[4, 'm7b5'], [9, 'dom7b9'], [2, 'min9'], [7, 'dom13']],
-      [[2, 'min9'], [7, 'dom13'], [0, 'maj9'], [0, 'six9']],
-      [[4, 'min7'], [3, 'dim7'], [2, 'min9'], [7, 'dom7b9']],
-      [[5, 'maj9'], [10, 'dom9'], [4, 'min7'], [9, 'dom7b9']],
+      [[7, 'min9', 0, 'dom9'], [5, 'maj9'], [5, 'min9', 10, 'dom9'], [3, 'maj9'], [2, 'm7b5', 7, 'dom7b9'], [0, 'maj9'], [4, 'm7b5', 9, 'dom7b9'], [2, 'min9', 7, 'dom13']],
+      [[4, 'm7b5'], [9, 'dom7b9'], [2, 'min9'], [2, 'min9'], [7, 'min9', 0, 'dom9'], [5, 'maj9'], [5, 'min6'], [2, 'min9', 7, 'dom7b9']],
+      [[10, 'min9', 3, 'dom9'], [8, 'maj9'], [8, 'min6'], [2, 'min9', 7, 'dom13'], [10, 'min9', 3, 'dom9'], [8, 'maj9'], [2, 'm7b5', 7, 'dom7b9'], [0, 'maj9']],
+      [[11, 'm7b5', 4, 'dom7b9'], [9, 'min9'], [7, 'min9', 0, 'dom9'], [5, 'maj9'], [5, 'min6'], [4, 'min7', 9, 'dom7b9'], [2, 'min9'], [2, 'min9', 7, 'dom7b9']],
+      [[5, 'maj9'], [4, 'min7'], [3, 'dim7'], [2, 'min9'], [5, 'min9', 10, 'dom9'], [4, 'min7', 9, 'dom7b9'], [2, 'min9', 1, 'dom9'], [0, 'maj9']],
+      [[9, 'min9'], [2, 'dom9'], [7, 'min9', 0, 'dom9'], [5, 'maj9'], [5, 'min9', 10, 'dom9'], [3, 'maj9'], [2, 'min9', 7, 'dom13'], [2, 'min9', 7, 'dom7b9']],
     ],
   },
   dub: {
@@ -263,6 +299,13 @@ const HARMONY: Record<GenreId, HarmonySpec> = {
     B: [
       [[3, 'maj9'], [5, 'min9'], [0, 'min9'], [10, 'add9']],
       [[8, 'maj7'], [7, 'min7'], [5, 'min9'], [10, 'sus7']],
+      // Five more (V4-27): the rising i-bVII-bVI-bVII, a iv-led lift, the relative-major glow,
+      // the minor-plagal close and a Dorian IV.
+      [[0, 'min9'], [10, 'add9'], [8, 'maj9'], [10, 'sus4']],
+      [[5, 'min9'], [3, 'maj9'], [8, 'maj7'], [10, 'add9']],
+      [[3, 'maj9'], [10, 'add9'], [8, 'maj9'], [7, 'min7']],
+      [[8, 'maj9'], [5, 'min9'], [0, 'min9'], [0, 'min11']],
+      [[0, 'min11'], [5, 'add9'], [3, 'maj9'], [10, 'dom9']],
     ],
   },
   garage: {
@@ -341,22 +384,28 @@ const HARMONY: Record<GenreId, HarmonySpec> = {
     ],
   },
   packout: { // packout
-    // Open-string guitar keys, a chord a bar: I, IV, V and vi with add9 and sus colours, and the // packout
-    // borrowed chords that make leaving sound like leaving: the minor iv (as iv6), the flat seven, the flat six. // packout
+    // Open-string guitar keys, a chord a bar in eight-bar forms (V4-19): I, IV, V and vi with add9 // packout
+    // and sus colours, and the borrowed chords that make leaving sound like leaving (the minor iv as // packout
+    // iv6, the flat seven, the flat six). Several hold still over the tonic (I-Isus4, I-IV-I) so the // packout
+    // guitar's pedal can ring under them. // packout
     scale: 'major', melodyScale: 'majPent', keys: [7, 2, 0, 9, 4], barsPerChord: 1, // packout
     A: [ // packout
-      [[0, 'add9'], [7, 'sus4'], [9, 'min7'], [5, 'add9']], // packout
-      [[0, 'maj'], [5, 'add9'], [5, 'min6'], [0, 'sus2']], // packout
-      [[0, 'add9'], [10, 'maj'], [5, 'add9'], [0, 'sus4']], // packout
-      [[9, 'min7'], [5, 'maj7'], [0, 'add9'], [7, 'sus4']], // packout
-      [[0, 'maj7'], [4, 'min7'], [5, 'add9'], [5, 'min6']], // packout
+      [[0, 'add9'], [5, 'add9'], [0, 'add9'], [7, 'sus4'], [9, 'min7'], [5, 'add9'], [0, 'sus2'], [7, 'sus4']], // packout
+      [[0, 'maj'], [9, 'min7'], [5, 'add9'], [0, 'add9'], [0, 'maj'], [9, 'min7'], [5, 'min6'], [0, 'sus2']], // packout
+      [[0, 'add9'], [10, 'maj'], [5, 'add9'], [0, 'add9'], [9, 'min7'], [5, 'maj7'], [7, 'sus4'], [7, 'maj']], // packout
+      [[9, 'min7'], [5, 'maj7'], [0, 'add9'], [7, 'sus4'], [9, 'min7'], [5, 'maj7'], [2, 'min7'], [7, 'sus4']], // packout
+      [[0, 'maj7'], [4, 'min7'], [5, 'add9'], [5, 'min6'], [0, 'maj7'], [4, 'min7'], [2, 'min7'], [7, 'sus4']], // packout
+      [[0, 'add9'], [0, 'sus4'], [5, 'add9'], [5, 'maj7'], [0, 'add9'], [7, 'sus4'], [5, 'add9'], [0, 'add9']], // packout
+      [[0, 'add9'], [7, 'maj'], [9, 'min7'], [4, 'min7'], [5, 'add9'], [0, 'add9'], [5, 'add9'], [7, 'sus4']], // packout
+      [[0, 'maj'], [2, 'min7'], [5, 'add9'], [0, 'maj'], [0, 'maj'], [2, 'min7'], [5, 'min6'], [0, 'add9']], // packout
     ], // packout
     B: [ // packout
-      [[5, 'add9'], [0, 'add9'], [7, 'maj'], [9, 'min7']], // packout
-      [[9, 'min7'], [7, 'sus4'], [5, 'maj7'], [5, 'min6']], // packout
-      [[5, 'maj7'], [5, 'min6'], [0, 'add9'], [10, 'add9']], // packout
-      [[2, 'min7'], [5, 'add9'], [0, 'sus2'], [7, 'sus4']], // packout
-      [[8, 'maj7'], [10, 'add9'], [0, 'add9'], [0, 'sus4']], // packout
+      [[5, 'add9'], [0, 'add9'], [7, 'maj'], [9, 'min7'], [5, 'add9'], [0, 'add9'], [2, 'min7'], [7, 'sus4']], // packout
+      [[9, 'min7'], [7, 'sus4'], [5, 'maj7'], [5, 'min6'], [9, 'min7'], [7, 'sus4'], [5, 'maj7'], [0, 'add9']], // packout
+      [[5, 'maj7'], [5, 'min6'], [0, 'add9'], [10, 'add9'], [5, 'maj7'], [5, 'min6'], [0, 'sus2'], [7, 'sus4']], // packout
+      [[2, 'min7'], [5, 'add9'], [0, 'sus2'], [7, 'sus4'], [2, 'min7'], [5, 'add9'], [8, 'maj7'], [7, 'sus4']], // packout
+      [[8, 'maj7'], [10, 'add9'], [0, 'add9'], [0, 'sus4'], [8, 'maj7'], [10, 'add9'], [5, 'min6'], [0, 'add9']], // packout
+      [[4, 'min7'], [9, 'min7'], [5, 'add9'], [0, 'add9'], [2, 'min7'], [7, 'sus4'], [5, 'add9'], [5, 'min6']], // packout
     ], // packout
   }, // packout
 };
@@ -382,7 +431,7 @@ export function buildProgression(genre: GenreId, rootKey: number, bank: 'A' | 'B
   if (h.chart && tune) return h.chart(rootKey, bank, tune); // jazz
   const pattern = rng.pick(h[bank]);
   let center = 62;
-  const chords: ChordStep[] = pattern.map(([semi, quality]) => {
+  const step = (semi: number, quality: ChordQuality): ChordStep => {
     const rootPc = (rootKey + semi) % 12;
     // Bass root in A1..A2: low enough to feel like bass, high enough that its
     // second harmonic survives 13" laptop speakers.
@@ -399,7 +448,13 @@ export function buildProgression(genre: GenreId, rootKey: number, bank: 'A' | 'B
       pcs,
       minor: CHORD_INTERVALS[quality][1] === 3,
       label: `${NOTE_NAMES[rootPc]}${QUALITY_LABELS[quality]}`,
+      quality,
     };
+  };
+  const chords: ChordStep[] = pattern.map((d) => {
+    const first = step(d[0], d[1]);
+    if (d.length === 4) first.half = step(d[2], d[3]);
+    return first;
   });
   return { rootKey, scale: [...SCALES[h.scale]], chords, barsPerChord: h.barsPerChord };
 }

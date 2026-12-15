@@ -29,8 +29,15 @@
  * repitched) and its own key jumps the queue; only when nothing is in reach is a key rendered on
  * the spot. Offline (audit) contexts always render the exact key on first use.
  *
- * Rendered keys are kept, least recently used first out, up to `GRAND_CACHE_SECONDS` of audio.
+ * Rendered keys are kept, least recently used first out, up to `GRAND_CACHE_SECONDS` of audio
+ * (at most 15 MB on a phone). Keys are rendered at 32 kHz (partials stop near 10 kHz), one per
+ * semitone from C2 to C6 and on a two-semitone grid outside it.
+ *
+ * No two strikes of a key are alike: each takes a fresh micro-detune (alternating side, 0.6 to 1.5
+ * cents), a level within ±0.8 dB, a slightly different brightness, and its own hammer-felt thud
+ * from a shared noise buffer through a jittered filter (most of the thud is no longer baked in).
  */
+import { bufferBytes, cacheCapBytes, isMobileDevice, renderRate } from './budget';
 import { StationVoice as Voice } from './instruments';
 import { runNow, runSliced, slicesChanged, type SliceJob } from './slices';
 
@@ -116,15 +123,24 @@ export interface GrandKey { midi: number; hard: boolean; pedal: boolean }
  * (`ACOUSTIC_CACHE_SECONDS` in acoustic.ts) this stays under 80 MiB.
  */
 export const GRAND_CACHE_SECONDS = 320;
+/** The same ceiling in bytes (at 44.1 kHz), capped at 15 MB on a phone. */
+const grandCapBytes = (): number => cacheCapBytes(GRAND_CACHE_SECONDS * 44100 * 4);
+/** Keys between these (C2-C6) get a buffer each; the rest share one between two semitones. */
+const FINE_LO = 36;
+const FINE_HI = 84;
 
 interface Job { base: number; hard: boolean; pedal: boolean }
 
 interface GrandCache {
   /** Rendered keys; iteration order is least recently used first. */
   notes: Map<string, AudioBuffer>;
-  /** Seconds of audio held in `notes`. */
+  /** Seconds and bytes of audio held in `notes`. */
   seconds: number;
+  bytes: number;
   damper?: AudioBuffer;
+  /** Hammer-felt noise for the per-strike thud, and the side the last strike of each key was detuned to. */
+  thud?: AudioBuffer;
+  lastSide: Map<number, number>;
   /** A live context: keys are rendered in the background and notes never wait for one that is close enough. */
   background: boolean;
   /** Keys still to render, most wanted first. */
@@ -143,25 +159,31 @@ function cache(ctx: Ctx): GrandCache {
   let c = CACHE.get(ctx);
   if (!c) {
     const background = typeof window !== 'undefined' && typeof AudioContext !== 'undefined' && ctx instanceof AudioContext;
-    c = { notes: new Map(), seconds: 0, background, queue: [], current: null, working: false, rush: [], rushUntil: 0, stats: { rendered: 0, atNoteTime: 0, borrowed: 0, evicted: 0 } };
+    c = { notes: new Map(), seconds: 0, bytes: 0, lastSide: new Map(), background, queue: [], current: null, working: false, rush: [], rushUntil: 0, stats: { rendered: 0, atNoteTime: 0, borrowed: 0, evicted: 0 } };
     CACHE.set(ctx, c);
   }
   return c;
 }
 
-const baseOf = (midi: number): number => clamp(Math.round(clamp(Math.round(midi), 21, 108) / 2) * 2, 22, 108);
+const baseOf = (midi: number): number => {
+  const m = clamp(Math.round(midi), 21, 108);
+  return m >= FINE_LO && m <= FINE_HI ? m : clamp(Math.round(m / 2) * 2, 22, 108);
+};
 const keyOf = (base: number, hard: boolean, pedal: boolean): string => `${base}:${hard ? 1 : 0}:${pedal ? 1 : 0}`;
 
 /** Keeps a rendered key, and lets go of the least recently used ones above the memory cap. */
 function store(c: GrandCache, key: string, buffer: AudioBuffer): void {
   c.notes.set(key, buffer);
   c.seconds += buffer.duration;
+  c.bytes += bufferBytes(buffer);
   c.stats.rendered++;
+  const cap = grandCapBytes();
   for (const [k, b] of c.notes) {
-    if (c.seconds <= GRAND_CACHE_SECONDS) break;
+    if (c.bytes <= cap) break;
     if (k === key) continue;
     c.notes.delete(k);
     c.seconds -= b.duration;
+    c.bytes -= bufferBytes(b);
     c.stats.evicted++;
   }
 }
@@ -170,7 +192,9 @@ function store(c: GrandCache, key: string, buffer: AudioBuffer): void {
 function lengthFor(base: number, pedal: boolean): number {
   const f0 = midiToHz(base);
   const s = 4.2 * Math.pow(262 / f0, 0.42);
-  return clamp(pedal ? s * 1.45 : s, 1.4, pedal ? 9 : 7);
+  // A phone keeps shorter tails (they are damped long before this in almost every passage).
+  const max = isMobileDevice() ? (pedal ? 5 : 3.6) : pedal ? 9 : 7;
+  return clamp(pedal ? s * 1.45 : s, 1.4, max);
 }
 
 /**
@@ -178,7 +202,7 @@ function lengthFor(base: number, pedal: boolean): number {
  * every millisecond or two of work (one partial with all its strings) and returns the buffer.
  */
 function* renderKey(ctx: Ctx, base: number, hard: boolean, pedal: boolean): Generator<void, AudioBuffer, void> {
-  const sr = ctx.sampleRate;
+  const sr = renderRate(ctx);
   const f0 = midiToHz(base) * Math.pow(2, (stretchCents(base) + keyHash(base, 1) * 0.8) / 1200);
   const len = Math.floor(sr * lengthFor(base, pedal));
   const buf = ctx.createBuffer(1, len, sr);
@@ -238,7 +262,8 @@ function* renderKey(ctx: Ctx, base: number, hard: boolean, pedal: boolean): Gene
   for (let i = 0; i < thud.length; i++) thud[i] = rnd() * Math.min(1, i / (sr * 0.001)) * Math.exp(-i / (sr * 0.0055));
   onePole(thud, sr, hard ? 2400 : 1200);
   onePole(thud, sr, hard ? 3200 : 1800);
-  const tg = (hard ? 0.2 : 0.13) * (base > 80 ? 1.2 : 1);
+  // Two fifths of the thud is baked in; the rest is struck fresh with every note (playGrand).
+  const tg = 0.4 * (hard ? 0.2 : 0.13) * (base > 80 ? 1.2 : 1);
   for (let i = 0; i < thud.length; i++) out[i] += thud[i] * tg;
   yield;
   // Soundboard and case: a few low body modes knocked by the blow.
@@ -275,6 +300,24 @@ function damperBuffer(ctx: Ctx): AudioBuffer {
   }
   return c.damper;
 }
+
+/** A quarter-second of hammer-felt noise: every strike plays its own slice of it through its own filter. */
+function thudBuffer(ctx: Ctx): AudioBuffer {
+  const c = cache(ctx);
+  if (!c.thud) {
+    const sr = ctx.sampleRate;
+    const b = ctx.createBuffer(1, Math.floor(sr * 0.25), sr);
+    const d = b.getChannelData(0);
+    const rnd = noiseGen(6007);
+    for (let i = 0; i < d.length; i++) d[i] = rnd();
+    onePole(d, sr, 3400);
+    c.thud = b;
+  }
+  return c.thud;
+}
+
+/** Damper time constant: slow in the bass (long, heavy strings), quick in the upper treble. */
+const damperTau = (midi: number): number => clamp(0.06 + 0.11 * Math.pow(clamp((91 - midi) / 70, 0, 1), 1.2), 0.06, 0.17);
 
 /** Renders a key right now (finishing the slices already done if it is the one in progress) and keeps it. */
 function renderNow(ctx: Ctx, c: GrandCache, base: number, hard: boolean, pedal: boolean): AudioBuffer {
@@ -356,9 +399,9 @@ function enqueue(c: GrandCache, jobs: Job[], first: boolean): void {
 
 /** The nearest rendered buffer that can stand in for a key that is not ready: same key first, then up to two keys away. */
 function borrow(c: GrandCache, base: number, hard: boolean, pedal: boolean): { buffer: AudioBuffer; base: number } | null {
-  for (const d of [0, 2, -2, 4, -4]) {
+  for (const d of [0, 1, -1, 2, -2, 3, -3, 4, -4]) {
     const nb = base + d;
-    if (nb < 22 || nb > 108) continue;
+    if (nb < 21 || nb > 108 || baseOf(nb) !== nb) continue;
     for (const [h, p] of [[hard, pedal], [!hard, pedal], [hard, !pedal], [!hard, !pedal]]) {
       const key = keyOf(nb, h, p);
       const buffer = c.notes.get(key);
@@ -469,7 +512,7 @@ export function grandRendering(ctx: Ctx): boolean {
 /** Counters for tests and the console: keys rendered, how many of them at note time, notes that borrowed a neighbour, memory. */
 export function grandStats(ctx: Ctx): { rendered: number; atNoteTime: number; borrowed: number; evicted: number; cached: number; bytes: number; queued: number } {
   const c = cache(ctx);
-  return { ...c.stats, cached: c.notes.size, bytes: Math.round(c.seconds * ctx.sampleRate * 4), queued: c.queue.length + (c.current ? 1 : 0) };
+  return { ...c.stats, cached: c.notes.size, bytes: c.bytes, queued: c.queue.length + (c.current ? 1 : 0) };
 }
 
 /** Tests only: make an offline context behave like a live one (background rendering, borrowing), or back. */
@@ -480,45 +523,56 @@ export function grandBackground(ctx: Ctx, on: boolean): void {
 /** Pan for a key at a given stereo spread (player's view: bass left, treble right). */
 export const grandPan = (midi: number, spread = 0.5): number => clamp(((midi - 64) / 40) * spread * 1.4, -0.85, 0.85);
 
+/** A sounding key: `damp` lets the dampers down on it at `at` (a pedal lifted at a chord change). */
+export interface GrandNote { damp(at: number): void }
+
 /**
  * Plays one key of the grand. `dur` is how long the key is held (with the pedal down, how long the
  * pedal holds it); the damper then stops the strings in about a tenth of a second (keys above the
  * dampers, from G6 up, ring on regardless). `velocity` is 0..1.
  */
-export function playGrand(ctx: Ctx, out: AudioNode, midi: number, time: number, dur: number, velocity: number, opts: GrandOptions = {}): void {
+export function playGrand(ctx: Ctx, out: AudioNode, midi: number, time: number, dur: number, velocity: number, opts: GrandOptions = {}): GrandNote {
   const v = new Voice(ctx);
   const vel = clamp(velocity, 0.04, 1);
   const bright = clamp(opts.bright ?? 0.5, 0, 1);
   const pedal = !!opts.pedal;
   const hard = grandHard(vel, bright);
   const { buffer, rate } = grandBuffer(ctx, midi, hard, pedal);
+  const c = cache(ctx);
+  // This strike's own tuning: the other side of the last strike of this key, 0.6 to 1.5 cents out.
+  const side = -(c.lastSide.get(midi) ?? (Math.random() < 0.5 ? 1 : -1));
+  c.lastSide.set(midi, side);
+  const cents = side * (0.6 + Math.random() * 0.9);
   const src = v.src(ctx.createBufferSource());
   src.buffer = buffer;
-  src.playbackRate.value = rate;
+  src.playbackRate.value = rate * Math.pow(2, cents / 1200);
   const lp = ctx.createBiquadFilter();
   lp.type = 'lowpass';
   // Brightness follows touch continuously between the two hammer layers; the treble is never shrill.
-  lp.frequency.value = Math.min(12000, (1300 + vel * vel * 5600) * (0.7 + bright * 0.6) * (midi > 76 ? 1.2 : 1));
+  // (A few per cent either way from one strike to the next: no hand strikes twice alike.)
+  lp.frequency.value = Math.min(12000, (1300 + vel * vel * 5600) * (0.7 + bright * 0.6) * (midi > 76 ? 1.2 : 1) * (0.94 + Math.random() * 0.12));
   lp.Q.value = 0.45;
   const amp = ctx.createGain();
-  const level = 0.5 * (0.16 + 0.84 * vel) * (opts.gain ?? 1);
+  const level = 0.5 * (0.16 + 0.84 * vel) * (opts.gain ?? 1) * Math.pow(10, ((Math.random() * 2 - 1) * 0.8) / 20);
   const ring = buffer.duration / rate - 0.02;
   const undamped = midi >= 91;
   const keyUp = time + Math.max(0.05, dur);
   const dest = v.to(out, opts.pan ?? grandPan(midi, opts.spread));
   amp.gain.setValueAtTime(level, time);
   let stopAt = time + ring;
+  const tau = damperTau(midi);
   if (!undamped && keyUp < time + ring) {
-    // Dampers: a quick drop, then the last of the tone dies under the felt.
-    amp.gain.setTargetAtTime(0.0001, keyUp, midi < 40 ? 0.12 : 0.08);
-    stopAt = Math.min(stopAt, keyUp + 0.7);
+    // Dampers: a quick drop, then the last of the tone dies under the felt (slower on the long bass strings).
+    amp.gain.setTargetAtTime(0.0001, keyUp, tau);
+    stopAt = Math.min(stopAt, keyUp + Math.max(0.7, tau * 7));
     const dn = opts.damperNoise ?? 1;
     if (dn > 0 && dur > 0.12) {
       const d = v.src(ctx.createBufferSource());
       d.buffer = damperBuffer(ctx);
       d.playbackRate.value = 0.8 + Math.random() * 0.4;
       const dg = ctx.createGain();
-      dg.gain.value = 0.05 * dn * (0.5 + vel * 0.5) * (opts.gain ?? 1);
+      // Soft: a key let go gently barely brushes; the treble's small dampers are quieter still.
+      dg.gain.value = 0.042 * dn * (0.3 + vel * 0.7) * (midi > 72 ? 0.75 : 1) * (opts.gain ?? 1);
       d.connect(dg).connect(dest);
       d.start(keyUp);
       d.stop(keyUp + 0.12);
@@ -527,7 +581,37 @@ export function playGrand(ctx: Ctx, out: AudioNode, midi: number, time: number, 
   src.connect(lp).connect(amp).connect(dest);
   src.start(time);
   src.stop(stopAt);
+  // The hammer's felt and the key bed, struck fresh: its own slice of noise through its own filter.
+  const th = v.src(ctx.createBufferSource());
+  const tb = thudBuffer(ctx);
+  th.buffer = tb;
+  th.playbackRate.value = 0.85 + Math.random() * 0.3;
+  const tf = ctx.createBiquadFilter();
+  tf.type = 'bandpass';
+  tf.frequency.value = (hard ? 1500 : 820) * (0.75 + Math.random() * 0.5) * (midi > 80 ? 1.25 : 1);
+  tf.Q.value = 0.7 + Math.random() * 0.4;
+  const tg = ctx.createGain();
+  const tl = 0.6 * (hard ? 0.2 : 0.13) * (midi > 80 ? 1.2 : 1) * level * 1.9;
+  tg.gain.setValueAtTime(0, time);
+  tg.gain.linearRampToValueAtTime(tl, time + 0.001);
+  tg.gain.setTargetAtTime(0, time + 0.001, hard ? 0.005 : 0.0065);
+  th.connect(tf).connect(tg).connect(dest);
+  th.start(time, Math.random() * (tb.duration - 0.06));
+  th.stop(time + 0.05);
+  return {
+    damp: (at: number): void => {
+      if (undamped || at >= stopAt || at <= time) return;
+      amp.gain.cancelScheduledValues(at);
+      amp.gain.setTargetAtTime(0.0001, at, tau);
+      stopAt = Math.min(stopAt, at + Math.max(0.7, tau * 7));
+      try {
+        src.stop(stopAt);
+      } catch {
+        // (Already stopped: nothing left to damp.)
+      }
+    },
+  };
 }
 
-/** Audio nodes a note creates (for budgeting): source, low-pass, gain, panner, voice sink; +2 with damper noise. */
-export const GRAND_NODES_PER_NOTE = { base: 5, withDamperNoise: 7 };
+/** Audio nodes a note creates (for budgeting): source, low-pass, gain, panner, voice sink, thud source, filter and gain; +2 with damper noise. */
+export const GRAND_NODES_PER_NOTE = { base: 8, withDamperNoise: 10 };

@@ -214,7 +214,7 @@ export const GENRES: Record<GenreId, GenreMeta> = {
   tropical: {
     id: 'tropical', name: 'Tropical House', shortName: 'Tropical', postTitle: 'R&R Daydreams',
     tagline: 'Wooden marimba, acoustic guitar, pan flute and a four-on-the-floor sea breeze.',
-    defaultBpm: 106, bpmMin: 96, bpmMax: 118,
+    defaultBpm: 110, bpmMin: 100, bpmMax: 118,
     defaultWorld: 'poolside', defaultTimeOfDay: 'golden', defaultWeather: 'clear',
     defaultMix: { vocals: 0.44, melody: 0.72, chords: 0.68, bass: 0.7, drumsLevel: 0.74, chiptune: 0, rain: 0.12, ambienceMode: 'surf', vinyl: 0.05, warmth: 0.74, energy: 0.65, journey: 0.65, drumPattern: 'auto' },
   },
@@ -265,7 +265,7 @@ export const GENRES: Record<GenreId, GenreMeta> = {
     tagline: 'Haunting slow-motion analog arps, cosmic brass swells and uncharted starlight.',
     defaultBpm: 64, bpmMin: 50, bpmMax: 84,
     defaultWorld: 'deepField', defaultTimeOfDay: 'midnight', defaultWeather: 'starlight',
-    defaultMix: { vocals: 0.42, melody: 0.68, chords: 0.8, bass: 0.64, drumsLevel: 0.18, chiptune: 0, rain: 0.08, ambienceMode: 'cabin', vinyl: 0.12, warmth: 0.6, energy: 0.52, journey: 0.7, drumPattern: 'auto' },
+    defaultMix: { vocals: 0.42, melody: 0.68, chords: 0.8, bass: 0.64, drumsLevel: 0, chiptune: 0, rain: 0.08, ambienceMode: 'cabin', vinyl: 0.12, warmth: 0.6, energy: 0.52, journey: 0.7, drumPattern: 'auto' },
   },
   zen: {
     id: 'zen', name: 'Zen Garden', shortName: 'Zen', postTitle: 'The Tea Protocol',
