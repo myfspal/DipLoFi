@@ -185,9 +185,14 @@ const OLD = { since: 1700000000000, seen: 1700000000000, listenedMin: 321, hourM
     await click(page, '#btn-close-drawer');
     await sleep(800);
     await page.evaluate(() => window.__r.rangeEv.force(1));
-    await sleep(19000);
-    await sleep(1500);
-    const rec = await record(page);
+    // It counts as seen 18 s into the scene's own clock, which can run a little slower than the wall
+    // clock under a software renderer: wait for the record, up to 35 s, rather than a fixed time.
+    let rec = null;
+    for (let i = 0; i < 70; i++) {
+      await sleep(500);
+      rec = await record(page);
+      if (rec && typeof rec.encounters['range:launch'] === 'number') break;
+    }
     ok(rec && typeof rec.encounters['rare:motorcade'] === 'number', 'the motorcade is recorded', rec && rec.encounters);
     ok(rec && typeof rec.encounters['range:launch'] === 'number', 'the launch is recorded', rec && rec.encounters);
     await ctx.close();

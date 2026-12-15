@@ -433,3 +433,12 @@ The owner saw the prototypes and chose these. The tail-light convoy "looks reall
   Both notices and the caption are drafts for the owner: "An airship drifts over the city. Even the sky has a notice board."
 - **Size:** the main bundle is now 959 KB (310 KB gzipped), 7 KB more than with Poolside alone. No external URLs.
 - **New test:** `release/neon.cjs` (19 checks): the schedule on a fixed clock; Synthwave brings the world on the GPU, in rain, with the grid wet; clear weather dries it; the airship is captioned and stamped. With the reduced-motion rules removed it fails 2 checks. `encounters.cjs` now counts 32 ids.
+- **Verified** (full suite, dev server 5173 and the dist preview 5193):
+  - neon 19/19, poolside 24/24, screens 48/48, prelaunch 102/102, passport-move 29/29, inbox 28/28, encounters 27/27;
+  - quiet, audioonly, duck, step2, analytics (site build and standard), extras, flows and compat all pass;
+  - shaders: 18 programs compile and link, 0 errors;
+  - smoke: 0 console errors, 0 page errors, 0 other-origin requests.
+  - Two failures in the first run were test timing, not the app:
+    - prelaunch: the dev server had been left running across the renderer edits, so the test's renderer hook found a stale module. After a restart it passes 102/102.
+    - encounters: "the launch is recorded" slept a fixed 20.5 s for an event that counts at 18 s of scene time, and under the software renderer the scene clock runs about 10% slow. The launch was recorded at about 20.6 s. The check now polls for the record for up to 35 s.
+- **Not tested:** a real GPU or phone; the beat pulse by ear (the grid and road glow follow the bass and the windows follow the highs, as before).
