@@ -326,6 +326,6 @@ At the owner's word ("fix everything before release"), every finding in the pre-
   - `compat` all passed;
   - `shaders`: 17 programs, 0 failures;
   - `smoke` on a production build: 0 errors and 0 other-origin requests;
-  - `npm run audit:check`: AUDIT_RESULT.
+  - `npm run audit:check`: all 16 stations within ±3 dB, nothing on the ceiling (run in three parts, 6 + 6 + 4 stations).
 - **Not verified:** a real GPU or phone, and the mini player docked on a phone. Nobody listened to the chord change (B5) or tried Audio only on a laptop for a long session.
 - **Drafts for the owner:** the README feature lines and the six new release-notes lines.
