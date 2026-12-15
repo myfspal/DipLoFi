@@ -46,6 +46,7 @@ import {
   playSpaceBrassLead,
   playStab,
   playSynthPluck,
+  playTropicalPluck, // tropical
   playPulseArp,
   playVocalChop,
   SampleBank,
@@ -60,7 +61,7 @@ import { STATION_MIX_DB } from './engine';
 import { jazzForget, type ComboStep } from './stations/jazz'; // jazz
 import { lofiKeysStep } from './stations/lofi'; // lofi
 import { feltLeftHand, feltRubato, pianoBar, pianoVoice, playFeltBass, playFeltTone } from './stations/piano'; // piano
-import { playIslandSax, playPanFlute } from './stations/tropical'; // tropical
+import { playIslandSax, playPanFlute, playTropicalSub } from './stations/tropical'; // tropical
 import { houseArpNote, houseLift, houseRoll, houseSweep, houseTop, playHouseArp, playHousePad, playHouseTop } from './stations/indie'; // indie
 import { futureChordStep, futureGrandKeys } from './stations/stutter'; // stutter
 import { playNeonLead, playNeonPad, playNeonToms, setNeonSixteenth } from './stations/synthwave'; // synthwave
@@ -102,7 +103,7 @@ export const TONE_TRIM: Record<Tone, number> = {
   pluck: 2.11, soft: 0.91, saw: 1.5, sine: 0.76, whistle: 0.68, flute: 0.6, shaku: 0.6, spaceBrass: 0.95, rpgPulse: 1.05,
   tenorSax: 0.90, mutedTrumpet: 0.90,
   felt: 1, // piano
-  panflute: 0.48, islandSax: 0.56, // tropical
+  panflute: 0.48, islandSax: 0.56, tropicalPluck: 1, // tropical
   neonSaw: 1.5, neonBrass: 1.5, // synthwave
   zenShaku: 0.78, zenKoto: 1.86, // zen
   chipPulse12: 1, chipPulse25: 1, chipPulse50: 1, // chiptune
@@ -134,6 +135,9 @@ const CHORD_OPEN: Record<SectionType, number> = {
 
 interface Palette {
   lead: Tone;
+  /** The lead in the drops and in the breakdown (StyleSpec.lead.dropTones / breakdownTones; else `lead`). */
+  dropLead: Tone;
+  breakLead: Tone;
   bass: BassStyle;
   chordTones: Tone[];
   /** The drum grid's bar order: bit 0 for the kick, snare and the rest, bit 1 for the hats (BUG-AUD-05). */
@@ -323,6 +327,7 @@ export class Sequencer {
     } // jazz
     this.bus.setRouting(this.style.routing);
     this.bus.setDelayTimeForBpm(this.cfg.bpm * this.tempoScale, this.style.delayFeel);
+    this.bus.setDelayBand(this.style.delayBand?.[0] ?? 1500, this.style.delayBand?.[1] ?? 0.45);
     if (this.cfg.genre === 'piano') { // piano
       const first = this.chapter.sections[0]; // piano
       pianoVoice(this.ctx, this.cfg.pianoVoice ?? 'felt', (first.bank === 'A' ? this.chapter.progA : this.chapter.progB).chords[0]); // piano
@@ -357,8 +362,12 @@ export class Sequencer {
     const tempoScale = this.style.chapterTempo ? this.style.chapterTempo(seeds, index) : 1; // jazz
     const spec = { form: this.style.form, lead: this.style.lead.profile, vocal: this.style.vocal.profile, slow: tempoScale < 0.95 };
     const chapter = buildChapter(seeds, this.cfg.genre, index, spec, this.cfg.bpm * tempoScale, this.cfg.journey);
+    const L = this.style.lead;
+    const lead = L.weights ? chapter.melodyRng.weighted(L.tones, L.weights) : chapter.melodyRng.pick(L.tones);
     const palette: Palette = {
-      lead: chapter.melodyRng.pick(this.style.lead.tones),
+      lead,
+      dropLead: L.dropTones ? (L.dropTones.includes(lead) ? lead : L.dropTones[0]) : lead,
+      breakLead: L.breakdownTones ? new SeededRng(`${seeds.melody}:${this.cfg.genre}:breaklead:${index}`).pick(L.breakdownTones) : lead,
       bass: chapter.rng.pick(this.style.bass.tones),
       chordTones: this.style.chords.map((l) => (l.tones ? chapter.rng.pick(l.tones) : 'rhodes')),
       variant: chapter.drumsRng.int(0, 3),
@@ -695,6 +704,11 @@ export class Sequencer {
 
     if (step === 0 && b.isChordStart) this.events.onChord?.(b.chord.label, time);
     if (style.combo) return this.comboStep(time, six); // jazz
+    // The beat before a drop is silent (V4-09): nothing new starts, and the dry mix dips under the echoes.
+    if (style.dropGap && b.lastBarOfBuild && step >= 12 && this.cfg.drumPattern !== 'none') {
+      if (step === 12) this.bus.gap(base, six * 4);
+      return;
+    }
 
     const hushDrums = style.hook ? this.stationHook(time, six) : false; // stutter
     if (!hushDrums) this.drums(time, six);
@@ -768,6 +782,18 @@ export class Sequencer {
     const dyn = (0.82 + b.I.drums * 0.18) * (0.92 + Math.random() * 0.16);
     const jitter = Math.random() * style.humanize * 0.4;
     const cleared = b.fillBar && step >= 12;
+    // Per-lane swing (StyleSpec.laneSwing): the off-beat of each pair where that lane's MPC setting puts it.
+    const straight = step % 2 === 1 ? time - six * style.swing : time;
+    const at = (key: LaneKey): number => {
+      const ls = style.laneSwing?.[key];
+      if (!ls) return time;
+      const grid = ls.grid ?? 16;
+      let d = 0;
+      if (grid === 16 && step % 2 === 1) d = (2 * ls.mpc / 100 - 1) * six;
+      else if (grid === 8 && step % 4 === 2) d = (2 * ls.mpc / 100 - 1) * 2 * six;
+      else if (step % 2 === 1) d = six * style.swing;
+      return straight + d + (ls.late ?? 0);
+    };
     const dropKick = b.fillBar && style.fill === 'drop' && step >= 8; // lofi: the kick leaves two beats before a lift
     const dubDrop = style.form === 'dub' && b.section.type === 'breakdown' && b.barInSection < Math.min(4, b.section.bars); // dub: subtractive kick dropout into echoing chords
     const vd = style.chip?.drum; // chiptune
@@ -785,44 +811,47 @@ export class Sequencer {
 
     const k = lane('k');
     if (k > 0 && !cleared && !dropKick && !dubDrop) {
-      if (vd) vd(ctx, out, 'k', time, k * dyn); // chiptune
-      else playKick(ctx, out, time, k * dyn, kit.kick);
-      this.bus.triggerSidechain(time, style.duck * k, six * 3);
+      const kt = at('k');
+      if (vd) vd(ctx, out, 'k', kt, k * dyn); // chiptune
+      else playKick(ctx, out, kt, k * dyn, kit.kick);
+      this.bus.triggerSidechain(kt, style.duck * k, six * 3);
     }
     const s = lane('s');
     if (kit.snare === 'neonGate') setNeonSixteenth(six); // synthwave
-    if (s > 0 && !cleared && vd) vd(ctx, out, 's', time + style.lateSnare + jitter, s * dyn); // chiptune
-    else if (s > 0 && !cleared) playSnare(ctx, out, wet, buffers, time + style.lateSnare + jitter, s * dyn, kit.snare);
+    if (s > 0 && !cleared && vd) vd(ctx, out, 's', at('s') + style.lateSnare + jitter, s * dyn); // chiptune
+    else if (s > 0 && !cleared) playSnare(ctx, out, wet, buffers, at('s') + style.lateSnare + jitter, s * dyn, kit.snare);
     const c = lane('c');
-    if (c > 0 && !cleared && vd) vd(ctx, out, 'c', time + jitter, c * dyn * 0.9); // chiptune
+    if (c > 0 && !cleared && vd) vd(ctx, out, 'c', at('c') + jitter, c * dyn * 0.9); // chiptune
     else if (c > 0 && !cleared) {
-      playClap(ctx, out, wet, buffers, time + jitter, c * dyn * 0.9, kit.clapTail);
+      playClap(ctx, out, wet, buffers, at('c') + jitter, c * dyn * 0.9, kit.clapTail);
       if (kit.snare === 'big' && c >= 1) playSnare(ctx, out, wet, buffers, time, 0.7 * dyn, 'big');
     }
     const h = lane('h');
-    if (h > 0 && vd) vd(ctx, out, 'h', time + jitter, h * dyn, step % 4 === 2 ? 0.18 : -0.12); // chiptune
+    const ht = at('h');
+    if (h > 0 && vd) vd(ctx, out, 'h', ht + jitter, h * dyn, step % 4 === 2 ? 0.18 : -0.12); // chiptune
     else if (h > 0) {
       const pan = step % 4 === 2 ? 0.18 : -0.12;
       if (isRoll('h')) {
-        playHat(ctx, out, buffers, time, h * dyn, kit.hat, pan);
-        playHat(ctx, out, buffers, time + six / 2, h * dyn * 0.8, kit.hat, pan);
+        playHat(ctx, out, buffers, ht, h * dyn, kit.hat, pan);
+        playHat(ctx, out, buffers, ht + six / 2, h * dyn * 0.8, kit.hat, pan);
       } else {
-        playHat(ctx, out, buffers, time + jitter, h * dyn, kit.hat, pan);
+        playHat(ctx, out, buffers, ht + jitter, h * dyn, kit.hat, pan);
       }
     }
     const o = lane('o');
-    if (o > 0 && vd) vd(ctx, out, 'o', time, o * dyn); // chiptune
-    else if (o > 0) playHat(ctx, out, buffers, time, o * dyn, kit.open, 0.22);
+    if (o > 0 && vd) vd(ctx, out, 'o', at('o'), o * dyn); // chiptune
+    else if (o > 0) playHat(ctx, out, buffers, at('o'), o * dyn, kit.open, 0.22);
     for (const key of ['p', 'q'] as const) {
       const v = lane(key);
       if (v <= 0) continue;
       const inst = kit[key];
       const pan = key === 'p' ? -0.25 : 0.3;
-      if (style.garden && key === 'q') { playMokugyo(ctx, out, wet, time + jitter, v * dyn, pan); continue; } // zen
-      if (vd) { vd(ctx, out, key, time + jitter, v * dyn, pan); continue; } // chiptune
-      if (HAT_TYPES.includes(inst)) playHat(ctx, out, buffers, time + jitter, v * dyn, inst as HatType, pan);
-      else playPerc(ctx, inst === 'taiko' ? wet : out, time + jitter, v * dyn * (inst === 'taiko' ? 0.5 : 1), inst as PercType, pan);
-      if (inst === 'taiko') playPerc(ctx, out, time + jitter, v * dyn, 'taiko', 0);
+      const pt = at(key);
+      if (style.garden && key === 'q') { playMokugyo(ctx, out, wet, pt + jitter, v * dyn, pan); continue; } // zen
+      if (vd) { vd(ctx, out, key, pt + jitter, v * dyn, pan); continue; } // chiptune
+      if (HAT_TYPES.includes(inst)) playHat(ctx, out, buffers, pt + jitter, v * dyn, inst as HatType, pan);
+      else playPerc(ctx, inst === 'taiko' ? wet : out, pt + jitter, v * dyn * (inst === 'taiko' ? 0.5 : 1), inst as PercType, pan);
+      if (inst === 'taiko') playPerc(ctx, out, pt + jitter, v * dyn, 'taiko', 0);
     }
 
     if (style.topHat && gridId === 'melodicHouse') { // indie
@@ -896,6 +925,9 @@ export class Sequencer {
     if (style.garden && cfg.chiptune <= 0.6) { playZenBass(ctx, mix.bass, this.bank, midi, time, dur, vel); this.lastBass = midi; return; } // zen
     if (style.chip?.bass) style.chip.bass(ctx, mix.bass, midi, time, dur, vel, cfg.chiptune); // chiptune
     else playBass(ctx, mix.bass, midi, time, dur, vel, tone, glide);
+    // The drops: a clean sine sub under the roots (Tropical House, V4-09).
+    const drop = b.section.type === 'peak' || b.section.type === 'peak2';
+    if (style.bass.subInDrops && drop && ch !== 'o' && ch !== 'a' && tone !== 'chip') playTropicalSub(ctx, mix.bass, midi, time, dur, vel); // tropical
     this.lastBass = midi;
   }
 
@@ -1100,12 +1132,16 @@ export class Sequencer {
       if (note.rank > I - thin) continue;
       if (!peak && style.leadFocus && note.rank > I - style.leadFocus) continue; // indie
       let midi = note.midi;
-      if (peak && (style.lead.peakOctave || b.section.type === 'peak2') && midi + 12 <= 93 && b.phraseIndex % 2 === 1) midi += 12;
-      const vel = note.vel * (0.75 + I * 0.25) * (style.lead.gain ?? 1);
-      this.lead(out, midi, human(), note.dur * six, vel);
+      if (peak && style.lead.dropOctave) {
+        if (midi + 12 <= 93) midi += 12;
+      } else if (peak && (style.lead.peakOctave || b.section.type === 'peak2') && midi + 12 <= 93 && b.phraseIndex % 2 === 1) midi += 12;
+      const vel = note.vel * (0.75 + I * 0.25) * (style.lead.gain ?? 1) * (b.section.type === 'breakdown' ? style.lead.breakdownGain ?? 1 : 1);
+      // The drops and the breakdown may have their own lead (StyleSpec.lead.dropTones / breakdownTones).
+      const tone = peak ? this.palette.dropLead : b.section.type === 'breakdown' ? this.palette.breakLead : this.palette.lead;
+      this.lead(out, midi, human(), note.dur * six, vel, tone);
       if ((b.section.type === 'peak2' || (cfg.genre === 'chiptune' && peak)) && note.rank < 0.35 && cfg.melody > 0.4) {
         const below = b.chord.pcs.includes((midi - 3 + 120) % 12) ? midi - 3 : b.chord.pcs.includes((midi - 4 + 120) % 12) ? midi - 4 : midi - 5;
-        this.lead(out, below, human(), note.dur * six, vel * 0.45);
+        this.lead(out, below, human(), note.dur * six, vel * 0.45, tone);
       }
       played = true;
     }
@@ -1118,12 +1154,12 @@ export class Sequencer {
     }
   }
 
-  private lead(out: AudioNode, midi: number, time: number, dur: number, vel: number): void {
+  private lead(out: AudioNode, midi: number, time: number, dur: number, vel: number, pick: Tone = this.palette.lead): void {
     const chip = this.cfg.chiptune;
-    let tone = this.palette.lead;
+    let tone = pick;
     const midnightSax = this.cfg.genre === 'synthwave' && this.cfg.stationStyle === 'alt'; // synthwave
     if (midnightSax) tone = 'tenorSax'; // synthwave: Midnight Sax mode
-    const synth = tone === 'soft' || tone === 'saw' || tone === 'sine' || tone === 'whistle' || tone === 'pluck' || tone === 'spaceBrass' || tone === 'rpgPulse';
+    const synth = tone === 'soft' || tone === 'saw' || tone === 'sine' || tone === 'whistle' || tone === 'pluck' || tone === 'spaceBrass' || tone === 'rpgPulse' || tone === 'tropicalPluck';
     // A high Chiptune blend swaps acoustic leads for a synth one, except on 8-Bit Quest, whose own
     // flute, harp and bell leads are part of the station and would otherwise never be heard.
     const neon = tone === 'neonSaw' || tone === 'neonBrass'; // synthwave
@@ -1296,6 +1332,9 @@ export function playTone(
       case 'tenorSax':
         playAcousticWind(ctx, out, buffers, 'tenor', foldInto(midi - 12, 50, 74), time, dur, vel, pan);
         break;
+      case 'tropicalPluck': // tropical
+        playTropicalPluck(ctx, out, midi, time, dur, vel, pan); // tropical
+        break; // tropical
       case 'mutedTrumpet':
         playAcousticWind(ctx, out, buffers, 'trumpet', foldInto(midi, 60, 82), time, dur, vel, pan);
         break;

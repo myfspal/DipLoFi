@@ -126,15 +126,26 @@ const HARMONY: Record<GenreId, HarmonySpec> = {
     ],
   },
   tropical: {
+    // Sunny and plain (V4-05): triads first, add9 and sus4 for colour, a seventh now and then (about 5 %).
+    // Every progression is eight bars, a four-bar idea and its answer, so a phrase is eight bars in both banks.
     scale: 'major', melodyScale: 'majPent', keys: [0, 2, 4, 5, 7, 9, 10], barsPerChord: 1,
     A: [
-      [[9, 'min7'], [5, 'maj7'], [0, 'add9'], [7, 'maj']],
-      [[0, 'add9'], [7, 'maj'], [9, 'min7'], [5, 'maj9']],
-      [[5, 'maj9'], [0, 'add9'], [7, 'sus4'], [9, 'min7']],
+      [[9, 'min'], [5, 'maj'], [0, 'maj'], [7, 'maj'], [9, 'min'], [5, 'maj'], [0, 'add9'], [7, 'sus4']],
+      [[0, 'add9'], [7, 'maj'], [9, 'min'], [5, 'maj'], [0, 'maj'], [7, 'maj'], [9, 'min7'], [5, 'add9']],
+      [[5, 'maj'], [0, 'add9'], [7, 'maj'], [9, 'min'], [5, 'maj7'], [0, 'maj'], [7, 'sus4'], [7, 'maj']],
+      [[0, 'maj'], [9, 'min'], [5, 'add9'], [7, 'maj'], [0, 'maj'], [9, 'min7'], [5, 'maj'], [7, 'sus4']],
+      [[9, 'min'], [7, 'maj'], [5, 'maj'], [7, 'maj'], [9, 'min'], [7, 'maj'], [5, 'add9'], [7, 'sus4']],
+      [[0, 'add9'], [4, 'min'], [5, 'maj'], [0, 'maj'], [9, 'min'], [7, 'maj'], [5, 'maj'], [5, 'add9']],
+      [[5, 'add9'], [7, 'maj'], [0, 'maj'], [9, 'min'], [5, 'maj'], [7, 'sus4'], [0, 'add9'], [0, 'maj']],
+      [[0, 'maj'], [7, 'maj'], [5, 'maj'], [5, 'add9'], [9, 'min'], [7, 'maj'], [5, 'maj'], [7, 'sus4']],
     ],
     B: [
-      [[5, 'maj9'], [7, 'add9'], [9, 'min7'], [4, 'min7']],
-      [[2, 'min7'], [5, 'maj7'], [0, 'add9'], [7, 'sus4']],
+      [[9, 'min'], [5, 'maj'], [0, 'maj'], [7, 'maj'], [2, 'min'], [5, 'maj'], [0, 'add9'], [7, 'sus4']],
+      [[5, 'maj'], [9, 'min'], [7, 'maj'], [7, 'sus4'], [5, 'add9'], [9, 'min'], [0, 'maj'], [7, 'maj']],
+      [[2, 'min7'], [5, 'maj'], [0, 'add9'], [7, 'maj'], [2, 'min'], [5, 'maj'], [0, 'maj'], [7, 'sus4']],
+      [[9, 'min'], [4, 'min'], [5, 'maj'], [0, 'maj'], [9, 'min7'], [4, 'min'], [5, 'add9'], [7, 'sus4']],
+      [[5, 'maj'], [0, 'maj'], [10, 'maj'], [5, 'maj'], [5, 'maj'], [0, 'add9'], [7, 'sus4'], [7, 'maj']],
+      [[0, 'add9'], [7, 'maj'], [9, 'min'], [4, 'min'], [5, 'maj'], [0, 'maj'], [5, 'maj'], [7, 'sus4']],
     ],
   },
   indie: {

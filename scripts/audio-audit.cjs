@@ -100,8 +100,9 @@ const EXTRA = process.env.AUDIT_CONFIG ? JSON.parse(process.env.AUDIT_CONFIG) : 
       if (forceLead) {
         // Pin the lead instrument for every chapter (the sequencer normally picks one per chapter).
         const load = seq.loadChapter.bind(seq);
-        seq.loadChapter = () => { load(); seq.palette.lead = forceLead; };
-        seq.palette.lead = forceLead;
+        const pin = () => { seq.palette.lead = forceLead; seq.palette.dropLead = forceLead; seq.palette.breakLead = forceLead; };
+        seq.loadChapter = () => { load(); pin(); };
+        pin();
       }
       G.applyMixer(bus, cfg);
       if (solo) {

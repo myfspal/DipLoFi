@@ -3,7 +3,7 @@ import type { FormId, MelodyProfile } from './arrangement';
 import type { BusRouting } from './effects';
 import type { BassStyle, HatType, KickKit, PadType, PercType, SnareKit, Vowel } from './instruments';
 import { bossaStep, type StationStep } from './stations/bossa'; // bossa
-import { tropicalStep } from './stations/tropical'; // tropical
+import { tropicalOut, tropicalStep } from './stations/tropical'; // tropical
 import { playFutureChop, stutterStep } from './stations/stutter'; // stutter
 import { NEON_GRID } from './stations/synthwave'; // synthwave
 import { LIQUID_GRID } from './stations/liquid'; // liquid
@@ -32,7 +32,7 @@ export type Tone =
   | 'pluck' | 'soft' | 'saw' | 'sine' | 'whistle' | 'flute' | 'shaku' | 'spaceBrass' | 'rpgPulse'
   | 'tenorSax' | 'mutedTrumpet'
   | 'felt' // piano
-  | 'panflute' | 'islandSax' // tropical
+  | 'panflute' | 'islandSax' | 'tropicalPluck' // tropical
   | 'neonSaw' | 'neonBrass' // synthwave
   | 'zenShaku' | 'zenKoto' // zen
   | 'chipPulse12' | 'chipPulse25' | 'chipPulse50' // chiptune
@@ -212,10 +212,22 @@ export interface ChordLayer {
   noir?: 'strings' | 'stabs' | 'celesta'; // downtempo
 }
 
+/**
+ * Swing for one drum lane, as an MPC sets it: where the off-beat note falls, in per cent of the pair
+ * (50 straight, 66 a triplet), on the 16th or the 8th grid; and a fixed lateness in seconds.
+ */
+export interface LaneSwing { mpc: number; grid?: 8 | 16; late?: number }
+
 export interface StyleSpec {
   grid: GridId;
   kit: DrumKitSpec;
   swing: number;
+  /** Per-lane swing over the station's `swing` (V4-10, V4-25). */
+  laneSwing?: Partial<Record<LaneKey, LaneSwing>>;
+  /** The last beat before a drop is silent: no new notes, and the dry mix dips while the echoes ring (V4-09). */
+  dropGap?: boolean;
+  /** Centre (Hz) and Q of the band-pass on the echoes (default 1500 Hz, 0.45). */
+  delayBand?: [number, number];
   humanize: number;
   lateSnare: number;
   form: FormId;
@@ -226,7 +238,11 @@ export interface StyleSpec {
   duck: number;
   delayFeel: 'dotted' | 'quarter' | 'triplet';
   routing: BusRouting;
-  bass: { tones: BassStyle[]; lo: Lane; hi: Lane; legato: number; glide?: boolean; sustain?: boolean };
+  bass: {
+    tones: BassStyle[]; lo: Lane; hi: Lane; legato: number; glide?: boolean; sustain?: boolean;
+    /** In the drops a clean sine sub sits under the bass's roots (Tropical House). */
+    subInDrops?: boolean;
+  };
   chords: ChordLayer[];
   lead: {
     tones: Tone[];
@@ -240,6 +256,16 @@ export interface StyleSpec {
      * 2.5 dB under that, because a decaying note sounds louder than its average level says.
      */
     trim?: Partial<Record<Tone, number>>;
+    /** Pick weights for `tones` (default: equal), so a station can keep a voice to a share of its chapters. */
+    weights?: number[];
+    /** The drops (peak, peak2) play one of these: the chapter's lead if it is one, else the first. */
+    dropTones?: Tone[];
+    /** The breakdown plays one of these, picked per chapter (default: the chapter's lead). */
+    breakdownTones?: Tone[];
+    /** The whole of each drop is an octave up (not only every other phrase, as `peakOctave`). */
+    dropOctave?: boolean;
+    /** Velocity scale for the lead in the breakdown (a softer, sparser voice there). */
+    breakdownGain?: number;
   };
   vocal: {
     profile: MelodyProfile;
@@ -382,14 +408,22 @@ export const STYLES: Record<GenreId, StyleSpec> = {
   },
 
   tropical: {
-    // Sunny, chilled tropical house: felt kick, off-beat bronze hats & ganzá shaker, finger snaps in
-    // intro/breakdown, wooden marimba & steelpan stabs, steel-string acoustic guitar strums, warm
-    // concert grand piano chords, hand-slapped conga, and real pan flute / warm alto sax leads.
+    // Sunny, chilled tropical house (V4 pre-launch): felt kick, off-beat bronze hats and a ganzá
+    // shaker swung a touch (about 54 %), quiet finger snaps on 2 and 4, wooden marimba and steelpan
+    // stabs, steel-string strums, warm grand piano chords. The lead is one hummable hook per chapter,
+    // carried in the drops by a warm FM pluck (or marimba or steelpan) an octave up through dotted-
+    // eighth echoes; pan flute and alto sax lead a few chapters and sing the breakdowns. Breakdowns
+    // drop kick and bass; a silent beat, then the drop brings back the kick, a sine sub and the hook.
+    // Gentle pumping (about 4 dB on the chords, under 1 dB on the lead); everything but bass and
+    // drums high-passed near 100 Hz.
     grid: 'tropical',
     kit: { kick: 'soft', snare: 'tight', hat: 'closed', open: 'open', p: 'shaker', q: 'conga', clapTail: 0.28 },
-    swing: 0.06, humanize: 0.005, lateSnare: 0, form: 'song', fill: 'toms', riser: true, duck: 0.72, delayFeel: 'dotted',
-    routing: route([0.08, 0, 0], [0, 0, 0.72], [0.3, 0.12, 0.82], [0.32, 0.3, 0.2], [0.45, 0.35, 0.25]),
-    bass: { tones: ['pluck', 'moog'], lo: 'R.....r...r.....', hi: ['R..r..o...r..r..', 'R..r..o...r..a..'], legato: 0.7 },
+    swing: 0.06, humanize: 0.005, lateSnare: 0, form: 'tropical', fill: 'toms', riser: true, duck: 0.45, delayFeel: 'dotted',
+    laneSwing: { p: { mpc: 54 } },
+    dropGap: true,
+    delayBand: [1160, 0.33],
+    routing: route([0.08, 0, 0], [0, 0, 0.72], [0.3, 0.12, 0.8], [0.32, 0.3, 0.2], [0.45, 0.35, 0.25]),
+    bass: { tones: ['pluck', 'moog'], lo: 'R.....r...r.....', hi: ['R..r..o...r..r..', 'R..r..o...r..a..'], legato: 0.7, subInDrops: true },
     chords: [
       { mode: 'roll', min: 0, max: 0.65, tones: ['grand', 'steelGuitar'], pattern: ['X.......o.......', 'X.....o...o.....'], gain: 0.78 },
       { mode: 'pad', min: 0.2, pad: 'glass', attack: 0.35, gain: 0.32 },
@@ -397,14 +431,21 @@ export const STYLES: Record<GenreId, StyleSpec> = {
       { mode: 'roll', min: 0.72, tones: ['grand'], pattern: ['X..o..x...o..x..', 'X..o..x..o..x...'], gain: 0.56 },
     ],
     lead: {
-      tones: ['panflute', 'islandSax', 'steelpan', 'marimba'],
-      trim: { panflute: -0.4, steelpan: -0.5, islandSax: 0.2, marimba: -0.8 },
-      profile: { lo: 72, hi: 86, slots: [0, 2, 3, 4, 6, 8, 10, 11, 12, 14], count: [4, 6], durs: [1, 2, 2, 3, 4], leap: 0.2 },
+      tones: ['tropicalPluck', 'marimba', 'steelpan', 'panflute', 'islandSax'],
+      // Winds lead about 15 % of chapters (V4-07).
+      weights: [9, 4, 4, 1.5, 1.5],
+      dropTones: ['tropicalPluck', 'marimba', 'steelpan'],
+      breakdownTones: ['panflute', 'islandSax', 'panflute', 'marimba'],
+      dropOctave: true,
+      breakdownGain: 0.8,
+      trim: { panflute: -0.4, steelpan: -1.5, islandSax: 0.8, marimba: -1.8, tropicalPluck: 2 },
+      profile: { lo: 64, hi: 79, slots: [0, 2, 3, 4, 6, 8, 10, 11, 12, 14], count: [4, 6], durs: [1, 2, 2, 3, 4], leap: 0.2, hook: [5, 9] },
     },
     vocal: {
       profile: { lo: 62, hi: 76, slots: [2, 6, 10, 14, 4, 12], count: [2, 3], durs: [2, 3], chordOnly: true },
       stutter: 0.22, oohs: 0.85, vowels: [['ah', 'oh'], ['eh', 'ah'], ['oh', 'ah']],
     },
+    station: { out: tropicalOut },
     stepHook: tropicalStep,
   },
 

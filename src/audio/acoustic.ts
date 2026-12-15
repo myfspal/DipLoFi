@@ -336,9 +336,9 @@ function marimbaBuf(ctx: Ctx, midi: number): { buffer: AudioBuffer; rate: number
     // Fundamental + slight resonator bloom
     addMode(out, sr, f, 1.0, tau1);
     addMode(out, sr, f, -0.32, 0.009);
-    // Rosewood bar overtones: 4× tuned, 9.2× woody knock
+    // Rosewood bar overtones: tuned near 4x and 10x (the 1 : 4 : 10 of a marimba bar), the upper one a short knock
     addMode(out, sr, f * 3.98, 0.28, tau1 * 0.22, 0.7);
-    addMode(out, sr, f * 9.25, 0.075, 0.018, 1.9);
+    addMode(out, sr, f * 9.9, 0.075, 0.02, 1.9);
     // Yarn-wrapped mallet knock
     const rnd = noiseGen(base * 41 + 3);
     const tap = new Float32Array(Math.floor(sr * 0.012));
@@ -361,7 +361,12 @@ export function playAcousticMarimba(
   const src = v.src(ctx.createBufferSource());
   src.buffer = buffer;
   src.playbackRate.value = rate * jitter(0.004);
-  const lp = kBiquad(ctx, 'lowpass', 2400 + vel * 3400, 0.55);
+  // A harder mallet rings the overtones out brightly for a moment; then they die and the bar sings
+  // its warm fundamental (soft strokes stay round from the start).
+  const v1 = Math.min(1.2, vel);
+  const lp = kBiquad(ctx, 'lowpass', 1800 + v1 * 4200, 0.55);
+  lp.frequency.setValueAtTime(1800 + v1 * 4200, time);
+  lp.frequency.setTargetAtTime(1500 + v1 * 1300, time + 0.01, 0.12);
   const amp = ctx.createGain();
   amp.gain.setValueAtTime(0.46 * vel, time);
   const end = Math.min(time + Math.max(0.18, dur) + 0.14, time + buffer.duration / rate - 0.01);
@@ -392,9 +397,10 @@ function steelpanBuf(ctx: Ctx, midi: number): { buffer: AudioBuffer; rate: numbe
     const rnd = noiseGen(base * 67 + 9);
     const tap = new Float32Array(Math.floor(sr * 0.01));
     for (let i = 0; i < tap.length; i++) tap[i] = rnd() * Math.exp(-i / (sr * 0.0025));
-    filterInPlace(tap, sr, 'bp', Math.min(4800, f * 3.5), 1.4);
+    // (The stick's ping stays under 3 kHz: bright, never a sting.)
+    filterInPlace(tap, sr, 'bp', Math.min(3000, f * 3.5), 1.4);
     for (let i = 0; i < tap.length; i++) out[i] += tap[i] * 0.35;
-    filterInPlace(out, sr, 'lp', 6800, 0.65);
+    filterInPlace(out, sr, 'lp', 5600, 0.65);
     edges(out, sr, 0.0012, 0.09);
     scale(out, 0.9 / peakOf(out));
     return buf;
@@ -410,7 +416,11 @@ export function playAcousticSteelpan(
   const src = v.src(ctx.createBufferSource());
   src.buffer = buffer;
   src.playbackRate.value = rate * jitter(0.003);
-  const lp = kBiquad(ctx, 'lowpass', 3000 + vel * 3800, 0.6);
+  // Velocity opens the pan's upper harmonics at the strike; they settle as the note rings.
+  const v1 = Math.min(1.2, vel);
+  const lp = kBiquad(ctx, 'lowpass', 2600 + v1 * 3200, 0.6);
+  lp.frequency.setValueAtTime(2600 + v1 * 3200, time);
+  lp.frequency.setTargetAtTime(2000 + v1 * 1600, time + 0.015, 0.2);
   const amp = ctx.createGain();
   amp.gain.setValueAtTime(0.36 * vel, time);
   const end = Math.min(time + Math.max(0.2, dur) + 0.15, time + buffer.duration / rate - 0.01);

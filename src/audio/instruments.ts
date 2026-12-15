@@ -1173,6 +1173,69 @@ export function playPluck(
   src.stop(time + (damp > 0 ? damp + 0.4 : buffer.duration / rate));
 }
 
+/**
+ * Tropical House's signature lead (V4-07): a warm, mallet-like synth pluck. Two FM pairs (carrier
+ * at the note, modulator an octave up), detuned a few cents and spread a little left and right,
+ * whose modulation index starts high and falls within about a tenth of a second: a crisp,
+ * marimba-ish strike that settles to a round, almost pure tone. A low-pass scaled by velocity
+ * (never above about 3.6 kHz, so no 3-5 kHz sting) closes quickly after the strike, and a soft
+ * pitched tick marks the mallet. The station's dotted-eighth delay does the rest.
+ */
+export function playTropicalPluck(ctx: Ctx, out: AudioNode, midi: number, time: number, dur: number, velocity: number, pan = 0): void {
+  const v = new Voice(ctx);
+  const f = midiToFreq(midi);
+  const vel = Math.max(0.05, Math.min(1.2, velocity));
+  const decay = Math.max(0.14, Math.min(0.45, 0.32 * Math.pow(440 / f, 0.3)));
+  const ring = Math.min(Math.max(0.12, dur), 0.9);
+  const stop = time + ring + Math.min(1.2, decay * 5);
+  const mix = ctx.createGain();
+  for (const [cents, side] of [[-4, -0.22], [4, 0.22]] as const) {
+    const car = v.src(ctx.createOscillator());
+    car.frequency.value = f;
+    car.detune.value = cents + (Math.random() - 0.5) * 1.5;
+    const mod = v.src(ctx.createOscillator());
+    mod.frequency.value = f * 2;
+    mod.detune.value = cents;
+    // Modulation depth in Hz: the index times the modulator's frequency, falling fast after the strike.
+    const depth = ctx.createGain();
+    const d0 = (1.1 + 1.6 * Math.min(1, vel)) * f * 2;
+    depth.gain.setValueAtTime(d0, time);
+    depth.gain.setTargetAtTime(d0 * 0.08, time, 0.045 + 0.035 * (1 - Math.min(1, vel)));
+    mod.connect(depth).connect(car.frequency);
+    const g = ctx.createGain();
+    g.gain.value = 0.5;
+    const p = ctx.createStereoPanner();
+    p.pan.value = side;
+    car.connect(g).connect(p).connect(mix);
+    car.start(time);
+    mod.start(time);
+    car.stop(stop);
+    mod.stop(stop);
+  }
+  // The mallet: a soft tick a twelfth up, gone in a few milliseconds.
+  const tick = v.src(ctx.createOscillator());
+  tick.frequency.value = Math.min(3000, f * 3);
+  const tg = ctx.createGain();
+  tg.gain.setValueAtTime(0, time);
+  tg.gain.linearRampToValueAtTime(0.12 * vel, time + 0.0015);
+  tg.gain.setTargetAtTime(0, time + 0.0015, 0.006);
+  tick.connect(tg).connect(mix);
+  tick.start(time);
+  tick.stop(time + 0.06);
+
+  const lp = ctx.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.Q.value = 0.6;
+  lp.frequency.setValueAtTime(Math.min(3600, 1400 + 2400 * vel), time);
+  lp.frequency.setTargetAtTime(Math.max(650, Math.min(2200, f * 2.4)), time + 0.004, 0.09);
+  const amp = ctx.createGain();
+  amp.gain.setValueAtTime(0, time);
+  amp.gain.linearRampToValueAtTime(0.34 * vel, time + 0.002);
+  amp.gain.setTargetAtTime(0.0001, time + 0.002, decay);
+  amp.gain.setTargetAtTime(0.0001, time + ring, 0.05);
+  mix.connect(lp).connect(amp).connect(v.to(out, pan));
+}
+
 /** Modal acoustic bars (marimba, vibraphone, steelpan) + FM mallets (kalimba, bell, glass). */
 export function playMallet(
   ctx: Ctx, out: AudioNode, bank: SampleBank, preset: MalletPreset, midi: number, time: number, velocity: number, pan = 0
