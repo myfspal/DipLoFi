@@ -209,7 +209,7 @@ function lengthFor(base: number, pedal: boolean): number {
   // A phone keeps shorter tails (they are damped long before this in almost every passage).
   // (A9: at 24 kHz a phone's key is at most 350 KB, so a chapter's keys fit the 15 MB cache.)
   const max = isMobileDevice() ? (pedal ? 3.6 : 2.8) : pedal ? 9 : 7;
-  return clamp(pedal ? s * 1.45 : s, 1.4, max);
+  return clamp(pedal ? s * 1.45 : s, 1.1, max);
 }
 
 /**
@@ -223,34 +223,37 @@ function* renderKey(ctx: Ctx, base: number, hardAsked: boolean, pedalAsked: bool
   // A phone renders at 24 kHz (a phone speaker has nothing above 12 kHz): a quarter less memory (A9).
   const sr = renderRate(ctx, isMobileDevice() ? 24000 : 32000);
   const f0 = midiToHz(base) * Math.pow(2, (stretchCents(base) + keyHash(base, 1) * 0.8) / 1200);
+  const treble = clamp((base - 68) / 24, 0, 1);
   const len = Math.floor(sr * lengthFor(base, pedal));
   const buf = ctx.createBuffer(1, len, sr);
   const out = buf.getChannelData(0);
   yield;
   // Inharmonicity: about 1e-4 in the low tenor, rising steeply into the treble (and in the shortest bass strings).
-  const B = clamp(0.00028 * Math.pow(2, (base - 60) / 16), 0.00006, 0.006) + (base < 33 ? 0.0002 * (33 - base) / 12 : 0);
-  // Aftersound time constant: many seconds in the bass, under a second at the top.
-  const tauAfter = clamp(6.5 * Math.pow(220 / f0, 0.62), 0.7, 16);
+  const B = clamp(0.00028 * Math.pow(2, (base - 60) / 16), 0.00006, 0.0075) + (base < 33 ? 0.0002 * (33 - base) / 12 : 0);
+  // Aftersound time constant: many seconds in the bass, crisp ~0.4 s acoustic decay at the top.
+  const tauAfter = clamp(6.5 * Math.pow(220 / f0, 0.62 + 0.28 * treble), 0.38, 16);
   const strings = base >= 46 ? 3 : base >= 33 ? 2 : 1;
-  const cents = 0.6 + Math.abs(keyHash(base, 2)) * 1.2;
+  const cents = (0.6 + Math.abs(keyHash(base, 2)) * 1.2) * (1 - 0.35 * treble);
   const detunes = strings === 3 ? [0, cents, -0.6 * cents] : strings === 2 ? [0, cents] : [0];
   const levels = strings === 3 ? [0.42, 0.33, 0.25] : strings === 2 ? [0.56, 0.44] : [1];
-  // Bright layer reaches higher; treble hammers are harder anyway, bass hammers bigger and softer.
-  const fmax = (hard ? 8000 : 5200) * (base > 84 ? 1.25 : 1);
+  // Bright layer reaches higher; keep enough treble partials on soft strikes so upper keys don't collapse to sine/Rhodes.
+  const fmax = (hard ? 8000 : 5200) * (1 + treble * 0.48);
   const maxPartials = base < 40 ? 40 : hard ? 26 : 18;
   const count = Math.max(3, Math.min(maxPartials, Math.floor(fmax / f0)));
   const strike = 1 / 8.5;
   const rolloff = (hard ? 9 : 4.6) * clamp(Math.pow(262 / f0, 0.32), 0.5, 2.6);
+  const promptRolloff = rolloff * (1 + treble * 0.55);
   for (let k = 1; k <= count; k++) {
     const fk = k * f0 * Math.sqrt(1 + B * k * k);
     if (fk > sr * 0.42) break;
     const pos = 0.25 + 0.75 * Math.abs(Math.sin(Math.PI * k * strike));
     // The soundboard barely radiates the lowest fundamentals: bass notes speak through partials 2-6.
     const weakFund = k === 1 ? 0.3 + 0.7 * clamp((base - 26) / 22, 0, 1) : k === 2 && base < 34 ? 0.75 : 1;
+    const promptAmp = Math.pow(k, -0.52) * Math.exp(-(k - 1) / promptRolloff) * pos * weakFund;
     const amp = Math.pow(k, -0.55) * Math.exp(-(k - 1) / rolloff) * pos * weakFund;
     const tauK = tauAfter / (1 + Math.pow(fk / 1100, 1.25) + 0.05 * (k - 1));
     // Prompt sound: the strings in step, losing energy fast into the bridge.
-    addMode(out, sr, fk, amp * 0.78, tauK * 0.12, k * 2.1);
+    addMode(out, sr, fk, promptAmp * 0.78, tauK * 0.12, k * 2.1);
     // Aftersound: the strings drift apart in phase and keep singing, beating against each other.
     // (All strings for the lowest five partials, where the beating is heard; two above that, one from the 11th.)
     const n = k <= 5 ? detunes.length : k <= 10 ? Math.min(2, detunes.length) : 1;
@@ -272,10 +275,10 @@ function* renderKey(ctx: Ctx, base: number, hardAsked: boolean, pedalAsked: bool
   const norm = 0.8 / peak;
   for (let i = 0; i < len; i++) out[i] *= norm;
   yield;
-  // The hammer: harder blows start faster.
-  const rise = Math.floor(sr * (hard ? 0.0011 : 0.0026));
+  // The hammer: harder blows and smaller treble hammers start faster.
+  const rise = Math.floor(sr * (hard ? 0.0011 : 0.0026) * (1 - 0.35 * treble));
   for (let i = 0; i < rise; i++) out[i] *= 0.5 - 0.5 * Math.cos((Math.PI * i) / rise);
-  // Hammer felt and key bed: a short low "tok" under every note (harder and brighter in the hard layer).
+  // Hammer felt and key bed: a short low "tok" under every note plus treble hammer-on-wire wood knock above C5.
   const rnd = noiseGen(base * 17 + (hard ? 3 : 0) + (pedal ? 11 : 0));
   const thud = new Float32Array(Math.floor(sr * 0.035));
   for (let i = 0; i < thud.length; i++) thud[i] = rnd() * Math.min(1, i / (sr * 0.001)) * Math.exp(-i / (sr * 0.0055));
@@ -283,7 +286,15 @@ function* renderKey(ctx: Ctx, base: number, hardAsked: boolean, pedalAsked: bool
   onePole(thud, sr, hard ? 3200 : 1800);
   // Two fifths of the thud is baked in; the rest is struck fresh with every note (playGrand).
   const tg = 0.4 * (hard ? 0.2 : 0.13) * (base > 80 ? 1.2 : 1);
-  for (let i = 0; i < thud.length; i++) out[i] += thud[i] * tg;
+  let ka = 0;
+  let kb = 0;
+  for (let i = 0; i < thud.length; i++) {
+    const w = rnd();
+    ka += 0.52 * (w - ka);
+    kb += 0.18 * (ka - kb);
+    const kEnv = Math.exp(-i / (sr * 0.006)) * Math.min(1, i / (sr * 0.0007));
+    out[i] += thud[i] * tg + (ka - kb) * kEnv * 0.14 * treble * (hard ? 1.2 : 1);
+  }
   yield;
   // Soundboard and case: a few low body modes knocked by the blow.
   for (const [bf, ba, bt] of [[92, 0.05, 0.1], [168, 0.04, 0.07], [262, 0.03, 0.05], [415, 0.02, 0.04], [690, 0.012, 0.03]] as const) {
