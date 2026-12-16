@@ -352,3 +352,11 @@ The "Toast noted for the record" line is removed.
 
 **Main:** `origin/main` had moved on with the v4 audio review (`c3044f8`, `4f469ef`, all under `src/audio/`, `scripts/audio-audit.cjs` and docs). It merged into this branch with no conflicts, was re-tested (below), and main was fast-forwarded to the result.
 
+Checks on the merged tree (`ed18638`):
+- build, with the main script at 627,752 bytes (the audio fixes added about 2 kB);
+- `npm run audit:check` passed: all levels within tolerance, nothing on the ceiling. It warned that lofi, stutter, garage, chiptune and packout vary more than 5 dB between sections; these warnings don't fail the audit;
+- gate 103/103;
+- lazy 32/32;
+- shaders 18/0;
+- regression run all green: poolside 24, neon 19, screens 48, prelaunch 102, passport-move 29, inbox 28, encounters 27, quiet 21, audioonly 22, duck 20, step2 30, analytics 27, extras 178, flows 454, compat, smoke 0 errors.
+- The first pass lost its preview servers partway. The suites that hit them (analytics, extras, flows, compat, shaders, smoke, gate, lazy) were re-run once the servers were back, and all passed.
