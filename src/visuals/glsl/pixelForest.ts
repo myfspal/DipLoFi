@@ -499,15 +499,24 @@ vec3 renderPixelForest(vec2 uv) {
       float f4 = (float(pCell & 3) + pFrac) * 0.25;
       float brookY = 0.058 + 0.02 * pfRidge(c4, f4, 5);
       float pathMid = 0.102 + 0.016 * pfRidge(c4, f4, 61);
-      if (wy < brookY) {
-        vec3 waterDeep = mix(vec3(0.08, 0.24, 0.36), vec3(0.05, 0.11, 0.20), night);
-        vec3 waterMid  = mix(vec3(0.14, 0.34, 0.48), vec3(0.08, 0.17, 0.29), night);
-        vec3 waterSpark = mix(u_sunCol, vec3(0.68, 0.94, 1.0), 0.48);
-        waterMid = mix(waterMid, u_skyMid, 0.28); // the sky, mirrored
-        waterDeep = mix(waterDeep, u_skyTop, 0.18);
+      // the brook is a band; the near bank below it fills the screen's foot now the world sits higher
+      float nearBank = brookY - 0.11 + 0.01 * pfRidge(c4, f4, 113);
+      if (wy < nearBank) {
+        float gRnd = hashI2(ivec2(tx, ty) + ivec2(0, 47));
+        vec3 g1 = mix(vec3(0.08, 0.27, 0.14), vec3(0.04, 0.12, 0.11), night);
+        vec3 g2 = mix(vec3(0.15, 0.40, 0.17), vec3(0.07, 0.19, 0.16), night);
+        col = gRnd > 0.62 ? g2 : g1; // nearest, a shade darker: the eye stays on the path
+        if (wy > nearBank - 0.008) col = mix(vec3(0.40, 0.31, 0.20), vec3(0.18, 0.15, 0.14), night); // a strip of wet bank
+        else if (gRnd > 0.985) col = (gRnd > 0.993 ? vec3(1.0, 0.86, 0.32) : vec3(0.68, 0.78, 1.0)) * (1.0 - night * 0.3);
+      } else if (wy < brookY) {
+        vec3 waterDeep = mix(vec3(0.07, 0.30, 0.50), vec3(0.04, 0.12, 0.24), night);
+        vec3 waterMid  = mix(vec3(0.16, 0.48, 0.70), vec3(0.08, 0.20, 0.36), night);
+        vec3 waterSpark = mix(u_sunCol, vec3(0.72, 0.96, 1.0), 0.48);
+        waterMid = mix(waterMid, u_skyMid, 0.16); // the sky, mirrored
+        waterDeep = mix(waterDeep, u_skyTop, 0.10);
         float rowPhase = hashI(ty * 37 + 11) * 6.283;
         float shimmer = sin(ph * 46.0 + T * 1.6 + rowPhase);
-        float bankFoam = smoothstep(brookY - 0.010, brookY, wy);
+        float bankFoam = max(smoothstep(brookY - 0.010, brookY, wy), smoothstep(nearBank + 0.006, nearBank, wy));
         col = bankFoam > 0.65 || shimmer > 0.86 - u_highs * 0.06 ? mix(waterMid, waterSpark, 0.5) : (shimmer > 0.15 ? waterMid : waterDeep);
         // waystone lanterns, mirrored as broken warm streaks
         {
@@ -522,8 +531,8 @@ vec3 renderPixelForest(vec2 uv) {
         if (rain > 0.3 && hashI2(ivec2(tx >> 2, ty) + ivec2(int(T * 0.8), 0)) > 0.985) col = mix(col, waterSpark, 0.5);
       } else if (abs(wy - pathMid) < 0.022) {
         float peb = hashI2(ivec2(tx, ty) + ivec2(0, 13));
-        vec3 dirtBase = mix(vec3(0.46, 0.34, 0.22), vec3(0.20, 0.16, 0.15), night);
-        vec3 dirtLit  = mix(vec3(0.58, 0.45, 0.30), vec3(0.28, 0.23, 0.20), night);
+        vec3 dirtBase = mix(vec3(0.62, 0.45, 0.26), vec3(0.25, 0.20, 0.17), night);
+        vec3 dirtLit  = mix(vec3(0.78, 0.61, 0.38), vec3(0.34, 0.28, 0.23), night);
         col = peb > 0.65 ? dirtLit : dirtBase;
         col *= 1.0 - rain * 0.18;
       } else {
@@ -575,28 +584,6 @@ vec3 renderPixelForest(vec2 uv) {
     }
   }
 
-  // Overhanging boughs in the two top corners, nearest of all: dark, pixel-snapped, swaying a little
-  // and sliding with the pointer more than anything else
-  if (sUv.y > 0.7) {
-    for (int s = 0; s < 2; s++) {
-      float bx = s == 0 ? sUv.x : 1.0 - sUv.x;
-      float X = bx * asp + u_pointer.x * 0.03 * (s == 0 ? -1.0 : 1.0);
-      if (X > 0.42) continue;
-      float sw = sin(T * 0.45 + float(s) * 2.0) * 0.004 * (X / 0.42);
-      float yb = 1.03 - 0.5 * X * X - 0.06 * X + sw + u_pointer.y * 0.01;     // the branch
-      float limb = abs(sUv.y - yb) - mix(0.012, 0.003, X / 0.42);
-      // tufts of needles hanging below it, blocky
-      float tc = floor(X * 22.0);
-      float th = hashI(int(tc) + s * 97);
-      float tl = (0.03 + 0.05 * th) * (1.0 - X / 0.5);
-      float tuft = (yb - sUv.y) - tl * (1.0 - pow(abs(fract(X * 22.0) - 0.5) * 2.0, 1.5));
-      if (limb < 0.0 || (sUv.y < yb && tuft < 0.0 && th > 0.2)) {
-        col = mix(vec3(0.04, 0.07, 0.08), vec3(0.02, 0.03, 0.05), night) + u_skyTop * 0.04;
-        if (sUv.y < yb && dith > 0.75 && tuft > -0.01) col += vec3(0.04, 0.06, 0.03) * (1.0 - night); // a lit needle edge
-      }
-    }
-  }
-
   // 16-bit palette quantization (posterized; dithering stays in the band seams), with a
   // touch of extra exposure: the shared filmic curve flattens flat pixel-art palettes
   col = floor(clamp(col * 1.12, 0.0, 1.0) * 22.0 + 0.5) / 22.0;
@@ -619,7 +606,7 @@ vec3 renderPixelForest(vec2 uv) {
     bool inFire = u_pfTravB.z > 0.004 && abs(fd.x) < 11 && fd.y >= -1 && fd.y < 11;
     bool inMe = d.x >= -7 && d.x < 17;
     if (inFire || inMe) {
-      vec3 dim = vec3(1.0 - night * 0.3) * 1.12;
+      vec3 dim = vec3(1.0 - night * 0.22) * 1.3; // the hero: brighter than the scenery around them
       vec3 glow = vec3(0.0);
       vec4 hot = vec4(0.0); // a flame or lantern pixel that glows past the palette
       if (inFire) {
@@ -646,8 +633,8 @@ vec3 renderPixelForest(vec2 uv) {
           int c = d.x < 10 ? (rw.x >> (3 * d.x)) & 7 : 0;
           if (c != 0) {
             vec3 sc = c == 1 ? vec3(0.13, 0.11, 0.14)
-                    : c == 2 ? vec3(0.27, 0.33, 0.54)
-                    : c == 3 ? vec3(0.44, 0.52, 0.72)
+                    : c == 2 ? vec3(0.20, 0.34, 0.72)
+                    : c == 3 ? vec3(0.42, 0.60, 0.95)
                     : c == 4 ? vec3(0.9, 0.7, 0.52)
                     : c == 5 ? vec3(0.47, 0.29, 0.16)
                     : c == 6 ? vec3(0.9, 0.66, 0.22) + u_pfTravB.x * 0.1
@@ -656,7 +643,7 @@ vec3 renderPixelForest(vec2 uv) {
             hot.a = 0.0; // the courier stands in front of the fire
             cMe = true;
           } else if (((rw.y >> d.x) & 1) != 0) {
-            col = mix(col, vec3(0.06, 0.05, 0.08), 0.55); // a soft dark outline keeps them readable on the grass
+            col = mix(col, vec3(0.06, 0.05, 0.08), 0.72); // a dark outline keeps them readable on the grass
             cEdge = true;
           }
         }
@@ -690,7 +677,7 @@ vec3 renderPixelForest(vec2 uv) {
             vec3 c = ec.rgb;
             if (!hotPx) {
               float g = lan > 0.0 ? max(0.0, floor((1.0 - length(vec2(ld)) / 7.0) * 3.0 + (dith - 0.5) * 0.5)) / 3.0 * 0.3 * lan : 0.0;
-              if (edge) c = mix(c, vec3(0.06, 0.05, 0.08), 0.55);
+              if (edge) c = mix(c, vec3(0.06, 0.05, 0.08), 0.72);
               if (d.y == -1 && d.x >= 1 && d.x <= 8) c *= 0.72;
               c = floor(clamp(c + vec3(1.0, 0.72, 0.32) * g * 1.12, 0.0, 1.0) * 22.0 + 0.5) / 22.0;
             }

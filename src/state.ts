@@ -442,7 +442,7 @@ export function createDefaultConfig(genre: GenreId = 'lofi', seed = generateDipl
     world: meta.defaultWorld,
     timeOfDay: meta.defaultTimeOfDay,
     weather: meta.defaultWeather,
-    crt: false,
+    crt: genre === 'synthwave', // Synthwave comes with its scanlines on (owner, Dec 2026); a link or a saved mix keeps its own
     lowPower: false,
     skyDrift: false,
     pianoVoice: 'felt',
@@ -1149,7 +1149,7 @@ export class Store {
         world: follow ? (Math.random() < 0.55 ? meta.defaultWorld : pick(WORLD_ORDER)) : cur.world,
         timeOfDay: follow ? (Math.random() < 0.55 ? meta.defaultTimeOfDay : pick(TIMES_OF_DAY)) : cur.timeOfDay,
         weather,
-        crt: follow ? (genre === 'synthwave' ? Math.random() < 0.4 : Math.random() < 0.08) : cur.crt,
+        crt: follow ? (genre === 'synthwave' ? Math.random() < 0.85 : Math.random() < 0.08) : cur.crt,
         // A station's second mode: Felt Piano's is its voice (Felt or Grand); the others' is the style.
         stationStyle: STATION_MODES[genre]?.key === 'stationStyle' && Math.random() < 0.35 ? 'alt' : 'classic',
         ...(STATION_MODES[genre]?.key === 'pianoVoice' ? { pianoVoice: Math.random() < 0.35 ? ('grand' as const) : ('felt' as const) } : {}),

@@ -35,7 +35,7 @@ const LONG = 'The hand-carry suitcase holds the passports, the orders and one st
     // the worst case each layout is sized for: three caption lines on portrait screens, two on landscape
     ok(r.lines <= (portrait ? 3 : 2) || r.footY <= r.capTop, `${w}x${h}: test caption wraps to at most the lines the lift allows for`, r);
     if (r.lines <= (portrait ? 3 : 2)) ok(r.footY <= r.capTop - 4, `${w}x${h}: courier's feet above the caption`, r);
-    ok(r.lift >= 0.045 && r.lift <= 0.24, `${w}x${h}: lift within bounds`, r);
+    ok(r.lift >= 0.045 && r.lift <= 0.27, `${w}x${h}: lift within bounds`, r);
     await ctx.close();
   }
 

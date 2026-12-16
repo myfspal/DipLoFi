@@ -413,3 +413,45 @@ Built as sketched, on the owner's go-ahead.
   - Quiet hours; Audio-Only; reduced motion and Low Power;
   - 0 errors and 0 other-origin requests.
 - `encounters.cjs` (27/27) and `passport-move.cjs` (29/29) are updated for the fourth rare and the 18th stamp.
+
+### 16 Dec 2026, owner test notes: station skipping, Lock switches, 8-Bit Woods, Synthwave CRT, blade signs
+
+The owner's handwritten notes from testing, with their answers. Item 1 (the piano's high octave) and item 6 (pointer and camera movement on backdrops) are to be left as they are.
+
+**Skipping stations quickly froze the page and distorted the picture:**
+- Cause: every scene skipped past was compiled. Where the browser cannot compile shaders in the background (Firefox, Safari and headless swiftshader have no `KHR_parallel_shader_compile`), each compile stops the page. The frame-time governor also read those stalls as a slow GPU and dropped the resolution.
+- Fix in `renderer.ts`:
+  - A picked scene's chunk is fetched at once, but its program is compiled only once the pick has rested for 0.25 s (0.5 s while skipping fast). The old scene keeps moving until the new one is ready.
+  - The governor takes no evidence while a scene is loading and for 1.5 s after a switch.
+- Measured on the preview (swiftshader, 8 next-station clicks 150 ms apart):
+  - before: long tasks of 592, 399, 577, 1177 and 1766 ms, with the resolution dropping;
+  - after: one long task (the destination's own compile), with the resolution as it was before skipping.
+  - Stepping slowly (1.5 s per station) still builds each scene, as it should.
+
+**Lock parts switches ran into their border (desktop):**
+- The buttons are 104 px wide in the drawer, and the 38 px switch was only scaled down visually, so it still took its full width.
+- It is now a 30 × 18 px switch at its real size. It is 8 px inside the border at 1024, 1280, 1440 and 1920 px wide, on and off (`panels.css`).
+
+**8-Bit Woods:**
+- The dark overhanging boughs in the top corners are removed.
+- The path, the brook and the courier are brighter and more saturated, and the courier's outline is firmer.
+- The world sits higher, with the path about a third of the way up instead of in the bottom quarter. That is 0.07 of the screen more lift, less on short screens that were already lifted a lot, so the treetops stay in view. A darker near bank now fills the foot of the screen below the brook.
+
+**Synthwave has CRT scanlines on by default:**
+- `createDefaultConfig` turns CRT on for Synthwave.
+- Picking the station while the backdrop follows the station turns it on; leaving for another station turns it off, as for the station's world.
+- A link or a saved mix keeps its own setting.
+- Surprise me picks it 85% of the time on Synthwave (it was 40%).
+
+**Rain Corridor blade signs popped in close, letters and all:**
+- Only the next ten blocks are searched for blades, so each new one appeared at once about nine blocks ahead, still about 70% through the fog.
+- Each blade and its halo now fade in over its last few blocks of range (`rainCorridor.ts`).
+
+**Tests (build 629,646 bytes main index, from 629,244):**
+- All 17 suites pass:
+  - poolside 24, neon 19, prelaunch 102, passport-move 29, inbox 28, encounters 27, quiet, audioonly, duck, step2 30, analytics 27;
+  - extras 178, flows 454/454, compat all passed, shaders 18/0, smoke 0 errors.
+- screens: 48/48. Its lift ceiling was raised from 0.24 to 0.27 to match the new cap; the courier's feet still clear the caption on every screen size.
+- gate 103/103, lazy 32/32.
+- burnbag: 33/33 on three runs. One earlier run had 1 failure, which was not captured and did not come back.
+- The audio audit was not re-run (src/audio is unchanged).

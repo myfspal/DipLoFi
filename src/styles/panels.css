@@ -395,9 +395,10 @@ body.has-entered .sheet {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 4px;
+  min-width: 0;
   min-height: max(40px, var(--target));
-  padding: 0 9px 0 11px;
+  padding: 0 7px 0 10px;
   border: 1px solid var(--hairline);
   border-radius: var(--radius-sm);
   background: var(--night-2);
@@ -409,9 +410,20 @@ body.has-entered .sheet {
   background: var(--night-3);
 }
 
+/* A smaller switch, at its real size: a scaled one still took its full width and ran into the border. */
 .lock-btn .switch-knob {
-  transform: scale(0.84);
-  transform-origin: right center;
+  width: 30px;
+  height: 18px;
+  border-radius: 9px;
+}
+
+.lock-btn .switch-knob::after {
+  width: 12px;
+  height: 12px;
+}
+
+.lock-btn[aria-checked='true'] > .switch-knob::after {
+  transform: translateX(12px);
 }
 
 .panel-foot {

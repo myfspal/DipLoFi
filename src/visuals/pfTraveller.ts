@@ -64,7 +64,7 @@ export class PfTraveller {
   /** Screen height in CSS px (set by the renderer): the dock and caption are a fixed size in CSS px. */
   viewH = 0;
   /** How far the world is lifted (fraction of the screen height), read by the shader as u_pfLift. */
-  lift = 0.045;
+  lift = 0.115;
   private night = 0;
   private rain = false;
   private low = false;
@@ -157,7 +157,10 @@ export class PfTraveller {
     // or narrow screens they cover more of the picture. Never below the original lift.
     const cover = gx < gy ? PF_COVER_PORTRAIT : PF_COVER_LANDSCAPE;
     const need = this.viewH > 0 ? (cover + PF_COVER_MARGIN) / this.viewH : 0;
-    this.lift = Math.min(0.24, Math.max(0.045, need - ((0.108 - 0.27) * zoom + 0.27)));
+    // The world then sits a little higher, so the path is about a third of the way up, not in the bottom quarter (owner, Dec 2026);
+    // less of that where the dock already lifted it a lot (short screens), so the treetops stay in view
+    const base = Math.max(0.045, need - ((0.108 - 0.27) * zoom + 0.27));
+    this.lift = Math.min(0.27, base + 0.07 * Math.max(0.35, Math.min(1, (0.24 - base) / 0.1)));
     const foot = Math.floor(((0.108 - 0.27) * zoom + 0.27 + this.lift) * gy);
     const walking = this.state === 'walk' && this.ramp >= 1 && !this.breakOn && !want;
     const ctl = this.enc.update(dt, fx, p5, cx - 5, foot, walking, still, { night: this.night, rain: this.rain, low: this.low, rows: rowsW, right: Math.ceil(gx) - (cx - 5), left: cx - 5 });

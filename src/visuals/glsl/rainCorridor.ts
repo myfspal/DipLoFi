@@ -225,7 +225,10 @@ vec4 rcBladeSide(vec3 ro, vec3 rd, float side, float maxT, float pixA, float neo
     float ax = q.x * side;
     vec4 b;
     float h;
-    if (!rcBlade(u_cell.y + j, side, b, h)) continue;
+    // only the next ten blocks are searched: a blade comes out of the haze over its last few blocks
+    // instead of popping in, letters and all, when its block comes into range
+    float farK = 1.0 - smoothstep(5.2, 8.3, float(j) - zf);
+    if (farK <= 0.0 || !rcBlade(u_cell.y + j, side, b, h)) continue;
     float fw = max(t * pixA, 1e-4);
     vec3 sc = neonSide(h * 2.9, side) * neonK;
     float fog = exp(-t * fogK);
@@ -236,7 +239,7 @@ vec4 rcBladeSide(vec3 ro, vec3 rd, float side, float maxT, float pixA, float neo
     if (dB > 0.6) continue;
     float dT = abs(sdBox2(lp, hb - 0.045));
     float nearK = smoothstep(0.4, 1.3, t);
-    float hk = 0.3 * exp(-dT * 3.5) * (1.0 - smoothstep(0.3, 0.6, dB)) * fog * nearK * (1.0 + 0.22 * u_bass);
+    float hk = 0.3 * exp(-dT * 3.5) * (1.0 - smoothstep(0.3, 0.6, dB)) * fog * nearK * farK * (1.0 + 0.22 * u_bass);
     // two struts back to the wall
     float strut = boxAA(ax, 1.9, 2.0, fw) * (boxAA(q.y, b.y + 0.18, b.y + 0.25, fw) + boxAA(q.y, b.z - 0.25, b.z - 0.18, fw));
     float cov = clamp(0.5 - dB / fw, 0.0, 1.0);
@@ -255,7 +258,7 @@ vec4 rcBladeSide(vec3 ro, vec3 rd, float side, float maxT, float pixA, float neo
       c = mix(c, sc * 0.08 + (sc * 1.3 + 0.12) * gl * (0.9 + 0.12 * u_energy) * flick, inP);
       c += tubeGlow(sc, tube, dT) * 1.1 * (1.0 + 0.22 * u_bass);
       c = mix(vec3(0.03, 0.032, 0.04), c, cov / max(cov + strut, 1e-3));
-      float a = min(1.0, cov + strut) * nearK;
+      float a = min(1.0, cov + strut) * nearK * farK;
       glow += sc * hk * (1.0 - a);
       tB = t;
       return vec4(mix(haze, c, fog), a);

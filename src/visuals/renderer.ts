@@ -200,6 +200,15 @@ export class WorldRenderer {
   private building = new Map<number, { program: WebGLProgram; vs: WebGLShader; fs: WebGLShader }>();
   /** The world the listener picked while its program is still being built; the old world plays on until it is in. */
   private pendingWorld: number | null = null;
+  /**
+   * Skipping stations fast: a world's program is only compiled once the pick has rested a moment, so
+   * the worlds skipped past are never built (where the browser cannot compile in the background, every
+   * build stops the page). Its shader chunk is still fetched at once. The old world keeps moving meanwhile.
+   */
+  private buildHoldUntil = 0;
+  private lastWorldPick = -1e9;
+  /** The governor takes no evidence from frames around a world switch (builds and uploads, not the GPU's pace). */
+  private governHoldUntil = 0;
   /** Worlds whose shader chunk could not be fetched (offline before it was ever cached): drawn by the fallback. */
   private srcFailed = new Set<number>();
   private skySettled = false; // deskInbox idle rate
@@ -432,7 +441,10 @@ export class WorldRenderer {
       // Build the new world's program in the background. A plain world change keeps the old world
       // moving until it is ready, then dissolves; with a new seed too, the last frame is held instead
       // (the old world would otherwise jump to the new seed).
-      this.startBuild(nextWorld);
+      const now = performance.now();
+      this.buildHoldUntil = now + (now - this.lastWorldPick < 700 ? 500 : 250);
+      this.lastWorldPick = now;
+      this.needSource(nextWorld); // fetch its chunk now; buildReady compiles it once the pick has rested
       this.pendingWorld = nextWorld;
       if (seedChanged) {
         this.beginTransition();
@@ -456,6 +468,7 @@ export class WorldRenderer {
   private switchWorld(world: number): void {
     const profileChanged = HEAVY_WORLDS.has(world) !== HEAVY_WORLDS.has(this.activeWorld);
     this.activeWorld = world;
+    this.governHoldUntil = performance.now() + 1500;
     this.desk.setActive(world === 12 && !this.audioOnly); // deskInbox
     if (world === 10) this.pfWalker?.enc.freshVisit(); // pfEncounter: arriving from another world starts the wait afresh (a hidden tab only pauses it)
     if (world === 14) this.po.resettle(); // packout: props snap to the current time of day
@@ -902,6 +915,7 @@ export class WorldRenderer {
     if (!gl || this.contextLost) return true;
     if (!this.needSource(world)) return this.srcFailed.has(world); // still fetching; or failed, and the fallback draws it
     if (!this.building.has(world)) {
+      if (performance.now() < this.buildHoldUntil) return false; // still skipping: wait for the pick to rest
       this.startBuild(world); // the chunk has just come in
       if (!this.building.has(world)) return true;
     }
@@ -1057,6 +1071,13 @@ export class WorldRenderer {
    */
   private governScale(deltaMs: number, now: number): void {
     if (this.reducedMotion) return;
+    if (this.pendingWorld !== null || this.building.size > 0 || now < this.governHoldUntil) {
+      // a world is loading or has just come in: these frames say nothing about the GPU's steady pace
+      this.stallFrames = 0;
+      this.framesSinceChange = 0;
+      this.emaMs = 0;
+      return;
+    }
     // One long frame is a hiccup (GC, tab switch, shader compile) and is ignored;
     // three in a row is a machine that genuinely cannot keep up.
     if (deltaMs > 400) {
