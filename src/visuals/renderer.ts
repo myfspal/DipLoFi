@@ -1631,9 +1631,20 @@ export class WorldRenderer {
       }
       ctx.lineCap = 'round';
       // Three alpha buckets -> three strokes, instead of 115 style changes.
+      // Rain Corridor (9): the drops catch the city's light in broad bands across the screen
+      // (cool cyan, magenta down the middle, sodium amber), one gradient per bucket.
+      const neonRain = this.activeWorld === 9;
       for (let bucket = 0; bucket < 3; bucket++) {
         const alpha = (0.18 + bucket * 0.085) * Math.min(1, rainIntensity);
-        ctx.strokeStyle = `rgba(210, 226, 245, ${alpha})`;
+        if (neonRain) {
+          const g = ctx.createLinearGradient(0, 0, w, 0);
+          g.addColorStop(0, `rgba(150, 228, 255, ${alpha})`);
+          g.addColorStop(0.32, `rgba(200, 214, 250, ${alpha})`);
+          g.addColorStop(0.5, `rgba(255, 170, 222, ${alpha})`);
+          g.addColorStop(0.68, `rgba(236, 214, 236, ${alpha})`);
+          g.addColorStop(1, `rgba(255, 206, 150, ${alpha})`);
+          ctx.strokeStyle = g;
+        } else ctx.strokeStyle = `rgba(210, 226, 245, ${alpha})`;
         ctx.lineWidth = 0.9 + bucket * 0.3;
         ctx.beginPath();
         for (const p of this.particles) {

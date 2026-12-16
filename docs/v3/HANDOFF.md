@@ -458,3 +458,7 @@ v4 visual work is logged in `docs/v4/VISUALS-HANDOFF.md`. In this phase:
 
 The full regression run is green.
 
+
+### 16 Dec 2026, v4 visuals Phase 2 (V4V-07 to V4V-11)
+
+Rain Corridor gets blade signs with glyph columns, six-hue neon with white-hot tubes, wet facades and street, warm steam, a far skyline and ribbon trails. The lens and rain are tinted. Draw cost under the software renderer goes from 24.5 to 33 ms. See `docs/v4/VISUALS-HANDOFF.md`.

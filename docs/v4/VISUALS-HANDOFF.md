@@ -95,3 +95,27 @@ The changes that do show:
 - prelaunch failed once on a dev server left running across the `state.ts` edit (the known stale-module problem). After a restart it passes.
 
 **Not tested:** a real GPU or phone.
+
+## 16 Dec 2026, Phase 2 (V4V-07 to V4V-11): Rain Corridor
+
+**Done:**
+- **Blade signs (V4V-07).** Vertical signs stand out from the front-row walls on both sides of the avenue, mid-height or low. Each has a dark housing, a glowing tube, two struts and a column of invented glyphs (3-4 strokes, sometimes a ring or a box). None on avenue crossings, bridge blocks, low blocks, empty lots or the embassy. Each side is found with one analytic block range per pixel, not a march.
+- **Six-hue neon (V4V-08).** Cyan, amber, magenta, mint, crimson and ultraviolet. Warm hues sit on one side of the avenue and cool on the other, swapped per seed. Tubes have a white-hot core (`tubeGlow`). Glow swells gently with the bass (up to +22%). About one sign in ten flickers slowly with the highs. Blade roots spill coloured light onto the wall behind them.
+- **Wet city (V4V-09).** Facades get rain streaks, a faint shimmer with the highs and rippled reflections of the opposite side's neon. The street sits higher, with ripples and faint mirrored head and tail light dashes. Steam rises warm (amber and magenta) near the ground and swells with the bass; cool indigo haze sits higher up.
+- **Skyline and sky (V4V-10).** Far off, one or two stepped arcologies with spires, lit bands and slow red lamps. Storm cloud lit from below. Off in Low Power.
+- **Traffic, lens and rain (V4V-11).** Cars draw short ribbon trails. The rain lens has a slight colour split at the edge of each drop and a catchlight. In Rain Corridor the canvas rain strokes run from cyan through lavender and magenta to amber across the screen, instead of plain white.
+- **Shader diet.** `sky3d.ts` takes `#define SKY_LITE` to drop the aurora and cirrus, which Rain Corridor never shows. Low Power is now a compile-time `const bool`, so its branches fold away. The facade's height multiplier comes from the march instead of being worked out twice.
+
+**Measured** (software renderer, 480x270, median ms per draw): Rain Corridor 24.5 after Phase 1, 33 now. The first draft was 41 ms (blades about 12.5, wet walls and spill about 3, the rest about 5). Rewriting the blades as one analytic pass per side brought it to 33. It is the price of the new signs. Low Power drops the skyline, cloud and wet-wall extras.
+- Bundle `index-*.js`: 938.7 kB after Phase 1, 947.5 kB now (gzip 321.5 kB).
+
+**Verified:**
+- `npm run build` (tsc clean);
+- gate.cjs on the built preview: 103/103 (19 programs, 38 shaders, 0 failures);
+- shaders.cjs on dev: 18 programs, 0 errors (normal and Low Power);
+- Zen screenshots, day and night, normal and Low Power;
+- screens 48/48, encounters 27/27, audioonly, prelaunch 102/102 (after a dev server restart; the first try hit the known stale-module error), smoke 0 errors and 0 other-origin requests.
+
+**Not confirmed by eye:** the lens colour split and the rain tint are subtle and did not show clearly in a still screenshot. Both run without errors.
+
+**Not tested:** a real GPU or phone.

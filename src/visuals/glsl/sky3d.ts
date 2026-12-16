@@ -1,6 +1,7 @@
 /**
  * Sky dome shared by the two raymarched worlds: azimuth-aware horizon glow,
  * sun / moon disc, world-fixed stars, optional aurora and a parallax cirrus deck.
+ * A shader that defines SKY_LITE first (Rain Corridor) compiles neither the aurora nor the cirrus.
  */
 export const SKY3D = `
 vec3 skyDome(vec3 rd, bool withDisc, float auroraAmt) {
@@ -25,6 +26,7 @@ vec3 skyDome(vec3 rd, bool withDisc, float auroraAmt) {
     col += vec3(0.95, 0.95, 1.0) * st * u_sky.x * smoothstep(0.02, 0.3, rd.y) * (0.75 + u_highs * 0.4);
   }
 
+#ifndef SKY_LITE
   // Aurora curtains (fjord biome, at night)
   float aur = auroraAmt * u_sky.x;
   if (aur > 0.01 && rd.y > 0.0) {
@@ -45,6 +47,7 @@ vec3 skyDome(vec3 rd, bool withDisc, float auroraAmt) {
     vec3 aCol = mix(vec3(0.2, 0.95, 0.58), vec3(0.45, 0.4, 0.95), smoothstep(0.2, 0.5, rd.y));
     col += mix(aCol, u_accent, 0.15) * acc * aur * (0.55 + u_intensity * 0.5 + u_highs * 0.25);
   }
+#endif
 
   if (withDisc) {
     float edge = mix(0.9994, 0.99972, moon);
@@ -54,6 +57,7 @@ vec3 skyDome(vec3 rd, bool withDisc, float auroraAmt) {
   return col;
 }
 
+#ifndef SKY_LITE
 // Thin cirrus on a plane far above the camera: moves with the flight, so it
 // reads as a second depth layer above the peaks.
 float cirrus(vec3 rd) {
@@ -68,5 +72,6 @@ float cirrus(vec3 rd) {
   float cov = smoothstep(0.5, 0.78, n * 0.7 + n2 * 0.5);
   return cov * smoothstep(0.02, 0.2, rd.y);
 }
+#endif
 
 `;

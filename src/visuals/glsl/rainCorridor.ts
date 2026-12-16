@@ -69,6 +69,7 @@ export function rainCorridorDefines(): string {
 }
 
 export const RAIN_CORRIDOR = `
+#define SKY_LITE 1
 ${SKY3D}
 
 uniform vec4 u_rc;
@@ -80,10 +81,33 @@ uniform vec4 u_rcMot; // the rare motorcade (rcMotorcade.ts): active, front vehi
 
 const float BR_TMAX = 46.0;
 
+#ifdef RC_LOW
+const bool lowP = true;    // compile-time, so the Low Power variant strips the extras outright
+#else
+const bool lowP = false;
+#endif
+
+// Six neon hues: electric cyan, sodium amber, hot magenta, cyber mint, crimson, UV violet
+const vec3 NE_CYAN = vec3(0.18, 0.88, 0.96);
+const vec3 NE_AMB = vec3(1.00, 0.58, 0.16);
+const vec3 NE_MAG = vec3(1.00, 0.165, 0.52);
+const vec3 NE_MINT = vec3(0.32, 0.96, 0.72);
+const vec3 NE_CRIM = vec3(0.98, 0.18, 0.26);
+const vec3 NE_UV = vec3(0.56, 0.30, 1.00);
 vec3 neonPalette(float h) {
-  float k = fract(h + u_pA.x);
-  // cyan, sodium amber, coral crimson, mint teal
-  return k < 0.28 ? vec3(0.18, 0.88, 0.96) : k < 0.56 ? vec3(1.00, 0.58, 0.16) : k < 0.80 ? vec3(0.98, 0.24, 0.34) : vec3(0.32, 0.96, 0.72);
+  float k = fract(h + u_pA.x) * 6.0;
+  return k < 1.0 ? NE_CYAN : k < 2.0 ? NE_AMB : k < 3.0 ? NE_MAG : k < 4.0 ? NE_MINT : k < 5.0 ? NE_CRIM : NE_UV;
+}
+// Warm hues down one side of the street, cool down the other (which side follows the seed's hue bias).
+vec3 neonSide(float h, float side) {
+  float k = fract(h) * 3.0;
+  return (side > 0.0) == (u_pA.x < 0.5)
+    ? (k < 1.0 ? NE_MAG : k < 2.0 ? NE_AMB : NE_CRIM)
+    : (k < 1.0 ? NE_CYAN : k < 2.0 ? NE_UV : NE_MINT);
+}
+// A gas tube: hot white-tinted core plus a wide saturated halo; d = distance from the tube (world units).
+vec3 tubeGlow(vec3 c, float core, float d) {
+  return core * (c + 0.65) + c * 0.45 * exp(-d * 3.5);
 }
 
 #ifndef RC_LOW
@@ -103,17 +127,44 @@ float lineAA(float d, float hw, float w) {
   return clamp((hw + 0.5 * w - d) / w, 0.0, 1.0) * min(1.0, 2.0 * hw / w);
 }
 
-// Procedural glyph plate. 'fp' = footprint in glyph cells; detail fades to its mean.
+// Glyph strokes in a cell (0..1, y up): bars, verticals, slashes and hooks, katakana-like when 3-4 combine.
+const vec4 RC_ST[10] = vec4[10](
+  vec4(0.18, 0.82, 0.82, 0.82), vec4(0.50, 0.90, 0.50, 0.12), vec4(0.78, 0.80, 0.22, 0.14), vec4(0.30, 0.62, 0.72, 0.30),
+  vec4(0.16, 0.50, 0.84, 0.50), vec4(0.26, 0.82, 0.26, 0.22), vec4(0.74, 0.82, 0.74, 0.26), vec4(0.18, 0.16, 0.82, 0.16),
+  vec4(0.74, 0.26, 0.60, 0.14), vec4(0.50, 0.50, 0.80, 0.20));
+float rcSt(vec2 f, int i) { vec4 q = RC_ST[i]; return sdSeg2(f, q.xy, q.zw); }
+// One invented glyph: 3-4 strokes from its hash r, sometimes inside a round seal or a box.
+// w = stroke half-width, aa = filter width (both in cell units).
+float rcGlyph(vec2 f, float r, float w, float aa) {
+  float d = min(rcSt(f, int(r * 10.0)), rcSt(f, int(fract(r * 7.31) * 10.0)));
+  d = min(d, rcSt(f, int(fract(r * 13.7) * 10.0)));
+  if (fract(r * 3.3) > 0.45) d = min(d, rcSt(f, int(fract(r * 29.1) * 10.0)));
+  float kind = fract(r * 51.7);
+  if (kind > 0.86) d = min(d, abs(length(f - 0.5) - 0.38));
+  else if (kind > 0.74) d = min(d, abs(sdBox2(f - 0.5, vec2(0.38))));
+  return clamp((w + 0.5 * aa - d) / aa, 0.0, 1.0);
+}
+
+// Procedural glyph plate: columns of invented glyphs, now and then a column of data bars that
+// scroll up and breathe with the music. 'fp' = footprint in glyph cells; detail fades to its mean.
 float holoGlyphs(vec2 uv, float seed, float fp) {
+  if (fp > 0.8) return 0.3;
   vec2 g = uv * vec2(3.0, 9.0);
   ivec2 cid = ivec2(floor(g));
   vec2 f = fract(g);
-  float r = hashI2(cid + ivec2(int(seed * 97.0), 13));
-  float hBar = step(0.18, f.x) * step(f.x, 0.82) * step(0.35, f.y) * step(f.y, 0.58);
-  float vBar = step(0.42, f.x) * step(f.x, 0.62) * step(0.15, f.y) * step(f.y, 0.85);
-  float dotB = step(0.22, f.x) * step(f.x, 0.42) * step(0.65, f.y) * step(f.y, 0.85);
-  float glyph = clamp(hBar * step(0.32, r) + vBar * step(0.52, fract(r * 3.7)) + dotB * step(0.65, fract(r * 7.1)), 0.0, 1.0);
-  return mix(glyph, 0.3, smoothstep(0.25, 0.8, fp));
+  int sd = int(seed * 97.0);
+  float sh;
+  if (hashI2(ivec2(cid.x + sd, 71)) > 0.8) {
+    float row = g.y - u_time * 0.35;
+    float rr = hashI(int(floor(row)) * 7 + cid.x * 131 + sd);
+    float len = (0.3 + 0.55 * (0.5 + 0.5 * sin(u_time * 0.5 + rr * 30.0))) * (0.85 + 0.25 * u_energy);
+    float aw = max(fp, 0.03);
+    sh = boxAA(f.x, 0.12, 0.12 + 0.76 * min(len, 1.0), aw) * boxAA(fract(row), 0.3, 0.7, aw * 3.0);
+  } else {
+    float r = hashI2(cid + ivec2(sd, 13));
+    sh = r < 0.1 ? 0.0 : rcGlyph(f, r, 0.065, max(fp, 0.03) * 1.3);
+  }
+  return mix(sh, 0.3, smoothstep(0.25, 0.8, fp));
 }
 
 // The embassy of 211-block window w: its world z, or -1 if this window has none.
@@ -134,6 +185,95 @@ float rcBridgeY(int w) {
   float f = fract(h * 5.3);
   return fract(h * 9.7) < 0.4 ? 8.55 + 0.5 * f : 12.3 + 1.5 * f;
 }
+
+#ifndef RC_LOW
+// A blade sign on world block wz, on one side of the street (-1 left, +1 right): a tall neon sign
+// on struts, jutting out of the front-row wall and facing down the canyon. Placed in a gap between
+// the traffic lanes, below any setback of the tower it hangs on; none on low blocks, empty lots,
+// avenues, skybridge towers or the embassy. b = (inner edge |x|, bottom y, top y, -), h = its hash.
+bool rcBlade(int wz, float side, out vec4 b, out float h) {
+  h = hashI2(ivec2(wz * 3 + (side < 0.0 ? 1 : 2), 517));
+  b = vec4(0.0);
+  if (h < 0.42 || wz - (wz / 6) * 6 == 0 || wz - (wz / 17) * 17 == 8) return false;
+  float rnd = hashI2(ivec2((side < 0.0 ? -3 : 2) + u_cell.x, wz));
+  if (rnd < 0.215) return false;
+  float hr = fract(rnd * 7919.3);
+  float lim = (4.6 + hr * (0.25 + 0.75 * hr) * 18.0) * 0.43;   // the tower's base wall, even in the lowest district
+  vec2 yy = fract(h * 7.7) > 0.35 && lim > 6.0 ? vec2(4.75, min(6.4 + 0.95 * fract(h * 3.1), lim)) : vec2(2.45, 3.65);
+  if (yy.y > lim || wz == embassyZ(wz / 211)) return false;
+  b = vec4(1.55 - 0.4 * fract(h * 11.3), yy, 0.0);
+  return true;
+}
+
+// The blade signs on one side of the street over the next ten blocks, nearest first. Only the
+// blocks where this ray is within reach of that side's blades (|x| 0.55..2, y 1.55..8.25) are
+// visited, so most pixels test one to three planes. The first blade the ray meets covers what
+// lies behind it; the halos of the nearer ones it passes are added in glow.
+// Returns (colour, coverage) and its distance tB.
+vec4 rcBladeSide(vec3 ro, vec3 rd, float side, float maxT, float pixA, float neonK, float fogK, vec3 haze, inout vec3 glow, out float tB) {
+  tB = 1e4;
+  float sx = rd.x * side;
+  if (rd.z < 0.05 || sx <= 1e-4) return vec4(0.0);
+  float ox = ro.x * side;
+  float tA = max((0.55 - ox) / sx, 0.4);
+  float tE = min((2.0 - ox) / sx, maxT);
+  if (abs(rd.y) > 1e-4) {
+    float ya = (1.55 - ro.y) / rd.y, yb = (8.25 - ro.y) / rd.y;
+    tA = max(tA, min(ya, yb));
+    tE = min(tE, max(ya, yb));
+  }
+  if (tA >= tE) return vec4(0.0);
+  float off = side < 0.0 ? 0.32 : 0.68;
+  float zf = u_frac.y + ro.z - off;
+  int j0 = max(0, int(ceil(zf + rd.z * tA)));
+  int j1 = min(9, int(floor(zf + rd.z * tE)));
+  float invZ = 1.0 / rd.z;
+  for (int j = j0; j <= j1; j++) {
+    float t = (float(j) - zf) * invZ;
+    vec3 q = ro + rd * t;
+    float ax = q.x * side;
+    vec4 b;
+    float h;
+    if (!rcBlade(u_cell.y + j, side, b, h)) continue;
+    float fw = max(t * pixA, 1e-4);
+    vec3 sc = neonSide(h * 2.9, side) * neonK;
+    float fog = exp(-t * fogK);
+    float flick = h > 0.93 ? 1.0 - 0.1 * u_highs * (0.5 + 0.5 * sin(u_time * 1.7 + h * 40.0)) : 1.0;
+    vec2 hb = vec2((1.93 - b.x) * 0.5, (b.z - b.y) * 0.5);
+    vec2 lp = vec2(ax - (b.x + 1.93) * 0.5, q.y - (b.y + b.z) * 0.5);
+    float dB = sdBox2(lp, hb);
+    if (dB > 0.6) continue;
+    float dT = abs(sdBox2(lp, hb - 0.045));
+    float nearK = smoothstep(0.4, 1.3, t);
+    float hk = 0.3 * exp(-dT * 3.5) * (1.0 - smoothstep(0.3, 0.6, dB)) * fog * nearK * (1.0 + 0.22 * u_bass);
+    // two struts back to the wall
+    float strut = boxAA(ax, 1.9, 2.0, fw) * (boxAA(q.y, b.y + 0.18, b.y + 0.25, fw) + boxAA(q.y, b.z - 0.25, b.z - 0.18, fw));
+    float cov = clamp(0.5 - dB / fw, 0.0, 1.0);
+    if (cov + strut > 0.0) {
+      float tube = lineAA(dT, 0.012, fw) * flick;
+      // the panel: one column of glyphs, as many rows as fit
+      float pw = 2.0 * hb.x - 0.14;
+      float rows = max(2.0, floor((2.0 * hb.y - 0.14) / (pw * 0.9)));
+      vec2 pu = vec2((lp.x + hb.x - 0.07) / pw, (lp.y + hb.y - 0.07) / (2.0 * hb.y - 0.14));
+      float inP = boxAA(pu.x, 0.0, 1.0, fw / pw) * boxAA(pu.y, 0.0, 1.0, fw / (2.0 * hb.y));
+      float gfp = fw * rows / (2.0 * hb.y);
+      float gy = pu.y * rows;
+      float gr = hashI2(ivec2(int(floor(gy)), int(h * 997.0)));
+      float gl = mix(gr < 0.12 ? 0.0 : rcGlyph(vec2(pu.x, fract(gy)), gr, 0.07, max(gfp, 0.03) * 1.3), 0.3, smoothstep(0.25, 0.8, gfp));
+      vec3 c = vec3(0.018, 0.02, 0.026) * (0.6 + 0.4 * neonK) + sc * 0.05;
+      c = mix(c, sc * 0.08 + (sc * 1.3 + 0.12) * gl * (0.9 + 0.12 * u_energy) * flick, inP);
+      c += tubeGlow(sc, tube, dT) * 1.1 * (1.0 + 0.22 * u_bass);
+      c = mix(vec3(0.03, 0.032, 0.04), c, cov / max(cov + strut, 1e-3));
+      float a = min(1.0, cov + strut) * nearK;
+      glow += sc * hk * (1.0 - a);
+      tB = t;
+      return vec4(mix(haze, c, fog), a);
+    }
+    glow += sc * hk;
+  }
+  return vec4(0.0);
+}
+#endif
 
 // Round, never-sub-pixel point light; rad = physical radius in world units.
 float pointGlow(vec3 ro, vec3 rd, vec3 P, float maxT, float pixA, float rad) {
@@ -265,7 +405,6 @@ vec3 evalFlyers(vec3 ro, vec3 rd, float maxT, float pixA, float thin, out vec4 b
   body = vec4(0.0);
   bodyT = 1e4;
   float density = u_pA.z * thin;
-  bool lowP = u_rc.x > 0.5;
   float dXY = max(dot(rd.xy, rd.xy), 1e-6);
   float invXY = 1.0 / dXY;
   float invYZ = 1.0 / max(dot(rd.yz, rd.yz), 1e-6);
@@ -340,7 +479,15 @@ vec3 evalFlyers(vec3 ro, vec3 rd, float maxT, float pixA, float thin, out vec4 b
         vec3 du = vec3(cx, ly - 0.14, zc) - ro;
         float tu = dot(du, rd);
         vec3 wu = du - rd * tu;
-        acc += (fract(rnd * 5.1) < 0.5 ? vec3(0.35, 0.85, 1.0) : vec3(1.0, 0.6, 0.25)) * (exp(-dot(wu, wu) * 80.0) * 0.22 * vis * farK * smoothstep(1.2, 4.5, tu));
+        acc += (fract(rnd * 5.1) < 0.5 ? vec3(0.35, 0.85, 1.0) : vec3(1.0, 0.6, 0.25)) * (exp(-dot(wu, wu) * 80.0) * 0.22 * (1.0 + 0.25 * u_bass) * vis * farK * smoothstep(1.2, 4.5, tu));
+        // a fading ribbon of light behind it along its lane: red behind departing tail lights,
+        // cyan behind oncoming spinners
+        float sT = -(zAt - zc) * side - hl;
+        if (sT > 0.0 && sT < room) {
+          float rw = max(0.016, 1.2 * pixA * tl);
+          vec3 rc = left ? mix(vec3(0.35, 0.85, 1.0), lc, 0.35) : lc;
+          acc += rc * (exp(-d2 / (rw * rw)) * (0.016 / rw) * exp(-sT * 1.6) * smoothstep(0.0, 0.1, sT) * (1.0 - sT / room) * 0.7 * farK * vis * smoothstep(1.2, 4.5, tl));
+        }
 #endif
       }
       // hulls: the stretch of the ray inside this lane's tube says which slot it can touch first
@@ -628,10 +775,71 @@ vec3 evalSearchlights(vec2 sp, float hitT) {
       float cone = exp(-(perp / width) * (perp / width) - along * mix(1.25, 0.55, sal));
       vec3 beamCol = fi == 0.0 ? mix(vec3(0.24, 0.80, 0.95), u_accent, 0.3) : mix(vec3(1.0, 0.64, 0.28), u_horizon, 0.35);
       beamCol = mix(beamCol, vec3(1.0, 0.78, 0.42), sal);
-      beams += beamCol * cone * (0.16 + u_energy * 0.04 + sal * 0.2) * mix(fogMask, max(fogMask, 0.6), sal);
+      beams += beamCol * cone * (0.16 + u_energy * 0.07 + sal * 0.2) * mix(fogMask, max(fogMask, 0.6), sal);
     }
   }
   return beams;
+}
+
+// The canyon's air, by height: warm amber / magenta steam rising out of the deep streets (one
+// drifting noise tap, swelling a little with the bass), cool indigo rain fog high up.
+vec3 rcFog(vec3 haze, vec3 deep, vec3 p, float night) {
+  vec3 f = mix(haze, deep, smoothstep(2.0, -12.0, p.y));
+#ifndef RC_LOW
+  float zl = (float(u_cell.y & 3) + p.z + u_frac.y) * 0.25;
+  float plume = noiset(vec2(p.x * 0.3 - p.y * 0.06 + u_time * 0.03, zl - u_time * 0.01), ivec2(0, u_cell.y >> 2));
+  float k = smoothstep(2.0, -6.0, p.y) * (0.45 + 0.55 * plume) * (1.0 + 0.22 * u_bass);
+  vec3 steam = mix(vec3(0.62, 0.30, 0.10), vec3(0.55, 0.12, 0.34), plume) * (0.3 + 0.7 * night);
+  f = mix(f, steam, clamp(k * 0.42, 0.0, 0.6));
+  f += vec3(0.02, 0.04, 0.09) * smoothstep(9.0, 22.0, p.y) * night;
+#endif
+  return f;
+}
+
+// Far beyond the canyon: one or two colossal stepped arcologies in the haze, dotted with slow red
+// aviation lamps, under storm cloud lit from below by the city. Only sky pixels pay for it.
+vec3 rcSkyline(vec3 col, vec3 rd, vec3 haze, vec3 neonHaze, float night, float pixA, float wx) {
+  float iz = 1.0 / max(rd.z, 0.2);
+  vec2 a = vec2(rd.x, rd.y) * iz;   // direction on a far screen
+  int era = u_cell.y / 1600;        // the skyline changes very slowly over a long flight
+  for (int i = 0; i < 2; i++) {
+    float h = hashI(era * 7 + i * 3 + int(u_seed.z * 311.0));
+    if (i == 1 && h < 0.45) break;
+    float cx = (i == 0 ? -0.06 : 0.0) + (h - 0.5) * (i == 0 ? 0.22 : 0.6);
+    float apex = 0.17 + 0.12 * fract(h * 7.3) - 0.05 * float(i);
+    float base = -0.05;
+    float hw = 0.2 + 0.12 * fract(h * 3.7) - 0.05 * float(i);
+    float s = clamp((a.y - base) / (apex - base), 0.0, 1.0);
+    float tiers = 5.0 + floor(fract(h * 11.0) * 4.0);
+    float w = hw * (1.0 - floor(s * tiers) / tiers) * (0.96 + 0.04 * fract(s * tiers));
+    float dx = abs(a.x - cx);
+    float spire = lineAA(dx, 0.0015, pixA * iz) * step(apex, a.y) * step(a.y, apex + 0.07);
+    float body = clamp((w - dx) / (pixA * iz) + 0.5, 0.0, 1.0) * step(a.y, apex) * step(base - 0.2, a.y);
+    float m = max(body, spire);
+    if (m <= 0.0) continue;
+    float far = 0.62 - 0.1 * float(i);
+    vec3 sil = mix(haze * 0.42, haze, s * 0.35) + neonHaze * (0.25 + 0.35 * night) * (1.0 - s) * 0.6;
+    // a few lit floors in bands, and the aviation lamps on a coarse lattice over its faces
+    float band = step(0.82, fract(s * tiers * 3.0)) * step(0.5, hashI(int(floor(s * tiers * 3.0)) + i * 50));
+    sil += vec3(1.0, 0.7, 0.42) * band * 0.05 * night;
+    vec2 g = vec2((a.x - cx) * 40.0, a.y * 40.0);
+    vec2 gc = floor(g) + 0.5;
+    vec2 gd = (g - gc) / 40.0;
+    float lamp = step(abs(gc.x / 40.0), w - 0.004) * step(gc.y / 40.0, apex) * step(0.72, hashI2(ivec2(gc) + ivec2(i * 91, era)));
+    float pulse = 0.6 + 0.4 * sin(u_time * 0.7 + hashI2(ivec2(gc)) * 6.28);
+    float r = 1.4 * pixA * iz;
+    sil += vec3(1.0, 0.12, 0.14) * lamp * pulse * exp(-dot(gd, gd) / (r * r)) * (0.5 + 0.8 * night);
+    col = mix(col, sil, m * far);
+  }
+  // storm cloud over the city, lit from underneath by its neon
+  if (rd.y > 0.0) {
+    float n = noiset(vec2(a.x * 2.4 + u_time * 0.004, a.y * 5.0), ivec2(11, 3)) * 0.65 + noiset(vec2(a.x * 6.3 - u_time * 0.006, a.y * 12.0), ivec2(5, 29)) * 0.35;
+    float cl = smoothstep(0.42, 0.78, n) * smoothstep(0.03, 0.14, rd.y) * (1.0 - smoothstep(0.38, 0.7, rd.y));
+    float amt = wx > 2.5 ? 0.3 : wx < 0.5 ? 0.55 : 1.0;
+    vec3 under = neonHaze * (0.5 + 0.9 * night) + vec3(0.10, 0.03, 0.08) * night;
+    col = mix(col, mix(col * 0.7, under, 0.55 * (1.0 - smoothstep(0.05, 0.4, rd.y))), cl * amt);
+  }
+  return col;
 }
 
 vec3 renderRainCorridor(vec2 uv) {
@@ -639,13 +847,14 @@ vec3 renderRainCorridor(vec2 uv) {
   vec2 sp = (uv - 0.5) * vec2(asp, 1.0);
   float focal = mix(0.84, 1.15, smoothstep(0.5, 1.4, asp));
   float pixA = 1.0 / (focal * u_resolution.y);
-  bool lowP = u_rc.x > 0.5;
   float night = u_sky.x;
   float wx = u_rc.y;
   float mist = step(1.5, wx) * step(wx, 2.5);
   float starl = step(2.5, wx);
   float quiet = u_rcB.y;
   float mins = u_rc.w;
+  float dayLight = 0.9 + 2.6 * u_sky.z * (1.0 - night);   // worked out once for walls, masts and bridges
+  float neonK = mix(0.5, 1.0, night) * (1.0 - 0.35 * quiet);
 
   vec3 ro = u_ro + vec3(0.0, 1.4, 0.0);
   vec3 fw = normalize(u_fw - vec3(0.0, 0.05, 0.0));
@@ -687,6 +896,7 @@ vec3 renderRainCorridor(vec2 uv) {
   float hitB = 0.0;       // the block's full height
   float mastA = 0.0;      // antenna masts passed on the way: coverage, and their steady tip lamps
   float beac = 0.0;
+  float hitMul = 1.0;     // the district's height multiplier at the block that was hit
 
   int maxSteps = lowP ? 28 : 44;
   int embLo = 5 + int(u_seed.z * 70.0);
@@ -742,7 +952,9 @@ vec3 renderRainCorridor(vec2 uv) {
 #ifndef RC_LOW
       // The district laid down at this block: lower towers at home (x0.74), taller in the core
       // (x1.12). Only looked up for a block this ray could touch at all.
-      if (yMin + 1e3 * (embF + lowF) < bHeight * 1.12 + topX) bHeight *= rcHeightMul(cellF.y);
+      float hm = 1.0;
+      if (yMin + 1e3 * (embF + lowF) < bHeight * 1.12 + topX) hm = rcHeightMul(cellF.y);
+      bHeight *= hm;
 #endif
       bHeight = max(bHeight, brY + 2.2);
 #ifdef RC_LOW
@@ -832,6 +1044,7 @@ vec3 renderRainCorridor(vec2 uv) {
         if (tH >= 0.0) {
           hit = true;
           hitT = tH;
+          hitMul = hm;
           hitCell = id;
           hitRnd = rnd;
           hitB = bHeight;
@@ -863,7 +1076,6 @@ vec3 renderRainCorridor(vec2 uv) {
     vec3 baseConcrete = mix(vec3(0.026, 0.034, 0.05), vec3(0.05, 0.058, 0.08), matH);
     baseConcrete = matK > 0.8 ? vec3(0.066, 0.046, 0.04) : matK < 0.14 ? vec3(0.07, 0.072, 0.08) : baseConcrete;
     float faceLight = 0.45 + 0.55 * max(dot(hitNormal, normalize(vec3(0.3, 0.6, -0.5))), 0.0);
-    float dayLight = 0.9 + 2.6 * u_sky.z * (1.0 - night);
     vec3 bCol = baseConcrete * faceLight * dayLight;
     bCol += u_skyMid * 0.1 * (1.0 - night);
 
@@ -871,9 +1083,8 @@ vec3 renderRainCorridor(vec2 uv) {
     float lowerGlow = smoothstep(5.0, -9.0, faceV);
     bCol += mix(vec3(0.10, 0.34, 0.40), vec3(0.62, 0.30, 0.12), fract(hitRnd * 5.3)) * lowerGlow * (0.10 + 0.14 * night);
 
-    float neonK = mix(0.5, 1.0, night) * (1.0 - 0.35 * quiet);
 #ifndef RC_LOW
-    float hitHm = rcHeightMul(float(hitCell.y - u_cell.y)) - 1.0;
+    float hitHm = hitMul - 1.0;   // from the march: no second lookup
     float hitD = hitHm * (hitHm > 0.0 ? 1.0 / 0.12 : 1.0 / 0.26);   // the district: -1 home .. +1 core
 #else
     const float hitD = 0.0;   // Low Power keeps the city's shape neutral
@@ -933,6 +1144,7 @@ vec3 renderRainCorridor(vec2 uv) {
       bCol += neonHaze * (0.06 + 0.08 * night) + vec3(1.0, 0.8, 0.55) * 0.05 * step(hitH - faceV, 0.05);
     } else {
       float eU = min(faceU - hitIn, 1.0 - hitIn - faceU);   // distance in from this wall's own edges
+      float wallSide = hitCell.x - u_cell.x < 0 ? -1.0 : 1.0;
       // Facade type, from the block's hash: grid windows of three densities, ribbon windows,
       // dark glass, an exposed braced frame, or flats with balconies and ducts. Homes lean
       // toward flats; low blocks are shopfront ribbons.
@@ -1024,7 +1236,7 @@ vec3 renderRainCorridor(vec2 uv) {
       // Vertical neon edge strips on some towers (a gentle breath with the music)
       if (ftype != 2 && fract(hitRnd * 13.7) > 0.5 - dShift) {
         float edge = lineAA(eU, 0.025, fpU);
-        bCol += neonPalette(hitRnd * 3.1) * edge * (1.0 + u_bass * 0.12) * neonK * winFade * 1.4;
+        bCol += tubeGlow(neonSide(hitRnd * 3.1, wallSide), edge, max(eU, 0.0) * 1.3) * (1.0 + u_bass * 0.22) * neonK * winFade;
       }
 
       // Holographic signs mounted on avenue facades
@@ -1035,7 +1247,7 @@ vec3 renderRainCorridor(vec2 uv) {
         float signH = min(2.0 + fract(signChance * 11.3) * 3.0, max(1.2, signTop - 3.0 - signMinV));
         float signU0 = 0.12 + fract(signChance * 3.1) * 0.28;
         float signW = 0.34 + fract(signChance * 7.9) * 0.28;
-        vec3 sCol = neonPalette(signChance * 4.3);
+        vec3 sCol = neonSide(signChance * 4.3, wallSide);
         float su = boxAA(faceU, signU0, signU0 + signW, max(fpU, 1e-3));
         float sv = boxAA(faceV, signMinV, signMinV + signH, max(fpV, 1e-3));
         float inSign = su * sv;
@@ -1048,14 +1260,29 @@ vec3 renderRainCorridor(vec2 uv) {
           float scanP = signH / 15.0;   // scanlines, faded out before they can alias
           float scan = 1.0 - 0.18 * (0.5 + 0.5 * sin(sUv.y * 95.0 - u_time * 1.2)) * (1.0 - smoothstep(0.15, 0.4, fpV / scanP));
           float breathe = signChance > 0.88 ? 0.86 + 0.14 * sin(u_time * 0.5 + signChance * 50.0) : 1.0;
-          vec3 plate = sCol * 0.12 + sCol * (glyphs * scan * 1.4 + border * 1.1) * breathe * u_pA.w * (0.95 + u_energy * 0.08);
+          // ~10% of signs: a slow, shallow tube flicker with the hi-hats (never a strobe)
+          breathe *= signChance > 0.9 ? 1.0 - 0.1 * u_highs * (0.5 + 0.5 * sin(u_time * 1.3 + signChance * 60.0)) : 1.0;
+          vec3 plate = sCol * 0.12 + (sCol * glyphs * scan * 1.4 + (sCol + 0.65) * border * 0.9) * breathe * u_pA.w * (0.95 + u_energy * 0.08);
           bCol = mix(bCol, plate * neonK, 0.94 * inSign);
         }
         vec2 sCenter = vec2(signU0 + signW * 0.5, signMinV + signH * 0.5);
         float dSpill = length((vec2(faceU, faceV) - sCenter) * vec2(1.3, 0.42));
-        bCol += sCol * exp(-dSpill * 2.2) * 0.2 * u_pA.w * neonK * (1.0 - inSign);
+        bCol += sCol * exp(-dSpill * 2.2) * 0.26 * (1.0 + 0.2 * u_bass) * u_pA.w * neonK * (1.0 - inSign);
       }
 
+#ifndef RC_LOW
+      // light spilling onto the front-row wall from the root of a blade sign mounted on it
+      int rowX0 = hitCell.x - u_cell.x;
+      if (sideAxis == 0 && hitKind < 0.5 && (rowX0 == -3 || rowX0 == 2)) {
+        vec4 bb;
+        float bh;
+        if (rcBlade(hitCell.y, wallSide, bb, bh)) {
+          float dz = faceU - (wallSide < 0.0 ? 0.32 : 0.68);
+          float dy = max(max(bb.y - faceV, faceV - bb.z), 0.0);
+          bCol += neonSide(bh * 2.9, wallSide) * exp(-dz * dz * 14.0 - dy * dy * 2.5) * 0.3 * neonK * (1.0 + 0.2 * u_bass);
+        }
+      }
+#endif
       // Rooftop rim glow (stronger on crowns and tiers), a steady red aviation lamp, and string lights in December
       float top = hitH - faceV;
       if (top < 0.22) {
@@ -1080,25 +1307,34 @@ vec3 renderRainCorridor(vec2 uv) {
     }
 
 #ifndef RC_LOW
-    if (u_rcEnv.w > 0.0) {
-      // Rain-wet facades: a grazing sheen of the neon haze
+    if (u_rcEnv.w > 0.0 && !roof) {
+      // Rain-wet facades: water running down in streaks breaks up the sheen, and the far side of
+      // the street smears down them as rippled columns of its own neon
       float fres = 1.0 - cosI;
-      bCol += (neonHaze * 1.1 + haze * 0.3) * (fres * fres * fres * u_rcEnv.w * 0.18);
+      float streak = noiset(vec2(faceU * 14.0, faceV * 1.8 + u_time * 0.25), ivec2(hitCell.x * 7, hitCell.y * 3));
+      streak *= 0.9 + 0.2 * u_highs * sin(faceV * 3.0 + u_time * 0.8);
+      float col2 = 0.5 + 0.5 * sin(faceU * 9.0 + faceV * 0.35 + streak * 3.0);
+      vec3 opp = neonSide(hashI(hitCell.y * 5 + int(floor(faceV * 0.4))) , -float(hitCell.x - u_cell.x < 0 ? -1.0 : 1.0));
+      bCol += (neonHaze * 0.9 + haze * 0.25) * (fres * fres * fres * u_rcEnv.w * 0.16) * (0.5 + streak);
+      bCol += opp * (0.05 + 0.22 * fres * fres) * smoothstep(0.35, 0.85, streak) * col2 * u_rcEnv.w * neonK * winFade * 0.5;
     }
 
 #endif
     float fogAmt = 1.0 - exp(-hitT * fogK);
-    fogCol = mix(haze, deep, smoothstep(2.0, -12.0, p.y));
+    fogCol = rcFog(haze, deep, p, night);
     col = mix(bCol, fogCol, clamp(fogAmt, 0.0, 1.0));
   } else {
     col = skyDome(rd, false, 0.0) * 0.8;
+#ifndef RC_LOW
+    col = rcSkyline(col, rd, haze, neonHaze, night, pixA, wx);
+#endif
     float band = exp(-abs(rd.y + 0.02) * mix(7.0, 4.5, mist));
     col = mix(col, haze, clamp(band * 0.85, 0.0, 1.0));
-    if (rd.y < 0.0) col = mix(col, deep, smoothstep(0.0, -0.35, rd.y));
+    if (rd.y < 0.0) col = mix(col, rcFog(haze, deep, ro + rd * min((ro.y + 6.0) / max(-rd.y, 1e-3), BR_TMAX), night), smoothstep(0.0, -0.35, rd.y));
   }
 
   // Antenna masts against the sky, and their steady tip lamps
-  if (mastA > 0.0) col = mix(col, vec3(0.03, 0.034, 0.044) * (0.9 + 2.6 * u_sky.z * (1.0 - night)), mastA);
+  if (mastA > 0.0) col = mix(col, vec3(0.03, 0.034, 0.044) * dayLight, mastA);
   col += vec3(1.0, 0.2, 0.22) * (beac * 1.5 * (0.55 + 0.45 * night));
 
   // Skybridges: a glazed deck between two towers, crossing the canyon overhead
@@ -1128,10 +1364,9 @@ vec3 renderRainCorridor(vec2 uv) {
       float fw = max(tN * pixA, 1e-4);
       float cov = clamp((tF - tN) / (1.5 * fw), 0.0, 1.0) * (1.0 - smoothstep(27.0, 34.0, tN));
       float hb = hashI(w * 13 + 7);
-      float nK = mix(0.5, 1.0, night) * (1.0 - 0.35 * quiet);
-      vec3 steel = vec3(0.034, 0.038, 0.048) * (0.9 + 2.6 * u_sky.z * (1.0 - night)) + u_skyMid * 0.06 * (1.0 - night);
+      vec3 steel = vec3(0.034, 0.038, 0.048) * dayLight + u_skyMid * 0.06 * (1.0 - night);
       vec3 bc = steel * 1.3 + neonHaze * 0.04;
-      vec3 bN = neonPalette(hb * 3.7) * nK;
+      vec3 bN = neonPalette(hb * 3.7) * neonK;
       if (tzN > tyN) {
         // its long glazed side: a band of lit panels between two chords
         float v = (q.y - by) * 2.5;
@@ -1145,7 +1380,8 @@ vec3 renderRainCorridor(vec2 uv) {
         float dz = (q.z - zr) * 5.0;
         float dx = (fract(q.x * 2.0) - 0.5) * 7.0;
         float far2 = smoothstep(0.2, 0.7, fw * 2.0 / max(rd.y, 0.15));   // far away the dots merge into the keel line
-        bc += bN * exp(-dz * dz * 6.0 - dx * dx * (1.0 - far2)) * mix(1.0, 0.25, far2) * 0.9;
+        float keel = exp(-dz * dz * 6.0 - dx * dx * (1.0 - far2)) * mix(1.0, 0.25, far2);
+        bc += tubeGlow(bN, keel * 0.75, abs(q.z - zr)) * (1.0 + 0.2 * u_bass);
       }
       col = mix(col, mix(bc, haze, 1.0 - exp(-tN * fogK)), cov);
       if (cov > 0.5) { hit = true; hitT = tN; }
@@ -1154,10 +1390,21 @@ vec3 renderRainCorridor(vec2 uv) {
   }
 
 #ifndef RC_LOW
+  {
+    // a ray heads toward one side of the street, so only that side's blades can be in its way
+    vec3 bGlow = vec3(0.0);
+    float tBl;
+    vec4 bl = rcBladeSide(ro, rd, rd.x < 0.0 ? -1.0 : 1.0, hitT, pixA, neonK, fogK, haze, bGlow, tBl);
+    col = mix(col, bl.rgb, bl.w) + bGlow;
+    if (bl.w > 0.5) { hit = true; hitT = tBl; }
+  }
+#endif
+
+#ifndef RC_LOW
   if (u_rcEnv.w > 0.0 && rd.y < -0.06 && (!hit || hitT > 25.0)) {
     // A wet street far below catches the canyon's neon as long, soft vertical smears.
     // Seen only down the open avenue and through far haze, so only those pixels pay for it.
-    float tg = (ro.y + 16.0) / -rd.y;
+    float tg = (ro.y + 12.0) / -rd.y;
     vec2 g = ro.xz + rd.xz * tg;
     float side = g.x < 0.0 ? 0.0 : 1.0;
     float gzf = g.y + u_frac.y;
@@ -1167,11 +1414,19 @@ vec3 renderRainCorridor(vec2 uv) {
     float hz = hashI(slot * 2 + int(side) + 17);
     float hz2 = hashI(slot * 2 + 2 + int(side) + 17);
     vec3 nc = mix(neonPalette(hz * 3.7), neonPalette(hz2 * 3.7), smoothstep(0.2, 0.8, zq));
-    float lx = abs(g.x) - (1.45 + 0.35 * hz);
+    // rain ripples break the reflections into long, wavering columns
+    float rip = noiset(vec2(g.x * 2.0 + u_time * 0.35, gzf), ivec2(0, u_cell.y));
+    float lx = abs(g.x) - (1.45 + 0.35 * hz) + (rip - 0.5) * 0.22;
     float wid = 0.3 + tg * 0.014;
-    float smear = exp(-lx * lx / (wid * wid)) * (0.35 + 0.65 * step(0.35, hz));
+    float smear = exp(-lx * lx / (wid * wid)) * (0.35 + 0.65 * step(0.35, hz)) * (0.6 + 0.8 * rip);
     float seen = hit ? (1.0 - exp(-hitT * fogK)) * smoothstep(2.0, -12.0, ro.y + rd.y * hitT) : smoothstep(0.0, -0.35, rd.y);
     col += nc * smear * exp(-tg * 0.02) * u_rcEnv.w * (0.13 + 0.32 * night) * seen;
+    // the traffic overhead, mirrored faintly: white head lamps on the left, red tail lamps on the right
+    float lt = abs(g.x) - 1.22 + (rip - 0.5) * 0.1;
+    float tw = 0.07 + tg * 0.004;
+    float dash = smoothstep(0.6, 1.0, 0.5 + 0.5 * sin(gzf * 0.9 + (g.x < 0.0 ? 1.4 : -1.0) * u_time + hz * 6.0));
+    vec3 tcol = g.x < 0.0 ? vec3(0.75, 0.88, 1.0) : vec3(1.0, 0.16, 0.2);
+    col += tcol * exp(-lt * lt / (tw * tw)) * dash * (0.5 + 0.5 * rip) * exp(-tg * 0.02) * u_rcEnv.w * 0.08 * seen;
   }
 
 #endif

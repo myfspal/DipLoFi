@@ -3,7 +3,8 @@
  *
  * Each drop copies the small patch of the frame behind it into its own tile of a little atlas,
  * then one small quad per drop draws that patch back through the drop: an inverted, softened
- * view, low in contrast, with a thin rivulet above a drop that has slid. Only the drops' own
+ * view, low in contrast, with a slight red / blue fringe and a catchlight at the top, and a thin rivulet
+ * above a drop that has slid. Only the drops' own
  * pixels are touched (a few thousand at most), so the city shader itself pays nothing for them.
  */
 
@@ -55,8 +56,10 @@ void main() {
   vec4 S = u_src[v_i];
   vec2 d = sp - D.xy;
   vec2 off = vec2(0.0);
+  vec2 ca = vec2(0.0);   // chromatic split: red and blue refract a little apart
   float soft = 0.0;
   float a = 0.0;
+  float spec = 0.0;
 
   // The drop: a tiny lens with a softened, inverted view, fading out at its rim
   vec2 q = d / D.z * vec2(1.0, 0.92);
@@ -66,6 +69,10 @@ void main() {
     off -= q * D.z * 1.8 * smoothstep(1.0, 0.45, rad);
     soft = smoothstep(1.0, 0.7, rad);
     a = D.w * smoothstep(1.0, 0.8, rad);
+    ca = q * 0.8 * smoothstep(0.2, 1.0, rad);   // up to 0.8 px, strongest toward the rim
+    // a crisp catchlight near the top of the drop
+    vec2 cq = (q - vec2(-0.3, 0.42)) * vec2(1.0, 1.7);
+    spec = smoothstep(0.2, 0.1, length(cq)) * D.w;
   }
   // Its rivulet: a thin, slightly wandering wet thread above a drop that has slid
   vec4 T = u_trail[v_i];
@@ -91,9 +98,12 @@ void main() {
          + texture(u_atlas, (pix + vec2(-b, -0.5 * b)) * ts).rgb
          + texture(u_atlas, (pix + vec2(0.5 * b, -b)) * ts).rgb;
   c *= 0.25;
+  c.r = mix(c.r, texture(u_atlas, (pix + ca) * ts).r, 0.7);
+  c.b = mix(c.b, texture(u_atlas, (pix - ca) * ts).b, 0.7);
   // seen through water: a little lifted and lower in contrast
   c = mix(c, c * 0.88 + vec3(0.03, 0.035, 0.045), 0.35 * soft);
-  fragColor = vec4(c, a);
+  c += vec3(0.85, 0.9, 1.0) * spec * 0.55;
+  fragColor = vec4(c, max(a, spec));
 }`;
 
 interface Prog {
