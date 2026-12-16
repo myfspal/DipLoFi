@@ -157,7 +157,7 @@ The changes that do show:
     - a crane pair every 97 s;
     - a thin tea-house eave along the top-left with rafter tails and a hanging paper lantern.
 
-**New copy (draft, for owner approval):** the six coffee toasts in `VISA_CUP_LINES` (`src/visuals/visaWindowDesk.ts`):
+**New copy (draft, for owner approval; superseded by the revised seven in the owner review entry below):** the six coffee toasts in `VISA_CUP_LINES` (`src/visuals/visaWindowDesk.ts`):
 1. "A toast to the coffee: cleared for every post, no waiver required."
 2. "To the pot in the consular section, which has never once asked for a supporting document."
 3. "Cheers. The coffee is the only thing in this building approved on the first submission."
@@ -325,3 +325,30 @@ The changes that do show:
   - smoke: 0 console errors, 0 page errors, 0 other-origin or failed requests.
 
 **Not tested:** a real GPU or phone, and a real slow network. The idle prefetch's one-minute timer was not waited out in a test; the test sends the worker the same message directly.
+
+## 16 Dec 2026, owner review: coffee toasts, the burn-bag courier, main
+
+**Coffee toasts approved as revised** (`VISA_CUP_LINES`, now seven lines):
+1. "A toast to the coffee: cleared for every post, no waiver required."
+2. "To the coffee pot in the consular section, which has never once asked for a supporting document."
+3. "Cheers. The coffee is the only thing in this building approved on the first submission."
+4. "Raise the mug: it outlasted three section chiefs and an ordered departure."
+5. "To fresh coffee and short lines. We can only guarantee the coffee."
+6. "Diplomatic Security loves the coffee mug: no leaks."
+7. "Bring the coffee during the evacuation drill." (new)
+
+The "Toast noted for the record" line is removed.
+
+**Inbox Desk courier "burn bag" encounter: decided, not built.**
+- The Diplomatic Courier peeks in from a screen corner with a speech bubble: "It looks like you're trying to get to inbox zero. Would you like help putting your computer in a burn bag?" It should look like no real desktop assistant.
+- Not interactive: no buttons and no focus. It says the line, then slides away on its own.
+- Other choices accepted:
+  - a rare roll, at most once a session, only after a while on the Inbox Desk;
+  - Esc dismisses it, and it never covers the timer;
+  - a fade only under reduced motion;
+  - a new encounter id and a Passport stamp;
+  - never in Audio-Only or Quiet Hours.
+- Next: screenshots of a sketch for the owner before it ships.
+
+**Main:** `origin/main` had moved on with the v4 audio review (`c3044f8`, `4f469ef`, all under `src/audio/`, `scripts/audio-audit.cjs` and docs). It merged into this branch with no conflicts, was re-tested (below), and main was fast-forwarded to the result.
+
