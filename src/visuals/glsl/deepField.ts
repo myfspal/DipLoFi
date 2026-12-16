@@ -179,18 +179,34 @@ vec3 renderDeepField(vec2 uv) {
       vec2 spos = vec2(hashI2(sid + ivec2(3, 9)), hashI2(sid + ivec2(11, 5))) * 0.64 + 0.18;
       float cellPx = u_resolution.y / (D * mult);
       float d = length(f - spos) * cellPx;
-      float mag = pow(hashI2(sid + ivec2(23, 41)), 3.6);
+      float hyper = step(hashI2(sid + ivec2(29, 61)), 0.012);    // about 1 star in 100: a hypergiant
+      float mag = max(pow(hashI2(sid + ivec2(23, 41)), 3.6), 0.62 * hyper);
       float r = max(0.8, (0.75 + mag * 2.0 * near) * pxScale);
       // slow, shallow twinkle; the music only deepens it a little
       float tw = 0.9 + 0.1 * sin(u_time * (0.5 + rnd * 2.4) + rnd * 60.0) * (1.0 + u_highs * 0.6);
       float core = exp(-d * d / (r * r)) * (0.22 + mag * 2.4) * min(near, 2.2);
       float halo = mag * near * exp(-d / (5.0 * pxScale + 1.0)) * 0.3;
       if (!low) {
-        // faint diffraction cross on the brightest few
-        vec2 dv = abs(f - spos) * cellPx / (pxScale + 0.5);
-        halo += mag * mag * near * (exp(-dv.x * 0.09 - dv.y * 1.6) + exp(-dv.y * 0.09 - dv.x * 1.6)) * 0.3;
+        vec2 sv = (f - spos) * cellPx / (pxScale + 0.5);
+        if (hyper > 0.5) {
+          // six long spikes (one upright, four at 60 degrees) and a faint short pair across, faded before the cell edge
+          vec2 a1 = vec2(0.866, 0.5), a2 = vec2(0.866, -0.5);
+          float sx = exp(-abs(sv.y) * 0.035 - abs(sv.x) * 1.3)
+            + exp(-abs(dot(sv, a1)) * 0.035 - abs(dot(sv, vec2(-a1.y, a1.x))) * 1.3)
+            + exp(-abs(dot(sv, a2)) * 0.035 - abs(dot(sv, vec2(-a2.y, a2.x))) * 1.3)
+            + 0.35 * exp(-abs(sv.x) * 0.09 - abs(sv.y) * 1.6);
+          vec2 fe = min(f, 1.0 - f);
+          halo += sx * near * 0.32 * smoothstep(0.0, 0.14, min(fe.x, fe.y));
+        } else {
+          // faint diffraction cross on the brightest few
+          vec2 dv = abs(sv);
+          halo += mag * mag * near * (exp(-dv.x * 0.09 - dv.y * 1.6) + exp(-dv.y * 0.09 - dv.x * 1.6)) * 0.3;
+        }
       }
-      vec3 tint = mix(vec3(0.68, 0.8, 1.0), vec3(1.0, 0.8, 0.58), hashI2(sid + ivec2(7, 7)));
+      // blackbody colours: hot sapphire, white, cool amber
+      float tk = hashI2(sid + ivec2(7, 7));
+      vec3 tint = tk < 0.5 ? mix(vec3(0.56, 0.7, 1.0), vec3(1.0, 0.97, 0.93), tk * 2.0)
+                           : mix(vec3(1.0, 0.97, 0.93), vec3(1.0, 0.7, 0.42), tk * 2.0 - 1.0);
       stars += tint * (core * tw + halo) * ws;
     }
 
@@ -266,9 +282,13 @@ vec3 renderDeepField(vec2 uv) {
   col += sunTint * rim * rim * 0.07 * (1.0 - night);
   vec3 emission = nebCol * (neb * 0.44 + neb * filament * (1.0 + u_energy * 0.18) + pow(neb, 3.0) * 0.2);
   emission += vec3(1.0, 0.95, 0.88) * pow(neb, 5.0) * filament * 0.35;
+  emission += mix(nebCol, vec3(1.0, 0.92, 0.85), 0.3) * pow(neb, 4.0) * u_bass * 0.16;   // the core breathes with the low end
   emission *= (0.8 + u_sky.z * 0.3) * mix(vec3(1.0), 0.7 + sunTint * 0.9, rim * (1.0 - night) * 0.6);
   col += emission * (1.0 - 0.82 * lane);
   col *= 1.0 - 0.45 * lane * (1.0 - neb);
+  // ionized shock fronts: thin bright rims where the dust lanes meet the lit gas
+  float shock = lane * (1.0 - lane) * 4.0 * neb;
+  col += mix(nebCol, vec3(1.0, 0.74, 0.5), 0.55) * shock * (0.2 + 0.04 * u_energy) * (0.8 + u_sky.z * 0.3);
 
   float veil = 1.0 - 0.6 * lane - 0.35 * neb;
   col += stars * veil * (0.8 + 0.45 * night + u_energy * 0.1) * (1.0 - u_rain * 0.3);

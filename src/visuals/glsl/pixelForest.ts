@@ -210,9 +210,14 @@ vec3 renderPixelForest(vec2 uv) {
       float cy = wy - (0.64 + fract(r * 7.3) * 0.24);
       float cw = 0.22 + fract(r * 3.1) * 0.16;
       float ch = 0.032 + fract(r * 5.7) * 0.022;
+      // three kinds: the round heap, a long flat bank, a tall tower
+      float kind = fract(r * 17.3);
+      if (kind > 0.7) { cw *= 1.35; ch *= 0.62; } else if (kind > 0.45) { cw *= 0.62; ch *= 1.55; }
       float p1 = length(vec2(cx / cw, cy / ch));
       float p2 = length(vec2((cx - cw * 0.42) / (cw * 0.65), (cy + ch * 0.18) / (ch * 0.72)));
       float p3 = length(vec2((cx + cw * 0.44) / (cw * 0.6), (cy + ch * 0.22) / (ch * 0.68)));
+      if (kind > 0.7) p1 = min(p1, length(vec2((cx + cw * 0.15) / (cw * 0.3), (cy - ch * 0.45) / (ch * 0.7)))); // a bump on the bank
+      else if (kind > 0.45) p1 = min(p1, length(vec2((cx - cw * 0.1) / (cw * 0.55), (cy - ch * 0.75) / (ch * 0.55)))); // the tower's crown
       if (r >= 0.38 - rain * 0.3 && min(min(p1, p2), p3) < 1.0 && cy > -ch * 0.65) {
         vec3 clLight = mix(u_horizon, vec3(0.98, 0.96, 0.92), 0.55 - night * 0.35);
         clLight = mix(clLight, vec3(0.5, 0.52, 0.56) * (1.0 - night * 0.6), rain * 0.6);
@@ -309,11 +314,12 @@ vec3 renderPixelForest(vec2 uv) {
   // =========================================================================
   float session = u_pfState.y;
   float autumn = smoothstep(70.0, 200.0, session) * 0.75; // a long session turns the canopy
-  vec3 barkDark  = mix(vec3(0.16, 0.10, 0.08), vec3(0.07, 0.06, 0.09), night);
-  vec3 barkLight = mix(vec3(0.32, 0.21, 0.14), vec3(0.14, 0.12, 0.16), night);
-  vec3 leafDeep  = mix(vec3(0.05, 0.18, 0.12), vec3(0.03, 0.08, 0.10), night);
-  vec3 leafMid   = mix(vec3(0.12, 0.36, 0.18), vec3(0.05, 0.17, 0.17), night);
-  vec3 leafLit   = mix(vec3(0.34, 0.62, 0.24), vec3(0.12, 0.32, 0.30), night);
+  // 16-bit ramps: shadows lean cool (violet bark, teal needles), lit crowns lean warm (chartreuse, gold)
+  vec3 barkDark  = mix(vec3(0.15, 0.09, 0.13), vec3(0.07, 0.06, 0.11), night);
+  vec3 barkLight = mix(vec3(0.36, 0.22, 0.14), vec3(0.15, 0.12, 0.17), night);
+  vec3 leafDeep  = mix(vec3(0.05, 0.15, 0.19), vec3(0.03, 0.07, 0.13), night);
+  vec3 leafMid   = mix(vec3(0.12, 0.37, 0.2), vec3(0.05, 0.17, 0.19), night);
+  vec3 leafLit   = mix(vec3(0.46, 0.68, 0.2), vec3(0.13, 0.33, 0.29), night);
   float warmTint = (1.0 - night) * smoothstep(0.35, 0.0, sunElev) * 0.42;
   leafLit = mix(leafLit, vec3(0.86, 0.66, 0.24), warmTint + u_pA.x * 0.22);
   vec3 autLit = mix(vec3(0.98, 0.5, 0.16), vec3(0.42, 0.3, 0.2), night);
@@ -397,6 +403,9 @@ vec3 renderPixelForest(vec2 uv) {
         float hs = max(0.0, floor(exp(-dLamp * 9.5) * pulse * 4.0 + (dith - 0.5) * 0.4)) / 4.0;
         lanternGlow += runeCol * hs * 0.22 * (0.6 + night * 0.6);
       }
+      // its warm pool on the path and grass, in three flat steps
+      float pool = exp(-(lx * lx / 0.03 + (wy - 0.12) * (wy - 0.12) / 0.0012));
+      lanternGlow += runeCol * max(0.0, floor(pool * pulse * 3.0 + (dith - 0.5) * 0.5)) / 3.0 * 0.14 * smoothstep(0.3, 0.8, night);
       if (ly >= -0.01 && ly < 0.155 && abs(lx) < 0.085) {
         vec3 stoneD = vec3(0.22, 0.25, 0.29) * (1.0 - night * 0.35);
         vec3 stoneL = vec3(0.44, 0.48, 0.52) * (1.0 - night * 0.30);
@@ -505,10 +514,21 @@ vec3 renderPixelForest(vec2 uv) {
         vec3 waterDeep = mix(vec3(0.08, 0.24, 0.36), vec3(0.05, 0.11, 0.20), night);
         vec3 waterMid  = mix(vec3(0.14, 0.34, 0.48), vec3(0.08, 0.17, 0.29), night);
         vec3 waterSpark = mix(u_sunCol, vec3(0.68, 0.94, 1.0), 0.48);
+        waterMid = mix(waterMid, u_skyMid, 0.28); // the sky, mirrored
+        waterDeep = mix(waterDeep, u_skyTop, 0.18);
         float rowPhase = hashI(ty * 37 + 11) * 6.283;
         float shimmer = sin(ph * 46.0 + T * 1.6 + rowPhase);
         float bankFoam = smoothstep(brookY - 0.010, brookY, wy);
         col = bankFoam > 0.65 || shimmer > 0.86 - u_highs * 0.06 ? mix(waterMid, waterSpark, 0.5) : (shimmer > 0.15 ? waterMid : waterDeep);
+        // waystone lanterns, mirrored as broken warm streaks
+        {
+          int lc; float lf;
+          pfLayerCoord(4, 2.6, lc, lf);
+          if (hashI(lc * 71 + 19) > 0.8 && hashI(lc * 131 + 977) >= 0.01 && abs(lf - 0.5) < 0.025 && sin(ph * 30.0 + T * 1.1 + float(ty)) > -0.2) {
+            vec3 rc = hashI(lc * 19 + 3) > 0.45 ? vec3(1.0, 0.78, 0.32) : vec3(0.32, 0.96, 0.88);
+            col = mix(col, rc, 0.55 * smoothstep(0.25, 0.75, night));
+          }
+        }
         // rain rings: a few 1px ripples
         if (rain > 0.3 && hashI2(ivec2(tx >> 2, ty) + ivec2(int(T * 0.8), 0)) > 0.985) col = mix(col, waterSpark, 0.5);
       } else if (abs(wy - pathMid) < 0.022) {
@@ -550,7 +570,7 @@ vec3 renderPixelForest(vec2 uv) {
       int m = abs(d.x) + abs(d.y);
       if (m > 2) continue;
       float blink = 0.5 + 0.5 * sin(T * (1.3 + fract(r * 6.1)) + r * 50.0);
-      float bright = clamp((0.55 + night * 0.45 + u_energy * 0.25) * blink, 0.0, 1.0);
+      float bright = clamp((0.55 + night * 0.45 + u_energy * 0.25) * blink * (1.0 + 0.4 * u_highs), 0.0, 1.0);
       vec3 flyCol = fract(r * 13.1) > 0.35 ? vec3(1.0, 0.95, 0.45) : vec3(0.45, 1.0, 0.82);
       if (m == 0) col = mix(col, vec3(1.0, 1.0, 0.92), 0.9 * bright);
       else if (m == 1) col = mix(col, flyCol, 0.5 * bright);
@@ -563,6 +583,28 @@ vec3 renderPixelForest(vec2 uv) {
       float lxp = 0.5 + (lr - 0.5) * 0.6 + sin(T * 0.6 + lr * 9.0) * 0.04;
       ivec2 d = ivec2(floor((fFrac - lxp) * P), floor((wy - (0.75 - fall * 0.62)) * pfRows));
       if (d.y == 0 && (d.x == 0 || d.x == (int(T * 0.8 + lr * 5.0) & 1))) col = mix(vec3(0.85, 0.45, 0.15), vec3(0.35, 0.2, 0.12), night);
+    }
+  }
+
+  // Overhanging boughs in the two top corners, nearest of all: dark, pixel-snapped, swaying a little
+  // and sliding with the pointer more than anything else
+  if (sUv.y > 0.7) {
+    for (int s = 0; s < 2; s++) {
+      float bx = s == 0 ? sUv.x : 1.0 - sUv.x;
+      float X = bx * asp + u_pointer.x * 0.03 * (s == 0 ? -1.0 : 1.0);
+      if (X > 0.42) continue;
+      float sw = sin(T * 0.45 + float(s) * 2.0) * 0.004 * (X / 0.42);
+      float yb = 1.03 - 0.5 * X * X - 0.06 * X + sw + u_pointer.y * 0.01;     // the branch
+      float limb = abs(sUv.y - yb) - mix(0.012, 0.003, X / 0.42);
+      // tufts of needles hanging below it, blocky
+      float tc = floor(X * 22.0);
+      float th = hashI(int(tc) + s * 97);
+      float tl = (0.03 + 0.05 * th) * (1.0 - X / 0.5);
+      float tuft = (yb - sUv.y) - tl * (1.0 - pow(abs(fract(X * 22.0) - 0.5) * 2.0, 1.5));
+      if (limb < 0.0 || (sUv.y < yb && tuft < 0.0 && th > 0.2)) {
+        col = mix(vec3(0.04, 0.07, 0.08), vec3(0.02, 0.03, 0.05), night) + u_skyTop * 0.04;
+        if (sUv.y < yb && dith > 0.75 && tuft > -0.01) col += vec3(0.04, 0.06, 0.03) * (1.0 - night); // a lit needle edge
+      }
     }
   }
 
@@ -582,6 +624,7 @@ vec3 renderPixelForest(vec2 uv) {
   //    Drawn after quantization (its colours are snapped here) so the flames can glow.
   // =========================================================================
   ivec2 d = pfPx - ivec2(u_pfTrav.xy);
+  bool cMe = false, cEdge = false; // the courier's sprite (or lantern) under this pixel, and their outline: reused below
   if (d.y >= -5 && d.y < 19) {
     ivec2 fd = ivec2(pfPx.x - int(u_pfTrav.z), d.y); // campfire: stays where it was lit
     bool inFire = u_pfTravB.z > 0.004 && abs(fd.x) < 11 && fd.y >= -1 && fd.y < 11;
@@ -622,10 +665,13 @@ vec3 renderPixelForest(vec2 uv) {
                     : mix(vec3(0.78, 0.2, 0.18), vec3(1.0, 0.92, 0.6), u_pfTravB.x);
             col = sc * dim;
             hot.a = 0.0; // the courier stands in front of the fire
+            cMe = true;
           } else if (((rw.y >> d.x) & 1) != 0) {
             col = mix(col, vec3(0.06, 0.05, 0.08), 0.55); // a soft dark outline keeps them readable on the grass
+            cEdge = true;
           }
         }
+        if (lan > 0.0 && ld.x == 0 && (ld.y == 0 || ld.y == 1)) cMe = true;
         if (lan > 0.0 && ld.x == 0 && ld.y == 1) col = mix(col, vec3(0.2, 0.16, 0.14), lan);
         if (lan > 0.0 && ld == ivec2(0)) hot = vec4(2.4, 1.6, 0.6, lan);
       }
@@ -650,14 +696,8 @@ vec3 renderPixelForest(vec2 uv) {
           float lan = smoothstep(0.45, 0.75, night);
           int lp = int(u_pfTravB.w);
           ivec2 ld = d - ivec2((lp & 15) - 1, lp >> 4);
-          bool me = lan > 0.0 && ld.x == 0 && (ld.y == 0 || ld.y == 1);
-          bool edge = false;
-          if (d.x >= 0 && d.x <= 10 && d.y >= 0 && d.y <= 13) {
-            ivec2 rw = u_pfTravRows[d.y];
-            me = me || (d.x < 10 && ((rw.x >> (3 * d.x)) & 7) != 0);
-            edge = ((rw.y >> d.x) & 1) != 0;
-          }
-          if (!me) {
+          bool edge = cEdge;
+          if (!cMe) {
             vec3 c = ec.rgb;
             if (!hotPx) {
               float g = lan > 0.0 ? max(0.0, floor((1.0 - length(vec2(ld)) / 7.0) * 3.0 + (dith - 0.5) * 0.5)) / 3.0 * 0.3 * lan : 0.0;

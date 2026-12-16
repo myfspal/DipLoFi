@@ -191,7 +191,7 @@ export class Journey {
       pA: [b.a[0] * (0.85 + this.seedF[2] * 0.3), b.a[1], b.a[2], b.a[3]],
       pB: [b.b[0], b.b[1] * (0.85 + this.seedF[3] * 0.35), b.b[2], b.b[3]],
       pC: b.c,
-      pD: [b.floor, 0, 0, 0],
+      pD: [b.floor, b.name === 'dunes' ? 1 : 0, 0, 0],
       c0: b.low,
       c1: b.high,
       c2: b.cap,

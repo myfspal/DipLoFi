@@ -13,7 +13,7 @@ import { SKY3D } from './sky3d';
  *   u_pA = (amplitude, ridge fold 0..1, terrace 0..1, water level or -1)
  *   u_pB = (snowline 0..1, valley half-width, erosion, octave gain)
  *   u_pC = (aurora 0..1, strata 0..1, tree line 0..1, haze)
- *   u_pD = (valley floor factor, -, -, -)
+ *   u_pD = (valley floor factor, dunes 0/1 (wind ripples), -, -)
  *   u_c0 / u_c1 / u_c2 = low-slope, rock and cap (snow / crest) albedo
  *   u_cell.xy + u_frac.xy = (lateral lane, forward travel) as int cell + fraction
  *   u_ro / u_fw / u_sun = camera position, forward vector, light direction
@@ -99,7 +99,7 @@ float hH(vec2 p, float foot) { return shapeHeight(p, mtnH(p + u_frac.xy, foot));
 vec3 rangeFog(vec3 col, vec3 rd, float t, float py) {
   float sd = max(dot(rd, u_sun), 0.0);
   vec3 fogCol = mix(u_horizon, u_skyMid * 1.15, 0.38);
-  fogCol += u_sunCol * (pow(sd, 6.0) * 0.4 + pow(sd, 30.0) * 0.3) * mix(1.0, 0.3, u_sky.w);
+  fogCol += u_sunCol * (pow(sd, 6.0) * 0.4 + pow(sd, 30.0) * 0.3) * mix(1.0, 0.3, u_sky.w) * (0.92 + 0.12 * u_intensity + 0.1 * u_bass); // the glow round the sun breathes with a build
   float mist = u_rangeX.y;
   fogCol = mix(fogCol, vec3(dot(fogCol, vec3(0.3, 0.55, 0.15))) * 1.1, u_rangeX.x * 0.5);
   float haze = u_pC.w * (1.0 + u_rain * 0.9 + mist * 0.5);
@@ -252,6 +252,22 @@ vec3 rDiscover(vec3 col, vec3 ro, vec3 rd, float tScene, float focal) {
     if (tm < tScene) {
       col = rangeFog(hc, rd, tm, c.y);
       tScene = tm;
+    }
+    // a wisp of chimney smoke from an occupied outpost, leaning with the wind
+    if (lit > 0.5 && u_sky.z > 0.15) {
+      vec3 A = c + vec3(-0.018, 0.058, 0.0);
+      vec3 up = normalize(vec3(0.4, 1.0, 0.12));
+      vec3 w0 = ro - A;
+      float bb = dot(rd, up), dd = dot(rd, w0), ee = dot(up, w0);
+      float den = max(1.0 - bb * bb, 1e-4);
+      float tr0 = (bb * ee - dd) / den, sr = (ee - bb * dd) / den;
+      if (tr0 > 0.0 && tr0 < tScene && sr > 0.0 && sr < 0.14) {
+        float dist = length(w0 + rd * tr0 - up * sr);
+        float wd = 0.003 + 0.045 * sr;
+        float dens = exp(-pow(dist / wd, 2.0)) * smoothstep(0.0, 0.012, sr) * smoothstep(0.14, 0.05, sr) * (0.55 + 0.45 * sin(sr * 70.0 - u_time * 0.9));
+        vec3 smk = mix(rangeHaze(), vec3(0.85, 0.85, 0.88), 0.45) * (0.35 + 0.65 * u_sky.z) + u_sunCol * 0.12;
+        col = mix(col, rangeFog(smk, rd, tr0, c.y), dens * 0.4);
+      }
     }
     if (lamp > 0.0) {
       // lamplight just in front of each window
@@ -593,6 +609,12 @@ vec3 renderRange(vec2 uv) {
       st = st * 2.3 + 0.06;
     }
 
+    // drifting cloud shadows: the cloud deck's pattern, cast down along the sun onto the ground
+    vec2 cxz = p.xz + u_frac.xy + u_sun.xz / max(u_sun.y, 0.18) * max(1.1 - p.y, 0.0) + vec2(u_time * 0.012, u_time * 0.004);
+    float deck = noiset(cxz * 2.0, u_cell.xy * 2);
+    float cloudSh = 1.0 - 0.5 * smoothstep(0.5, 0.72, deck) * (1.0 - 0.7 * ov) * smoothstep(0.02, 0.12, u_sun.y);
+    sh *= cloudSh;
+
     float moon = u_sky.w;
     float sunPow = mix(1.7, 0.6, moon) * smoothstep(-0.06, 0.04, u_sun.y) * (1.0 - 0.6 * ov);
     // Crest tops seen edge-on are thinner than a pixel; lit at full strength they alias into a
@@ -620,11 +642,18 @@ vec3 renderRange(vec2 uv) {
       alb = mix(alb, mix(alb * 0.55, vec3(0.62, 0.55, 0.42), 0.5), shore * 0.7);
     }
     alb *= 0.9 + grain * 0.2;
+    // dunes: fine wind ripples running across the slopes (whole waves per cell, so they never seam)
+    if (u_pD.y > 0.5 && fineK > 0.0) {
+      vec2 wq = p.xz + u_frac.xy;
+      float rip = sin(6.2832 * (40.0 * wq.x + 29.0 * wq.y) + grain * 2.5 + sin(6.2832 * (3.0 * wq.x - 2.0 * wq.y)) * 2.0);
+      alb *= 1.0 + 0.07 * rip * fineK * smoothstep(0.55, 0.85, n.y);
+    }
 
     // crevice darkening from the fine octaves the march did not see
     float occ = clamp(0.62 + (h0 - hM(p.xz)) * 22.0 / max(u_pA.x, 0.2), 0.3, 1.05);
-    vec3 lin = u_sunCol * dif * sunPow * 1.5;
-    lin += mix(u_skyMid * 1.2, u_skyTop * 1.4, 0.4) * amb * occ * (0.4 + u_sky.z * 0.8);
+    // warm amber on the sunlit ridges, cool indigo in the valleys' shade
+    vec3 lin = u_sunCol * vec3(1.06, 1.0, 0.9) * dif * sunPow * 1.5;
+    lin += mix(u_skyMid * 1.2, u_skyTop * 1.4, 0.4) * amb * occ * (0.4 + u_sky.z * 0.8) * mix(vec3(1.0), vec3(0.84, 0.88, 1.16), (1.0 - dif) * u_sky.z);
     lin += u_horizon * bounce * occ * 0.38 * u_sky.z;
     // cool fill from behind the camera keeps shadowed faces readable
     lin += u_skyTop * clamp(dot(n, normalize(vec3(-fw.x, 0.35, -fw.z))), 0.0, 1.0) * 0.5 * (0.4 + u_sky.z);

@@ -1167,6 +1167,16 @@ vec3 renderNeonCity(vec2 uv) {
 }
 `,
   `
+// the auroral oval round the night-side pole: emerald low, violet fringe above, slow curtains
+vec3 orbAurora(vec3 n, float t) {
+  vec3 Pn = normalize(vec3(-0.6, 0.78, 0.12));   // just inside the upper-left limb
+  float ang = acos(clamp(dot(n, Pn), -1.0, 1.0));
+  vec3 e1 = normalize(cross(Pn, vec3(0.0, 0.0, 1.0)));
+  float az = atan(dot(n, cross(Pn, e1)), dot(n, e1));
+  float cur = 0.55 + 0.45 * sin(az * 13.0 + sin(az * 5.0 + t * 0.05) * 1.6 + t * 0.03);
+  float x = ang - 0.32 - 0.014 * sin(az * 4.0 + t * 0.02);
+  return (vec3(0.18, 1.0, 0.56) * exp(-x * x / 0.0005) + vec3(0.62, 0.32, 1.0) * 0.45 * exp(-(x - 0.035) * (x - 0.035) / 0.0011)) * cur;
+}
 vec3 renderOrbitalHorizon(vec2 uv) {
   float t = u_time;
   vec3 skyTop = u_skyTop, skyMid = u_skyMid, horizon = u_horizon, accent = u_accent, sunCol = u_sunCol;
@@ -1236,6 +1246,8 @@ vec3 renderOrbitalHorizon(vec2 uv) {
     vec3 airCol = mix(mix(skyMid, accent, 0.6), sunCol, 0.55 * pow(sunSide, 3.0));
     col += airCol * exp(-hgt * 85.0) * (0.25 + 1.25 * sunSide) * (0.9 + u_energy * 0.3);
     col += mix(skyMid, accent, 0.7) * exp(-hgt * 13.0) * (0.08 + 0.36 * sunSide);
+    // the aurora seen edge-on just above the dark limb
+    col += orbAurora(vec3(pl / pd, 0.0), t) * exp(-hgt * 45.0) * 0.3 * (1.0 - 0.6 * sunSide);
     // Sunrise: the star itself, a soft bloom and a few long rays along and across the limb
     float rays = 0.55 + 0.45 * sin(atan(fdv.y, fdv.x) * 9.0 + 1.3) * sin(atan(fdv.y, fdv.x) * 5.0 - 0.6);
     col += sunCol * (exp(-fd * 26.0) * 2.2 + exp(-fd * 6.0) * 0.62 * (0.75 + 0.25 * rays) + exp(-fd * 1.9) * 0.16) * (0.85 + u_bass * 0.25);
@@ -1263,6 +1275,10 @@ vec3 renderOrbitalHorizon(vec2 uv) {
     if (lit > 0.001) {
       // sun glint on open water, near the sunrise point
       float glint = pow(max(dot(reflect(-L, n), vec3(0.0, 0.0, 1.0)), 0.0), 10.0) * (1.0 - land) * (1.0 - clouds);
+      // clouds cast shadows away from the sun, longest near the terminator
+      vec2 toSun = normalize(vec2(L.x, L.z)) * (0.035 / max(day, 0.12));
+      float cs = smoothstep(0.52, 0.78, fbmr(sc * 2.6 + warp * 2.4 + vec2(t * 0.012, 0.0) + toSun * 2.6));
+      surf *= 1.0 - 0.5 * cs * (1.0 - clouds);
       dayCol = surf * (0.35 + 2.6 * max(day, 0.0)) + sunCol * glint * 0.9;
       vec3 cloudDay = mix(vec3(0.82, 0.86, 0.92), sunCol, 0.3 + 0.5 * (1.0 - smoothstep(0.0, 0.5, day))) * (0.34 + 1.6 * max(day, 0.0));
       dayCol = mix(dayCol, cloudDay, clouds * 0.9);
@@ -1276,6 +1292,7 @@ vec3 renderOrbitalHorizon(vec2 uv) {
     }
 
     vec3 planet = mix(nightCol, dayCol, lit);
+    planet += orbAurora(n, t) * (1.0 - lit) * (0.3 + 0.3 * pow(grazing, 2.0)) * (1.0 - 0.4 * clouds);
     // warm band along the terminator
     planet += mix(sunCol, vec3(1.0, 0.45, 0.25), 0.5) * exp(-pow((day - 0.06) * 9.0, 2.0)) * (0.05 + 0.12 * clouds);
     // air thickens toward the limb: blue on the day side, a faint glow at night

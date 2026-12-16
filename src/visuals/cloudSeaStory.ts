@@ -5,17 +5,17 @@ import { smooth } from './math';
  * ABOVE THE WEATHER — the long-haul flight as a story.
  *
  * The longer a listener stays on this flight, the more of the trip unfolds:
- * a first chapter about 20 minutes in, then one every hour or so, each lasting several minutes and blending
- * in and out over a minute or more. Chapters are parameter changes to the
+ * the first four chapters inside one long study session, then one every hour or so, each lasting several
+ * minutes and blending in and out over a minute or more. Chapters are parameter changes to the
  * existing cloud deck (three uniforms), never new geometry or march loops.
  *
- *   ~17-22 min   the deck thins and breaks over the sea: a coastline, surf,
+ *   ~6-8 min     the deck thins and breaks over the sea: a coastline, surf,
  *                glints by day, a few harbour lights at night
- *   ~1.5-1.9 h   a weather front: a long wall of towering cloud crossing the
+ *   ~17-19 min   a weather front: a long wall of towering cloud crossing the
  *                track at a shallow angle, a saddle to fly through, then
  *                alongside for minutes, with a soft change of light
- *   ~2.5-2.9 h   a mountain range (some codes: an ice field) breaks through
- *   3 h +        a long, faint dawn glow low on the horizon ahead, whatever
+ *   ~27-29 min   a mountain range (some codes: an ice field) breaks through
+ *   ~37-39 min   a long, faint dawn glow low on the horizon ahead, whatever
  *                the chosen time of day, as if flying into the morning
  * then the cycle continues every 30-55 min in a cable-code-seeded order with
  * fresh variants (side, openness, angle, height), never the same kind twice
@@ -28,8 +28,9 @@ import { smooth } from './math';
  *
  * Session time counts only while this world is on screen and the tab visible.
  *
- * Each kind's code lives in its own build of the world's program (CS_STORY =
- * kind, CS_LOW in Low Power, where chapters are pared down to cost little),
+ * Each deck kind's code lives in its own build of the world's program (CS_STORY =
+ * kind, CS_LOW in Low Power, where chapters are pared down to cost little;
+ * the far dawn is only a tint, carried by the plain build),
  * compiled a couple of minutes before it is needed (in the background where
  * the browser allows) and used only while that chapter is on: between chapters
  * the flight runs the plain program, at exactly its usual cost.
@@ -158,8 +159,8 @@ export class CloudSeaStory {
       let dur: number;
       if (n < 4) {
         kind = n + 1;
-        start = [17, 92, 150, 181][n] * MIN + r() * [5, 20, 22, 14][n] * MIN; // the first comes inside a 25-min sprint started on arrival
-        dur = (kind === 4 ? 24 + r() * 12 : 6 + r() * 2.5) * MIN;
+        start = [6, 17, 27, 37][n] * MIN + r() * 2 * MIN; // all four inside a 45-minute session, never overlapping
+        dur = (kind === 4 ? 14 + r() * 8 : 5.5 + r() * 2) * MIN;
       } else {
         // later cycles: a seeded order of the four kinds, never twice in a row
         const prev = this.list[n - 1];
@@ -203,9 +204,9 @@ export class CloudSeaStory {
       let ch = this.chapter(this.idx);
       while (this.sessionSec > ch.start + ch.dur) ch = this.chapter(++this.idx); // only after a jump in time
       this.want = ch.kind + (lowPower ? 8 : 0);
-      this.need = !this.failed && this.sessionSec > ch.start - PREP;
-      // a chapter begins once its build is ready (it was started PREP seconds ahead)
-      if (this.sessionSec >= ch.start && this.progs.has(this.want)) {
+      this.need = !this.failed && ch.kind !== 4 && this.sessionSec > ch.start - PREP;
+      // a chapter begins once its build is ready (it was started PREP seconds ahead; the far dawn needs none)
+      if (this.sessionSec >= ch.start && (ch.kind === 4 || this.progs.has(this.want))) {
         this.act = this.sessionSec;
         this.z0 = cloudZ;
         this.zS = cloudZ + LEAD;
@@ -216,8 +217,8 @@ export class CloudSeaStory {
     this.b.fill(0);
     this.c.fill(0);
     if (this.act < 0) return;
-    this.need = true;
     this.want = this.chapter(this.idx).kind + (lowPower ? 8 : 0);
+    this.need = (this.want & 7) !== 4;
 
     const ch = this.chapter(this.idx);
     const t = this.sessionSec - this.act;

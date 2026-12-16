@@ -85,15 +85,17 @@ ${SKY3D}
 const float C_TMAX = 46.0;
 float gTower;     // tower strength (storms build taller towers)
 vec3 gLm;         // landmark summit: local xz, w = height (0 = none)
-// A chapter build defines CS_STORY as its kind (1 sea, 2 front, 3 range, 4 far
-// dawn), and CS_LOW for Low Power; the plain build has none of this code.
+// A chapter build defines CS_STORY as its kind (1 sea, 2 front, 3 range), and
+// CS_LOW for Low Power; the plain build has none of that code. The far-dawn
+// chapter (kind 4) is only a fog tint, so the plain build carries it, off
+// while u_csC.x is 0.
 #ifndef CS_STORY
 #define CS_STORY 0
 #endif
+uniform vec4 u_csC;
 #if CS_STORY > 0
 uniform vec4 u_csA;
 uniform vec4 u_csB;
-uniform vec4 u_csC;
 #endif
 #if CS_STORY > 0 && CS_STORY < 4
 // How much of the chapter lies at z cells ahead (ramps over 16 cells)
@@ -276,12 +278,11 @@ vec3 renderCloudSea(vec2 uv) {
   vec3 rd = normalize(fw * focal + rt * sp.x + up * sp.y);
   float sd = max(dot(rd, u_sun), 0.0);
   gFog = mix(u_horizon, u_skyMid * 1.15, 0.3) + u_sunCol * (pow(sd, 6.0) * 0.45 + pow(sd, 30.0) * 0.35) * mix(1.0, 0.3, u_sky.w);
-#if CS_STORY == 4
-  // a long flight's far-horizon dawn: a faint warm band low ahead, any time of day
+  // a long flight's far-horizon dawn (chapter 4): a faint warm band low ahead, any time of day
   vec3 dawnC = mix(vec3(1.0, 0.5, 0.45), vec3(1.0, 0.75, 0.4), u_csC.y) * u_csC.x * mix(0.14, 0.5, u_sky.x)
     * exp(-abs(rd.y + 0.01) * 11.0) * smoothstep(-0.2, 0.95, rd.z);
   gFog += dawnC;
-#elif CS_STORY == 1
+#if CS_STORY == 1
   gHole = 0.0;
 #endif
 
@@ -326,6 +327,7 @@ vec3 renderCloudSea(vec2 uv) {
   int ref = 0;
   int nRef = lowP ? 1 : 2;
   float a0 = 0.0, a1 = 0.0, d0 = 0.0, d1 = 0.0;
+  float minD = 1.0;   // the closest this ray came to a crest on its way, as clearance over distance
   if (rd.y < 0.0 || ro.y < maxH) {
     for (int i = 0; i < 62; i++) {
       vec3 p = ro + rd * t;
@@ -349,6 +351,7 @@ vec3 renderCloudSea(vec2 uv) {
         t = mix(a0, a1, d0 / (d0 - d1));
         continue;
       }
+      if (t > 0.6) minD = min(minD, d / t);
       pt = t;
       pd = d;
       t += d * 0.5 + grow * t + 0.006;
@@ -388,10 +391,15 @@ vec3 renderCloudSea(vec2 uv) {
     // of each field function compiles far faster than four
     vec4 dkv;
     vec3 pkv;
-    for (int i = 0; i < 4; i++) {
-      vec2 o = i == 1 ? vec2(e, 0.0) : (i == 2 ? vec2(0.0, e) : vec2(0.0));
-      dkv[i] = deckH(q + o, i == 3 ? 0.0 : foot, i == 3 ? 3 : nOct);
+    float dSun = 0.0;   // the coarse deck a little toward the sun
+    vec2 sunXZ = normalize(u_sun.xz + vec2(1e-4, 0.0));
+    for (int i = 0; i < 5; i++) {
+      if (i == 4 && lowP) break;
+      vec2 o = i == 1 ? vec2(e, 0.0) : (i == 2 ? vec2(0.0, e) : (i == 4 ? sunXZ * 0.16 : vec2(0.0)));
+      float hv = deckH(q + o, i >= 3 ? 0.0 : foot, i >= 3 ? 3 : nOct);
+      if (i < 4) dkv[i] = hv; else dSun = hv;
     }
+    if (lowP) dSun = dkv.x - 0.06;
     // the peak field's two gradient taps only where a peak actually stands proud (a few % of pixels);
     // still one inlined copy of rockAt, in a loop that stops after the first tap otherwise
     for (int i = 0; i < 3; i++) {
@@ -453,6 +461,12 @@ vec3 renderCloudSea(vec2 uv) {
       float rim = pow(1.0 - clamp(dot(n, -rd), 0.0, 1.0), 2.0);
       col += u_sunCol * (rim * 0.5 + crest * 0.3) * (pow(sd, 3.0) * 0.8 + 0.06) * mix(sunPow, 0.6, 0.3) * (0.92 + 0.16 * u_energy);
       col += u_horizon * 0.1 * (1.0 - n.y) * u_sky.z;
+      // low sun: light entering the deck on the sun side scatters back out warm
+      // (Beer: less through more cloud toward the sun; powder: dark-cored, bright at thin edges)
+      float bpT = max(dSun - dk + 0.06, 0.0);
+      float bp = exp(-bpT * 7.0) * (1.0 - exp(-max(dk - dkv.w + 0.25, 0.0) * 5.0));
+      float lowSun = smoothstep(-0.05, 0.03, u_sun.y) * (1.0 - smoothstep(0.1, 0.42, u_sun.y));
+      col += vec3(1.0, 0.62, 0.4) * u_sunCol * bp * lowSun * mix(0.5, 1.0, sh) * (0.3 + 0.5 * pow(sd, 2.0)) * 0.42 * (1.0 - moon);
 
       // sleeping cities glowing through gaps at night (a little brighter as the
       // arrangement builds)
@@ -492,10 +506,12 @@ vec3 renderCloudSea(vec2 uv) {
     vec3 ciCol = mix(u_skyMid * 1.2 + u_horizon * 0.3, u_sunCol, 0.3 + 0.6 * pow(sd, 5.0)) * (0.55 + u_sky.z * 0.7);
     col = mix(col, ciCol, ci * 0.55);
     col = mix(col, mix(u_horizon, u_skyMid * 1.15, 0.3), exp(-max(rd.y, 0.0) * 30.0 / (1.0 + mist)) * 0.55);
-#if CS_STORY == 4
     col += dawnC * 0.8;
-#endif
     if (bolt > 0.0) col += vec3(0.5, 0.55, 0.8) * bolt * 0.12 * exp(-max(rd.y, 0.0) * 25.0) * smoothstep(0.75, 0.97, dot(normalize(rd.xz), normalize(cellP)));
+    // vapor at the deck's edge: a ray that just cleared a crest passes through its thin veil
+    float vap = exp(-max(minD, 0.0) * 34.0);
+    vec3 vapC = mix(mix(u_horizon, u_skyMid * 1.25, 0.5) * (0.7 + u_sky.z * 0.6), u_sunCol * 1.3 * sunPow, 0.25 + 0.6 * pow(sd, 3.0));
+    col = mix(col, vapC, vap * (0.32 + 0.4 * pow(sd, 3.0)));
   }
   float tHit = hit > 0.0 ? hit : 1e5;
 

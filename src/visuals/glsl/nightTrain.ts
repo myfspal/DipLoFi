@@ -26,7 +26,7 @@ export const TRAIN_LAYERS = [
   { freq: 2.3, parallax: 0.07 }, //  2 wooded hills
   { freq: 14.0, parallax: 0.15 }, // 3 villages
   { freq: 5.0, parallax: 0.3 }, //   4 line-side trees
-  { freq: 2.4, parallax: 0.55 }, //  5 poles and wires
+  { freq: 1.8, parallax: 0.55 }, //  5 poles and wires (v4: wider spacing, was 2.4)
   { freq: 1.0, parallax: 1.0 }, //   6 embankment
   { freq: 2.6, parallax: 1.7 }, //   7 brush against the glass
 ];
@@ -94,6 +94,19 @@ float tSlow(float X, int c, int n, int k) {
   return noiset(vec2((float(c & m) + X) / float(1 << n), 0.5), ivec2(c >> n, k));
 }
 
+// Warm light thrown by the sleeper car's windows: three or four soft pools fixed to the train
+// (x, y on screen), 0 by day.
+float ntPool(float x, float y) {
+  float k = smoothstep(0.3, 0.8, u_sky.x) * smoothstep(0.62, 0.08, y);
+  if (k <= 0.0) return 0.0;
+  float asp = u_resolution.x / u_resolution.y;
+  float sp = max(0.5, asp * 0.3);
+  float c = (floor(x / sp) + 0.5) * sp;
+  float w = sp * 0.2 * (1.0 + (0.25 - y) * 1.2);
+  float dx = (x - c) / w;
+  return k * exp(-dx * dx * 1.6);
+}
+
 vec3 renderNightTrain(vec2 uv) {
   float asp = u_resolution.x / u_resolution.y;
   float x = (uv.x - 0.5) * asp;
@@ -138,7 +151,7 @@ vec3 renderNightTrain(vec2 uv) {
   float cr = mix(0.034, 0.027, moon);
   if (cd < cr + 2.0 * aa) {
     float disc = smoothstep(cr + aa, cr - aa, cd);
-    float mare = noise((vec2(x, y) - cpos) * 46.0 + 7.0) * 0.5 + noise((vec2(x, y) - cpos) * 110.0) * 0.25;
+    float mare = noiset((vec2(x, y) - cpos) * 46.0 + 7.0, ivec2(0)) * 0.5 + noiset((vec2(x, y) - cpos) * 110.0, ivec2(0)) * 0.25;
     vec3 discCol = u_sunCol * mix(2.6, 1.7 * (0.72 + 0.4 * mare), moon);
     col = mix(col, discCol, disc);
   }
@@ -181,7 +194,7 @@ vec3 renderNightTrain(vec2 uv) {
     float lit = mix(0.5, clamp(0.5 - sl * sunSide * 0.45, 0.0, 1.0), exp(-(h - y) * 7.0));
     float m = smoothstep(aa, -aa, y - h);
     float alt = (y - hz) / (relief * 0.24);
-    float snow = smoothstep(0.42, 0.62, alt + winter * 0.2 + noise(vec2(X0 * 9.0, y * 30.0)) * 0.2);
+    float snow = smoothstep(0.42, 0.62, alt + winter * 0.2 + noiset(vec2(X0 * 9.0, y * 30.0), ivec2(C0 * 9, 31)) * 0.2);
     vec3 c = mix(vec3(0.3, 0.32, 0.4), vec3(0.95, 0.96, 1.0), snow) * light * (0.55 + 0.75 * lit);
     col = mix(col, mix(c, haze, 0.66), m);
   }
@@ -208,7 +221,12 @@ vec3 renderNightTrain(vec2 uv) {
     vec3 c = mix(vec3(0.36, 0.4, 0.2), vec3(0.5, 0.44, 0.24), fieldN) * light;
     float lake = smoothstep(0.44, 0.62, noiset(vec2(X1, 0.2), ivec2(C1, 150))) * smoothstep(top - 0.05, top - 0.02, y) * smoothstep(top, top - 0.012, y);
     vec3 water = mix(u_horizon, u_skyMid, 0.35) * 0.82;
-    water += u_sunCol * exp(-abs(x - cpos.x) * 9.0) * (0.55 + 0.45 * noise(vec2(x * 90.0, y * 400.0 + u_time * 1.5))) * 0.6;
+    water += u_sunCol * exp(-abs(x - cpos.x) * 9.0) * (0.55 + 0.45 * noiset(vec2(x * 90.0, y * 400.0 + u_time * 1.5), ivec2(0))) * 0.6;
+    // the far villages' street lamps, each a wavering warm streak on the water after dark
+    float lx = X1 * 34.0;
+    float lh = hash11(floor(lx) + float(C1 * 34) * 0.013);
+    float wob = sin(y * 900.0 + u_time * 1.2 + lh * 30.0) * 0.08;
+    water += warm * smoothstep(0.16, 0.0, abs(fract(lx) - 0.5 + wob)) * step(0.82, lh) * smoothstep(0.4, 0.8, night) * (0.5 + 0.5 * sin(y * 2600.0 + lh * 9.0)) * 0.5;
     c = mix(c, snowC, winter * 0.45);
     c = mix(mix(c, haze, 0.36), water, lake);
     col = mix(col, c, m);
@@ -538,13 +556,13 @@ vec3 renderNightTrain(vec2 uv) {
     arm = max(arm, smoothstep(0.022 + aa, 0.022 - aa, dpole) * smoothstep(0.0035 + aa, 0.0035 - aa, abs(y - (yT - 0.055))));
     float sagc = 1.0 - (2.0 * fx - 1.0) * (2.0 * fx - 1.0);
     float wire = 0.0;
-    float wt = max(0.0011, 0.75 * px);
+    float wt = max(0.0007, 0.5 * px); // v4: about a third thinner, so the far peaks breathe
     for (int j = 0; j < 3; j++) {
       float base = j == 2 ? yT - 0.055 : yT - 0.022;
       float yw = base + 0.004 - (0.042 + 0.006 * float(j)) * sagc;
       wire = max(wire, smoothstep(wt + px, wt - px * 0.4, abs(y - yw)) * (0.6 + 0.12 * float(j)));
     }
-    col = mix(col, ink, max(max(pole, arm), wire * 0.9));
+    col = mix(col, ink + warm * ntPool(x, y) * 0.5, max(max(pole, arm), wire * 0.9));
   }
 
   // --- 6: embankment --------------------------------------------------------
@@ -567,6 +585,16 @@ vec3 renderNightTrain(vec2 uv) {
     float m = smoothstep(h + 0.035, h - 0.02, y);
     col = mix(col, vec3(0.025, 0.035, 0.03) * (0.4 + amb * 0.7), m * 0.94);
   }
+
+  // the sleeper car's lit windows throw warm pools across the embankment and the brush going by,
+  // broken up by the leaves rushing past; at night only, breathing a little with the bass
+  if (y < 0.26) {
+    float leaves = 0.7 + 0.3 * noiset(vec2(X7 * 3.0, y * 9.0), ivec2(C7 * 3, 101));
+    col += warm * ntPool(x, y) * leaves * 0.11 * (1.0 + 0.08 * u_bass) * (0.25 + 0.75 * smoothstep(0.0, 0.08, y)) * smoothstep(0.26, 0.15, y);
+  }
+  // and the cabin's own reading lamp, faintly mirrored in the top corner of the glass
+  vec2 rl = vec2(x - asp * 0.5 + 0.16, y - 0.88);
+  col += warm * (exp(-dot(rl, rl * vec2(1.0, 3.0)) * 60.0) * 0.05 + exp(-dot(rl, rl) * 2600.0) * 0.1) * smoothstep(0.35, 0.85, night);
 
   // rain on the glass softens the far layers
   col = mix(col, haze * 0.8, u_rain * 0.12 * smoothstep(0.1, 0.5, y));

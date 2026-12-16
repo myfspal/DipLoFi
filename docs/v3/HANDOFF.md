@@ -459,6 +459,10 @@ v4 visual work is logged in `docs/v4/VISUALS-HANDOFF.md`. In this phase:
 The full regression run is green.
 
 
+### 16 Dec 2026, v4 visuals Phase 2 (V4V-07 to V4V-11)
+
+Rain Corridor gets blade signs with glyph columns, six-hue neon with white-hot tubes, wet facades and street, warm steam, a far skyline and ribbon trails. The lens and rain are tinted. Draw cost under the software renderer goes from 24.5 to 33 ms. See `docs/v4/VISUALS-HANDOFF.md`.
+
 ### 16 Dec 2026, v4 visuals Phase 3 (V4V-12 to V4V-16)
 
 The interiors and postcards are reworked:
@@ -471,6 +475,23 @@ The interiors and postcards are reworked:
 
 The six coffee toasts are drafts for the owner. See `docs/v4/VISUALS-HANDOFF.md`.
 
-### 16 Dec 2026, v4 visuals Phase 2 (V4V-07 to V4V-11)
+### 16 Dec 2026, v4 visuals Phase 4 (V4V-17 to V4V-21)
 
-Rain Corridor gets blade signs with glyph columns, six-hue neon with white-hot tubes, wet facades and street, warm steam, a far skyline and ribbon trails. The lens and rain are tinted. Draw cost under the software renderer goes from 24.5 to 33 ms. See `docs/v4/VISUALS-HANDOFF.md`.
+The journeys are polished:
+- Endless Range: cloud shadows, warm ridges and cool shade, dune ripples and chimney smoke.
+- Night Train: thinner wires, warm window pools, lake lamp streaks and the cabin lamp in the glass.
+- 8-Bit Woods: 16-bit colour ramps, three cloud kinds, lantern pools and brook reflections.
+- Above the Weather:
+  - soft vapor edges and a warm low-sun glow;
+  - the four story chapters all inside 45 minutes (about 6, 17, 27 and 37 min);
+  - the far-dawn chapter no longer needs its own builds.
+- Deep Field: shock rims, blackbody stars, rare six-spike hypergiants.
+- Orbital Horizon: an auroral oval and cloud shadows.
+
+Checks:
+- build;
+- gate 103/103;
+- shaders 18/0, plus all six cloud-chapter builds;
+- regression run all green: poolside 24, neon 19, screens 48, prelaunch 102, passport-move 29, inbox 28, encounters 27, quiet 21, audioonly 22, duck 20, step2 30, analytics 27, extras 178, flows 454, compat, smoke 0 errors.
+
+See `docs/v4/VISUALS-HANDOFF.md`.

@@ -188,3 +188,67 @@ The changes that do show:
 **Not confirmed by eye:** the lake drop rings, the crane pair and the tropical birds are timed or slow. The mug's steam puff is quick. All run without errors, but none was caught in a still screenshot.
 
 **Not tested:** a real GPU or phone.
+
+## 16 Dec 2026, Phase 4 (V4V-17 to V4V-21): journeys
+
+**Done:**
+- **Endless Range (V4V-17).**
+  - Cloud shadows drift over the ground. They come from one texture tap of the cloud pattern, cast down along the sun.
+  - Sunlit ridges are a touch warmer, and the shade in the valleys a touch cooler (indigo).
+  - The glow round the sun breathes gently with the music's intensity and bass.
+  - The dunes have fine wind ripples, with whole waves per cell so they never seam.
+  - Lit huts send up a thin wisp of chimney smoke that leans with the wind.
+- **Night Train (V4V-18).**
+  - The wires are about a third thinner, and the poles are further apart (layer frequency 2.4 to 1.8).
+  - At night, the sleeper car's windows throw soft warm pools over the embankment and the brush. They are broken up by the leaves going by, light the passing poles, and breathe slightly with the bass.
+  - The far villages' lamps are mirrored in the lake as wavering streaks.
+  - The cabin's reading lamp shows faintly in the top corner of the glass.
+  - The three remaining `noise()` calls now use `noiset()`.
+- **8-Bit Woods (V4V-19).**
+  - Hue-shifted 16-bit colour ramps: violet and teal in the shadows, gold and chartreuse on the sunlit crowns.
+  - Three kinds of pixel cloud (heap, bank, tower).
+  - Lantern pools on the path, and sky and lantern reflections in the brook.
+  - The fireflies twinkle a little more with the highs.
+  - Dark corner boughs in the foreground, snapped to the pixel grid.
+  - The courier's hit test is worked out once and reused by the encounter layer.
+- **Above the Weather (V4V-20).**
+  - Each ray keeps its closest clearance over the cloud tops, and a soft, sun-tinted vapor feathers the deck's edge instead of a hard silhouette.
+  - With a low sun, light entering the deck on the sun side scatters back out warm (one extra coarse tap, Beer-Powder; skipped in Low Power).
+  - The four story chapters now come inside one long session: sea break at about 6-8 min, weather front at 17-19, mountain range at 27-29, far dawn at 37-39. They were at 17 min and 1.5, 2.5 and 3 h. Later cycles are unchanged.
+  - The far-dawn chapter's fog tint is folded into the plain build (it is off while `u_csC.x` is 0), so it no longer needs its own two builds.
+- **Deep Field and Orbital Horizon (V4V-21).**
+  - Deep Field:
+    - thin warm shock rims where the dust lanes meet the lit gas;
+    - star colours on a three-stop blackbody ramp (sapphire, white, amber);
+    - about one star in a hundred is a hypergiant with six diffraction spikes, faded before its cell edge;
+    - a slow bass glow deep in the brightest gas.
+  - Orbital Horizon:
+    - an emerald and violet auroral oval round a pole just inside the upper-left limb, on the night side, with slow curtains;
+    - clouds cast shadows away from the sun, longest near the terminator.
+
+**Measured** (software renderer, 480x270, median ms per draw; the pre-v4 commit 421cd73 against now, same run):
+- Orbital Horizon 10.4 to 11.8;
+- Endless Range 39.8 to 43.7;
+- Above the Weather 50.7 to 48.8;
+- Night Train 7.7 to 8.6 (repeat runs vary by more than a millisecond);
+- Deep Field 23.3 to 25.8;
+- 8-Bit Woods 10.6 to 9.1.
+- Bundle `index-*.js`: 970.1 kB after Phase 3, 975.5 kB now (gzip 331.3 kB).
+
+**Verified:**
+- `npm run build` (tsc clean);
+- gate.cjs on the built preview: 103/103 (19 programs, 38 shaders, 0 failures);
+- shaders.cjs on dev: 18 programs, 0 errors;
+- all six Above the Weather chapter builds (sea, front and range, normal and Low Power) and the plain build compile and link;
+- Zen screenshots: Endless Range at golden hour and midnight, Night Train at midnight, 8-Bit Woods at twilight and midnight, Above the Weather at dawn, Deep Field at midnight, Orbital Horizon at midnight and golden hour;
+- the full regression run:
+  - poolside 24/24, neon 19/19, screens 48/48, prelaunch 102/102, passport-move 29/29;
+  - inbox 28/28, encounters 27/27, quiet 21/21, audioonly 22/22, duck 20/20, step2 30/30;
+  - analytics 27/27, extras 178/178, flows 454/454;
+  - compat all passed, shaders 18 programs with 0 errors, smoke 0 errors and 0 other-origin requests.
+
+**Fixed while checking:** the first Night Train light pools had hard edges and a hard top. They are now Gaussian and fade out above the brush. The first aurora sat off screen; its pole moved inside the visible night side.
+
+**Not confirmed by eye:** the chimney smoke, the dune ripples and the Above the Weather chapters (they start minutes in) did not show in the stills. The cloud shadows drift with `u_time`; the clock's 4-hour wrap already happens behind a dissolve, so they do not jump.
+
+**Not tested:** a real GPU or phone.
