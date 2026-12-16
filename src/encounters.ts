@@ -18,12 +18,13 @@ export const RANGE_KINDS = ['launch', 'fireworks'] as const;
 export const POOL_KINDS = ['sunbather', 'box', 'fireworks'] as const;
 export const NEON_KINDS = ['airship'] as const;
 
-export type RareId = 'pigeon' | 'visaCourier' | 'motorcade';
+export type RareId = 'pigeon' | 'visaCourier' | 'motorcade' | 'inboxBurnBag';
 /** Each rare encounter and the world that shows it. */
 export const RARE: Record<RareId, WorldId> = {
   pigeon: 'pixelForest',
   visaCourier: 'visaWindow',
   motorcade: 'rainCorridor',
+  inboxBurnBag: 'deskInbox', // the courier offers to help with inbox zero (owner, 16 Dec 2026)
 };
 export const RARE_ODDS = 1 / 25;
 

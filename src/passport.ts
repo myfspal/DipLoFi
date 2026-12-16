@@ -60,11 +60,12 @@ export const ENDORSEMENTS = {
   pigeon: { lines: ['PIGEON POST', 'RECEIVED'], ink: 'red', note: 'A carrier pigeon found the courier.' },
   visacourier: { lines: ['APPLICANT', 'KNOWN TO US'], ink: 'red', note: 'The courier queued for a visa of his own.' },
   motorcade: { lines: ['MOTORCADE', 'ROAD CLOSED'], ink: 'red', note: 'A motorcade went by in the rain.' },
+  burnbag: { lines: ['OFFER DECLINED', '(BY SILENCE)'], ink: 'red', note: 'The courier offered to put your computer in a burn bag.' },
 } as const;
 export type EndorsementId = keyof typeof ENDORSEMENTS;
 
 /** Each very rare encounter's own stamp. */
-const RARE_STAMP: Record<RareId, EndorsementId> = { pigeon: 'pigeon', visaCourier: 'visacourier', motorcade: 'motorcade' };
+const RARE_STAMP: Record<RareId, EndorsementId> = { pigeon: 'pigeon', visaCourier: 'visacourier', motorcade: 'motorcade', inboxBurnBag: 'burnbag' };
 /** Every encounter on every road, the very rare ones apart (they have stamps of their own). */
 const REGULAR_IDS = ENCOUNTER_IDS.filter((k) => !k.startsWith('rare:'));
 

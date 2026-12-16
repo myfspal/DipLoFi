@@ -1,3 +1,4 @@
+import { DeskCourier } from './deskCourier';
 import '../styles/deskInbox.css';
 import type { WeatherId } from '../state';
 import { buildDeskStory, DeskEv, DeskStory } from './deskInboxStory';
@@ -123,6 +124,13 @@ export interface DeskInboxOptions {
 }
 
 export class DeskInbox {
+  /** Encounters seen, for the Passport (encounters.ts ids). */
+  onSeen: ((id: string) => void) | null = null;
+  // the courier's very rare visit (deskCourier.ts): armed at load, at most once a visit, never in Quiet hours
+  private courier: DeskCourier | null = null;
+  private courierArmed = false;
+  private courierAt = 0;
+  private quiet = false;
   private story: DeskStory = buildDeskStory();
   private root: HTMLDivElement;
   private q = <T extends HTMLElement>(sel: string): T => this.root.querySelector(sel) as T;
@@ -263,8 +271,36 @@ export class DeskInbox {
       this.noteTimers = [];
       this.q('.dkx-cal').classList.remove('is-on', 'is-snoozed');
       this.q('.dkx-notice').classList.remove('is-on');
+      this.courier?.stop();
     }
     this.schedule();
+  }
+
+  /** The very rare visit was rolled at load: he comes by after a while on this desk. */
+  armCourier(): void {
+    if (this.courierArmed) return;
+    this.courierArmed = true;
+    this.courierAt = this.lt + 240 + Math.random() * 120;
+    this.schedule();
+  }
+
+  /** Tests: he comes by now (the scene must be on). */
+  forceCourier(): void {
+    this.commit();
+    this.courierArmed = true;
+    this.courierAt = this.lt;
+    this.ambient();
+  }
+
+  /** Quiet hours: he waits until they are over, and leaves if he is already here. */
+  setQuiet(on: boolean): void {
+    this.quiet = on;
+    if (on) this.courier?.leave();
+  }
+
+  /** Esc: he goes. True when he was here. */
+  dismissCourier(): boolean {
+    return this.courier?.leave() ?? false;
   }
 
   setPlaying(on: boolean): void {
@@ -315,6 +351,7 @@ export class DeskInbox {
   sprintDone(): void {
     if (!this.active || this.zero) return;
     this.commit();
+    this.courier?.leave();
     this.zero = true;
     this.schedule();
     const still = this.still();
@@ -368,7 +405,8 @@ export class DeskInbox {
     if (!this.running() || document.hidden) return;
     const next = this.ei < this.story.events.length ? this.story.events[this.ei].t : this.story.loop;
     this.timer = window.setTimeout(this.step, Math.max(30, (next - this.t) * 1000));
-    this.ambTimer = window.setTimeout(this.ambient, Math.max(30, (Math.min(this.calAt, this.noteAt) - this.lt) * 1000));
+    const due = Math.min(this.calAt, this.noteAt, this.courierArmed ? this.courierAt : Infinity);
+    this.ambTimer = window.setTimeout(this.ambient, Math.max(30, (due - this.lt) * 1000));
     this.battTimer = window.setTimeout(this.tickBattery, 15_000);
   }
 
@@ -405,6 +443,18 @@ export class DeskInbox {
   private ambient = (): void => {
     this.commit();
     if (!this.running() || document.hidden || !this.active) return this.schedule();
+    if (this.courierArmed && this.courierAt <= this.lt + 0.5) {
+      if (this.quiet) this.courierAt = this.lt + 60;
+      else {
+        this.courierArmed = false;
+        this.courier ??= new DeskCourier(this.root);
+        this.courier.onSeen = () => this.onSeen?.('rare:inboxBurnBag');
+        this.courier.show(this.still());
+        // the reminder card and the notice strip keep out of his way while he is here
+        this.calAt = Math.max(this.calAt, this.lt + 20);
+        this.noteAt = Math.max(this.noteAt, this.lt + 30);
+      }
+    }
     if (this.calAt <= this.lt + 0.5) {
       this.showReminder();
       this.calAt = this.lt + 190 + Math.random() * 130;
@@ -572,6 +622,7 @@ export class DeskInbox {
 
   private onVisibility = (): void => {
     this.commit();
+    if (document.hidden) this.courier?.stop();
     if (!document.hidden && this.active) this.step();
     else this.schedule();
   };

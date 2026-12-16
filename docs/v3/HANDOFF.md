@@ -551,3 +551,37 @@ Main moved again during those checks (`c39bd2c`, Felt Piano treble decay, four f
 - He holds up the bag, then waves and sinks away as the bubble fades.
 - Frames shown: light desk, dark desk, controls showing, and a 390x844 phone.
 - Waiting on the owner's go-ahead before building.
+
+### 16 Dec 2026, burn-bag courier built (rare:inboxBurnBag)
+
+Built as sketched, on the owner's go-ahead.
+
+**How it plays:**
+- It is the fourth very rare encounter: the roll at load (1 in 25) can arm it, and it plays at most once a visit. It comes 4 to 6 listening minutes into the Inbox Desk.
+- The courier, with his quest-intro sprite and pixel font, peeks up from the bottom edge, rises, and types out "It looks like you're trying to get to inbox zero. Would you like help putting your computer in a burn bag?"
+- He then holds up a striped burn bag for 6 seconds, waves and sinks away. About 14 seconds in all.
+- Nothing to press. He takes no focus and lets the pointer through, and Esc sends him off. That Esc does nothing else (it does not also leave Zen). Once he is already going, Esc goes on down the ladder as before.
+- Where he stands:
+  - in Zen, left of the "Show controls" button;
+  - with the controls up, on the top edge of the control bar at its right end, clear of the Sprint timer;
+  - on a phone, the same, scaled down.
+- He waits out Quiet hours, and leaves if they start. He never comes in Audio-Only, since the desk is off. Under reduced motion and Low Power the whole scene fades in still, waits about 9 seconds and fades out.
+- If the reminder card or notice strip is due, it waits until he has gone.
+- When the controls are up he sits in the desk layer, so the bottom shade over the scene dims him like the rest of the desk. That differs from the sketch, where he was drawn on top of everything.
+
+**Passport:** a new rare stamp, "OFFER DECLINED / (BY SILENCE)" (red), note "The courier offered to put your computer in a burn bag." The book now has 18 stamp spaces. The copy is a draft the owner can change.
+
+**Code:**
+- `src/visuals/deskCourier.ts` is new. It is part of the lazy Inbox Desk chunk, one small canvas that exists only while he is on screen and redraws only when something changes.
+- The courier's sprite and pixel font moved, unchanged, from `src/ui/questIntro.ts` into `src/ui/pixelCourier.ts`, which both use.
+- Wiring: `encounters.ts` (`inboxBurnBag`), `passport.ts` (`burnbag`), `deskInbox.ts`, `deskInboxHost.ts`, `renderer.ts` and `main.ts` (Quiet hours, and Esc right after the small prompts).
+
+**Tests:**
+- New `docs/v4/test-scripts/burnbag.cjs`, 33/33 on dev. It checks:
+  - not armed without the roll; armed and due at 4 to 6 minutes;
+  - placement in Zen, with the bar up and on a phone; clear of the button and the timer;
+  - no focus, clicks pass through, recorded with its stamp, gone by itself;
+  - Esc, then a second Esc leaving Zen;
+  - Quiet hours; Audio-Only; reduced motion and Low Power;
+  - 0 errors and 0 other-origin requests.
+- `encounters.cjs` (27/27) and `passport-move.cjs` (29/29) are updated for the fourth rare and the 18th stamp.

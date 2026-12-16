@@ -74,8 +74,8 @@ const OLD = { since: 1700000000000, seen: 1700000000000, listenedMin: 321, hourM
         rate: hits / N,
         miss: E.rollRare({}, seq([0.5])),
         edge: E.rollRare({}, seq([1 / 25])),
-        unseen: E.rollRare({ 'rare:pigeon': 1, 'rare:motorcade': 1 }, seq([0.01, 0.99])),
-        allSeen: E.rollRare({ 'rare:pigeon': 1, 'rare:motorcade': 1, 'rare:visaCourier': 1 }, seq([0.01, 0])),
+        unseen: E.rollRare({ 'rare:pigeon': 1, 'rare:motorcade': 1, 'rare:inboxBurnBag': 1 }, seq([0.01, 0.99])),
+        allSeen: E.rollRare({ 'rare:pigeon': 1, 'rare:motorcade': 1, 'rare:visaCourier': 1, 'rare:inboxBurnBag': 1 }, seq([0.01, 0])),
         ids: E.ENCOUNTER_IDS.length,
       };
     });
@@ -85,7 +85,7 @@ const OLD = { since: 1700000000000, seen: 1700000000000, listenedMin: 321, hourM
     ok(r.edge === null, 'the odds are an open bound', r.edge);
     ok(r.unseen === 'visaCourier', 'a hit picks a rare not yet seen', r.unseen);
     ok(r.allSeen === 'pigeon', 'with every rare seen, any can come round again', r.allSeen);
-    ok(r.ids === 14 + 9 + 2 + 3 + 3 + 1, 'every encounter has an id', r.ids);
+    ok(r.ids === 14 + 9 + 2 + 3 + 4 + 1, 'every encounter has an id', r.ids); // woods, space, range, pool, rare (with the Inbox Desk burn bag), neon
     await ctx.close();
   }
 

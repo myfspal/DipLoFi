@@ -482,6 +482,7 @@ export class WorldRenderer {
     this.rcMot.onSeen = fn;
     this.pool.onSeen = fn; // poolside
     this.neon.onSeen = fn; // neonCity
+    this.desk.onSeen = fn; // deskInbox: the courier's burn bag
   }
 
   /** A very rare encounter armed at load: its scene plays it the next time it would show something. */
@@ -489,6 +490,7 @@ export class WorldRenderer {
     if (id === 'pigeon') { this.pfRare = true; this.pfWalker?.enc.armRare('pigeon'); }
     if (id === 'visaCourier') this.vwDesk.courierArmed = true;
     if (id === 'motorcade') this.rcMot.arm();
+    if (id === 'inboxBurnBag') this.desk.armCourier(); // deskInbox
   }
   /**
    * Optional: tie the sky to a focus sprint. Pass 0..1 as the sprint elapses and
@@ -510,6 +512,9 @@ export class WorldRenderer {
   deskSprintDone(): void { this.desk.sprintDone(); } // deskInbox: a focus sprint ran to its end
   deskSetPlaying(on: boolean): void { this.desk.setPlaying(on); } // deskInbox: the story follows listening time
   deskSetTheme(theme: 'auto' | 'light' | 'dark'): void { this.desk.setTheme(theme); } // deskInbox: the listener's light / dark choice
+  deskSetQuiet(on: boolean): void { this.desk.setQuiet(on); } // deskInbox: no courier visit in Quiet hours
+  deskDismissCourier(): boolean { return this.desk.dismissCourier(); } // deskInbox: Esc sends the courier off
+  deskForceCourier(): void { this.desk.forceCourier(); } // deskInbox: tests
   poSprintDone(): void { this.po.sprintDone(); } // packout: a focus sprint ran to its end: tape the box, tick the list
 
   rangeSprintDone(): void { this.rangeDoneAt = performance.now(); this.rangeHold = [-1, -1]; } // endlessRange

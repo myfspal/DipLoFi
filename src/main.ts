@@ -115,6 +115,7 @@ function bootstrap(): void {
   renderer.onEncounter((id) => passport.encountered(id));
   const rare = rollRare(passport.get().encounters);
   if (rare) renderer.armRare(rare);
+  renderer.deskSetQuiet(store.get().quietHours.active); // deskInbox: no courier visit in Quiet hours
 
   // ---- Hardware media keys / lock-screen controls ---------------------------
   const anchor = createSilentAnchor();
@@ -170,6 +171,7 @@ function bootstrap(): void {
       document.documentElement.classList.toggle('audio-only', state.audioOnly);
     }
     if (changed.has('quietHours')) renderer.setRainCorridorQuiet(state.quietHours.active); // rainCorridor
+    if (changed.has('quietHours')) renderer.deskSetQuiet(state.quietHours.active); // deskInbox
     if (changed.has('isPlaying') || changed.has('muted')) renderer.setRainCorridorPlaying(state.isPlaying && !state.muted); // rainCorridor
     if (changed.has('isPlaying') || changed.has('muted')) renderer.deskSetPlaying(state.isPlaying && !state.muted); // deskInbox
     if (changed.has('deskTheme')) renderer.deskSetTheme(state.deskTheme); // deskInbox: light / dark screen
@@ -240,6 +242,7 @@ function bootstrap(): void {
     if (e.key === 'Escape') {
       // The ladder: guide, small prompts, text field, menu, stations, settings, hidden controls.
       if (view.dismissTransient()) return;
+      else if (renderer.deskDismissCourier()) return; // the courier on the Inbox Desk goes on his way
       else if (typing) target?.blur();
       else if (state.menuOpen) store.updateUI({ menuOpen: false });
       else if (state.stationsOpen) store.updateUI({ stationsOpen: false });

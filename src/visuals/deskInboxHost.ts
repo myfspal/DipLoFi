@@ -14,6 +14,9 @@ export class DeskInboxHost {
   private night = 0;
   private theme: 'auto' | 'light' | 'dark' = 'auto';
   private cfg: DipLoFiConfig;
+  private courierArmed = false;
+  private quiet = false;
+  private seenFn: ((id: string) => void) | null = null;
 
   constructor(cfg: DipLoFiConfig) {
     this.cfg = cfg;
@@ -29,6 +32,9 @@ export class DeskInboxHost {
         this.desk = d;
         d.setOptions(this.cfg.lowPower, this.cfg.weather);
         d.setTheme(this.theme);
+        d.onSeen = this.seenFn;
+        d.setQuiet(this.quiet);
+        if (this.courierArmed) d.armCourier();
         d.setNight(this.night);
         d.setPlaying(this.playing);
         d.setActive(this.active);
@@ -70,5 +76,32 @@ export class DeskInboxHost {
 
   sprintDone(): void {
     this.desk?.sprintDone();
+  }
+
+  /** Encounters seen on the desk, for the Passport. */
+  set onSeen(fn: ((id: string) => void) | null) {
+    this.seenFn = fn;
+    if (this.desk) this.desk.onSeen = fn;
+  }
+
+  /** The courier's very rare visit, rolled at load (encounters.ts: rare:inboxBurnBag). */
+  armCourier(): void {
+    this.courierArmed = true;
+    this.desk?.armCourier();
+  }
+
+  setQuiet(on: boolean): void {
+    this.quiet = on;
+    this.desk?.setQuiet(on);
+  }
+
+  /** Esc: the courier goes. True when he was there. */
+  dismissCourier(): boolean {
+    return this.desk?.dismissCourier() ?? false;
+  }
+
+  /** Tests: the courier comes by now. */
+  forceCourier(): void {
+    this.desk?.forceCourier();
   }
 }

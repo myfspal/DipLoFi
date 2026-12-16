@@ -838,3 +838,10 @@
     padding-bottom: 2px;
   }
 }
+
+/* The courier's very rare visit (visuals/deskCourier.ts): one small pixel canvas, never in the way of the pointer. */
+.dkx-courier {
+  position: absolute;
+  image-rendering: pixelated;
+  pointer-events: none;
+}

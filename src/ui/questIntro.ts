@@ -11,133 +11,11 @@
  */
 import '../styles/questIntro.css';
 import type { Store } from '../state';
+import { BODY, BODY_STEP_A, BODY_STEP_B, drawRows, drawText, FACE_ASLEEP, FACE_AWAKE, HEAD, LEGS, LEGS_STEP_A, LEGS_STEP_B, LINE, POUCH, SPRITE_H, SPRITE_W, textWidth, wrap } from './pixelCourier';
 
 const STORY_1 = 'The Diplomatic Courier awakes in a strange land...';
 const STORY_2 = 'With his pouch secured, his adventure begins.';
 const LOADING = 'NOW LOADING';
-
-/* ---- Pixel font -----------------------------------------------------------------------------
- * Original glyphs: two-pixel stems, capitals 7 rows tall, small letters 5, two rows of descender.
- * Rows run top to bottom and are separated by "/"; "#" is ink. Width is the longest row. */
-const FONT: Record<string, string> = {
-  A: '..##../.####./##..##/##..##/######/##..##/##..##',
-  B: '#####./##..##/##..##/#####./##..##/##..##/#####.',
-  C: '.####./##..##/##/##/##/##..##/.####.',
-  D: '####../##.##./##..##/##..##/##..##/##.##./####..',
-  E: '######/##/##/#####./##/##/######',
-  F: '######/##/##/#####./##/##/##',
-  G: '.####./##..##/##/##.###/##..##/##..##/.#####',
-  H: '##..##/##..##/##..##/######/##..##/##..##/##..##',
-  I: '####/.##./.##./.##./.##./.##./####',
-  J: '..####/...##./...##./...##./...##./##.##./.###..',
-  K: '##..##/##.##./####../###.../####../##.##./##..##',
-  L: '##/##/##/##/##/##/######',
-  M: '##...##/###.###/#######/##.#.##/##...##/##...##/##...##',
-  N: '##..##/###.##/###.##/######/##.###/##.###/##..##',
-  O: '.####./##..##/##..##/##..##/##..##/##..##/.####.',
-  P: '#####./##..##/##..##/#####./##/##/##',
-  Q: '.####./##..##/##..##/##..##/##.###/##..#./.###.#',
-  R: '#####./##..##/##..##/#####./####../##.##./##..##',
-  S: '.####./##..##/##..../.####./....##/##..##/.####.',
-  T: '######/..##/..##/..##/..##/..##/..##',
-  U: '##..##/##..##/##..##/##..##/##..##/##..##/.####.',
-  V: '##..##/##..##/##..##/##..##/##..##/.####./..##',
-  W: '##...##/##...##/##...##/##.#.##/#######/###.###/##...##',
-  X: '##..##/##..##/.####./..##/.####./##..##/##..##',
-  Y: '##..##/##..##/##..##/.####./..##/..##/..##',
-  Z: '######/....##/...##./..##/.##/##/######',
-  a: '//.####./....##/.#####/##..##/.#####',
-  b: '##/##/#####./##..##/##..##/##..##/#####.',
-  c: '//.####/##/##/##/.####',
-  d: '....##/....##/.#####/##..##/##..##/##..##/.#####',
-  e: '//.####./##..##/######/##/.####.',
-  f: '..###/.##/#####/.##/.##/.##/.##',
-  g: '//.#####/##..##/##..##/##..##/.#####/....##/.####.',
-  h: '##/##/#####./##..##/##..##/##..##/##..##',
-  i: '##//##/##/##/##/##',
-  j: '..##//..##/..##/..##/..##/..##/..##/###.',
-  k: '##/##/##..##/##.##./####../##.##./##..##',
-  l: '##/##/##/##/##/##/##',
-  m: '//#######./##.##.##/##.##.##/##.##.##/##.##.##',
-  n: '//#####./##..##/##..##/##..##/##..##',
-  o: '//.####./##..##/##..##/##..##/.####.',
-  p: '//#####./##..##/##..##/##..##/#####./##/##',
-  q: '//.#####/##..##/##..##/##..##/.#####/....##/....##',
-  r: '//##.##/###/##/##/##',
-  s: '//.#####/##/.####./....##/#####.',
-  t: '.##/.##/#####/.##/.##/.##/..###',
-  u: '//##..##/##..##/##..##/##..##/.#####',
-  v: '//##..##/##..##/##..##/.####./..##',
-  w: '//##.##.##/##.##.##/##.##.##/##.##.##/.######.',
-  x: '//##..##/.####./..##/.####./##..##',
-  y: '//##..##/##..##/##..##/##..##/.#####/....##/.####.',
-  z: '//######/...##./..##/.##/######',
-  '.': '/////##/##',
-  ',': '/////##/##/.#',
-  "'": '##/##/#',
-  '!': '##/##/##/##//##/##',
-  '?': '.####./##..##/....##/...##./..##//..##',
-  '-': '///####',
-  ':': '//##/##//##/##',
-  '…': '/////##.##.##/##.##.##',
-};
-const SPACE = 3;
-const LINE = 12;
-
-interface Glyph { w: number; runs: number[] }
-const glyphs = new Map<string, Glyph>();
-
-function glyph(ch: string): Glyph {
-  let g = glyphs.get(ch);
-  if (g) return g;
-  const runs: number[] = [];
-  let w = ch === ' ' ? SPACE : 0;
-  (FONT[ch] ?? '').split('/').forEach((row, y) => {
-    w = Math.max(w, row.length);
-    for (let x = 0; x < row.length; x++) {
-      if (row[x] !== '#') continue;
-      let end = x;
-      while (row[end + 1] === '#') end++;
-      runs.push(x, y, end - x + 1);
-      x = end;
-    }
-  });
-  g = { w, runs };
-  glyphs.set(ch, g);
-  return g;
-}
-
-function textWidth(text: string): number {
-  let w = 0;
-  for (const ch of text) w += glyph(ch).w + 1;
-  return Math.max(0, w - 1);
-}
-
-/** Draws up to `count` characters of `text` and returns the x where the next one would start. */
-function drawText(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, count = text.length): number {
-  let i = 0;
-  for (const ch of text) {
-    if (i++ >= count) break;
-    const g = glyph(ch);
-    for (let r = 0; r < g.runs.length; r += 3) ctx.fillRect(x + g.runs[r], y + g.runs[r + 1], g.runs[r + 2], 1);
-    x += g.w + 1;
-  }
-  return x;
-}
-
-function wrap(text: string, maxWidth: number): string[] {
-  const lines: string[] = [];
-  let line = '';
-  for (const word of text.split(' ')) {
-    const next = line ? `${line} ${word}` : word;
-    if (line && textWidth(next) > maxWidth) {
-      lines.push(line);
-      line = word;
-    } else line = next;
-  }
-  if (line) lines.push(line);
-  return lines;
-}
 
 /** Word wrap with lines of similar length: the narrowest width that needs no more lines than `maxWidth` does. */
 function wrapEvenly(text: string, maxWidth: number): string[] {
@@ -150,36 +28,6 @@ function wrapEvenly(text: string, maxWidth: number): string[] {
     else hi = mid;
   }
   return wrap(text, lo);
-}
-
-/* ---- The courier ---------------------------------------------------------------------------- */
-const INK: Record<string, string> = {
-  h: '#57b5ac', b: '#2f7f78', s: '#f2c9a0', d: '#b98866', e: '#141826', c: '#b8493a', w: '#f4efe4',
-  t: '#5f6fb8', f: '#7a5632', r: '#7a5632', p: '#d8b46a', q: '#a8843c',
-};
-const HEAD = ['...hhhhhh...', '..hhhhhhhh..', '.bbbbbbbbbb.', '..ssssssss..'];
-const FACE_AWAKE = ['..sesssses..', '..ssssssss..', '...ssssss...'];
-const FACE_ASLEEP = ['..ssssssss..', '..sddssdds..', '...ssssss...'];
-const BODY = ['..cccwwccc..', '.cccccccccc.', '.sccccccccs.', '.sccccccccs.', '..cccccccc..'];
-const BODY_STEP_A = ['..cccwwccc..', '.cccccccccc.', '.sccccccccc.', '.cccccccccs.', '..cccccccc..'];
-const BODY_STEP_B = ['..cccwwccc..', '.cccccccccc.', '.cccccccccs.', '.sccccccccc.', '..cccccccc..'];
-const LEGS = ['..ttt..ttt..', '..ttt..ttt..', '..ttt..ttt..', '..fff..fff..'];
-const LEGS_STEP_A = ['..ttt..ttt..', '..ttt..ttt..', '..ttt..fff..', '..fff.......'];
-const LEGS_STEP_B = ['..ttt..ttt..', '..ttt..ttt..', '..fff..ttt..', '.......fff..'];
-/** Strap and pouch, drawn over the body from row 7. */
-const POUCH = ['..r.........', '...r........', '....r.......', '.....rqqqqq.', '......ppwpp.', '......ppppp.'];
-const SPRITE_W = 12;
-const SPRITE_H = 16;
-
-function drawRows(ctx: CanvasRenderingContext2D, rows: string[], x: number, y: number): void {
-  rows.forEach((row, j) => {
-    for (let i = 0; i < row.length; i++) {
-      const ink = INK[row[i]];
-      if (!ink) continue;
-      ctx.fillStyle = ink;
-      ctx.fillRect(x + i, y + j, 1, 1);
-    }
-  });
 }
 
 /* ---- Timeline (milliseconds) ---------------------------------------------------------------- */
