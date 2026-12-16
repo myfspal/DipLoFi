@@ -18,13 +18,22 @@ export class DeskInboxHost {
   private quiet = false;
   private seenFn: ((id: string) => void) | null = null;
 
-  constructor(cfg: DipLoFiConfig) {
+  private audioOnly: boolean;
+
+  constructor(cfg: DipLoFiConfig, audioOnly = false) {
     this.cfg = cfg;
+    this.audioOnly = audioOnly;
     if (cfg.world === 'deskInbox') this.load();
   }
 
+  /** Audio only: nothing is fetched or mounted; turning it off loads the desk if it is the scene. */
+  setAudioOnly(on: boolean): void {
+    this.audioOnly = on;
+    if (!on && this.cfg.world === 'deskInbox') this.load();
+  }
+
   private load(): void {
-    if (this.loading) return;
+    if (this.loading || this.audioOnly) return;
     this.loading = true;
     import('./deskInbox').then(
       (m) => {

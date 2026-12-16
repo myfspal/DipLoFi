@@ -133,6 +133,18 @@ export class DeskCourier {
 
   /** Where he stands: on the control bar's top edge when it is up, else at the screen's bottom edge. */
   private anchor(): { base: number; right: number } {
+    // Layout reads are not free: once every quarter second is enough to follow the bar, and a resize reads afresh.
+    const now = performance.now();
+    const vk = window.innerWidth * 100000 + window.innerHeight;
+    if (this.anc && now - this.anc.at < 250 && this.anc.vk === vk) return this.anc.v;
+    const v = this.readAnchor();
+    this.anc = { at: now, vk, v };
+    return v;
+  }
+
+  private anc: { at: number; vk: number; v: { base: number; right: number } } | null = null;
+
+  private readAnchor(): { base: number; right: number } {
     const vh = window.innerHeight;
     const shown = (id: string): DOMRect | null => {
       const el = document.getElementById(id);

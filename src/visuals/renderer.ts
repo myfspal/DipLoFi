@@ -344,7 +344,7 @@ export class WorldRenderer {
     this.activeWeather = initialConfig.weather;
     this.getMetrics = getMetrics;
     this.activeWorld = WORLD_INDEX[initialConfig.world] ?? 0;
-    this.desk = new DeskInboxHost(initialConfig); // deskInbox
+    this.desk = new DeskInboxHost(initialConfig, audioOnly); // deskInbox
     this.desk.setActive(this.activeWorld === 12 && !audioOnly); // deskInbox
     this.sky = skyAt(TOD_INDEX[initialConfig.timeOfDay] ?? 3);
     this.journey.setSeed(initialConfig.seed);
@@ -383,6 +383,7 @@ export class WorldRenderer {
     this.audioOnly = on;
     if (on) this.pfNote?.stop();
     this.wake();
+    this.desk.setAudioOnly(on); // deskInbox
     this.desk.setActive(this.activeWorld === 12 && !on); // deskInbox
     if (on) {
       cancelAnimationFrame(this.rafId);
@@ -400,6 +401,15 @@ export class WorldRenderer {
     } else if (this.rcStale) this.rcRecompile(this.config.lowPower); // rainCorridor
     this.rcStale = false; // rainCorridor
     this.applyCanvasSize();
+    // A lazy world switch still in flight when Audio only went on: pick it up again, or the canvas stays on the old world.
+    const want = WORLD_INDEX[this.config.world] ?? 0;
+    if (want !== this.activeWorld) {
+      if (this.programs.has(want) || !this.programs.has(this.activeWorld)) this.switchWorld(want); // nothing built to dissolve from
+      else {
+        this.startBuild(want);
+        this.pendingWorld = want;
+      }
+    }
     this.lastFrameMs = performance.now();
     this.emaMs = 0;
     this.framesSinceChange = 0;

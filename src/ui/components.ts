@@ -729,6 +729,7 @@ export class DipLoFiUI {
       this.store.updateTimer({ running: false, endsAt: null, remainingSeconds: remaining });
     } else {
       this.store.updateTimer({ running: true, endsAt: Date.now() + t.remainingSeconds * 1000 });
+      this.audio.unlock(); // a gesture: the chime at the end can sound even if the music is never played
       if (t.mode === 'focus' && t.remainingSeconds === t.focusMinutes * 60) this.showToast(pickSprintLine('start'), 4200);
     }
   }

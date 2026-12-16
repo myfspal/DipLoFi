@@ -202,6 +202,7 @@ export class DeskInbox {
   private ambTimer = 0;
   private calTimers: number[] = [];
   private noteTimers: number[] = [];
+  private sprintTimers: number[] = [];
   private battTimer = 0;
   private searchCh = -1;
   private phoneQuery: MediaQueryList | null = null;
@@ -360,12 +361,14 @@ export class DeskInbox {
     this.renderCounts();
     this.q('.dkx-empty').classList.add('is-on', 'is-sprint');
     const line = SPRINT_PINGS[this.zeroPick++ % SPRINT_PINGS.length];
-    window.setTimeout(() => {
+    for (const id of this.sprintTimers) window.clearTimeout(id); // a second sprint inside the first one's quiet: one ending, not two
+    this.sprintTimers = [];
+    this.sprintTimers.push(window.setTimeout(() => {
       this.pingLog.push({ from: 'Your future self', text: line });
       this.freshPings = 1;
       this.renderPings(!this.still());
-    }, still ? 0 : 2600);
-    window.setTimeout(() => {
+    }, still ? 0 : 2600));
+    this.sprintTimers.push(window.setTimeout(() => {
       this.commit();
       this.zero = false;
       this.list.classList.remove('is-swept');
@@ -374,7 +377,7 @@ export class DeskInbox {
       this.renderEmpty();
       if (this.inbox.length) this.flashStatus(`Focus mode off. ${this.inbox.length} conversations waited politely.`);
       this.schedule();
-    }, 24000);
+    }, 24000));
   }
 
   // ------------------------------------------------------------------ story clock

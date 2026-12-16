@@ -2,7 +2,9 @@
 // Usage: node lazy.cjs http://localhost:5193/   (a built preview, i.e. `vite preview` of dist/)
 //  - a fresh load fetches the page's script and at most the active scene's chunk, no other scene;
 //  - each scene picked fetches its own chunk once and draws, with 0 errors;
-//  - Audio-Only from the start fetches no scene code and draws nothing;
+//  - Audio-Only from the start fetches no scene code and draws nothing; Inbox Desk picked in Audio-Only is not
+//    fetched or mounted, and comes in once Audio-Only is turned off;
+//  - Audio-Only turned on while a picked scene is still loading, then off: the picked scene is the one drawn;
 //  - only the three Latin font files are requested;
 //  - the worker precaches the shell, and on the page's request caches every other scene;
 //  - offline, a scene visited before still draws.
@@ -76,7 +78,61 @@ const HOOK = () => {
     ok(ao, 'Audio-Only is kept across a reload');
     ok(t2.scenes.length === 0, 'Audio-Only from the start fetches no scene code', t2.scenes);
     ok(await page2.evaluate(() => window.__draws) === 0, 'Audio-Only from the start draws nothing');
+    // Inbox Desk picked while Audio-Only is on: neither its code nor its DOM, until Audio-Only goes off.
+    await page2.evaluate(() => document.querySelector('[data-world="deskInbox"]').click());
+    await sleep(2000);
+    ok(t2.scenes.length === 0, 'Audio-Only: Inbox Desk picked fetches nothing', t2.scenes);
+    ok(await page2.evaluate(() => !document.querySelector('.dkx-root')), 'Audio-Only: the desk is not mounted');
+    ok(await page2.evaluate(() => window.__draws) === 0, 'Audio-Only: still nothing drawn');
+    await page2.evaluate(() => document.querySelector('#toggle-audioonly').click());
+    await sleep(3000);
+    ok(t2.scenes.includes('deskInbox'), 'Audio-Only off: the desk is fetched now', t2.scenes);
+    ok(await page2.evaluate(() => !!document.querySelector('.dkx-root')), 'Audio-Only off: the desk is mounted');
     ok(t2.errors.length === 0, 'Audio-Only: no errors', t2.errors);
+    await ctx.close();
+  }
+
+  // ---- 2b. Audio-Only turned on while a picked scene is still loading, then off ----
+  {
+    // A coarse picture of what is on screen: 8x4 cells of mean colour, from a screenshot.
+    const sig = async (page) => {
+      const b64 = (await page.screenshot({ type: 'png' })).toString('base64');
+      return page.evaluate(async (b64) => {
+        const img = new Image(); img.src = 'data:image/png;base64,' + b64; await img.decode();
+        const c = document.createElement('canvas'); c.width = 8; c.height = 4;
+        const x = c.getContext('2d'); x.drawImage(img, 0, 0, 8, 4);
+        return Array.from(x.getImageData(0, 0, 8, 4).data).filter((_, i) => i % 4 !== 3);
+      }, b64);
+    };
+    const dist = (a, b) => a.reduce((s, v, i) => s + Math.abs(v - b[i]), 0) / a.length;
+    const hideUi = (page) => page.addStyleTag({ content: 'body > *:not(#world-canvas):not(#overlay-canvas) { visibility: hidden !important; }' });
+    // the picked scene on its own, for reference (its own context: the pick is kept in prefs, and the page
+    // below must not start with that scene already built)
+    const rctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, serviceWorkers: 'block' });
+    const ref = await rctx.newPage();
+    await ref.goto(URL, { waitUntil: 'load' }); await sleep(1500);
+    await click(ref, '#btn-tune-in'); await sleep(800);
+    await ref.evaluate(() => document.querySelector('[data-world="residence"]').click()); await sleep(4000);
+    await hideUi(ref); await sleep(300);
+    const want = await sig(ref);
+    await rctx.close();
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, serviceWorkers: 'block' });
+    await ctx.addInitScript(HOOK);
+    const page = await ctx.newPage();
+    const t = watch(page);
+    await page.goto(URL, { waitUntil: 'load' }); await sleep(1500);
+    await click(page, '#btn-tune-in'); await sleep(800);
+    await page.evaluate(() => document.querySelector('[data-world="cloudSea"]').click()); await sleep(4000);
+    await hideUi(page); await sleep(300);
+    const old = await sig(page);
+    // the pick and Audio-Only in the same moment: the pick's chunk is still on its way
+    await page.evaluate(() => { document.querySelector('[data-world="residence"]').click(); document.querySelector('#toggle-audioonly').click(); });
+    await sleep(1500);
+    await page.evaluate(() => document.querySelector('#toggle-audioonly').click());
+    await sleep(4000);
+    const now = await sig(page);
+    ok(dist(now, want) < dist(now, old), 'Audio-Only on mid-load, then off: the picked scene is drawn, not the old one', { toWant: +dist(now, want).toFixed(1), toOld: +dist(now, old).toFixed(1) });
+    ok(t.errors.length === 0, 'mid-load toggle: no errors', t.errors);
     await ctx.close();
   }
 
