@@ -43,11 +43,12 @@ export const VISA_BUTTON_LINES = [
 /** Dry coffee toasts for the cup. Drafts, for the owner to approve. */
 export const VISA_CUP_LINES = [
   'A toast to the coffee: cleared for every post, no waiver required.',
-  'To the pot in the consular section, which has never once asked for a supporting document.',
+  'To the coffee pot in the consular section, which has never once asked for a supporting document.',
   'Cheers. The coffee is the only thing in this building approved on the first submission.',
-  'Raise the mug: it has outlasted three section chiefs and a reorganization.',
-  'To fresh coffee and short lines. One of them is in your hands.',
-  'Toast noted for the record. The coffee remains unclassified and freely shared.',
+  'Raise the mug: it outlasted three section chiefs and an ordered departure.',
+  'To fresh coffee and short lines. We can only guarantee the coffee.',
+  'Diplomatic Security loves the coffee mug: no leaks.',
+  'Bring the coffee during the evacuation drill.',
 ];
 
 interface Person {
