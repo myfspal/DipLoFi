@@ -532,3 +532,13 @@ Checks on the merged tree (`ed18638`):
 - shaders 18/0;
 - regression run all green: poolside 24, neon 19, screens 48, prelaunch 102, passport-move 29, inbox 28, encounters 27, quiet 21, audioonly 22, duck 20, step2 30, analytics 27, extras 178, flows 454, compat, smoke 0 errors.
 - The first pass lost its preview servers partway. The suites that hit them (analytics, extras, flows, compat, shaders, smoke, gate, lazy) were re-run once the servers were back, and all passed.
+
+Main moved again during those checks (`c39bd2c`, Felt Piano treble decay, four files under `src/audio/`). It merged with no conflicts. Re-checked on the result:
+- build, with the main script at 628,245 bytes;
+- prelaunch 102/102;
+- compat all passed;
+- shaders 18/0;
+- smoke 0 errors;
+- gate 103/103;
+- lazy 32/32;
+- `audio-audit.cjs --check` on Felt Piano: within tolerance, nothing on the ceiling, range 3 dB.
