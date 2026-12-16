@@ -495,3 +495,24 @@ Checks:
 - regression run all green: poolside 24, neon 19, screens 48, prelaunch 102, passport-move 29, inbox 28, encounters 27, quiet 21, audioonly 22, duck 20, step2 30, analytics 27, extras 178, flows 454, compat, smoke 0 errors.
 
 See `docs/v4/VISUALS-HANDOFF.md`.
+
+### 16 Dec 2026, v4 visuals Phase 5 (V4V-22 to V4V-24): bundle, caching and fonts
+
+- Each scene's shader code and its story controllers load on first use as their own chunks. Audio-Only never fetches them.
+- The service worker precaches the shell plus the postcards chunk. It caches the other scenes on an idle prefetch a minute after load, skipped on Save-Data, 2g and Audio-Only.
+- Fonts are Latin-only (3 files instead of 16). Fraunces keeps its `opsz` axis.
+- Sizes against pre-v4 (`421cd73`):
+  - main script 992,293 → 625,704 bytes (gzip 320,425 → 204,846);
+  - fonts 451,148 → 155,964 bytes;
+  - install precache 1,290,180 → 921,149 bytes.
+- The 580 kB target is missed: about 352 kB of the main script is `src/audio/`, which was not touched.
+
+Checks:
+- build;
+- `npm run audit:check` passed;
+- gate 103/103;
+- lazy.cjs 32/32;
+- shaders 18/0;
+- regression run all green: poolside 24, neon 19, screens 48, prelaunch 102, passport-move 29, inbox 28, encounters 27, quiet 21, audioonly 22, duck 20, step2 30, analytics 27, extras 178, flows 454, compat, smoke 0 errors.
+
+See `docs/v4/VISUALS-HANDOFF.md`.

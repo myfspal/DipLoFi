@@ -315,6 +315,13 @@ The changes that do show:
   - Packout Day and Visa Window at golden hour;
   - Embassy Window at twilight in the rain;
   - 8-Bit Woods at twilight;
-- the full regression run, `npm run audit:check`, compat and prelaunch (results below).
+- `npm run audit:check` (src/audio is unchanged): passed. Every station is within tolerance and nothing is on the ceiling. The same section-range warnings as before (lofi, stutter, chiptune, packout above the 5 dB focus ceiling) don't fail the audit;
+- the regression run on the Phase 5 build, all green:
+  - poolside 24, neon 19, screens 48, prelaunch 102, passport-move 29;
+  - inbox 28, encounters 27, quiet 21, audioonly 22, duck 20, step2 30, analytics 27;
+  - extras 178, flows 454/454;
+  - `compat.cjs` all passed;
+  - shaders 18/0;
+  - smoke: 0 console errors, 0 page errors, 0 other-origin or failed requests.
 
 **Not tested:** a real GPU or phone, and a real slow network. The idle prefetch's one-minute timer was not waited out in a test; the test sends the worker the same message directly.
