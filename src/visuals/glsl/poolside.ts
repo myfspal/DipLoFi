@@ -115,7 +115,8 @@ vec3 renderPoolside(vec2 uv) {
     col = mix(skyHor, skyTop, smoothstep(0.0, 0.85, s));
     // stars at night (a clear sky: starlight shows more of them)
     if (night > 0.3 && rain < 0.5) {
-      float st = starCell(P * 1.4, wx > 2.5 ? 0.55 : 0.3, 1.0 / 260.0, 3.0);
+      float den = wx > 2.5 ? 58.0 : 34.0;
+      float st = starCell(P * 1.4, den, u_resolution.y / (den * 1.4), 3.0);
       col += vec3(0.9, 0.93, 1.0) * st * smoothstep(0.3, 0.9, night) * smoothstep(0.05, 0.4, s) * 1.6;
     }
     // sun or moon, and its glow

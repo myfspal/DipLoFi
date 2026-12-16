@@ -288,10 +288,13 @@ function* renderKey(ctx: Ctx, base: number, hardAsked: boolean, pedalAsked: bool
   const tg = 0.4 * (hard ? 0.2 : 0.13) * (base > 80 ? 1.2 : 1);
   let ka = 0;
   let kb = 0;
+  // Tuned at 32 kHz; the same corner frequencies at any render rate (24 kHz on phones).
+  const kaK = 1 - Math.pow(1 - 0.52, 32000 / sr);
+  const kbK = 1 - Math.pow(1 - 0.18, 32000 / sr);
   for (let i = 0; i < thud.length; i++) {
     const w = rnd();
-    ka += 0.52 * (w - ka);
-    kb += 0.18 * (ka - kb);
+    ka += kaK * (w - ka);
+    kb += kbK * (ka - kb);
     const kEnv = Math.exp(-i / (sr * 0.006)) * Math.min(1, i / (sr * 0.0007));
     out[i] += thud[i] * tg + (ka - kb) * kEnv * 0.14 * treble * (hard ? 1.2 : 1);
   }

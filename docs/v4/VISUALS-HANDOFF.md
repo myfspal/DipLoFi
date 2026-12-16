@@ -413,3 +413,41 @@ Built as sketched, on the owner's go-ahead.
   - Quiet hours; Audio-Only; reduced motion and Low Power;
   - 0 errors and 0 other-origin requests.
 - `encounters.cjs` (27/27) and `passport-move.cjs` (29/29) are updated for the fourth rare and the 18th stamp.
+
+### 16 Dec 2026, pre-publish hotfix pass on main
+
+A list of last fixes from the owner, made on `main` (from `411aec8`) in one commit.
+
+**Blockers:**
+1. **Poolside stars.** The night sky called `starCell` with a density of 0.3 to 0.55 cells a screen (it wants 26 to 86) and a fixed cell size, so the stars were almost nothing. Now 34 cells a screen height (58 under Starlight), sized from the canvas height; they show at night.
+2. **Audio-Only and the Inbox Desk.** The desk host fetched and mounted the desk whenever the Inbox Desk was the scene, Audio-Only or not. It now knows Audio-Only (constructor and `setAudioOnly`), loads nothing while it is on, and loads the desk when Audio-Only goes off with the desk as the scene.
+3. **Audio-Only turned on during a scene change.** If a picked scene was still loading when Audio-Only went on, turning it off dropped the pending scene and the canvas stayed on the old one for good. `setAudioOnly(false)` now picks the scene in the config back up: at once if there is nothing built to dissolve from, else after its build as usual.
+4. **Felt Piano octave lift.** The second drop still lifted every other phrase of the melody an octave (into C5–G6) for every station. The piano's lead now has `noPeak2Lift`, and the lift (and the grand's key preparation for it) skips it.
+5. **Piano tails into a breath.** The pedal came up 1.5 beats after the chord that ran into a breath bar (or two), so the last chord was damped and the breath was dead silence. Each bar now knows how many breath bars follow its chord (`breathAfter`), and the upright's and the grand's pedal stays down across them.
+
+**Polish:**
+6. The focus chime is silent at 0 % volume (it had a floor of 0.08).
+7. The hammer-knock filters in both pianos' samples were tuned at 32 kHz; their coefficients now follow the render rate, so phones (24 kHz) sound the same, not darker.
+8. PCS Packout's default rain is 0 (its default sky is clear). Share links carry the rain level, so old links are unchanged.
+9. README: "`?` the guide and help" (it listed `?` twice), and the tasking list says *CODEL Inbound*.
+10. The manifest's name says "Near-Zero-Bandwidth" and its theme colour is `#090d14`, as in `index.html`.
+11. The desk courier reads the control bar's position at most every quarter second (and afresh on a resize), not every frame. The desk has no destroy, as it lives for the page, so instead a second focus sprint ending inside the first one's quiet clears the first one's timers: one ending, not two.
+
+**Optional:**
+- 14, done: starting a sprint (a click or `T`) unlocks the audio context and puts it back to sleep at once, so the chime at the end can sound even if the music never played.
+- 12 (a Poolside sprint payoff) and 13 (iOS "interrupted" auto-resume) were not done. 13 changes play state behind the player's back and cannot be tested here; both are left for a later pass.
+
+**Note:** the owner's test notes earlier today said to ignore the piano's high octave. This list asked for it again, so it is fixed (item 4).
+
+**Tests (16 Dec 2026), on this commit:**
+- `npm run build`: 0 errors. `dist/` has no other-origin URL (only the SVG namespace) and no analytics strings.
+- Audio audit (`npm run audit:check`, the CI seeds): all levels within tolerance, nothing on the ceiling.
+- `lazy.cjs` 39/39, with five new checks:
+  - Inbox Desk picked in Audio-Only fetches nothing, mounts nothing and draws nothing;
+  - Audio-Only off: the desk is fetched and mounted;
+  - Audio-Only on while a picked scene is loading, then off: the picked scene is the one drawn.
+  - Against a build without the renderer fix, the desk and mid-load checks fail as they should.
+- `gate.cjs` 103/103 (every scene draws with 0 errors), burnbag 33/33.
+- Full regression, all green: poolside 24, neon 19, screens 48, prelaunch 102, passport-move 29, inbox 28, encounters 27, quiet, audioonly, duck, step2 30, analytics 27, extras 178, flows 454, compat all passed, shaders 18 with 0 errors, smoke 0 errors and 0 other-origin requests.
+- Poolside at midnight, clear and Starlight: stars now show (screenshots compared before and after).
+- Not tested here: the octave and pedal changes by ear (the audit checks levels, not notes), and the sprint unlock on a real phone.

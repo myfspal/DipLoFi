@@ -300,7 +300,7 @@ export const GENRES: Record<GenreId, GenreMeta> = {
     tagline: 'Fingerpicked steel strings, a cajón on bare floorboards and a half-packed house that rings a little.', // packout
     defaultBpm: 88, bpmMin: 76, bpmMax: 104, // packout
     defaultWorld: 'packout', defaultTimeOfDay: 'golden', defaultWeather: 'clear', // packout
-    defaultMix: { vocals: 0.0, melody: 0.66, chords: 0.74, bass: 0.62, drumsLevel: 0.56, chiptune: 0, rain: 0.1, ambienceMode: 'rain', vinyl: 0.05, warmth: 0.6, energy: 0.5, journey: 0.6, drumPattern: 'auto' }, // packout
+    defaultMix: { vocals: 0.0, melody: 0.66, chords: 0.74, bass: 0.62, drumsLevel: 0.56, chiptune: 0, rain: 0, ambienceMode: 'rain', vinyl: 0.05, warmth: 0.6, energy: 0.5, journey: 0.6, drumPattern: 'auto' }, // packout
   }, // packout
 };
 

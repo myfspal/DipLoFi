@@ -143,13 +143,16 @@ function* renderFeltSteps(ctx: Ctx, midi: number): Generator<void, AudioBuffer, 
   let ka = 0;
   let kb = 0;
   let seed = midi * 7919;
+  // Tuned at 32 kHz; the same corner frequencies at any render rate (24 kHz on phones).
+  const kaK = 1 - Math.pow(1 - 0.48, 32000 / sr);
+  const kbK = 1 - Math.pow(1 - 0.16, 32000 / sr);
   for (let i = 0; i < thud; i++) {
     seed = (seed * 1103515245 + 12345) & 0x7fffffff;
     const white = (seed / 0x7fffffff) * 2 - 1;
     lp += 0.06 * (white - lp);
     // Band-passed ~1.2-3.8 kHz wooden hammer knock for upper-octave acoustic articulation.
-    ka += 0.48 * (white - ka);
-    kb += 0.16 * (ka - kb);
+    ka += kaK * (white - ka);
+    kb += kbK * (ka - kb);
     const t = i / sr;
     const env = Math.exp(-t / 0.012);
     const kEnv = Math.exp(-t / 0.007) * Math.min(1, i / (sr * 0.0008));
@@ -428,6 +431,8 @@ export interface FeltBar {
   chord: ChordStep;
   isChordStart: boolean;
   chordBarsLeft: number;
+  /** Bars of breath right after this chord: the pedal stays down across them (optional for older callers). */
+  breathAfter?: number;
   barInPhrase: number;
   phraseBars: number;
   barInSection: number;
@@ -485,7 +490,7 @@ export function feltLeftHand(
     if (s.pedalUp > time - 0.2) playPedal(ctx, out, time + 0.035, 0.05 + intensity * 0.03);
     pedalChange(ctx, time);
     // Ceiling only: rubato can stretch the chord by up to ~5 sixteenths; the next change damps for real.
-    s.pedalUp = time + chordSec + six * 6 + 0.06;
+    s.pedalUp = time + chordSec + (b.breathAfter ?? 0) * barSec + six * 6 + 0.06;
   }
   if (step % 2 === 1) return;
 
@@ -818,6 +823,8 @@ export interface PianoBar {
   breath?: boolean;
   isChordStart: boolean;
   chordBarsLeft: number;
+  /** Bars of breath right after this chord: the pedal stays down across them. */
+  breathAfter?: number;
   chord: ChordStep;
   nextChord: ChordStep;
 }
@@ -830,7 +837,7 @@ export function pianoBar(ctx: Ctx, time: number, six: number, b: PianoBar): void
   // A breath (A4): no pedal lift and no change of piano, so what was played rings on.
   if (b.breath) return;
   const g = grandState(ctx);
-  if (b.isChordStart) g.pedalUp = time + b.chordBarsLeft * six * 16 + six * 6 + 0.06;
+  if (b.isChordStart) g.pedalUp = time + (b.chordBarsLeft + (b.breathAfter ?? 0)) * six * 16 + six * 6 + 0.06;
   if (g.want === g.now) {
     if (g.now === 'grand' && b.isChordStart) grandPedalChange(ctx, g, time);
     return;

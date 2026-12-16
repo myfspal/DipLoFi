@@ -255,6 +255,8 @@ export interface StyleSpec {
     profile: MelodyProfile;
     gain?: number;
     peakOctave?: boolean;
+    /** No octave lift in the second drop either (Felt Piano keeps its melody in the middle of the keyboard). */
+    noPeak2Lift?: boolean;
     /**
      * Per-instrument level correction in dB. A chapter may pick any of `tones`, and the melody
      * must not jump in level when it does. Measured with `scripts/audio-audit.cjs --leads`
@@ -582,7 +584,7 @@ export const STYLES: Record<GenreId, StyleSpec> = {
       { mode: 'pad', min: 0.68, pad: 'strings', attack: 3.0, octave: -12, bright: 0.28, gain: 0.28 },
     ],
     lead: {
-      tones: ['felt'],
+      tones: ['felt'], noPeak2Lift: true,
       profile: { lo: 60, hi: 79, slots: [0, 4, 6, 8, 12, 10, 14, 2], weights: [5, 3, 2, 4, 3, 1, 1, 1], count: [2, 4], durs: [3, 4, 6, 8], leap: 0.3 },
     },
     vocal: {

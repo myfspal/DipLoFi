@@ -146,6 +146,13 @@ interface Palette {
   chordVariant: number;
 }
 
+/** How many breath bars run on from `bar` (0 if `bar` is not one). */
+function breathsFrom(breaths: Set<number> | undefined, bar: number): number {
+  let n = 0;
+  while (breaths?.has(bar + n)) n++;
+  return n;
+}
+
 interface BarState {
   section: Section;
   nextSection: Section | null;
@@ -168,6 +175,8 @@ interface BarState {
   turn: 0 | 1 | 2;
   /** A bar of ringing silence (StyleSpec.breathe): nothing new starts. */
   breath: boolean;
+  /** Bars of breath right after this bar's chord ends: the piano's pedal stays down across them. */
+  breathAfter: number;
 }
 
 export interface SequencerEvents {
@@ -483,7 +492,7 @@ export class Sequencer {
         for (const hard of layers(note.vel * 0.75 * leadGain, note.vel * leadGain)) {
           add(note.midi, hard);
           // The octave lift in the peaks.
-          if (!at0 && (style.lead.peakOctave || hasPeak2) && note.midi + 12 <= 93) add(note.midi + 12, hard);
+          if (!at0 && (style.lead.peakOctave || (hasPeak2 && !style.lead.noPeak2Lift)) && note.midi + 12 <= 93) add(note.midi + 12, hard);
         }
       }
     };
@@ -652,6 +661,7 @@ export class Sequencer {
       I, tier, fillBar, handover, turn,
       lastBarOfBuild: isLastBar && isBuild && contrast > 0.3,
       breath: !!chapter.breaths?.has(bar),
+      breathAfter: breathsFrom(chapter.breaths, bar + prog.barsPerChord - barInChord),
     };
   }
 
@@ -1165,7 +1175,7 @@ export class Sequencer {
       let midi = note.midi;
       if (peak && style.lead.dropOctave) {
         if (midi + 12 <= 93) midi += 12;
-      } else if (peak && (style.lead.peakOctave || b.section.type === 'peak2') && midi + 12 <= 93 && b.phraseIndex % 2 === 1) midi += 12;
+      } else if (peak && (style.lead.peakOctave || (b.section.type === 'peak2' && !style.lead.noPeak2Lift)) && midi + 12 <= 93 && b.phraseIndex % 2 === 1) midi += 12;
       const vel = note.vel * (0.75 + I * 0.25) * (style.lead.gain ?? 1) * (b.section.type === 'breakdown' ? style.lead.breakdownGain ?? 1 : 1);
       // The drops and the breakdown may have their own lead (StyleSpec.lead.dropTones / breakdownTones).
       const tone = peak ? this.palette.dropLead : b.section.type === 'breakdown' ? this.palette.breakLead : this.palette.lead;
@@ -1310,7 +1320,7 @@ export class Sequencer {
 
   private feltBar() { // piano
     const b = this.barState; // piano
-    return { chord: b.chord, isChordStart: b.isChordStart, chordBarsLeft: b.chordBarsLeft, barInPhrase: b.barInPhrase, phraseBars: this.chapter.phraseBars, barInSection: b.barInSection, sectionBars: b.section.bars, sectionType: b.section.type, phraseKey: this.chapterIndex * 4096 + b.section.startBar * 8 + b.phraseIndex }; // piano
+    return { chord: b.chord, isChordStart: b.isChordStart, chordBarsLeft: b.chordBarsLeft, breathAfter: b.breathAfter, barInPhrase: b.barInPhrase, phraseBars: this.chapter.phraseBars, barInSection: b.barInSection, sectionBars: b.section.bars, sectionType: b.section.type, phraseKey: this.chapterIndex * 4096 + b.section.startBar * 8 + b.phraseIndex }; // piano
   } // piano
   /** Station-owned per-step extras (see StyleSpec.hook). */
   private stationHook(time: number, six: number): boolean { // stutter

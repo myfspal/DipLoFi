@@ -408,6 +408,20 @@ export class DipLoFiAudioEngine {
     if (this.bus && this.isPlaying) this.bus.setMasterVolume(this.volume, this.muted, timeConstant);
   }
 
+  /**
+   * Called from a click or key press that starts a sprint: the browser lets audio start only from such a
+   * gesture, so the context is unlocked now and the chime at the end of the sprint can sound even if the
+   * music never played. Nothing is heard; a stopped player goes straight back to sleep.
+   */
+  unlock(): void {
+    this.ensureContext();
+    const ctx = this.ctx;
+    if (!ctx || ctx.state === 'running') return;
+    ctx.resume().then(() => {
+      if (!this.isPlaying && ctx.state === 'running') ctx.suspend().catch(() => undefined);
+    }).catch(() => undefined);
+  }
+
   /** Soft bell figure for sprint transitions. Scales perceptually with volume so quiet desks are never startled. */
   playFocusChime(isBreakStarting: boolean): void {
     this.ensureContext();
@@ -417,7 +431,7 @@ export class DipLoFiAudioEngine {
     const ring = (): void => {
       if (!this.chimeOut) return;
       const now = ctx.currentTime + 0.05;
-      const level = this.muted ? 0 : Math.min(0.9, Math.max(0.08, this.volume * this.volume * 1.15));
+      const level = this.muted || this.volume <= 0.001 ? 0 : Math.min(0.9, Math.max(0.08, this.volume * this.volume * 1.15));
       this.chimeOut.gain.setValueAtTime(level, now);
       const notes = isBreakStarting ? [67, 71, 74, 79] : [76, 72, 67, 64];
       notes.forEach((n, i) => playMallet(ctx, this.chimeOut!, bank, 'bell', n, now + i * 0.16, 0.9, 0));
