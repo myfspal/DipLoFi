@@ -582,8 +582,8 @@ export const STYLES: Record<GenreId, StyleSpec> = {
       { mode: 'pad', min: 0.68, pad: 'strings', attack: 3.0, octave: -12, bright: 0.28, gain: 0.28 },
     ],
     lead: {
-      tones: ['felt'], peakOctave: true,
-      profile: { lo: 65, hi: 84, slots: [0, 4, 6, 8, 12, 10, 14, 2], weights: [5, 3, 2, 4, 3, 1, 1, 1], count: [2, 4], durs: [3, 4, 6, 8], leap: 0.3 },
+      tones: ['felt'],
+      profile: { lo: 60, hi: 79, slots: [0, 4, 6, 8, 12, 10, 14, 2], weights: [5, 3, 2, 4, 3, 1, 1, 1], count: [2, 4], durs: [3, 4, 6, 8], leap: 0.3 },
     },
     vocal: {
       profile: { lo: 60, hi: 74, slots: [0, 8], count: [1, 1], durs: [8], chordOnly: true },

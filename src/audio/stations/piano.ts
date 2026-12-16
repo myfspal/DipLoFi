@@ -73,16 +73,20 @@ function* renderFeltSteps(ctx: Ctx, midi: number): Generator<void, AudioBuffer, 
   const phone = isMobileDevice();
   const sr = renderRate(ctx, phone ? 24000 : 32000);
   const f0 = midiToFreq(midi) * Math.pow(2, (keyDetune(midi) * 2.5) / 1200);
-  // Pedalled tails: a long aftersound in the bass, a short one in the treble.
-  const tauAfter = Math.max(1.4, Math.min(5, 3.4 * Math.pow(220 / f0, 0.5)));
-  const seconds = Math.max(3.2, Math.min(phone ? 4 : 7, tauAfter * 1.7));
+  const treble = Math.max(0, Math.min(1, (midi - 68) / 24));
+  // Pedalled tails: a long aftersound in the bass, a short crisp acoustic decay in the treble.
+  const tauAfter = Math.max(0.45, Math.min(5, 3.4 * Math.pow(220 / f0, 0.5 + 0.32 * treble)));
+  const seconds = Math.max(1.6, Math.min(phone ? 4 : 7, tauAfter * 1.7 + 0.45));
   const len = Math.floor(sr * seconds);
   const buffer = ctx.createBuffer(1, len, sr);
   const out = buffer.getChannelData(0);
-  const B = 0.00035 * Math.pow(2, (midi - 60) / 24);
-  const count = Math.max(4, Math.min(16, Math.floor(5200 / f0)));
-  // Felt between hammer and string: few partials survive, and they die fast.
+  // Real treble strings are short and stiff: steeper inharmonicity above C5 gives acoustic chime, not sine octaves.
+  const B = Math.min(0.008, 0.00035 * Math.pow(2, (midi - 60) / (midi > 72 ? 12 : 24)));
+  const fmax = 5200 + treble * 4800;
+  const count = Math.max(4, Math.min(16, Math.floor(fmax / f0)));
+  // Felt between hammer and string: few partials survive in the sustain, while the prompt attack keeps treble bite.
   const rolloff = 3.2 + Math.max(0, (60 - midi) / 18);
+  const promptRolloff = rolloff + treble * 2.4;
 
   const addPartial = (freq: number, amp: number, tau: number, phase: number): void => {
     if (freq >= sr * 0.45 || amp < 1e-4) return;
@@ -101,16 +105,18 @@ function* renderFeltSteps(ctx: Ctx, midi: number): Generator<void, AudioBuffer, 
     }
   };
 
-  const unison = 0.4 + Math.abs(keyDetune(midi + 7)) * 0.8; // cents between the strings of one key
+  // Less unison chorus beating in the top octave so short treble strings don't shimmer like a Rhodes.
+  const unison = (0.4 + Math.abs(keyDetune(midi + 7)) * 0.8) * (1 - 0.45 * treble);
   for (let k = 1; k <= count; k++) {
     const fk = k * f0 * Math.sqrt(1 + B * k * k);
     const strike = 0.3 + 0.7 * Math.abs(Math.sin((Math.PI * k) / 7.5));
     // The soundboard barely radiates the lowest fundamentals: bottom-octave notes speak through partials 2-5.
     const weakFund = k === 1 ? 0.35 + 0.65 * Math.max(0, Math.min(1, (midi - 24) / 18)) : 1;
+    const promptAmp = Math.pow(k, -0.95) * Math.exp(-(k - 1) / promptRolloff) * strike * weakFund;
     const amp = Math.pow(k, -1.05) * Math.exp(-(k - 1) / rolloff) * strike * weakFund;
     const tauK = tauAfter / (1 + 0.45 * (k - 1));
     // Prompt sound (fast decay) plus the aftersound, split over three detuned strings for the slow beating.
-    addPartial(fk, amp * 0.45, tauK * 0.2, 0);
+    addPartial(fk, promptAmp * (0.45 + 0.1 * treble), tauK * (0.2 - 0.04 * treble), 0);
     if (k <= 6) {
       // Unequal string levels, so the beating swells and sags but never cancels outright.
       addPartial(fk, amp * 0.55 * 0.45, tauK * 0.9, 0);
@@ -126,22 +132,29 @@ function* renderFeltSteps(ctx: Ctx, midi: number): Generator<void, AudioBuffer, 
   const norm = 0.82 / peak;
   for (let i = 0; i < len; i++) out[i] *= norm;
 
-  // Felt hammer contact: a rounded 5 ms rise instead of a click.
-  const rise = Math.floor(sr * (0.004 + Math.max(0, (64 - midi) / 64) * 0.004));
+  // Felt hammer contact: rounded in the bass/mid, snappier in the treble where hammers are smaller and firmer.
+  const rise = Math.floor(sr * (0.0016 + (1 - treble) * 0.0024 + Math.max(0, (64 - midi) / 64) * 0.004));
   for (let i = 0; i < rise; i++) out[i] *= 0.5 - 0.5 * Math.cos((Math.PI * i) / rise);
 
-  // Key bed and hammer action: a short woody thud under the note (the close-mic "mechanics").
+  // Key bed and hammer action: low woody thud plus a crisp treble hammer-on-wire knock above C5.
   const thud = Math.floor(sr * 0.05);
   const thudHz = 95 + (midi - 36) * 1.1;
   let lp = 0;
+  let ka = 0;
+  let kb = 0;
   let seed = midi * 7919;
   for (let i = 0; i < thud; i++) {
     seed = (seed * 1103515245 + 12345) & 0x7fffffff;
     const white = (seed / 0x7fffffff) * 2 - 1;
     lp += 0.06 * (white - lp);
+    // Band-passed ~1.2-3.8 kHz wooden hammer knock for upper-octave acoustic articulation.
+    ka += 0.48 * (white - ka);
+    kb += 0.16 * (ka - kb);
     const t = i / sr;
     const env = Math.exp(-t / 0.012);
-    out[i] += (0.11 * Math.sin(2 * Math.PI * thudHz * t) + 0.9 * lp) * env * Math.min(1, i / (sr * 0.0015));
+    const kEnv = Math.exp(-t / 0.007) * Math.min(1, i / (sr * 0.0008));
+    const knock = (ka - kb) * kEnv * 0.28 * treble;
+    out[i] += (0.11 * Math.sin(2 * Math.PI * thudHz * t) + 0.9 * lp) * env * Math.min(1, i / (sr * 0.0015)) + knock;
   }
 
   const fade = Math.floor(sr * 0.35);
