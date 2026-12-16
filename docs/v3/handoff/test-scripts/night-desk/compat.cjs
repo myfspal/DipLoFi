@@ -94,10 +94,10 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${ok ?
   await p2.goto(NEW);
   await p2.waitForSelector('#btn-tune-in');
   const loadedNew = await p2.evaluate(async () => (await import('/src/state.ts')).loadPrefs());
-  // fields added since (optional, with their defaults): lastTasking, audioOnly (FEAT-03)
-  const { lastTasking, audioOnly, ...rest } = loadedNew;
+  // fields added since (optional, with their defaults): lastTasking, audioOnly (FEAT-03), deskTheme (v4 VD1)
+  const { lastTasking, audioOnly, deskTheme, ...rest } = loadedNew;
   const o = { ...oldPrefs.loaded };
-  check('prefs: old diplofi:v2 loads to the same values (plus lastTasking, audioOnly off)', JSON.stringify(Object.keys(o).sort().map((k) => [k, o[k]])) === JSON.stringify(Object.keys(rest).sort().map((k) => [k, rest[k]])) && lastTasking === '' && audioOnly === false, { o, rest });
+  check('prefs: old diplofi:v2 loads to the same values (plus lastTasking, audioOnly off, deskTheme auto)', JSON.stringify(Object.keys(o).sort().map((k) => [k, o[k]])) === JSON.stringify(Object.keys(rest).sort().map((k) => [k, rest[k]])) && lastTasking === '' && audioOnly === false && deskTheme === 'auto', { o, rest });
   const ui = await p2.evaluate(() => ({ label: document.querySelector('#tune-in-label').textContent, vol: document.querySelector('#slider-volume').value }));
   check('prefs: welcome offers to resume the last station, volume kept', /^Resume /.test(ui.label) && ui.vol === '37', ui);
   await p2.click('#btn-station-list').catch(() => {});

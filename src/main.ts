@@ -96,6 +96,8 @@ function bootstrap(): void {
   const worldCanvas = document.getElementById('world-canvas') as HTMLCanvasElement;
   const overlayCanvas = document.getElementById('overlay-canvas') as HTMLCanvasElement;
   const renderer = new WorldRenderer(worldCanvas, overlayCanvas, store.get().config, () => audio.getMetrics(), store.get().audioOnly);
+  if (import.meta.env.DEV) (window as unknown as { __renderer: unknown }).__renderer = renderer; // dev-only test hook
+  renderer.deskSetTheme(store.get().deskTheme); // deskInbox
   document.documentElement.classList.toggle('audio-only', store.get().audioOnly);
   let rangeSprints = store.get().timer.completedSprints; // endlessRange
 
@@ -172,6 +174,7 @@ function bootstrap(): void {
     if (changed.has('quietHours')) renderer.setRainCorridorQuiet(state.quietHours.active); // rainCorridor
     if (changed.has('isPlaying') || changed.has('muted')) renderer.setRainCorridorPlaying(state.isPlaying && !state.muted); // rainCorridor
     if (changed.has('isPlaying') || changed.has('muted')) renderer.deskSetPlaying(state.isPlaying && !state.muted); // deskInbox
+    if (changed.has('deskTheme')) renderer.deskSetTheme(state.deskTheme); // deskInbox: light / dark screen
     // A duck eases down and back up (about 0.6 s); every other change is immediate.
     if (changed.has('volume') || changed.has('muted') || changed.has('ducked')) audio.setVolume(level(state), state.muted, changed.has('ducked') ? 0.2 : undefined);
     if (changed.has('isPlaying')) {
@@ -201,6 +204,7 @@ function bootstrap(): void {
       if (t.completedSprints > resSprints) renderer.resSprintDone(); resSprints = t.completedSprints; // residence
       if (t.completedSprints > dkSprints) renderer.deskSprintDone(); dkSprints = t.completedSprints; // deskInbox
       if (t.completedSprints > poSprints) renderer.poSprintDone(); // packout
+      if (t.completedSprints > poSprints) renderer.postcardSprintDone(); // the classic postcards (uses packout's count)
       poSprints = t.completedSprints; // packout
     }
   });

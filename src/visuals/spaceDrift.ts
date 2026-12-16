@@ -22,6 +22,7 @@ import { fileFieldObject, type FieldKind } from '../fieldLog';
 import { VERTEX_SHADER } from './glsl/common';
 import { buildSpaceDriftShader } from './glsl/spaceDrift';
 import type { SkyState } from './sky';
+import { mulberry } from './math';
 
 export const SD_BOX = 1;
 export const SD_MOLD = 2;
@@ -112,16 +113,6 @@ class SceneClock {
 }
 
 /** A small seeded generator, so a page's encounters do not depend on Math.random's quality. */
-function mulberry(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 const smooth = (a: number, b: number, x: number): number => {
   const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
@@ -230,10 +221,14 @@ export class SpaceDrift {
   }
 
   /** Build the wanted kind's program in the background; free the others. Called once a frame. */
+  private khr: { COMPLETION_STATUS_KHR: number } | null | undefined = undefined;
+
   private ensure(gl: WebGL2RenderingContext): SpaceDriftProgram | null {
     const kind = this.failed ? 0 : this.want;
-    for (const [k, p] of this.progs) {
-      if (k === kind) continue;
+    // keep the last three kinds built (least recently used goes first), so a bag that comes back round
+    // does not recompile (V4V-04)
+    while (this.progs.size > 3) {
+      const [k, p] = this.progs.entries().next().value as [number, SpaceDriftProgram];
       gl.deleteProgram(p.program);
       this.progs.delete(k);
     }
@@ -243,7 +238,10 @@ export class SpaceDrift {
     }
     if (!kind) return null;
     const ready = this.progs.get(kind);
-    if (ready) return ready;
+    if (ready) {
+      if (this.progs.size > 1) { this.progs.delete(kind); this.progs.set(kind, ready); } // most recently used last
+      return ready;
+    }
     if (!this.building) {
       const prog = gl.createProgram();
       const vs = gl.createShader(gl.VERTEX_SHADER);
@@ -265,7 +263,8 @@ export class SpaceDrift {
       this.building = { kind, program: prog };
       return null;
     }
-    const ext = gl.getExtension('KHR_parallel_shader_compile') as { COMPLETION_STATUS_KHR: number } | null;
+    if (this.khr === undefined) this.khr = gl.getExtension('KHR_parallel_shader_compile') as { COMPLETION_STATUS_KHR: number } | null; // looked up once
+    const ext = this.khr;
     if (ext && !gl.getProgramParameter(this.building.program, ext.COMPLETION_STATUS_KHR)) return null;
     const prog = this.building.program;
     this.building = null;
@@ -321,6 +320,7 @@ export class SpaceDrift {
   /** The GL context was lost: builds are made again when next wanted. */
   drop(): void {
     this.progs.clear();
+    this.khr = undefined;
     this.building = null;
     this.failed = false;
   }

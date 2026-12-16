@@ -59,7 +59,7 @@ float ${name}(vec2 x, float foot, int nOct) {
 // Sparse peaks standing proud of the overcast (only for some cable codes)
 const peak = (name: string): string => `
 float ${name}(vec2 x) {
-  if (u_pA.y < 0.5) return -1.0;
+  if (u_pA.y < 0.5 || abs(x.x - u_frac.x) <= 2.5) return -1.0;   // the flight path itself is kept clear: no fetch
   ivec2 c4 = u_cell.xy >> 2;
   vec2 P = (x + vec2(u_cell.xy & 3)) * 0.25;
   ivec2 c16 = u_cell.xy >> 4;
@@ -391,7 +391,12 @@ vec3 renderCloudSea(vec2 uv) {
     for (int i = 0; i < 4; i++) {
       vec2 o = i == 1 ? vec2(e, 0.0) : (i == 2 ? vec2(0.0, e) : vec2(0.0));
       dkv[i] = deckH(q + o, i == 3 ? 0.0 : foot, i == 3 ? 3 : nOct);
-      if (i < 3) pkv[i] = rockAt(q + o);
+    }
+    // the peak field's two gradient taps only where a peak actually stands proud (a few % of pixels);
+    // still one inlined copy of rockAt, in a loop that stops after the first tap otherwise
+    for (int i = 0; i < 3; i++) {
+      pkv[i] = rockAt(q + (i == 1 ? vec2(e, 0.0) : (i == 2 ? vec2(0.0, e) : vec2(0.0))));
+      if (i == 0 && pkv.x <= dkv.x) { pkv.yz = pkv.xx; break; }
     }
     float dk = dkv.x;
     float pk = pkv.x;

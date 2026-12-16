@@ -473,6 +473,15 @@ function drawer(): string {
             ${switchRow('toggle-oncall', 'Staffer on Duty', 'The work laptop and phone come to the beach. Shared links keep them.')}
           </section>
 
+          <section class="control-section" id="desktheme-section" hidden>
+            <h2 class="section-heading" id="lbl-desktheme">Desk screen</h2>
+            <div class="option-grid-3" role="group" aria-labelledby="lbl-desktheme">
+              <button type="button" class="choice-btn is-centered" data-desktheme="auto" title="Light by day, dark after dusk">Auto</button>
+              <button type="button" class="choice-btn is-centered" data-desktheme="light">Light</button>
+              <button type="button" class="choice-btn is-centered" data-desktheme="dark">Dark</button>
+            </div>
+          </section>
+
           <section class="control-section">
             <h2 class="section-heading" id="lbl-tod">Time of day</h2>
             <div class="option-grid-4" role="group" aria-labelledby="lbl-tod">

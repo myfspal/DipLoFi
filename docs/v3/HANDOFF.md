@@ -442,3 +442,19 @@ The owner saw the prototypes and chose these. The tail-light convoy "looks reall
     - prelaunch: the dev server had been left running across the renderer edits, so the test's renderer hook found a stale module. After a restart it passes 102/102.
     - encounters: "the launch is recorded" slept a fixed 20.5 s for an event that counts at 18 s of scene time, and under the software renderer the scene clock runs about 10% slow. The launch was recorded at about 20.6 s. The check now polls for the record for up to 35 s.
 - **Not tested:** a real GPU or phone; the beat pulse by ear (the grid and road glow follow the bass and the windows follow the highs, as before).
+
+### 16 Dec 2026, v4 visuals Phase 1 (V4V-01 to V4V-06)
+
+v4 visual work is logged in `docs/v4/VISUALS-HANDOFF.md`. In this phase:
+- a new hue-keeping tonemapper;
+- the five visual bugs fixed;
+- Space Ambient opens on Orbital Horizon;
+- Inbox Desk gets a light / dark choice (VD1);
+- Visa Line is featured (VD2);
+- GPU and VRAM savings (Inbox Desk idles at 1 FPS);
+- a minifier that saves 53.6 KB;
+- shared shader helpers;
+- sprint moments on the five classic postcards.
+
+The full regression run is green.
+

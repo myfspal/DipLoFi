@@ -1,5 +1,6 @@
 import { TRAIN_LAYERS } from './glsl/nightTrain';
 import { FOREST_LAYERS } from './glsl/pixelForest';
+import { mulberry } from './math';
 
 /**
  * Journey state for the four infinite worlds.
@@ -26,15 +27,8 @@ export function hashSeed(input: string): number {
   return h >>> 0;
 }
 
-function mulberry(seed: number): () => number {
-  let s = seed >>> 0 || 0x9e3779b9;
-  return () => {
-    s = (s + 0x6d2b79f5) >>> 0;
-    let t = Math.imul(s ^ (s >>> 15), 1 | s);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+/** Seed 0 is replaced, as it always was here. */
+const mulberryJ = (seed: number): (() => number) => mulberry(seed >>> 0 || 0x9e3779b9);
 
 export function split(v: number): [number, number] {
   const fl = Math.floor(v);
@@ -130,7 +124,7 @@ export class Journey {
   resT = 0; // residence: seconds of (unhurried) camera drift in the reception room
 
   setSeed(seed: string): void {
-    const rnd = mulberry(hashSeed(`${seed}:world`));
+    const rnd = mulberryJ(hashSeed(`${seed}:world`));
     this.seedF = [rnd(), rnd(), rnd(), rnd()];
     this.off = [];
     for (let i = 0; i < 12; i++) this.off.push(Math.floor(rnd() * (CELL_MASK + 1)));

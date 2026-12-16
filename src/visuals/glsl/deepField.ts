@@ -32,7 +32,7 @@ vec3 dfPair(int i, bool second) {
   return second ? vec3(0.88, 0.42, 0.56) : vec3(0.44, 0.32, 0.86);              // violet / rose
 }
 
-float dfBox(vec2 u, vec2 b) { vec2 d = abs(u) - b; return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0); }
+#define dfBox sdBox2
 
 // A landmark in its own unit disc. aa = one screen pixel in these units.
 // rgb is added light (premultiplied), a is how much of the sky behind it is covered.

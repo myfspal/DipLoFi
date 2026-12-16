@@ -1,4 +1,5 @@
 import { hashSeed } from './journey';
+import { smooth } from './math';
 
 /**
  * ABOVE THE WEATHER — the long-haul flight as a story.
@@ -64,10 +65,6 @@ function rng(seed: number): () => number {
   };
 }
 
-const smooth = (a: number, b: number, x: number): number => {
-  const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-};
 
 export class CloudSeaStory {
   /** Seconds this flight has been on screen. */

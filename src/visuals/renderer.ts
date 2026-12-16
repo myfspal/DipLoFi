@@ -44,7 +44,7 @@ const WORLD_INDEX: Record<WorldId, number> = {
  * their windows, if anywhere), in space, and above the cloud sea (its shader draws the storms below).
  * Visa Window (11) and Inbox Desk (12) have their own handling.
  */
-const SHELTERED_WORLDS = new Set([4, 6, 8, 13, 14]); // orbitalHorizon, cloudSea, deepField, residence, packout
+const SHELTERED_WORLDS = new Set([0, 4, 6, 8, 13, 14]); // studyWindow (its shader rains outside the glass), orbitalHorizon, cloudSea, deepField, residence, packout
 
 /** Raymarched worlds: rendered at 30 FPS and a conservative starting resolution. */
 const HEAVY_WORLDS = new Set([5, 6, 9]);
@@ -53,7 +53,7 @@ const HEAVY_WORLDS = new Set([5, 6, 9]);
  * Calm indoor rooms with long shaders: 30 FPS is plenty for them. Only the frame rate is capped; unlike
  * HEAVY_WORLDS they keep full resolution (Visa Window's ticket text must stay sharp).
  */
-const CALM_WORLDS = new Set([11, 13, 14]); // visaWindow, residence, packout
+const CALM_WORLDS = new Set([2, 4, 11, 13, 14]); // cascadeValley, orbitalHorizon, visaWindow, residence, packout
 
 const UNIFORM_NAMES = [
   'u_resolution',
@@ -88,6 +88,7 @@ const UNIFORM_NAMES = [
   'u_layerCell',
   'u_noise',
   'u_onCall',
+  'u_sprintGlow',
   'u_rc', // rainCorridor
   'u_rcB', // rainCorridor
   'u_rcEnv', // rainCorridor
@@ -197,6 +198,9 @@ export class WorldRenderer {
   private building = new Map<number, { program: WebGLProgram; vs: WebGLShader; fs: WebGLShader }>();
   /** The world the listener picked while its program is still being built; the old world plays on until it is in. */
   private pendingWorld: number | null = null;
+  private skySettled = false; // deskInbox idle rate
+  private wakeAt = 0;
+  private wasIdle = false;
   /** The snapshot on screen is held (not faded) until the pending world is ready. */
   private holdSnapshot = false;
   private blit: { program: WebGLProgram; tex: WebGLUniformLocation | null; alpha: WebGLUniformLocation | null } | null = null;
@@ -262,7 +266,8 @@ export class WorldRenderer {
   private overlayAlphaCss = ''; // what the element's inline opacity was last set to
   private sceneOnOverlay = false; // this frame's scene is the Canvas2D fallback, painted on the overlay canvas
   private resW = [0, 0, 1, 0]; // residence: eased weights of the morning after, setup, reception, winding down
-  private resToastAt = -1e9; // residence: when the last focus sprint ran to its end (ms)
+  private resToastAt = -1e9; // residence
+  private pcSprintDoneAt = -1e9; // the classic postcards' sprint moment: when the last focus sprint ran to its end (ms)
   private resToast = 0; // residence: eased toast lift 0..1
   private resPlay = 0; // residence: eased 'the quartet is playing' 0..1
   private desk: DeskInboxHost; // deskInbox: the readable desktop is DOM, loaded on first use
@@ -351,6 +356,7 @@ export class WorldRenderer {
   setAudioOnly(on: boolean): void {
     if (on === this.audioOnly) return;
     this.audioOnly = on;
+    this.wake();
     this.desk.setActive(this.activeWorld === 12 && !on); // deskInbox
     if (on) {
       cancelAnimationFrame(this.rafId);
@@ -383,6 +389,7 @@ export class WorldRenderer {
   // ---------------------------------------------------------------------
 
   updateConfig(next: DipLoFiConfig): void {
+    this.wake();
     const prev = this.config;
     this.config = { ...next };
 
@@ -487,6 +494,7 @@ export class WorldRenderer {
 
   deskSprintDone(): void { this.desk.sprintDone(); } // deskInbox: a focus sprint ran to its end
   deskSetPlaying(on: boolean): void { this.desk.setPlaying(on); } // deskInbox: the story follows listening time
+  deskSetTheme(theme: 'auto' | 'light' | 'dark'): void { this.desk.setTheme(theme); } // deskInbox: the listener's light / dark choice
   poSprintDone(): void { this.po.sprintDone(); } // packout: a focus sprint ran to its end: tape the box, tick the list
 
   rangeSprintDone(): void { this.rangeDoneAt = performance.now(); this.rangeHold = [-1, -1]; } // endlessRange
@@ -501,6 +509,16 @@ export class WorldRenderer {
     this.dfSprintDoneAt = performance.now(); // deepField
     if (this.activeWorld === 8) this.dfSpotter.fileProtostar(this.config.seed); // deepField: file it in the field log
   } // deepField
+
+  /** The five classic postcards: a focus sprint ran to its end, so each plays its own quiet moment (V4V-06). */
+  postcardSprintDone(): void { this.pcSprintDoneAt = performance.now(); }
+  /** (envelope 0..1, seconds since): ~32 s, in over 2 s and out over the last 10. Still under reduced motion. */
+  private postcardGlow(): [number, number] {
+    const sec = (performance.now() - this.pcSprintDoneAt) / 1000;
+    if (sec < 0 || sec > 32) return [0, 0];
+    const env = Math.min(1, sec / 2) * Math.min(1, (32 - sec) / 10);
+    return [env * env * (3 - 2 * env), this.reducedMotion ? 12 : sec];
+  }
 
   /** The Residence: a focus sprint really completed: the room raises a toast. */ // residence
   resSprintDone(): void { this.resToastAt = performance.now(); } // residence
@@ -631,6 +649,18 @@ export class WorldRenderer {
     this.worldCanvas.removeEventListener('webglcontextrestored', this.handleContextRestored);
     this.motionQuery?.removeEventListener?.('change', this.handleMotionChange);
     this.vwDesk.detach(); // visaWindow
+    // release the GPU's copies too, rather than waiting for the context to be collected
+    const gl = this.gl;
+    if (gl && !this.contextLost) {
+      for (const p of this.programs.values()) if (p) gl.deleteProgram(p.program);
+      this.programs.clear();
+      if (this.blit) gl.deleteProgram(this.blit.program);
+      if (this.snapshotTex) gl.deleteTexture(this.snapshotTex);
+      if (this.noiseTex) gl.deleteTexture(this.noiseTex);
+      this.blit = null;
+      this.snapshotTex = null;
+      this.noiseTex = null;
+    }
   }
 
   // ---------------------------------------------------------------------
@@ -844,7 +874,22 @@ export class WorldRenderer {
   // Sizing & dynamic resolution
   // ---------------------------------------------------------------------
 
+  /**
+   * Inbox Desk (12) once everything has settled: the wallpaper behind the DOM desk is a still picture,
+   * so one frame a second is enough. Any settings change wakes it for a few seconds (V4V-04).
+   */
+  private deskIdle(): boolean {
+    return this.activeWorld === 12 && this.fadeAlpha <= 0 && this.pendingWorld === null && !this.config.skyDrift && this.skySettled && performance.now() - this.wakeAt > 3000;
+  }
+
+  /** Back to full rate at once (a settings change), with the governor's evidence from the slow frames discarded. */
+  private wake(): void {
+    this.wakeAt = performance.now();
+    this.lastFrameMs = 0;
+  }
+
   private targetMs(): number {
+    if (this.deskIdle()) return 1000;
     if (this.reducedMotion) return 250;
     if (this.config.lowPower) return 50;
     if (this.activeWorld === 12) return 33.3; // deskInbox: a still wallpaper behind the desk needs no more than 30 FPS
@@ -885,7 +930,10 @@ export class WorldRenderer {
       this.worldCanvas.height = ch;
     }
 
-    const overlayDpr = this.config.lowPower ? 1 : Math.min(window.devicePixelRatio || 1, 1.5);
+    // the 2D overlay follows the governor: once it has had to lower the scene's resolution, rain and motes
+    // are drawn at 1x too (V4V-04)
+    const throttled = this.scale < this.scaleBounds().max - 0.05;
+    const overlayDpr = this.config.lowPower || throttled ? 1 : Math.min(window.devicePixelRatio || 1, 1.5);
     const ow = Math.max(1, Math.floor(w * overlayDpr));
     const oh = Math.max(1, Math.floor(h * overlayDpr));
     if (this.overlayCanvas.width !== ow || this.overlayCanvas.height !== oh) {
@@ -960,6 +1008,7 @@ export class WorldRenderer {
   }
 
   private handleResize = (): void => {
+    this.wake();
     this.applyCanvasSize();
   };
 
@@ -998,12 +1047,14 @@ export class WorldRenderer {
     const delta = now - this.lastFrameMs;
     if (delta < this.targetMs() - 2) return;
     this.lastFrameMs = now;
+    const idle = this.deskIdle();
+    if (idle !== this.wasIdle) { this.wasIdle = idle; this.emaMs = 0; this.framesSinceChange = 0; }
     // dt is capped so a hiccup cannot fling anything forward, but the cap has to cover the frame interval:
     // under reduced motion frames come 250 ms apart, and a 0.1 s cap ran every slow clock (time of day,
     // encounter waits, session details) at 0.4x. Travel and twinkle stay frozen there regardless (motion = 0).
     const dt = Math.min(Math.max(0.1, this.targetMs() * 0.0013), delta / 1000 || 0.016);
 
-    this.governScale(delta, now);
+    if (!idle) this.governScale(delta, now); // a deliberate 1 FPS is no evidence about the GPU
     this.renderFrame(dt, now);
   };
 
@@ -1050,7 +1101,9 @@ export class WorldRenderer {
 
     // Selected time of day / drift / sprint ease in over ~2 s instead of cutting.
     const k = dt <= 0 ? 0 : 1 - Math.exp(-dt / 0.55);
-    this.sky = mixSky(this.sky, this.targetSky(), k);
+    const skyTo = this.targetSky();
+    this.sky = mixSky(this.sky, skyTo, k);
+    this.skySettled = Math.abs(this.sky.night - skyTo.night) < 0.002 && Math.abs(this.sky.ambient - skyTo.ambient) < 0.002 && Math.abs(this.sky.skyTop[2] - skyTo.skyTop[2]) < 0.002;
     if (this.activeWorld === 15) this.pool.update(dt, this.poTod(), this.config.weather === 'rain', this.reducedMotion); // poolside
     if (this.activeWorld === 3) this.neon.update(dt, this.config.weather === 'rain', this.reducedMotion); // neonCity
     if (this.activeWorld === 14) this.po.update(this.poTod(), k, dt, this.reducedMotion, this.config.weather); // packout: the weather shows through its window
@@ -1123,6 +1176,7 @@ export class WorldRenderer {
     gl.uniform1f(u.u_highs, metrics.highs * calm);
     gl.uniform1f(u.u_intensity, intensity);
     gl.uniform1f(u.u_onCall, this.onCall);
+    if (this.activeWorld <= 4) { const g = this.postcardGlow(); gl.uniform2f(u.u_sprintGlow, g[0], g[1]); } // the classic postcards
     gl.uniform2f(u.u_pointer, this.pointerX, this.pointerY);
     gl.uniform1f(u.u_rain, this.wetness());
     gl.uniform3fv(u.u_skyTop, s.skyTop);
@@ -1323,7 +1377,14 @@ export class WorldRenderer {
       return;
     }
     this.fadeAlpha = Math.max(0, this.fadeAlpha - dt / TRANSITION_SEC);
-    if (this.fadeAlpha <= 0) return;
+    if (this.fadeAlpha <= 0) {
+      // the dissolve is over: give the full-screen snapshot's memory back (6-14 MB of VRAM) until the next one
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, this.snapshotTex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, 1, 1, 0, gl.RGB, gl.UNSIGNED_BYTE, null);
+      gl.activeTexture(gl.TEXTURE0);
+      return;
+    }
     const a = this.fadeAlpha * this.fadeAlpha * (3 - 2 * this.fadeAlpha);
     gl.useProgram(this.blit.program);
     gl.activeTexture(gl.TEXTURE1);
@@ -1527,7 +1588,37 @@ export class WorldRenderer {
     const dt = this.reducedMotion ? 0 : dtRaw;
     const calm = this.reducedMotion ? 0 : 1;
 
-    if (weather === 'rain') {
+    // 8-Bit Woods (10): weather snapped to the scene's ~164-row virtual pixel grid, so no soft high-res
+    // streaks or bokeh float over crisp pixel art (V4V-02).
+    const pix = this.activeWorld === 10 ? Math.max(2, Math.round(h / 164)) : 0;
+    const snap = (v: number) => Math.round(v / pix) * pix;
+    if (weather === 'rain' && pix) {
+      const rainIntensity = 0.55 + (this.config.ambienceMode === 'rain' ? this.config.rain : 0) * 0.55;
+      for (const p of this.particles) {
+        p.y += p.vy * dt * rainIntensity;
+        if (p.y > 1.06) { p.y = -0.06; p.x = Math.random() * 1.15; }
+      }
+      for (let bucket = 0; bucket < 3; bucket++) {
+        ctx.fillStyle = `rgba(196, 214, 240, ${(0.22 + bucket * 0.1) * Math.min(1, rainIntensity)})`;
+        for (const p of this.particles) {
+          if (Math.min(2, Math.floor((p.alpha - 0.14) / 0.085)) !== bucket) continue;
+          ctx.fillRect(snap(p.x * w * 0.87), snap(p.y * h), pix, pix * (2 + bucket));
+        }
+      }
+    } else if (weather === 'starlight' && pix) {
+      for (const p of this.particles) {
+        p.x += (p.vx + Math.sin(elapsed * 0.6 + p.phase) * 0.008) * dt;
+        p.y += p.vy * dt;
+        if (p.y < -0.04) { p.y = 1.04; p.x = Math.random(); }
+        if (p.x < -0.02) p.x = 1.02;
+        if (p.x > 1.02) p.x = -0.02;
+        // fireflies blink on and off in steps, as sprites do
+        const on = Math.sin(elapsed * 1.6 + p.phase) + metrics.highs * 0.3 * calm > -0.2;
+        if (!on) continue;
+        ctx.fillStyle = p.size > 3 ? 'rgba(255, 236, 140, 0.85)' : 'rgba(200, 255, 170, 0.7)';
+        ctx.fillRect(snap(p.x * w), snap(p.y * h), pix, pix);
+      }
+    } else if (weather === 'rain') {
       const rainIntensity = 0.55 + (this.config.ambienceMode === 'rain' ? this.config.rain : 0) * 0.55;
       for (const p of this.particles) {
         p.x += p.vx * dt * rainIntensity;

@@ -1,4 +1,5 @@
 import { TRAIN_LAYERS } from './glsl/nightTrain';
+import { hashI } from './math';
 
 /**
  * Night Train: the train really stops when a focus sprint completes.
@@ -31,15 +32,6 @@ const FADE_SEC = 6; // reduced motion: halt fades in / out
 const BLOCKS = 1 << 18; // the shader's block ids wrap with the 2^20 layer cells
 
 /** Same integer hash as hashI() in glsl/common.ts. */
-function hashI(a: number): number {
-  let n = (Math.imul(a, 0x9e3779b1) + 0x632be5ab) >>> 0;
-  n ^= n >>> 16;
-  n = Math.imul(n, 0x7feb352d) >>> 0;
-  n ^= n >>> 15;
-  n = Math.imul(n, 0x846ca68b) >>> 0;
-  n ^= n >>> 16;
-  return (n >>> 0) / 4294967296;
-}
 
 /** Speed (0..1) as a function of the remaining fraction of braking distance. */
 const brakeCurve = (s: number) => Math.pow(Math.max(0, s * (2 - s)), 0.6);

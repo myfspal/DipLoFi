@@ -21,8 +21,7 @@
  * same cardboard, tape, inventory stickers and the same sixteen-segment marker hand.
  */
 import { COMMON } from './common';
-import { poGlyphMask } from './packout';
-import { VW_MARK } from './visaWindow';
+import { markMask, MARKER_GLSL, VW_MARK } from './sharedMarks';
 
 const TEXTS = [
   'SEND THIS TO', // 0
@@ -41,7 +40,7 @@ const txt: number[] = [];
 const ts: number[] = [];
 for (const s of TEXTS) {
   ts.push(txt.length);
-  for (const ch of s) txt.push(poGlyphMask(ch));
+  for (const ch of s) txt.push(markMask(ch));
 }
 const ints = (name: string, xs: number[]) => `const int ${name}[${xs.length}] = int[${xs.length}](${xs.join(', ')});`;
 
@@ -51,30 +50,19 @@ uniform vec4 u_sdB; // x: opacity, y: in-plane angle (flat objects; a meteor's h
 uniform vec4 u_sdC; // xyz: toward the light (screen space, z toward the viewer), w: bounding radius in screen units
 uniform mat3 u_sdR; // the boxes' orientation, object to screen
 
-float sdFill(float d, float px) { return clamp(0.5 - d / px, 0.0, 1.0); }
-float sdRect(vec2 p, vec2 c, vec2 hs) {
-  vec2 d = abs(p - c) - hs;
-  return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0);
-}
-mat2 sdRot(float a) { float c = cos(a), s = sin(a); return mat2(c, s, -s, c); }
+#define sdFill aaFill
+#define sdRect(p, c, hs) sdBox2((p) - (c), hs)
+#define sdRot rot2
 
 #if SD_KIND <= 3 || SD_KIND == 9
 ${ints('SD_TXT', txt)}
 ${ints('SD_TS', ts)}
 ${ints('SD_TL', TEXTS.map((s) => s.length))}
 
-// stroke ends of the marker hand (as PO_SA / PO_SB in packout.ts)
-const vec2 SD_SA[21] = vec2[21](vec2(0.0, 2.0), vec2(0.5, 2.0), vec2(1.0, 2.0), vec2(1.0, 1.0), vec2(1.0, 0.0), vec2(0.5, 0.0), vec2(0.0, 0.0), vec2(0.0, 1.0),
-  vec2(0.0, 1.0), vec2(0.5, 1.0), vec2(0.0, 2.0), vec2(0.5, 2.0), vec2(1.0, 2.0), vec2(0.5, 1.0), vec2(0.5, 1.0), vec2(0.5, 1.0),
-  vec2(0.5, 2.0), vec2(1.0, 1.5), vec2(1.0, 0.5), vec2(1.0, 1.5), vec2(0.5, 1.0));
-const vec2 SD_SB[21] = vec2[21](vec2(0.5, 2.0), vec2(1.0, 2.0), vec2(1.0, 1.0), vec2(1.0, 0.0), vec2(0.5, 0.0), vec2(0.0, 0.0), vec2(0.0, 1.0), vec2(0.0, 2.0),
-  vec2(0.5, 1.0), vec2(1.0, 1.0), vec2(0.5, 1.0), vec2(0.5, 1.0), vec2(0.5, 1.0), vec2(0.0, 0.0), vec2(0.5, 0.0), vec2(1.0, 0.0),
-  vec2(1.0, 1.5), vec2(1.0, 0.5), vec2(0.5, 0.0), vec2(0.5, 1.0), vec2(1.0, 0.5));
+// the marker hand (glsl/sharedMarks.ts)
+${MARKER_GLSL}
 
-float sdSeg(vec2 p, vec2 a, vec2 b) {
-  vec2 pa = p - a, ba = b - a;
-  return length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0));
-}
+#define sdSeg sdSeg2
 
 // Ink coverage of text line id, centred at p = 0, cap height h, in the packout marker hand.
 float sdText(vec2 p, int id, float h, float seed, float px) {
@@ -91,13 +79,7 @@ float sdText(vec2 p, int id, float h, float seed, float px) {
   lp -= (vec2(r, r2) - 0.5) * vec2(0.1, 0.16);
   lp.y *= 1.0 + (r - 0.5) * 0.12;
   int m = SD_TXT[SD_TS[id] + int(fc)];
-  float d = 9.0;
-  for (int k = 0; k < 10; k++) { // no glyph has more than ten strokes
-    if (m == 0) break;
-    int i = int(log2(float(m & -m)) + 0.5);
-    m &= m - 1;
-    d = min(d, sdSeg(lp, SD_SA[i], SD_SB[i]));
-  }
+  float d = mkGlyph(lp, m);
   return clamp((0.17 - d) * u / px + 0.5, 0.0, 1.0);
 }
 
@@ -288,13 +270,7 @@ float sdVolts(vec2 p, int id, float h, float px) {
   float d = 9.0;
   if (fc > 2.5) d = sdVee(lp);
   else {
-    int m = SD_TXT[SD_TS[id] + int(fc)];
-    for (int k = 0; k < 10; k++) {
-      if (m == 0) break;
-      int i = int(log2(float(m & -m)) + 0.5);
-      m &= m - 1;
-      d = min(d, sdSeg(lp, SD_SA[i], SD_SB[i]));
-    }
+    d = mkGlyph(lp, SD_TXT[SD_TS[id] + int(fc)]);
   }
   return clamp((0.15 - d) * u / px + 0.5, 0.0, 1.0);
 }

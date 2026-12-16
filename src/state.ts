@@ -264,7 +264,7 @@ export const GENRES: Record<GenreId, GenreMeta> = {
     id: 'ambient', name: 'Space Ambient', shortName: 'Ambient', postTitle: 'Orbital Attaché',
     tagline: 'Haunting slow-motion analog arps, cosmic brass swells and uncharted starlight.',
     defaultBpm: 64, bpmMin: 50, bpmMax: 84,
-    defaultWorld: 'deepField', defaultTimeOfDay: 'midnight', defaultWeather: 'starlight',
+    defaultWorld: 'orbitalHorizon', defaultTimeOfDay: 'midnight', defaultWeather: 'starlight', // v4: Dub Techno keeps Deep Field
     defaultMix: { vocals: 0.42, melody: 0.68, chords: 0.8, bass: 0.64, drumsLevel: 0, chiptune: 0, rain: 0.08, ambienceMode: 'cabin', vinyl: 0.12, warmth: 0.6, energy: 0.52, journey: 0.7, drumPattern: 'auto' },
   },
   zen: {
@@ -507,7 +507,7 @@ export const TASKINGS: Tasking[] = [
 ];
 
 /** The four taskings offered on the welcome screen; the rest are one step away. */
-export const FEATURED_TASKINGS = ['urgent', 'analysis', 'language', 'nightshift'];
+export const FEATURED_TASKINGS = ['urgent', 'analysis', 'visaline', 'nightshift']; // v4: Visa Line (Lo-Fi, Visa Window) in for Language Study
 
 /** The stations panel lists taskings by the kind of day it is. */
 export const TASKING_GROUPS: Array<{ name: string; ids: string[] }> = [
@@ -680,7 +680,12 @@ export interface Prefs {
   lastTasking: string;
   /** Audio only: no backdrop is drawn at all. Absent in older saved data. */
   audioOnly: boolean;
+  /** Inbox Desk's screen: follows the time of day, or always light / dark. Absent in older saved data. */
+  deskTheme: DeskTheme;
 }
+
+export type DeskTheme = 'auto' | 'light' | 'dark';
+export const DESK_THEMES: DeskTheme[] = ['auto', 'light', 'dark'];
 
 const PREFS_KEY = 'diplofi:v2';
 
@@ -700,6 +705,7 @@ export function loadPrefs(): Prefs {
     questIntroDate: '', // questIntro
     lastTasking: '',
     audioOnly: false,
+    deskTheme: 'auto',
   };
   try {
     const raw = window.localStorage.getItem(PREFS_KEY);
@@ -742,6 +748,7 @@ export function loadPrefs(): Prefs {
       questIntroDate: typeof p.questIntroDate === 'string' ? p.questIntroDate.slice(0, 10) : '', // questIntro
       lastTasking: TASKINGS.some((t) => t.id === p.lastTasking) ? (p.lastTasking as string) : '',
       audioOnly: p.audioOnly === true,
+      deskTheme: DESK_THEMES.includes(p.deskTheme as DeskTheme) ? (p.deskTheme as DeskTheme) : 'auto',
     };
   } catch {
     return defaults;
@@ -814,6 +821,8 @@ export interface AppState {
   taskingId: string | null;
   /** Audio only: the backdrop is not drawn, and the graphics card is left alone. A listener preference, never in a link. */
   audioOnly: boolean;
+  /** Inbox Desk's screen theme (a preference, never in links). */
+  deskTheme: DeskTheme;
   /** The hallway knock (D): the music is turned well down until D again, or the volume is touched. Never saved. */
   ducked: boolean;
 }
@@ -881,6 +890,7 @@ export class Store {
       onCall,
       taskingId: tasking?.id ?? null,
       audioOnly: prefs.audioOnly,
+      deskTheme: prefs.deskTheme,
       ducked: false,
     };
   }
@@ -928,6 +938,7 @@ export class Store {
         questIntroDate: this.prefs.questIntroDate, // questIntro
         lastTasking: s.taskingId ?? '',
         audioOnly: s.audioOnly,
+        deskTheme: s.deskTheme,
       };
       savePrefs(this.prefs);
     }, 400);
@@ -1177,7 +1188,7 @@ export class Store {
 
   updateUI(patch: Partial<Omit<AppState, 'config' | 'timer' | 'quietHours'>>): void {
     this.state = { ...this.state, ...patch };
-    if ('volume' in patch || 'followStation' in patch || 'pouches' in patch || 'taskingId' in patch || 'audioOnly' in patch) this.persist();
+    if ('volume' in patch || 'followStation' in patch || 'pouches' in patch || 'taskingId' in patch || 'audioOnly' in patch || 'deskTheme' in patch) this.persist();
     this.emit(Object.keys(patch));
   }
 

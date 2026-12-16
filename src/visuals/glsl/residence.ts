@@ -23,11 +23,11 @@ const vec3 CHAND = vec3(0.0, 0.215, 0.74); // chandelier: screen x, screen y, de
 const vec3 WARM = vec3(1.0, 0.74, 0.46);
 const vec3 INK = vec3(0.085, 0.075, 0.075); // heads and hands of every silhouette: one neutral tone
 
-float rsBox(vec2 p, vec2 b) { vec2 d = abs(p) - b; return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0); }
-float rsSeg(vec2 p, vec2 a, vec2 b) { vec2 pa = p - a, ba = b - a; float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0); return length(pa - ba * h); }
+#define rsBox sdBox2
+#define rsSeg sdSeg2
 float rsSmin(float a, float b, float k) { float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0); return mix(b, a, h) - k * h * (1.0 - h); }
-float rsFill(float d, float aa) { return clamp(0.5 - d / aa, 0.0, 1.0); }
-mat2 rsRot(float a) { float c = cos(a), s = sin(a); return mat2(c, s, -s, c); }
+#define rsFill aaFill
+#define rsRot rot2
 
 // Chandelier + daylight on a point of the room (screen position, depth).
 float gLit;   // chandelier power 0..1
@@ -93,9 +93,8 @@ vec3 rsOutside(vec2 p, float wx) {
   float dome = sqrt(max(0.0, 1.0 - pow((v.x - 0.02) / 0.03, 2.0))) * 0.03;
   top = max(top, 0.018 + dome * step(abs(v.x - 0.02), 0.03));
   top = max(top, step(abs(v.x - 0.045), 0.004) * 0.065);            // the dome's lantern spire
-  top = max(top, step(abs(v.x - 0.375), 0.006) * (0.085 - smoothstep(0.0, 0.006, abs(v.x - 0.375)) * 0.0)); // the clock tower
+  top = max(top, step(abs(v.x - 0.375), 0.006) * 0.085); // the clock tower
   top = max(top, step(abs(v.x + 0.36), 0.012) * 0.03 + step(abs(v.x + 0.36), 0.004) * 0.025);
-  float mistK = wxType == 2.0 ? 1.0 : 0.0;
   if (v.y < top) {
     float haze = smoothstep(-0.05, top, v.y);
     vec3 b = mix(u_skyMid * 0.35, mix(u_horizon, u_skyMid, 0.6) * 0.55, 0.3 + 0.2 * haze);
@@ -193,7 +192,7 @@ vec4 rsGuest(vec2 p, vec2 feet, float z, float dress, vec3 cloth, float lift, fl
   float shadow = smoothstep(1.0, 0.3, length(q / vec2(0.34, 0.06))) * 0.45;
   float phoneCov = extra == 1 ? rsFill(rsBox(q - phone, vec2(0.022, 0.04)), aa) : 0.0;
   if (cov + gcov + phoneCov <= 0.0) return vec4(vec3(0.02, 0.015, 0.01), shadow);
-  vec3 L = rsLight(vec2(feet.x, FL / z * 0.0 + 0.02), z);
+  vec3 L = rsLight(vec2(feet.x, 0.02), z);
   float up = smoothstep(0.2, 1.7, q.y);
   vec3 base = mix(cloth, INK, smoothstep(1.4, 1.5, q.y) * (1.0 - smoothstep(1.4, 1.5, abs(q.x) * 10.0)));
   vec3 c = base * L * (0.55 + 0.45 * up);
@@ -368,7 +367,6 @@ vec3 rsBackWall(vec2 p, float px, out float isWin) {
     float sx = abs(p.x) < 0.3 ? sign(p.x) * 0.165 : sign(p.x) * 0.48;
     vec2 sq = p - vec2(sx, 0.02);
     float arm = rsSeg(sq, vec2(-0.012, 0.0), vec2(0.012, 0.0)) - 0.0018;
-    float shade = rsBox(sq - vec2(0.0, 0.012), vec2(0.006 - sq.y * 0.2, 0.007));
     col = mix(col, gilt, rsFill(arm, px));
     col = mix(col, vec3(1.0, 0.9, 0.7) * (0.6 + gLit), rsFill(min(rsBox(sq - vec2(-0.012, 0.012), vec2(0.004, 0.007)), rsBox(sq - vec2(0.012, 0.012), vec2(0.004, 0.007))), px));
   }
@@ -882,8 +880,11 @@ vec3 renderResidence(vec2 uv) {
     float refl = exp(-length((p - vec2(CHAND.x, FL - 0.03)) * vec2(3.0, 9.0))) * gLit;
     col += WARM * refl * 0.06;
     float wr = 0.0;
-    float wx = abs(p.x) < 0.165 ? 0.0 : sign(p.x) * 0.33;
-    wr = smoothstep(0.08, 0.0, abs(p.x - wx * (FL / p.y) * 0.0 - wx)) * smoothstep(-0.45, FL, p.y);
+    // each window's reflection runs from its foot toward the viewer, widening in perspective
+    // (the perspective term was multiplied by zero, so all three were flat vertical bands)
+    float Xr = p.x * z;
+    float wx = abs(Xr) < 0.165 ? 0.0 : sign(Xr) * 0.33;
+    wr = smoothstep(0.075, 0.02, abs(Xr - wx)) * smoothstep(-0.45, FL, p.y) * (0.75 + 0.25 * sin(Xr * 160.0));
     col += mix(u_skyMid, u_horizon, 0.4) * wr * 0.06;
   } else if (z == zc) {
     col = rsCeiling(p, z) * rsLight(p, z) * mix(0.42, 0.7, smoothstep(0.75, 1.0, z));

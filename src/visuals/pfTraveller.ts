@@ -13,6 +13,7 @@
  */
 import { FOREST_LAYERS } from './glsl/pixelForest';
 import { EXTRA_FRAMES, PfEncounters } from './pfEncounter';
+import { hashI, smooth } from './math';
 
 // 10x13 frames, bottom row first, 3 bits per pixel (bit 3x = column x, facing right).
 // 1 boots/outline, 2 cloak, 3 cloak light, 4 skin, 5 strap, 6 pouch, 7 wax seal.
@@ -42,20 +43,7 @@ const STRIDE_PX = 5; // ground pixels per walk frame (feet keep time with the pa
 const REST_SEC = 25; // a rest after a sprint, unless a break keeps them longer
 
 /** The shader's exact integer hash (hashU(uint(a) * 0x9E3779B1U + 0x632BE5ABU)). */
-function hashI(a: number): number {
-  let n = (Math.imul(a, 0x9e3779b1) + 0x632be5ab) >>> 0;
-  n ^= n >>> 16;
-  n = Math.imul(n, 0x7feb352d) >>> 0;
-  n ^= n >>> 15;
-  n = Math.imul(n, 0x846ca68b) >>> 0;
-  n ^= n >>> 16;
-  return (n >>> 0) / 4294967296;
-}
 
-const smooth = (a: number, b: number, x: number): number => {
-  const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-};
 
 /** CSS px the dock and the caption cover at the bottom (three caption lines on portrait screens, two on landscape), and the gap kept above them. */
 const PF_COVER_PORTRAIT = 238;

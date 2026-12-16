@@ -161,6 +161,16 @@ export class DeskInbox {
   private reduced = false;
   private weather: WeatherId;
   private night = -1;
+  private rawNight = 0;
+  private theme: 'auto' | 'light' | 'dark' = 'auto';
+
+  /** Inbox Desk's screen theme, from the listener's preference. */
+  setTheme(theme: 'auto' | 'light' | 'dark'): void {
+    if (theme === this.theme) return;
+    this.theme = theme;
+    this.night = -1; // restyle now
+    this.setNight(this.rawNight);
+  }
   private dim = -1;
   private zero = false;
   private zeroPick = 0;
@@ -281,9 +291,12 @@ export class DeskInbox {
    * Restyles only when it has really moved.
    */
   setNight(night: number): void {
-    const dim = Math.max(0, Math.min(1, night / 0.6));
+    this.rawNight = night;
+    // the listener's choice (a preference): light keeps the day theme, only dimmed a little after dark;
+    // dark is the night-shift theme all day; auto follows the time of day
+    const dim = Math.max(0, Math.min(1, night / 0.6)) * (this.theme === 'light' ? 0.5 : 1);
     const n = Math.max(0, Math.min(1, (night - 0.62) / 0.2));
-    const e = n * n * (3 - 2 * n);
+    const e = this.theme === 'dark' ? 1 : this.theme === 'light' ? 0 : n * n * (3 - 2 * n);
     if (Math.abs(e - this.night) < 0.012 && Math.abs(dim - this.dim) < 0.02) return;
     const moonWas = this.night > 0.5;
     this.night = e;

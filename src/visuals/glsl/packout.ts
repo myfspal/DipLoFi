@@ -13,49 +13,11 @@
  * bitmask of strokes, built below from readable tables so the shader holds no
  * magic numbers.
  */
+import { markMask, MARKER_GLSL } from './sharedMarks';
 
-// Stroke names: a1 a2 top, b c right, d2 d1 bottom, e f left, g1 g2 middle,
-// h i j upper diagonals / centre, k l m lower diagonals / centre.
-// n o p q r: rounded bowls for D and B (bits 16-20).
-const SEG = ['a1', 'a2', 'b', 'c', 'd2', 'd1', 'e', 'f', 'g1', 'g2', 'h', 'i', 'j', 'k', 'l', 'm', 'n', 'o', 'p', 'q', 'r'];
-const GLYPHS: Record<string, string> = {
-  '0': 'a1 a2 b c d1 d2 e f',
-  '1': 'b c',
-  '2': 'a1 a2 b g1 g2 e d1 d2',
-  '3': 'a1 a2 b c d1 d2 g2',
-  '4': 'b c f g1 g2',
-  '5': 'a1 a2 f g1 g2 c d1 d2',
-  '6': 'a1 a2 f e d1 d2 c g1 g2',
-  '7': 'a1 a2 b c',
-  '8': 'a1 a2 b c d1 d2 e f g1 g2',
-  '9': 'a1 a2 b c d1 d2 f g1 g2',
-  A: 'a1 a2 b c e f g1 g2',
-  B: 'e f a1 d1 g1 n q r p',
-  C: 'a1 a2 d1 d2 e f',
-  D: 'e f a1 d1 n o p',
-  E: 'a1 a2 d1 d2 e f g1',
-  F: 'a1 a2 e f g1',
-  G: 'a1 a2 c d1 d2 e f g2',
-  H: 'b c e f g1 g2',
-  I: 'a1 a2 d1 d2 i l',
-  K: 'e f g1 j m',
-  L: 'd1 d2 e f',
-  M: 'b c e f h j',
-  N: 'b c e f h m',
-  O: 'a1 a2 b c d1 d2 e f',
-  P: 'a1 a2 b e f g1 g2',
-  R: 'a1 a2 b e f g1 g2 m',
-  S: 'a1 a2 c d1 d2 f g1 g2',
-  T: 'a1 a2 i l',
-  U: 'b c d1 d2 e f',
-  X: 'h j k m',
-  W: 'b c e f k m',
-  Y: 'h j l',
-};
 const CODES = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ ';
 
-const mask = (ch: string): number =>
-  (GLYPHS[ch] ?? '').split(' ').filter(Boolean).reduce((m, s) => m | (1 << SEG.indexOf(s)), 0);
+const mask = markMask;
 
 /** Every line of marker text in the room (ids used in the shader below). */
 const TEXTS = [
@@ -141,12 +103,7 @@ uniform vec4 u_poD; // light shaft: xy 1 / (floor patch centre - glass centre), 
 
 ${TABLES}
 
-const vec2 PO_SA[21] = vec2[21](vec2(0.0, 2.0), vec2(0.5, 2.0), vec2(1.0, 2.0), vec2(1.0, 1.0), vec2(1.0, 0.0), vec2(0.5, 0.0), vec2(0.0, 0.0), vec2(0.0, 1.0),
-  vec2(0.0, 1.0), vec2(0.5, 1.0), vec2(0.0, 2.0), vec2(0.5, 2.0), vec2(1.0, 2.0), vec2(0.5, 1.0), vec2(0.5, 1.0), vec2(0.5, 1.0),
-  vec2(0.5, 2.0), vec2(1.0, 1.5), vec2(1.0, 0.5), vec2(1.0, 1.5), vec2(0.5, 1.0));
-const vec2 PO_SB[21] = vec2[21](vec2(0.5, 2.0), vec2(1.0, 2.0), vec2(1.0, 1.0), vec2(1.0, 0.0), vec2(0.5, 0.0), vec2(0.0, 0.0), vec2(0.0, 1.0), vec2(0.0, 2.0),
-  vec2(0.5, 1.0), vec2(1.0, 1.0), vec2(0.5, 1.0), vec2(0.5, 1.0), vec2(0.5, 1.0), vec2(0.0, 0.0), vec2(0.5, 0.0), vec2(1.0, 0.0),
-  vec2(1.0, 1.5), vec2(1.0, 0.5), vec2(0.5, 0.0), vec2(0.5, 1.0), vec2(1.0, 0.5));
+${MARKER_GLSL}
 
 const float PO_EY = 0.62;  // eye height on screen: the floor's vanishing line
 const float PO_FY = 0.30;  // where the back wall meets the floor
@@ -156,15 +113,9 @@ const vec2 PO_MUL = vec2(0.025, 0.675);                // mullion cross
 
 vec3 poInkCol(int k) { return k == 1 ? vec3(0.6, 0.1, 0.08) : k == 2 ? vec3(0.1, 0.19, 0.48) : vec3(0.07, 0.07, 0.08); }
 
-float poRect(vec2 p, vec2 c, vec2 hs) {
-  vec2 d = abs(p - c) - hs;
-  return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0);
-}
-float poFill(float d, float px) { return clamp(0.5 - d / px, 0.0, 1.0); }
-float poSeg(vec2 p, vec2 a, vec2 b) {
-  vec2 pa = p - a, ba = b - a;
-  return length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0));
-}
+#define poRect(p, c, hs) sdBox2((p) - (c), hs)
+#define poFill aaFill
+#define poSeg sdSeg2
 float poEdge(vec2 p, vec2 a, vec2 b) {
   vec2 e = b - a;
   return (e.x * (p.y - a.y) - e.y * (p.x - a.x)) / max(length(e), 1e-5);
@@ -178,16 +129,7 @@ float poQuad(vec2 p, vec2 a, vec2 b, vec2 c, vec2 d) {
 // --------------------------------------------------------------------------
 // Marker lettering
 // --------------------------------------------------------------------------
-float poGlyph(vec2 p, int m) {
-  float d = 9.0;
-  for (int k = 0; k < 10; k++) { // no glyph has more than ten strokes
-    if (m == 0) break;
-    int i = int(log2(float(m & -m)) + 0.5); // lowest set stroke (GLSL ES 3.00 has no findLSB)
-    m &= m - 1;
-    d = min(d, poSeg(p, PO_SA[i], PO_SB[i]));
-  }
-  return d;
-}
+#define poGlyph mkGlyph
 
 // Glyph cell under p for a centred line of len characters of cap height h.
 // Returns local glyph coords (x 0..1, y 0..2) and the character index (-1: outside).
@@ -987,5 +929,3 @@ vec3 renderPackout(vec2 uv) {
 }
 `;
 
-/** The marker hand's stroke mask for a character (used by the strays that drift through space, glsl/spaceDrift.ts). */ // spaceDrift
-export const poGlyphMask = mask; // spaceDrift

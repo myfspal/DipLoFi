@@ -33,6 +33,7 @@ uniform float u_intensity;  // slow arrangement energy 0..1
 uniform vec2 u_pointer;     // normalized -1..1 gentle parallax
 uniform float u_onCall;     // 0..1: Staffer on Duty laptop and phone on the beach
 uniform float u_rain;       // 0..1 dampness / reflection sheen
+uniform vec2 u_sprintGlow;  // classic postcards: x envelope 0..1 for ~32 s after a completed sprint, y seconds since
 
 // Sky state, blended on the CPU (see sky.ts)
 uniform vec3 u_skyTop;
@@ -164,6 +165,20 @@ float fbmt(vec2 x, ivec2 o) {
   return v;
 }
 
+// Texture-backed twin of fbm(): same rotation and lacunarity, so a scene that
+// never wraps its camera cell keeps fbm's look at one fetch per octave.
+float fbmr(vec2 p) {
+  float v = 0.0;
+  float a = 0.5;
+  mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
+  for (int i = 0; i < 4; i++) {
+    v += a * noiset(p, ivec2(0));
+    p = rot * p * 2.02;
+    a *= 0.5;
+  }
+  return v;
+}
+
 // ---------------------------------------------------------------------------
 // Stars. v1 used a hard cutoff and a fixed sub-pixel radius, which aliases and
 // flickers as soon as the canvas is rendered below native resolution. Here the
@@ -190,14 +205,36 @@ float starField(vec2 p, float density, float t) {
   return starCell(p + vec2(0.0, t * 0.0), density, u_resolution.y / density, 0.0);
 }
 
+// Chroma-preserving filmic curve (v4). The old per-channel x/(x+0.88) pulled every channel of a colour
+// toward the same value as it brightened, so sunsets went taupe and neon went matte, and a 1.0 white
+// showed at 0.55. Here a hue-preserving branch (luminance mapped, colour scaled with it) is blended with
+// a per-channel Reinhard; near a channel's ceiling it hands over to the per-channel curve, so emissives
+// still roll off without clipping or washing to pastel. Darks are nearly unchanged (night stays night,
+// the HUD keeps its contrast); mid-tones gain about 10% and keep their saturation.
+vec3 tonemap(vec3 c) {
+  c = max(c, 0.0) * 1.06;
+  float L = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  vec3 per = c / (c + 0.8);
+  vec3 lum = c / (L + 0.8);
+  float mx = max(lum.r, max(lum.g, lum.b));
+  vec3 m = mix(per, lum, 0.65 * (1.0 - smoothstep(0.75, 1.1, mx)));
+  return pow(min(m, vec3(1.0)), vec3(0.92));
+}
+
+// Shared 2D distance helpers (V4V-05: one copy here instead of one per world; the worlds alias them)
+float sdBox2(vec2 p, vec2 b) { vec2 d = abs(p) - b; return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0); }
+float sdRBox2(vec2 p, vec2 b, float r) { vec2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
+float sdSeg2(vec2 p, vec2 a, vec2 b) { vec2 pa = p - a, ba = b - a; return length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0)); }
+float aaFill(float d, float aa) { return clamp(0.5 - d / aa, 0.0, 1.0); }
+mat2 rot2(float a) { float c = cos(a), s = sin(a); return mat2(c, s, -s, c); }
+
 // Shared finishing: rain tint, vignette for UI legibility, filmic curve, dither
 vec3 finish(vec3 col, vec2 uv) {
   vec2 p = uv * 2.0 - 1.0;
   col = mix(col, col * vec3(0.88, 0.93, 1.02), u_rain * 0.22);
   float vig = 1.0 - dot(p * vec2(0.55, 0.65), p * vec2(0.55, 0.65)) * 0.42;
   col *= clamp(vig, 0.52, 1.0);
-  col = col / (col + vec3(0.88));
-  col = pow(max(col, 0.0), vec3(0.94));
+  col = tonemap(col);
   col += (hash21(gl_FragCoord.xy + fract(u_time)) - 0.5) * 0.008;
   return col;
 }

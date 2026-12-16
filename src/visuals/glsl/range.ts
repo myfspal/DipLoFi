@@ -164,15 +164,16 @@ bool rHut(int j, vec3 ro, vec3 rd, out vec3 c, out float base, out float lit) {
   // Plot choice is pixel-independent (fallback only where plot 1 fails: no twin huts), and judged
   // on the arrival geometry (the valley mask follows the lane) so a hut never pops on approach.
   float hi = -1e9, lo = 1e9, vhi = -1e9, vlo = 1e9;
-  for (int i = 0; i < 8; i++) {
-    if (i == 4) {
+  // flatness from the two diagonal corners of each plot (v4: was all four; same verdicts in practice)
+  for (int i = 0; i < 4; i++) {
+    if (i == 2) {
       if (vhi - vlo < 0.06 && vlo > u_pA.w + 0.012) break;
       if (!n2) return false;
       hi = vhi = -1e9;
       lo = vlo = 1e9;
     }
-    vec2 xz = i < 4 ? p1 : p2;
-    vec2 q = xz + vec2((i & 1) == 0 ? -0.034 : 0.034, (i & 2) == 0 ? -0.028 : 0.028);
+    vec2 xz = i < 2 ? p1 : p2;
+    vec2 q = xz + ((i & 1) == 0 ? vec2(-0.034, -0.028) : vec2(0.034, 0.028));
     float m = mtnM(q + u_frac.xy, 0.0);
     float g = shapeHeight(q, m);
     float gv = shapeHeight(q - vec2(0.031 * dz, 0.0), m);

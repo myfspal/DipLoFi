@@ -1,4 +1,5 @@
 import { fileFieldObject, isFiled, KIND_PROTOSTAR, type FieldKind } from '../fieldLog';
+import { smooth } from './math';
 
 /**
  * Deep Field, CPU side: mirrors the shader's landmark placement (glsl/deepField.ts,
@@ -19,10 +20,6 @@ function hashU(n: number): number {
 }
 const hashI2 = (x: number, y: number): number =>
   hashU(Math.imul(x, 0x9e3779b1) ^ ((Math.imul(y, 0x85ebca77) + 0x27d4eb2f) >>> 0));
-const smooth = (a: number, b: number, x: number): number => {
-  const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-};
 
 const SAMPLE_MS = 500;
 const DWELL_MS = 3000;

@@ -28,6 +28,7 @@ import {
   WeatherId,
   WORLDS,
   WorldId,
+  type DeskTheme,
 } from '../state';
 import { ICONS } from './icons';
 import { setVia, track } from '../analytics'; // analytics
@@ -480,6 +481,9 @@ export class DipLoFiUI {
     };
     this.root.querySelectorAll<HTMLButtonElement>('[data-world]').forEach((btn) => {
       btn.addEventListener('click', () => pin({ world: btn.dataset.world as WorldId }));
+    });
+    this.root.querySelectorAll<HTMLButtonElement>('[data-desktheme]').forEach((btn) => {
+      btn.addEventListener('click', () => this.store.updateUI({ deskTheme: btn.dataset.desktheme as DeskTheme }));
     });
     this.root.querySelectorAll<HTMLButtonElement>('[data-tod]').forEach((btn) => {
       btn.addEventListener('click', () => pin({ timeOfDay: btn.dataset.tod as TimeOfDayId }));
@@ -1302,6 +1306,8 @@ export class DipLoFiUI {
     setSwitch('toggle-crt', config.crt);
     setSwitch('toggle-oncall', config.onCall);
     $('oncall-section').hidden = config.world !== 'tropicalCoast';
+    $('desktheme-section').hidden = config.world !== 'deskInbox';
+    mark('[data-desktheme]', 'desktheme', state.deskTheme);
     $('weather-section').hidden = SKYLESS_WORLDS.includes(config.world);
     setSwitch('toggle-lowpower', config.lowPower);
     setSwitch('menu-lowpower', config.lowPower);

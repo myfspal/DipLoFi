@@ -29,11 +29,46 @@ export function minifyGlslText(text) {
       i++;
     }
   }
-  return (/^\s*\n/.test(text) ? '\n' : '') + out
+  const lines = out
     .split('\n')
     .map((line) => line.replace(/[ \t]+/g, ' ').trim())
-    .filter((line) => line.length > 0)
-    .join('\n') + (/\n\s*$/.test(text) ? '\n' : '');
+    .filter((line) => line.length > 0);
+  // v4 (V4V-05): spaces around operators and punctuation go, and ordinary lines are joined. Line breaks stay
+  // only around preprocessor lines, which must stand alone, and around `${...}` parts, which may expand to one.
+  let body = '';
+  let keepBreak = true; // nothing to join onto yet
+  for (const line of lines) {
+    const pre = line.startsWith('#');
+    const hole = line.includes('\u0000');
+    const tight = pre ? line : squeeze(line);
+    if (body === '' ) body = tight;
+    else if (keepBreak || pre || hole) body += '\n' + tight;
+    else body += (needsSpace(body[body.length - 1], tight[0]) ? ' ' : '') + tight;
+    keepBreak = pre || hole;
+  }
+  return (/^\s*\n/.test(text) ? '\n' : '') + body + (/\n\s*$/.test(text) ? '\n' : '');
+}
+
+const WORD = /[A-Za-z0-9_.\u0000]/;
+/** Two neighbours that would fuse into another token without a space: names and numbers, or `+ +` / `- -`. */
+function needsSpace(a, b) {
+  if (a === undefined || b === undefined) return false;
+  if (WORD.test(a) && WORD.test(b)) return true;
+  return (a === '+' || a === '-') && (b === '+' || b === '-');
+}
+
+/** One line without the spaces that GLSL does not need. */
+function squeeze(line) {
+  let res = '';
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (c === ' ') {
+      const a = res[res.length - 1];
+      const b = line[i + 1];
+      if (needsSpace(a, b)) res += ' ';
+    } else res += c;
+  }
+  return res;
 }
 
 /** Index just past the `}` that closes a `${` opened at `start` (which points at the `{`). */

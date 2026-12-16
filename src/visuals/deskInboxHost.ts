@@ -12,6 +12,7 @@ export class DeskInboxHost {
   private active = false;
   private playing = false;
   private night = 0;
+  private theme: 'auto' | 'light' | 'dark' = 'auto';
   private cfg: DipLoFiConfig;
 
   constructor(cfg: DipLoFiConfig) {
@@ -27,6 +28,7 @@ export class DeskInboxHost {
         const d = new m.DeskInbox({ seed: this.cfg.seed, lowPower: this.cfg.lowPower, weather: this.cfg.weather });
         this.desk = d;
         d.setOptions(this.cfg.lowPower, this.cfg.weather);
+        d.setTheme(this.theme);
         d.setNight(this.night);
         d.setPlaying(this.playing);
         d.setActive(this.active);
@@ -59,6 +61,11 @@ export class DeskInboxHost {
   setNight(night: number): void {
     this.night = night;
     this.desk?.setNight(night);
+  }
+
+  setTheme(theme: 'auto' | 'light' | 'dark'): void {
+    this.theme = theme;
+    this.desk?.setTheme(theme);
   }
 
   sprintDone(): void {

@@ -48,11 +48,11 @@ uniform vec4 u_poolS; // low power, weather (0 clear, 1 rain, 2 mist, 3 starligh
 const ivec2 PL_STAND[12] = ${COURIER_STAND};
 
 // On-screen colour to the linear value that shows as it after finish()'s curve.
-vec3 plLin(vec3 d) { d = min(d, vec3(0.93)); return d * 0.88 / (1.0 - d); }
+vec3 plLin(vec3 d) { d = pow(min(d, vec3(0.93)), vec3(1.0 / 0.92)); return d * (0.8 / 1.06) / (1.0 - d); }
 vec3 plMix4(vec3 a, vec3 b, vec3 c, vec3 d) { return a * u_poolW.x + b * u_poolW.y + c * u_poolW.z + d * u_poolW.w; }
 
-float plBox(vec2 p, vec2 b, float r) { vec2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
-float plFill(float d, float aa) { return clamp(0.5 - d / aa, 0.0, 1.0); }
+#define plBox sdRBox2
+#define plFill aaFill
 
 // Light through rippled water on the pool floor: bright threads where two slow wave sets cross.
 float plCaustic(vec2 q, float t, bool low) {

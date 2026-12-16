@@ -1,3 +1,4 @@
+import { smooth } from './math';
 /**
  * 8-Bit Woods: encounters on the courier's road.
  *
@@ -151,10 +152,6 @@ const GLYPH: Record<string, string[]> = {
 const NIGHT_TINT: RGB = [0.45, 0.47, 0.62];
 
 const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
-const smooth = (a: number, b: number, x: number): number => {
-  const t = clamp01((x - a) / (b - a));
-  return t * t * (3 - 2 * t);
-};
 /** Small integer hash for pixel texture (stable per pixel). */
 const h2 = (x: number, y: number): number => {
   let n = (Math.imul(x, 374761393) + Math.imul(y, 668265263)) >>> 0;
@@ -168,7 +165,23 @@ class Overlay {
   rain = 0;
   ox = OX;
 
-  clear(): void { this.buf.fill(0); }
+  /** Rows written since the last upload (with the rows cleared), so only those go to the GPU (V4V-04). */
+  y0 = 0;
+  y1 = OH;
+  private drawn0 = 0;
+  private drawn1 = OH;
+
+  clear(): void {
+    // only the rows that held something need clearing, and the next upload must cover them
+    this.buf.fill(0, this.drawn0 * OW * 4, this.drawn1 * OW * 4);
+    this.y0 = Math.min(this.y0, this.drawn0);
+    this.y1 = Math.max(this.y1, this.drawn1);
+    this.drawn0 = OH;
+    this.drawn1 = 0;
+  }
+
+  /** The upload has been made: nothing pending. */
+  uploaded(): void { this.y0 = OH; this.y1 = 0; }
 
   /** Write one pixel: `prop` colours take the forest's night tint, characters the courier's dimming. */
   px(x: number, y: number, c: RGB, layer = 0, prop = true, a = 1): void {
@@ -178,6 +191,10 @@ class Overlay {
     if (tx < 0 || ty < 0 || tx >= OW || ty >= OH || a <= 0) return;
     const i = (ty * OW + tx) * 4;
     const b = this.buf;
+    if (ty < this.drawn0) this.drawn0 = ty;
+    if (ty + 1 > this.drawn1) this.drawn1 = ty + 1;
+    if (ty < this.y0) this.y0 = ty;
+    if (ty + 1 > this.y1) this.y1 = ty + 1;
     if (layer & HOT) {
       b[i] = Math.round(clamp01(c[0] / 3) * 255);
       b[i + 1] = Math.round(clamp01(c[1] / 3) * 255);
@@ -1470,6 +1487,8 @@ export class PfEncounters {
       this.tex = gl.createTexture();
       gl.bindTexture(gl.TEXTURE_2D, this.tex);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, OW, OH, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      this.ov.y0 = 0; // a new texture: everything goes up once
+      this.ov.y1 = OH;
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -1478,7 +1497,10 @@ export class PfEncounters {
     } else gl.bindTexture(gl.TEXTURE_2D, this.tex);
     if (this.dirty) {
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
-      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, OW, OH, gl.RGBA, gl.UNSIGNED_BYTE, this.ov.buf);
+      // dirty rows only: a sprite change touches a band, not the whole 320 x 96 overlay
+      const { y0, y1 } = this.ov;
+      if (y1 > y0) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, y0, OW, y1 - y0, gl.RGBA, gl.UNSIGNED_BYTE, this.ov.buf.subarray(y0 * OW * 4, y1 * OW * 4));
+      this.ov.uploaded();
       this.dirty = false;
     }
     gl.uniform1i(u.u_pfEncTex, 3);
