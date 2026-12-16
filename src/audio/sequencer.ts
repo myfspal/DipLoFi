@@ -717,7 +717,11 @@ export class Sequencer {
     const time = base + swing;
     const human = (): number => time + Math.random() * style.humanize;
 
+    // A bar of ringing silence (Felt Piano, V4-26): the tails ring, nothing new starts, the chord readout stays (A4).
+    if (style.breathe && b.breath) return; // piano
     if (step === 0 && b.isChordStart) this.events.onChord?.(b.chord.label, time);
+    // A bar's second chord (ChordStep.half) reaches the readout too (A5); comboStep has its own.
+    if (step === 8 && b.chord.half && !style.combo) this.events.onChord?.(b.chord.half.label, time); // bossa
     if (style.combo) return this.comboStep(time, six); // jazz
     // The beat before a drop is silent (V4-09): nothing new starts, and the dry mix dips under the echoes.
     if (style.dropGap && b.lastBarOfBuild && step >= 12 && this.cfg.drumPattern !== 'none') {
@@ -725,8 +729,6 @@ export class Sequencer {
       return;
     }
 
-    // A bar of ringing silence (Felt Piano, V4-26): the tails ring, nothing new starts.
-    if (style.breathe && b.breath) return; // piano
     const hushDrums = style.hook ? this.stationHook(time, six) : false; // stutter
     if (!hushDrums) this.drums(time, six);
     this.bass(time, six);
@@ -1169,7 +1171,9 @@ export class Sequencer {
       const tone = peak ? this.palette.dropLead : b.section.type === 'breakdown' ? this.palette.breakLead : this.palette.lead;
       this.lead(out, midi, human(), note.dur * six, vel, tone);
       if ((b.section.type === 'peak2' || (cfg.genre === 'chiptune' && peak)) && note.rank < 0.35 && cfg.melody > 0.4) {
-        const below = b.chord.pcs.includes((midi - 3 + 120) % 12) ? midi - 3 : b.chord.pcs.includes((midi - 4 + 120) % 12) ? midi - 4 : midi - 5;
+        // The harmony follows the bar's second chord from the middle on (A5).
+        const pcs = (step >= 8 && b.chord.half ? b.chord.half : b.chord).pcs;
+        const below = pcs.includes((midi - 3 + 120) % 12) ? midi - 3 : pcs.includes((midi - 4 + 120) % 12) ? midi - 4 : midi - 5;
         this.lead(out, below, human(), note.dur * six, vel * 0.45, tone);
       }
       played = true;
@@ -1209,10 +1213,13 @@ export class Sequencer {
     const step = this.step;
     const v = style.vocal;
 
-    if (step === 0 && b.isChordStart && I >= v.oohs) {
-      const top = b.chord.voicing.slice(-3).map((n) => foldInto(n, 57, 74));
+    // A bar with two chords (ChordStep.half): the choir holds each for half the bar, as the pad does (A5).
+    const half = b.chord.half;
+    const choirAt = step === 0 && b.isChordStart ? b.chord : step === 8 && half ? half : null;
+    if (choirAt && I >= v.oohs) {
+      const top = choirAt.voicing.slice(-3).map((n) => foldInto(n, 57, 74));
       const [from, to] = this.rng.pick(v.vowels);
-      const chordSec = b.chordBarsLeft * six * 16;
+      const chordSec = half ? 8 * six : b.chordBarsLeft * six * 16;
       playChoir(ctx, this.layerOut('vocals'), this.bank, buffers, top, human(), chordSec * 0.92, (0.55 + I * 0.35) * (v.choirGain ?? 1), from === 'ee' ? 'ah' : from, to === 'ee' ? 'oo' : to);
     }
 

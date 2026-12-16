@@ -169,7 +169,21 @@ const baseOf = (midi: number): number => {
   const m = clamp(Math.round(midi), 21, 108);
   return m >= FINE_LO && m <= FINE_HI ? m : clamp(Math.round(m / 2) * 2, 22, 108);
 };
-const keyOf = (base: number, hard: boolean, pedal: boolean): string => `${base}:${hard ? 1 : 0}:${pedal ? 1 : 0}`;
+/** Semitones from a key to the next one with its own buffer (1 inside C2-C6, else 2): for prewarm loops (M4). */
+export const grandGridStep = (midi: number): number => (midi >= FINE_LO && midi < FINE_HI ? 1 : 2);
+
+/** Bytes held and the cap, for the audit's mobile check. */
+export function grandCacheStats(ctx: BaseAudioContext): { bytes: number; cap: number; keys: number; evicted: number } | null {
+  const c = CACHE.get(ctx);
+  return c ? { bytes: c.bytes, cap: grandCapBytes(), keys: c.notes.size, evicted: c.stats.evicted } : null;
+}
+
+/**
+ * A phone keeps one buffer a key (A9): the soft, pedalled strike stands in for both hammer layers and
+ * both pedal states (the damper envelope and the velocity filter still shape each note), so the keys a
+ * chapter plays fit the 15 MB cache instead of four buffers a key churning through it.
+ */
+const keyOf = (base: number, hard: boolean, pedal: boolean): string => (isMobileDevice() ? `${base}:0:1` : `${base}:${hard ? 1 : 0}:${pedal ? 1 : 0}`);
 
 /** Keeps a rendered key, and lets go of the least recently used ones above the memory cap. */
 function store(c: GrandCache, key: string, buffer: AudioBuffer): void {
@@ -193,7 +207,8 @@ function lengthFor(base: number, pedal: boolean): number {
   const f0 = midiToHz(base);
   const s = 4.2 * Math.pow(262 / f0, 0.42);
   // A phone keeps shorter tails (they are damped long before this in almost every passage).
-  const max = isMobileDevice() ? (pedal ? 5 : 3.6) : pedal ? 9 : 7;
+  // (A9: at 24 kHz a phone's key is at most 350 KB, so a chapter's keys fit the 15 MB cache.)
+  const max = isMobileDevice() ? (pedal ? 3.6 : 2.8) : pedal ? 9 : 7;
   return clamp(pedal ? s * 1.45 : s, 1.4, max);
 }
 
@@ -201,8 +216,12 @@ function lengthFor(base: number, pedal: boolean): number {
  * Renders one key. A generator, so a live context can do it a slice at a time: it yields after
  * every millisecond or two of work (one partial with all its strings) and returns the buffer.
  */
-function* renderKey(ctx: Ctx, base: number, hard: boolean, pedal: boolean): Generator<void, AudioBuffer, void> {
-  const sr = renderRate(ctx);
+function* renderKey(ctx: Ctx, base: number, hardAsked: boolean, pedalAsked: boolean): Generator<void, AudioBuffer, void> {
+  const phone = isMobileDevice();
+  const hard = phone ? false : hardAsked;
+  const pedal = phone ? true : pedalAsked;
+  // A phone renders at 24 kHz (a phone speaker has nothing above 12 kHz): a quarter less memory (A9).
+  const sr = renderRate(ctx, isMobileDevice() ? 24000 : 32000);
   const f0 = midiToHz(base) * Math.pow(2, (stretchCents(base) + keyHash(base, 1) * 0.8) / 1200);
   const len = Math.floor(sr * lengthFor(base, pedal));
   const buf = ctx.createBuffer(1, len, sr);
@@ -561,6 +580,8 @@ export function playGrand(ctx: Ctx, out: AudioNode, midi: number, time: number, 
   amp.gain.setValueAtTime(level, time);
   let stopAt = time + ring;
   const tau = damperTau(midi);
+  /** The damper's brush at key-up (moved if the note is damped sooner, M4). */
+  let brush: { src: AudioBufferSourceNode; gain: GainNode; level: number } | null = null;
   if (!undamped && keyUp < time + ring) {
     // Dampers: a quick drop, then the last of the tone dies under the felt (slower on the long bass strings).
     amp.gain.setTargetAtTime(0.0001, keyUp, tau);
@@ -576,6 +597,7 @@ export function playGrand(ctx: Ctx, out: AudioNode, midi: number, time: number, 
       d.connect(dg).connect(dest);
       d.start(keyUp);
       d.stop(keyUp + 0.12);
+      brush = { src: d, gain: dg, level: dg.gain.value };
     }
   }
   src.connect(lp).connect(amp).connect(dest);
@@ -608,6 +630,25 @@ export function playGrand(ctx: Ctx, out: AudioNode, midi: number, time: number, 
         src.stop(stopAt);
       } catch {
         // (Already stopped: nothing left to damp.)
+      }
+      // Damped before the key came up: the brush goes with the damper, not later over silence (M4).
+      if (brush && at < keyUp) {
+        const b = brush;
+        brush = null;
+        b.gain.gain.setValueAtTime(0, at);
+        try {
+          b.src.stop(at);
+        } catch {
+          /* not started yet or already done */
+        }
+        const d = ctx.createBufferSource();
+        d.buffer = damperBuffer(ctx);
+        d.playbackRate.value = 0.8 + Math.random() * 0.4;
+        const dg = ctx.createGain();
+        dg.gain.value = b.level;
+        d.connect(dg).connect(dest);
+        d.start(at);
+        d.stop(at + 0.12);
       }
     },
   };

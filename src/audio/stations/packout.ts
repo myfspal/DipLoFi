@@ -123,6 +123,10 @@ interface StringCache {
   busy: boolean;
   /** A chapter has asked for its strings. */
   started: boolean;
+  /** The current chapter's strings: evicted only if nothing else is left to let go (A9). */
+  protect: Set<string>;
+  evicted: number;
+  evictedProtected: number;
 }
 const CACHE = new WeakMap<Ctx, StringCache>();
 /** All of the station's string buffers together: 48 MB on a computer, at most 15 MB on a phone (V4-16). */
@@ -130,7 +134,7 @@ const cacheCap = (): number => cacheCapBytes(48_000_000);
 
 function cacheOf(ctx: Ctx): StringCache {
   let c = CACHE.get(ctx);
-  if (!c) CACHE.set(ctx, (c = { bufs: new Map(), bytes: 0, queue: [], busy: false, started: false }));
+  if (!c) CACHE.set(ctx, (c = { bufs: new Map(), bytes: 0, queue: [], busy: false, started: false, protect: new Set(), evicted: 0, evictedProtected: 0 }));
   return c;
 }
 
@@ -148,11 +152,23 @@ function cachePut(c: StringCache, key: string, b: AudioBuffer): void {
   c.bufs.set(key, b);
   c.bytes += bufferBytes(b);
   const cap = cacheCap();
-  for (const [k, old] of c.bufs) {
-    if (c.bytes <= cap || k === key) break;
-    c.bufs.delete(k);
-    c.bytes -= bufferBytes(old);
+  // Least recently used first, the chapter's own strings last of all (A9).
+  for (const pass of [false, true]) {
+    for (const [k, old] of c.bufs) {
+      if (c.bytes <= cap) return;
+      if (k === key || c.protect.has(k) !== pass) continue;
+      c.bufs.delete(k);
+      c.bytes -= bufferBytes(old);
+      c.evicted++;
+      if (pass) c.evictedProtected++;
+    }
   }
+}
+
+/** Bytes held, the cap, and how many buffers were let go (and of those, the chapter's own), for the audit. */
+export function packoutCacheStats(ctx: BaseAudioContext): { bytes: number; cap: number; keys: number; protect: number; evicted: number; evictedProtected: number } | null {
+  const c = CACHE.get(ctx as Ctx);
+  return c ? { bytes: c.bytes, cap: cacheCap(), keys: c.bufs.size, protect: c.protect.size, evicted: c.evicted, evictedProtected: c.evictedProtected } : null;
 }
 
 const isLive = (ctx: Ctx): boolean => typeof window !== 'undefined' && typeof AudioContext !== 'undefined' && ctx instanceof AudioContext;
@@ -163,7 +179,8 @@ const isLive = (ctx: Ctx): boolean => typeof window !== 'undefined' && typeof Au
  */
 const GUITAR_LO = 38;
 const GUITAR_HI = 86;
-const VARIANTS = 3;
+/** Strikes of each pitch: three on a computer, two on a phone (A9: a chapter's strings fit its 15 MB). */
+const variants = (): number => (isMobileDevice() ? 2 : 3);
 const BASS_LO = 28;
 const BASS_HI = 50;
 const gKey = (midi: number, v: number): string => `g:${midi}:${v}`;
@@ -337,30 +354,67 @@ export function packoutRendering(ctx: Ctx): boolean {
  */
 function warmChapter(ctx: Ctx, s: PackoutStep, L: Lineup): void {
   if (!isLive(ctx)) return;
-  cacheOf(ctx).started = true;
+  const c = cacheOf(ctx);
+  c.started = true;
   const chords = [...(s.progA?.chords ?? [s.chord]), ...(s.progB?.chords ?? [])];
-  const first = new Set<number>();
-  const later = new Set<number>();
+  const shapes = new Set<number>();
+  const high = new Set<number>();
+  const tune = new Set<number>();
+  const starts = new Set<number>();
   for (const ch of chords) {
-    for (const high of [false, true]) {
-      for (const m of shapeFor(ch, L.open, high).notes) {
-        if (m === null) continue;
-        (high ? later : first).add(m);
-        later.add(m - 1);
-        later.add(m - 2);
-      }
-    }
+    for (const m of shapeFor(ch, L.open).notes) if (m !== null) shapes.add(m);
+    for (const m of shapeFor(ch, L.open, true).notes) if (m !== null) high.add(m);
     const sc = chordScale(ch);
-    for (let m = L.tuneLo - 2; m <= L.tuneHi; m++) if (sc.includes(pc(m))) later.add(m);
+    for (let m = L.tuneLo; m <= L.tuneHi; m++) if (sc.includes(pc(m))) tune.add(m);
+  }
+  for (const m of [...shapes, ...tune]) {
+    starts.add(m - 1);
+    starts.add(m - 2);
   }
   const p = pedalFor(L.open, L.key);
-  if (p) first.add(p.midi);
+  if (p) shapes.add(p.midi);
   const ok = (m: number): boolean => m >= GUITAR_LO && m <= GUITAR_HI;
-  const keys: string[] = [];
-  for (let v = 0; v < VARIANTS; v++) for (const m of first) if (ok(m)) keys.push(gKey(m, v));
-  for (let m = BASS_LO; m <= BASS_HI; m += 2) keys.push(`b:${L.upright ? 'u' : 'e'}:${m}`);
-  for (let v = 0; v < VARIANTS; v++) for (const m of later) if (ok(m) && !first.has(m)) keys.push(gKey(m, v));
-  want(ctx, keys);
+  const nv = variants();
+  // In order of need: the chord shapes, the bass, the tune, the second guitar, then the notes a slide or hammer-on starts from.
+  const order: string[] = [];
+  const seen = new Set<string>();
+  const add = (k: string): void => {
+    if (!seen.has(k)) {
+      seen.add(k);
+      order.push(k);
+    }
+  };
+  for (let v = 0; v < nv; v++) for (const m of shapes) if (ok(m)) add(gKey(m, v));
+  for (let m = BASS_LO; m <= BASS_HI; m += 2) add(`b:${L.upright ? 'u' : 'e'}:${m}`);
+  for (let v = 0; v < nv; v++) for (const m of tune) if (ok(m)) add(gKey(m, v));
+  for (let v = 0; v < nv; v++) for (const m of high) if (ok(m)) add(gKey(m, v));
+  for (let v = 0; v < nv; v++) for (const m of starts) if (ok(m)) add(gKey(m, v));
+  // The chapter's set stops at 85 % of the cache (A9), so warming it never pushes out its own first strings.
+  const budget = cacheCap() * 0.85;
+  let bytes = 0;
+  const keep: string[] = [];
+  for (const k of order) {
+    const b = estimateBytes(ctx, k);
+    if (bytes + b > budget) break;
+    bytes += b;
+    keep.push(k);
+  }
+  c.protect = new Set(keep);
+  // The last chapter's queue is dropped: only this chapter's strings are rendered now.
+  c.queue = keep.filter((k) => !c.bufs.has(k));
+  runQueue(ctx, c);
+}
+
+/** The size a string's buffer will have, before it is rendered (as renderGuitar and renderBass size them). */
+function estimateBytes(ctx: Ctx, key: string): number {
+  const [kind, a] = key.split(':');
+  if (kind === 'g') {
+    const base = Number(a);
+    const full = clamp(3.4 - (base - 40) * 0.036, 1.9, 3.4);
+    const seconds = isMobileDevice() ? Math.min(full, 2.1) : full;
+    return Math.floor(renderRate(ctx, isMobileDevice() ? 24000 : 32000) * seconds) * 4;
+  }
+  return Math.floor(renderRate(ctx, 24000) * 2.0) * 4;
 }
 
 /**
@@ -379,7 +433,8 @@ function guitarBuffer(ctx: Ctx, midi: number, variant: number): { buffer: AudioB
   if (have) return { buffer: have, rate: rateFor(base) };
   if (isLive(ctx)) {
     want(ctx, [key], true);
-    const near: Array<[number, number]> = [[0, (variant + 1) % 3], [0, (variant + 2) % 3], [1, 0], [-1, 0], [1, 1], [-1, 1], [2, 0], [-2, 0]];
+    const nv = variants();
+    const near: Array<[number, number]> = [[0, (variant + 1) % nv], [0, (variant + 2) % nv], [1, 0], [-1, 0], [1, 1], [-1, 1], [2, 0], [-2, 0]];
     for (const [d, v] of near) {
       const m = base + d;
       if (m < GUITAR_LO || m > GUITAR_HI) continue;
@@ -647,9 +702,21 @@ function humOut(ctx: Ctx, out: AudioNode): AudioNode {
 interface Ring {
   amp: GainNode;
   lp: BiquadFilterNode;
-  srcs: AudioBufferSourceNode[];
+  /** Each source with the time it is set to stop. */
+  srcs: Array<{ node: AudioBufferSourceNode; stop: number }>;
   end: number;
   midi: number;
+}
+
+/** Brings a source's stop forward (never later than it was set), tolerating one already ended (A2). */
+function stopBy(x: { node: AudioBufferSourceNode; stop: number }, at: number): void {
+  if (at >= x.stop) return;
+  x.stop = at;
+  try {
+    x.node.stop(at);
+  } catch {
+    /* already stopped */
+  }
 }
 
 interface StringOpts {
@@ -710,7 +777,8 @@ function tick(ctx: Ctx, out: AudioNode, noise: AudioBuffer, t: number, level: nu
   const bp = filt(ctx, hz < 500 ? 'lowpass' : 'bandpass', hz, hz < 500 ? 0.7 : 1.3);
   const a = ctx.createGain();
   a.gain.setValueAtTime(level, t);
-  a.gain.exponentialRampToValueAtTime(0.0001, t + sec);
+  // A decay that works at any level (an exponential ramp to 0.0001 would rise from a very soft tick, M5).
+  a.gain.setTargetAtTime(0, t, sec / 5);
   src.connect(bp).connect(a).connect(v.to(out, pan));
 }
 
@@ -735,7 +803,7 @@ function playString(ctx: Ctx, out: AudioNode, rings: Map<string, Ring>, ringKey:
     prev.amp.gain.setTargetAtTime(0, t, d / 3.5);
     prev.lp.frequency.cancelScheduledValues(t);
     prev.lp.frequency.setTargetAtTime(380, t, d / 4);
-    for (const x of prev.srcs) x.stop(t + d * 2.2);
+    for (const x of prev.srcs) stopBy(x, Math.max(t, Math.min(prev.end, t + d * 2.2)));
     const ringing = prev.end - t > 0.3;
     prev.end = t;
     if (o.noise && ringing) tick(ctx, out, o.noise, t - 0.004, 0.0035 * vel, 260, 0.025, o.pan ?? 0);
@@ -763,16 +831,18 @@ function playString(ctx: Ctx, out: AudioNode, rings: Map<string, Ring>, ringKey:
   amp.gain.setValueAtTime(level, t);
   src.connect(sg).connect(lp);
   src.start(t);
-  const srcs = [src];
+  /** Sources and when each stops: the first strike stops just after a hammer-on's crossfade (A2). */
+  let srcStop = Infinity;
+  let s2: AudioBufferSourceNode | null = null;
   let maxLen = got.buffer.duration / topRate - 0.02;
   let endMidi = midi;
   if (o.hammerTo !== undefined && o.hammerTo !== midi) {
     const ht = t + (o.hammerAt ?? 0.08);
     const pull = o.hammerTo < midi;
-    const dest = guitarBuffer(ctx, o.hammerTo, (variant + 1) % VARIANTS);
+    const dest = guitarBuffer(ctx, o.hammerTo, (variant + 1) % variants());
     if (dest) {
       const off = pull ? 0.004 : 0.012; // a pull-off plucks the string; a hammer-on has no flesh in it
-      const s2 = v.src(ctx.createBufferSource());
+      s2 = v.src(ctx.createBufferSource());
       s2.buffer = dest.buffer;
       s2.playbackRate.value = dest.rate * jitter(0.0012);
       const g2 = ctx.createGain();
@@ -782,8 +852,7 @@ function playString(ctx: Ctx, out: AudioNode, rings: Map<string, Ring>, ringKey:
       sg.gain.linearRampToValueAtTime(0, ht + 0.01);
       s2.connect(g2).connect(lp);
       s2.start(ht, off);
-      src.stop(ht + 0.03);
-      srcs.push(s2);
+      srcStop = ht + 0.03;
       maxLen = ht - t + (dest.buffer.duration - off) / s2.playbackRate.value - 0.02;
       if (!pull && o.noise) tick(ctx, out, o.noise, ht, 0.006 * vel, 1900, 0.012, o.pan ?? 0);
     } else {
@@ -798,7 +867,9 @@ function playString(ctx: Ctx, out: AudioNode, rings: Map<string, Ring>, ringKey:
   amp.gain.setTargetAtTime(0.0001, t + ring, o.damp ? 0.035 : 0.22);
   const end = Math.min(t + ring + (o.damp ? 0.2 : 1.2), t + maxLen);
   lp.connect(amp).connect(v.to(out, o.pan ?? 0));
-  for (const x of srcs) x.stop(end);
+  const srcs: Ring['srcs'] = [{ node: src, stop: Math.min(srcStop, end) }];
+  if (s2) srcs.push({ node: s2, stop: end });
+  for (const x of srcs) x.node.stop(x.stop);
   rings.set(ringKey, { amp, lp, srcs, end, midi: endMidi });
 }
 
@@ -880,7 +951,7 @@ function playBass(ctx: Ctx, out: AudioNode, rings: Map<string, Ring>, midi: numb
   if (prev && prev.end > t) {
     prev.amp.gain.cancelScheduledValues(t);
     prev.amp.gain.setTargetAtTime(0, t, 0.02);
-    for (const x of prev.srcs) x.stop(t + 0.12);
+    for (const x of prev.srcs) stopBy(x, t + 0.12);
     prev.end = t;
   }
   const v = new Voice(ctx);
@@ -898,7 +969,7 @@ function playBass(ctx: Ctx, out: AudioNode, rings: Map<string, Ring>, midi: numb
   src.connect(lp).connect(amp).connect(v.to(out));
   src.start(t);
   src.stop(end);
-  rings.set('bass', { amp, lp, srcs: [src], end, midi });
+  rings.set('bass', { amp, lp, srcs: [{ node: src, stop: end }], end, midi });
 }
 
 /* =========================================================================
@@ -1240,8 +1311,10 @@ function band(s: PackoutStep): Band {
   const r = new SeededRng(`${s.seeds.chords}:packout:lineup:${s.chapterIndex}`);
   const rp = new SeededRng(`${s.seeds.melody}:packout:guest:${s.chapterIndex}`);
   const rd = new SeededRng(`${s.seeds.drums}:packout:kit:${s.chapterIndex}`);
-  // The first chapter always has the band, so a new listener hears the whole station.
-  const solo = s.chapterIndex > 0 && r.chance(0.32);
+  // One chapter in three is solo guitar (M3): chapter 1 or 2 of each three, fixed per cable code, so
+  // the first chapter always has the band and any 3-chapter stretch has exactly one solo.
+  const soloSlot = new SeededRng(`${s.seeds.chords}:packout:solo`).int(1, 2);
+  const solo = s.chapterIndex % 3 === soloSlot;
   const trip = r.chance(0.2);
   const pool = trip ? TRIPLET_PATTERNS : EVEN_PATTERNS;
   const pick = r.pick(pool);
@@ -1283,7 +1356,9 @@ function band(s: PackoutStep): Band {
 /** The next strike for a string: never the one it just played. */
 function strikeFor(b: Band, key: string, salt: number): number {
   const last = b.strikes.get(key);
-  const v = last === undefined ? salt % VARIANTS : (last + 1 + (salt & 1)) % VARIANTS;
+  const n = variants();
+  // Three strikes: the next one or the one after; two: they alternate.
+  const v = last === undefined ? salt % n : n === 2 ? (last + 1) % 2 : (last + 1 + (salt & 1)) % n;
   b.strikes.set(key, v);
   return v;
 }
@@ -1635,7 +1710,8 @@ export function packoutStep(s: PackoutStep): void {
 
   /* ---------------- The tune inside the fingerpicking (V4-19) ---------------- */
   // The top two or three strings carry the tune, as part of the same hand; the fingers make room for it.
-  if (gtrTune > 0 && kept.length && I.chords > 0.02) {
+  // The tune follows the Melody slider alone (A3): with Chords at 0 the hand still plays it.
+  if (gtrTune > 0 && kept.length) {
     const mel: Pluck[] = [];
     const skip = new Set<number>();
     kept.forEach((n, idx) => {

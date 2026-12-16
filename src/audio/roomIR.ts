@@ -135,8 +135,9 @@ export function bodyIR(ctx: Ctx, kind: BodyKind = 'steel', variant = 0): AudioBu
       filterInPlace(tail, sr, 'hp', 140, 0.7);
       filterInPlace(tail, sr, 'lp', kind === 'nylon' ? 2300 : 3200, 0.6);
       for (let i = 0; i < len; i++) out[i] += tail[i] * 0.012;
-      // The string itself, straight into the microphone (the right one a fraction of a millisecond later).
-      out[ch === 0 ? 0 : Math.round(sr * 0.0004)] += 1;
+      // The string itself, straight into the microphone: on sample 0 in both channels (M2), since a
+      // 0.4 ms offset comb-filters in mono (notches at 1.25 and 3.75 kHz). The width comes from the body.
+      out[0] += 1;
       fadeOut(out, sr, 0.018);
     }
     // Level: the mid band (500 Hz to 3 kHz) passes at unity, so the body adds colour, not loudness.

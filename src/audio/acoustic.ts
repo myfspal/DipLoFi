@@ -970,7 +970,8 @@ export function playAcousticWind(
     amp[i] = Math.max(0, e) * peak;
     // The air follows the tone, with a puff at a fresh (tongued or breathed) attack.
     const puff = legato ? 0 : (spec.breath + spec.puff) * Math.exp(-t / 0.022);
-    air[i] = Math.max(0.0001, peak * (1.9 * breathiness * Math.max(e, 0.05) + 2.1 * puff * Math.min(1, t / 0.004)));
+    // A faint breath floor while the note sounds; in the release the air dies away with the tone (A6).
+    air[i] = Math.max(0, peak * (1.9 * breathiness * (t <= dur ? Math.max(e, 0.05) : e) + 2.1 * puff * Math.min(1, t / 0.004)));
     // Brightness: darker on the way in, opening with the swell, closing as the note tapers.
     const entry = legato ? 0.82 + 0.18 * Math.min(1, t / 0.04) : Math.min(1, 0.55 + t / 0.13);
     cut[i] = spec.dark + spec.open * vel * entry * (0.5 + 0.5 * Math.min(1.1, e));
@@ -988,6 +989,16 @@ export function playAcousticWind(
     }
     det[i] = c;
   }
+  // The curves end at exactly zero (A6): the last 15 ms fade out, so the stop never cuts a sound.
+  const tail = Math.min(N - 1, Math.ceil(0.015 * rate));
+  for (let k = 0; k < tail; k++) {
+    const i = N - tail + k;
+    const f = 1 - (k + 1) / tail;
+    amp[i] *= f;
+    air[i] *= f;
+  }
+  amp[N - 1] = 0;
+  air[N - 1] = 0;
 
   const osc = v.src(ctx.createOscillator());
   osc.setPeriodicWave(windWaveFor(ctx, inst, midi));

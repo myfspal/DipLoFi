@@ -689,7 +689,9 @@ function brushSwish(
   // The stroke (V4-13): out across the head from each circle's start, turning back on the swung skip
   // note (the "and" of 2 and 4), then returning into the next tap. The outward stroke is the brighter.
   const turns: Array<[number, number, number]> = [];
-  for (let c = 0; c < 4; c += 2) turns.push([at(c) - t0, at(c + 1.5) - t0, at(c + 2) - t0]);
+  // A ballad circles once a bar (M5): out from the downbeat, turning on the swung "and" of 2, back into the next bar.
+  if (swirlBeats >= 4) turns.push([at(0) - t0, at(1.5) - t0, at(4) - t0]);
+  else for (let c = 0; c < 4; c += 2) turns.push([at(c) - t0, at(c + 1.5) - t0, at(c + 2) - t0]);
   const rate = 150;
   const n = Math.max(4, Math.ceil(dur * rate));
   const env = new Float32Array(n);
@@ -1543,7 +1545,8 @@ function composeHead(prog: Progression, seed: string, chapter: number, ballad: b
     fitPhrase(riff, chords, 4, out);
     fitPhrase(answer, chords, 8, out);
     fitPhrase(makePhrase(rng, CADENCE_CELLS, anchor - 2), chords, 10, out);
-    return out;
+    // The blues breathes like the AABA tunes: rests, a phrase arc, ghosted passing notes (A8).
+    return shapeHead(out);
   }
   // AABA (V4-14): one two-bar motif makes the A: stated, sequenced, varied (the same rhythm), and a
   // cadence. The second A repeats the first note for note with a new cadence that leads to the
@@ -2587,6 +2590,11 @@ export function jazzStep(s: ComboStep): void {
         const dur = (len < 0 ? 1.1 : len) * beat;
         const tt = at(slot / 2) + 0.004 + pk.comp + human(4);
         const v = (vel0 + (slot % 2 ? 0.04 : 0)) * jitter(0.08);
+        // Out of a ballad, the pedalled notes are let go (they ring out on their own; M4).
+        if (!ballad && b.pedalNotes.length) {
+          b.pedalNotes = [];
+          b.pedalChord = '';
+        }
         if (compInst === 'piano') {
           const voicing = underSolo(ic < 0.3 || pianoHead ? chord.voicing.slice(0, 3) : chord.voicing);
           // A pianist's hand: notes 5-18 ms apart (slower in a ballad), the top voice 10-15 % over the inner ones.
