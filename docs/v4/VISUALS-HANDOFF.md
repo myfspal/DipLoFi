@@ -370,3 +370,12 @@ Main moved again during those checks (`c39bd2c`, Felt Piano treble decay, four f
 - gate 103/103;
 - lazy 32/32;
 - `audio-audit.cjs --check` on Felt Piano: within tolerance, nothing on the ceiling, range 3 dB.
+
+### 16 Dec 2026, burn-bag courier: sketch shown to the owner
+
+- The sketch is a throwaway overlay on the running app; nothing in `src/` changed. The screenshots are in the session, not the repo.
+- It reuses the quest intro's courier sprite, pixel font and dialogue box, plus a new striped burn bag. The bubble types the line out.
+- The courier rises from the bottom edge. In Zen mode he stands left of the "Show controls" pill; when the bar is up, he stands on its top edge above More, clear of the Sprint timer.
+- He holds up the bag, then waves and sinks away as the bubble fades.
+- Frames shown: light desk, dark desk, controls showing, and a 390x844 phone.
+- Waiting on the owner's go-ahead before building.
