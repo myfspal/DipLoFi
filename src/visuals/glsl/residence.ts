@@ -171,14 +171,26 @@ float rsFlute(vec2 q, vec2 hand) {
 }
 
 // Draws one guest. Returns coverage in .a, colour in .rgb.
-vec4 rsGuest(vec2 p, vec2 feet, float z, float dress, vec3 cloth, float lift, float side, float seed, float px, int extra) {
-  vec2 q = (p - feet) * z * 10.0;
+vec4 rsGuest(vec2 p, vec2 feet, float z, float dress, vec3 cloth, float lift, float side, float seed, float px, int extra, float face) {
+  // everyone a little different in height, and turned a little toward whoever they are talking to
+  float hs = 0.93 + 0.13 * fract(seed * 13.17);
+  vec2 q = (p - feet) * z * 10.0 / hs;
   float t = u_time;
   q.x += sin(t * 0.21 + seed * 17.0) * 0.012 * u_resC.z;
-  float aa = px * z * 10.0 * 1.6;
+  q.x -= face * 0.035 * smoothstep(0.9, 1.7, q.y);           // leaning in
+  q.x *= 1.0 + 0.14 * face * sign(q.x);                       // 3/4: the far shoulder narrower
+  float aa = px * z * 10.0 * 1.6 / hs;
   vec2 hand;
   // The one on the phone holds it in the right hand and lets the left hang (no glass: one right arm).
   float d = extra == 1 ? rsFig(q, dress, 0.0, -1.0, 0.0, hand) : rsFig(q, dress, lift, side, 1.0, hand);
+  // hair: a bun, hair to the shoulders, short, or swept up; and a nose toward the partner
+  float hk = fract(seed * 29.7 + dress * 0.31);
+  float hair = hk < 0.28 ? length(q - vec2(-face * 0.07, 1.7)) - 0.055
+             : hk < 0.5 ? rsBox(q - vec2(-face * 0.02, 1.52), vec2(0.105, 0.11))
+             : hk < 0.78 ? 1.0
+             : length((q - vec2(0.0, 1.69)) / vec2(1.0, 1.4)) - 0.09;
+  d = min(d, max(hair, -(q.y - 1.42)));
+  if (abs(face) > 0.5) d = min(d, length(q - vec2(face * 0.105, 1.585)) - 0.025);
   float glassD = rsFlute(q, hand);
   vec2 phone = vec2(0.07, 1.57);
   if (extra == 1) {
@@ -344,7 +356,7 @@ vec3 rsBackWall(vec2 p, float px, out float isWin) {
     col = mix(col, gilt, rsFill(ros, px) * (0.8 + 0.2 * rsFill(abs(ros) - 0.001, px)));
     col = mix(col, gilt * 0.9, rsFill(abs(rsBox(cq - vec2(0.0, -0.032), vec2(0.03, 0.003))), px));
   }
-  // landscapes in gilt frames: hills under a pale sky, nobody in them
+  // four paintings in gilt frames: a harbour, a portrait, a night arch, and hills
   {
     float cx = p.x < 0.0 ? -0.165 : 0.165;
     float big = abs(p.x) > 0.4 ? 1.0 : 0.0;
@@ -353,12 +365,46 @@ vec3 rsBackWall(vec2 p, float px, out float isWin) {
     vec2 lb = mix(vec2(0.045, 0.06), vec2(0.06, 0.045), big);
     float fd = rsBox(lq, lb);
     if (fd < 0.009) {
-      float hseed = cx * 7.0;
-      vec3 sky = mix(vec3(0.62, 0.66, 0.66), vec3(0.85, 0.72, 0.52), smoothstep(lb.y, -lb.y, lq.y));
-      float hill = -0.01 + 0.015 * sin(lq.x * 60.0 + hseed) + 0.008 * sin(lq.x * 140.0 + hseed * 3.0);
-      vec3 land = mix(vec3(0.24, 0.3, 0.2), vec3(0.4, 0.38, 0.24), smoothstep(-lb.y, hill, lq.y));
-      vec3 pic = mix(sky, land, smoothstep(0.002, -0.002, lq.y - hill));
-      pic = mix(pic, vec3(0.18, 0.22, 0.16), smoothstep(0.002, -0.002, lq.y - hill + 0.02 + 0.01 * sin(lq.x * 90.0 + hseed)));
+      vec2 u = lq / lb;   // -1..1 across the canvas
+      vec3 pic;
+      if (big > 0.5 && cx < 0.0) {
+        // a harbour at evening: warm sky, a breakwater, two boats with masts, the sun on the water
+        pic = mix(vec3(0.86, 0.66, 0.44), vec3(0.55, 0.62, 0.68), smoothstep(-0.1, 1.0, u.y));
+        vec3 sea = mix(vec3(0.2, 0.3, 0.36), vec3(0.36, 0.42, 0.44), smoothstep(-1.0, -0.2, u.y));
+        sea += vec3(0.5, 0.36, 0.18) * smoothstep(0.12, 0.0, abs(u.x - 0.35)) * smoothstep(-1.0, -0.2, u.y) * (0.6 + 0.4 * sin(u.y * 60.0));
+        pic = mix(pic, sea, smoothstep(0.02, -0.02, u.y + 0.15));
+        pic = mix(pic, vec3(0.86, 0.72, 0.5), smoothstep(0.1, 0.06, length((u - vec2(0.35, 0.05)) * vec2(1.0, 1.5))));
+        float quay = max(abs(u.y + 0.2) - 0.05, -u.x - 0.45);
+        float tower = rsBox(u - vec2(-0.55, 0.05), vec2(0.05, 0.22));
+        float hulls = min(rsBox(u - vec2(-0.05, -0.45), vec2(0.16, 0.04)), rsBox(u - vec2(0.55, -0.6), vec2(0.12, 0.035)));
+        float masts = min(rsBox(u - vec2(-0.05, -0.15), vec2(0.008, 0.28)), rsBox(u - vec2(0.55, -0.35), vec2(0.008, 0.22)));
+        pic = mix(pic, vec3(0.16, 0.13, 0.12), step(min(min(quay, tower), min(hulls, masts)), 0.0));
+      } else if (big < 0.5 && cx < 0.0) {
+        // a portrait: head and shoulders in shadow against a warm umber ground
+        pic = mix(vec3(0.24, 0.16, 0.1), vec3(0.12, 0.08, 0.06), smoothstep(0.2, 1.3, length(u)));
+        float head = length((u - vec2(0.05, 0.25)) * vec2(1.0, 0.82)) - 0.3;
+        float body = length((u - vec2(0.0, -1.05)) * vec2(0.62, 1.0)) - 0.62;
+        float fig = min(head, body);
+        vec3 sitter = mix(vec3(0.07, 0.06, 0.07), vec3(0.6, 0.42, 0.3), smoothstep(0.05, -0.25, u.x - 0.05) * step(head, 0.0) * 0.6);
+        pic = mix(pic, sitter, step(fig, 0.0));
+        pic = mix(pic, vec3(0.78, 0.76, 0.7), step(abs(u.y + 0.45) - 0.05, 0.0) * step(abs(u.x) - 0.16, 0.0)); // a white collar
+      } else if (big < 0.5) {
+        // a night piece: a stone arch under a moon, a few stars
+        pic = mix(vec3(0.06, 0.08, 0.16), vec3(0.16, 0.18, 0.3), smoothstep(1.0, -0.6, u.y));
+        pic += vec3(0.9, 0.88, 0.75) * smoothstep(0.17, 0.13, length(u - vec2(0.42, 0.62)));
+        pic += vec3(0.8) * step(0.985, hash21(floor(u * 18.0))) * smoothstep(-0.2, 0.4, u.y);
+        float arch = max(rsBox(u - vec2(-0.05, -0.35), vec2(0.6, 0.55)), -max(rsBox(u - vec2(-0.05, -0.55), vec2(0.28, 0.35)), -(0.28 - length(u - vec2(-0.05, -0.2)))));
+        pic = mix(pic, vec3(0.2, 0.18, 0.2), step(arch, 0.0));
+        pic = mix(pic, vec3(0.09, 0.1, 0.12), smoothstep(-0.55, -0.62, u.y));
+      } else {
+        // hills under a pale sky, nobody in them
+        float hseed = cx * 7.0;
+        vec3 sky = mix(vec3(0.62, 0.66, 0.66), vec3(0.85, 0.72, 0.52), smoothstep(lb.y, -lb.y, lq.y));
+        float hill = -0.01 + 0.015 * sin(lq.x * 60.0 + hseed) + 0.008 * sin(lq.x * 140.0 + hseed * 3.0);
+        vec3 land = mix(vec3(0.24, 0.3, 0.2), vec3(0.4, 0.38, 0.24), smoothstep(-lb.y, hill, lq.y));
+        pic = mix(sky, land, smoothstep(0.002, -0.002, lq.y - hill));
+        pic = mix(pic, vec3(0.18, 0.22, 0.16), smoothstep(0.002, -0.002, lq.y - hill + 0.02 + 0.01 * sin(lq.x * 90.0 + hseed)));
+      }
       col = mix(gilt * (0.75 + 0.35 * smoothstep(0.009, 0.0, abs(fd))), pic * 0.8, step(fd, 0.0));
     }
   }
@@ -565,7 +611,9 @@ vec4 rsQuartet(vec2 p, float px, float play, float present, float bow, float aft
   float lidUp = 1.0 - after;
   vec3 Lq = rsLight(vec2(0.28, -0.05), 0.9);
   float sway = play * (0.6 + 0.4 * u_intensity) * u_resC.z;
-  float swH = sin(t * 0.75) * 0.035 * sway;
+  // the horn leans into the louder passages; drums and bass move a little more with the music
+  float swH = sin(t * 0.75) * 0.035 * sway * (0.8 + 0.5 * u_energy) - 0.05 * play * smoothstep(0.45, 0.9, u_energy) * u_resC.z;
+  float drive = play * u_resC.z;
   float swB = sin(t * 0.8 + 1.3) * 0.02 * sway;
   // One silhouette per pixel: whichever musician (or the morning's staffer) stands here.
   // Their boxes do not overlap, so a single figure evaluation serves all five.
@@ -605,6 +653,19 @@ vec4 rsQuartet(vec2 p, float px, float play, float present, float bow, float aft
       d = min(d, rsBox(fq - vec2(0.39, 0.445), vec2(0.075, 0.028)));
     }
     if (who == 1) d = min(d, rsSeg(fq, vec2(-0.15, 1.35), vec2(0.02, 1.08)) - 0.04);
+    if (who == 0) {
+      // the drummer's other hand: a brush on the snare, its sweep wider with the hi-hats
+      vec2 bh = vec2(-0.3 + 0.05 * sin(t * 3.6) * drive * (0.4 + 0.6 * u_highs), 0.74 + 0.02 * sin(t * 7.2) * drive);
+      d = min(d, rsSeg(fq, vec2(-0.15, 1.36), vec2(-0.27, 1.02)) - 0.043);
+      d = min(d, rsSeg(fq, vec2(-0.27, 1.02), bh) - 0.036);
+      d = min(d, rsSeg(fq, bh, bh + vec2(-0.12, -0.06)) - 0.012);
+    }
+    if (who == 2) {
+      // the bassist's plucking hand, by the strings, moving with the music
+      vec2 ph = vec2(-0.2 + 0.025 * sin(t * 4.4) * drive * (0.4 + 0.6 * u_energy), 0.92);
+      d = min(d, rsSeg(fq, vec2(0.15, 1.36), vec2(0.0, 1.02)) - 0.043);
+      d = min(d, rsSeg(fq, vec2(0.0, 1.02), ph) - 0.036);
+    }
     if (who == 4) {
       float mop = sin(t * 0.9) * 0.08 * u_resC.z;
       d = min(d, rsSeg(fq, vec2(0.13, 1.12), vec2(0.3 + mop, 0.02)) - 0.012);
@@ -821,6 +882,8 @@ vec4 rsProps(vec2 p, float px, float after, float setup, float social) {
 }
 
 void rsDrawGuest(inout vec3 col, vec2 p, float px, vec4 g, vec2 th, int i, float social, float late) {
+  // conversation pairs turn toward each other: 1-2, 4-5, 7-8 and the two by the right window
+  float face = (i == 1 || i == 4 || i == 7 || i == 3) ? 1.0 : (i == 2 || i == 5 || i == 8 || i == 6) ? -1.0 : 0.0;
   float here = smoothstep(th.x, th.x + 0.1, social) * (1.0 - smoothstep(th.y, th.y + 0.1, late));
   if (here <= 0.001) return;
   float side = fract(g.w * 7.0) > 0.5 ? 1.0 : -1.0;
@@ -828,7 +891,7 @@ void rsDrawGuest(inout vec3 col, vec2 p, float px, vec4 g, vec2 th, int i, float
   float ci = floor(mod(g.w * 37.0, 3.0));
   vec3 cloth = g.z > 0.5 ? (ci < 0.5 ? vec3(0.36, 0.07, 0.1) : ci < 1.5 ? vec3(0.05, 0.19, 0.17) : vec3(0.24, 0.09, 0.22))
                          : (ci < 0.5 ? vec3(0.07, 0.08, 0.12) : ci < 1.5 ? vec3(0.09, 0.09, 0.1) : vec3(0.1, 0.1, 0.16));
-  vec4 gc = rsGuest(p, vec2(g.x, FL / g.y), g.y, g.z, cloth, i == 0 ? 0.0 : u_resB.z, side, g.w, px, i == 0 ? 1 : 0);
+  vec4 gc = rsGuest(p, vec2(g.x, FL / g.y), g.y, g.z, cloth, i == 0 ? 0.0 : u_resB.z, side, g.w, px, i == 0 ? 1 : 0, face);
   col = mix(col, gc.rgb, gc.a * here);
 }
 
@@ -945,6 +1008,17 @@ vec3 renderResidence(vec2 uv) {
   vec2 cq = p - CHAND.xy;
   float cr = length(cq * vec2(1.0, 1.3));
   col += WARM * gLit * (exp(-cr * 16.0) * 0.16 + exp(-cr * 4.0) * 0.05);
+  // a few soft, out-of-focus motes of candlelight drifting about the chandelier
+  if (abs(cq.x) < 0.2 && abs(cq.y) < 0.14) {
+    for (int k = 0; k < 6; k++) {
+      float fk = float(k);
+      float sp = 0.03 + 0.012 * fk;
+      vec2 mp = vec2(sin(t * sp + fk * 2.1) * 0.15, cos(t * sp * 0.8 + fk * 1.7) * 0.08 - 0.01);
+      float r = 0.007 + 0.003 * fract(fk * 0.618);
+      float b = smoothstep(r, r * 0.6, length(cq - mp));
+      col += WARM * b * gLit * (0.07 + 0.04 * sin(t * 0.3 + fk));
+    }
+  }
 
   // a gentle evening grade
   col *= mix(vec3(1.0), vec3(0.92, 0.95, 1.05), u_sky.x * (1.0 - gLit) * 0.5);

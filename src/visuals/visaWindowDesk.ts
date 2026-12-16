@@ -1,4 +1,4 @@
-import { VW_LINE, visaWindowButton, vwLay } from './glsl/visaWindow';
+import { VW_LINE, visaWindowButton, visaWindowCup, vwLay } from './glsl/visaWindow';
 
 /**
  * Visa Window: everything that happens over time at the interview window.
@@ -15,7 +15,12 @@ import { VW_LINE, visaWindowButton, vwLay } from './glsl/visaWindow';
  * the line shorter for a few minutes: the work got done while you were busy.
  *
  * The red button. It is never pressed by the scene. A click or tap on it dips
- * it softly and hands the caller one dry line for a toast.
+ * it softly and hands the caller one dry line for a toast. The coffee cup works
+ * the same way: a click sends up a puff of steam (not under reduced motion)
+ * and raises a coffee toast.
+ *
+ * The tray. When someone reaches the window, their passport and form slide
+ * through the slot into the tray, and back out again when they leave.
  *
  * Under prefers-reduced-motion nobody walks: the line holds still, the number
  * still changes on a completed sprint (a cross-fade, not motion).
@@ -33,6 +38,16 @@ export const VISA_BUTTON_LINES = [
   'Duty note: the button is for morale. The line moves at the speed of kindness and caffeine.',
   'No action required, and none taken. Sip the coffee; call the next number when ready.',
   'The button thanks you for your interest. Whoever is at the window gets your full attention first.',
+];
+
+/** Dry coffee toasts for the cup. Drafts, for the owner to approve. */
+export const VISA_CUP_LINES = [
+  'A toast to the coffee: cleared for every post, no waiver required.',
+  'To the pot in the consular section, which has never once asked for a supporting document.',
+  'Cheers. The coffee is the only thing in this building approved on the first submission.',
+  'Raise the mug: it has outlasted three section chiefs and a reorganization.',
+  'To fresh coffee and short lines. One of them is in your hands.',
+  'Toast noted for the record. The coffee remains unclassified and freely shared.',
 ];
 
 interface Person {
@@ -64,8 +79,9 @@ export class VisaWindowDesk {
   readonly a = new Float32Array(4);
   readonly b = new Float32Array(4);
   readonly c = new Float32Array(4);
+  readonly d = new Float32Array(4);
   readonly figs = new Float32Array(MAX_FIGS * 4);
-  /** Called with a line for the toast when the listener presses the button. */
+  /** Called with a line for the toast when the listener presses the button or clicks the cup. */
   onButton: ((line: string) => void) | null = null;
   /** Called once when the rare courier reaches the window (encounters.ts: rare:visaCourier). */
   onSeen: ((id: string) => void) | null = null;
@@ -93,6 +109,11 @@ export class VisaWindowDesk {
   private pressHold = 0;
   private lastPressMs = -1e9;
   private lineBag: number[] = [];
+  private cupBag: number[] = [];
+  private lastCupMs = -1e9;
+  private tray = 0; // the passport and form: 0 through the slot, 1 in the tray
+  private puff = 0; // the cup's extra puff of steam, 1 when clicked
+  private motion = 1;
   private hour = 0;
   private hourAt = -1e9;
   private lay = 1;
@@ -168,10 +189,18 @@ export class VisaWindowDesk {
 
     this.choreograph(dt * motion, dt, want, closed, lull);
 
+    // the papers come through when someone reaches the window, and go back with them
+    this.motion = motion;
+    const win = this.people.find((p) => !p.leaving && !p.gone && !p.quit && p.slot === 0 && p.wait <= 0 && p.t >= p.dur);
+    const trayWant = win && !closed ? 1 : 0;
+    this.tray = motion ? this.tray + Math.max(-dt / 1.4, Math.min(dt / 1.4, trayWant - this.tray)) : trayWant;
+    this.puff = Math.max(0, this.puff - dt / 3.2);
+
     const glow = sinceSprint < 0 || sinceSprint > 110 ? 0 : Math.min(1, sinceSprint / 6) * Math.min(1, (110 - sinceSprint) / 25);
     this.a.set([this.hour, 0, this.press, glow]);
     this.b.set([this.num, this.numOld, this.numMix, this.seats]);
     this.c.set([this.steam, this.warmth, this.rain, this.mist]);
+    this.d.set([this.tray, this.puff, 0, 0]);
     this.pack();
   }
 
@@ -180,6 +209,7 @@ export class VisaWindowDesk {
     gl.uniform4fv(u.u_vwA, this.a);
     gl.uniform4fv(u.u_vwB, this.b);
     gl.uniform4fv(u.u_vwC, this.c);
+    gl.uniform4fv(u.u_vwD, this.d);
     gl.uniform4fv(u.u_vwFig, this.figs);
   }
 
@@ -369,7 +399,9 @@ export class VisaWindowDesk {
       else pos = this.wayIn(this.where(p));
       // the courier goes as a negative id: -1 standing, -2 and -3 the two walking frames
       const walking = p.wait <= 0 && p.dur > 0 && p.t < p.dur;
-      const w = p.courier ? (walking ? (Math.floor(this.clock * 4) % 2 === 0 ? -2 : -3) : -1) : p.id % 1000;
+      // + 1000: at the window and being seen to, so they nod along
+      const seen = this.phase === 'serving' && p.slot === 0 && !p.leaving && !walking ? 1000 : 0;
+      const w = p.courier ? (walking ? (Math.floor(this.clock * 4) % 2 === 0 ? -2 : -3) : -1) : (p.id % 1000) + seen;
       out.push([pos[0], pos[1], p.alpha, w]);
     }
     out.sort((x, y) => y[1] - x[1]);
@@ -381,22 +413,47 @@ export class VisaWindowDesk {
   // The button
   // ---------------------------------------------------------------------
 
-  private overButton(e: PointerEvent): boolean {
+  /** Only the bare scene: never through a panel, the dock or the welcome screen. */
+  private onScene(e: PointerEvent): boolean {
     if (!this.active()) return false;
     const el = e.target as Element | null;
-    // only the bare scene: never through a panel, the dock or the welcome screen
-    if (el && el !== document.body && el !== document.documentElement && el.id !== 'app' && !el.classList?.contains('workspace-hud')) return false;
+    return !(el && el !== document.body && el !== document.documentElement && el.id !== 'app' && !el.classList?.contains('workspace-hud'));
+  }
+
+  /** The pointer in scene units: screen heights from the centre, y up. */
+  private at(e: PointerEvent): [number, number, number] {
     const h = Math.max(1, window.innerHeight);
-    const b = visaWindowButton(window.innerWidth / h);
-    const x = (e.clientX - window.innerWidth / 2) / h;
-    const y = 0.5 - e.clientY / h;
+    return [(e.clientX - window.innerWidth / 2) / h, 0.5 - e.clientY / h, window.innerWidth / h];
+  }
+
+  private overButton(e: PointerEvent): boolean {
+    if (!this.onScene(e)) return false;
+    const [x, y, aspect] = this.at(e);
+    const b = visaWindowButton(aspect);
     const dx = (x - b.x) / b.rx;
     const dy = (y - b.y) / b.ry;
     return dx * dx + dy * dy <= 1;
   }
 
+  private overCup(e: PointerEvent): boolean {
+    if (!this.onScene(e)) return false;
+    const [x, y, aspect] = this.at(e);
+    const c = visaWindowCup(aspect);
+    return Math.abs(x - c.x) <= c.rx && Math.abs(y - c.y) <= c.ry;
+  }
+
   private onPointerDown = (e: PointerEvent): void => {
-    if (e.button !== 0 || !e.isPrimary || !this.overButton(e)) return;
+    if (e.button !== 0 || !e.isPrimary) return;
+    if (this.overCup(e)) {
+      if (this.motion) this.puff = 1;
+      const now = performance.now();
+      if (now - this.lastCupMs < 900) return;
+      this.lastCupMs = now;
+      if (!this.cupBag.length) this.cupBag = VISA_CUP_LINES.map((_, i) => i).sort(() => Math.random() - 0.5);
+      this.onButton?.(VISA_CUP_LINES[this.cupBag.pop()!]);
+      return;
+    }
+    if (!this.overButton(e)) return;
     this.pressHold = 0.3;
     const now = performance.now();
     if (now - this.lastPressMs < 900) return; // one line per press, not per flurry
@@ -409,7 +466,7 @@ export class VisaWindowDesk {
 
   private hovering = false;
   private onPointerMove = (e: PointerEvent): void => {
-    const over = e.pointerType === 'mouse' && this.overButton(e);
+    const over = e.pointerType === 'mouse' && (this.overButton(e) || this.overCup(e));
     if (over === this.hovering) return;
     this.hovering = over;
     document.documentElement.style.cursor = over ? 'pointer' : '';

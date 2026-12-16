@@ -16,7 +16,8 @@
  *   u_vwA = (local clock hours, flags: 1 Low Power + 2 starlight, button press 0..1, sprint glow 0..1)
  *   u_vwB = (number now, number before, cross-fade 0..1, seats taken 0..1)
  *   u_vwC = (steam 0..1, light warmth 0..1, rain 0..1, mist 0..1)
- *   u_vwFig[i] = (x in metres, depth in metres, opacity, id)
+ *   u_vwD = (passport and form in the tray 0..1, the cup's clicked puff of steam 0..1, -, -)
+ *   u_vwFig[i] = (x in metres, depth in metres, opacity, id; + 1000 while being seen at the window)
  *
  * Time of day: daylight from the exterior window by day, ceiling lights up at
  * dusk with a thinner room, and at midnight the section is closed: chairs
@@ -37,6 +38,13 @@ export function visaWindowButton(aspect: number): { x: number; y: number; rx: nu
   const bs = 0.78 + 0.22 * vwLay(aspect);
   const x = Math.min(0.5, aspect * 0.5 - 0.1 * bs - 0.016);
   return { x, y: VW_BASE_Y + 0.105 * bs, rx: 0.078 * bs, ry: 0.066 * bs };
+}
+
+/** The coffee cup, for its click: centre and half extents of its box, for the given canvas aspect ratio. */
+export function visaWindowCup(aspect: number): { x: number; y: number; rx: number; ry: number } {
+  const cs = 0.62 + 0.38 * vwLay(aspect);
+  const x = -Math.min(0.52, aspect * 0.5 - 0.135 * cs - 0.018);
+  return { x: x + 0.02 * cs, y: -0.335 + 0.17 * cs, rx: 0.175 * cs, ry: 0.19 * cs };
 }
 
 /** The line: head and tail of the queue on the floor (x, depth in metres), phone layout and desktop layout. */
@@ -60,6 +68,7 @@ export const VISA_WINDOW = `
 uniform vec4 u_vwA;      // local clock hours, flags (1 Low Power, 2 starlight), button press 0..1, sprint glow 0..1
 uniform vec4 u_vwB;      // number now, number before, cross-fade 0..1, seats taken 0..1
 uniform vec4 u_vwC;      // steam 0..1, light warmth 0..1, rain 0..1, mist 0..1
+uniform vec4 u_vwD;      // passport and form in the tray 0..1, clicked puff of steam 0..1
 uniform vec4 u_vwFig[7]; // the queue, far to near: x (m), depth (m), opacity, id
 
 const float VW_YH = 0.13;   // eye level on screen
@@ -112,6 +121,38 @@ float vwPerson(vec2 q, float h) {
   float rad = mix(0.185, 0.23, clamp(q.y / top, 0.0, 1.0));
   float body = length(vec2(q.x, q.y - clamp(q.y, 0.0, top))) - rad;
   return min(head, max(body, -q.y));
+}
+// An applicant at the glass, facing it: q in metres, floor at y = 0, seeded by id. nod dips the head.
+// Returns the outline's distance; dd = distances of the face, hair or hat, scarf or shirt collar, legs.
+float vwApplicant(vec2 q, float h, float id, float nod, out vec4 dd) {
+  float r1 = hash11(id * 3.71 + 1.13), r2 = hash11(id * 5.37 + 2.91), r3 = hash11(id * 9.13 + 0.37);
+  float hr = 0.104 + 0.018 * r2;                          // head
+  vec2 hc = vec2(nod * 0.3, h - hr - 0.03 - abs(nod) * 0.5);
+  float sh = 0.19 + 0.07 * r1;                            // half the shoulders
+  float shY = hc.y - hr - 0.075;                          // shoulder line
+  float hemY = h * mix(0.3, 0.47, r3);                    // where the coat ends
+  float skirt = step(0.72, r3);
+  // coat: widening from hem to shoulders, round at the shoulders
+  float w = mix(sh * (0.8 + 0.25 * skirt), sh, smoothstep(hemY, shY, q.y));
+  float rs = 0.07;
+  vec2 cq = vec2(abs(q.x) - (w - rs), q.y - (shY - rs));
+  float coat = cq.y > 0.0 && cq.x > 0.0 ? length(cq) - rs : max(abs(q.x) - w, max(q.y - shY, hemY - q.y));
+  float neck = sdBox2(q - vec2(hc.x * 0.4, shY + 0.03), vec2(0.04, 0.05));
+  float head = length((q - hc) / vec2(0.92, 1.0)) - hr;
+  float legs = skirt > 0.5 ? 9.0 : sdBox2(vec2(abs(q.x) - 0.068, q.y - hemY * 0.5 - 0.01), vec2(0.048, hemY * 0.5 + 0.01));
+  // hair or a hat
+  float st = floor(r2 * 5.0);
+  float hair = 9.0;
+  if (st < 1.0) hair = max(length(q - hc - vec2(0.0, 0.012)) - hr - 0.012, hc.y + hr * 0.25 - q.y);          // short
+  else if (st < 2.0) hair = min(max(length(q - hc) - hr - 0.016, hc.y + hr * 0.1 - q.y), sdBox2(q - vec2(hc.x, hc.y - hr * 0.55), vec2(hr * 1.05, hr * 0.75))); // long, to the shoulders
+  else if (st < 3.0) hair = min(max(length(q - hc - vec2(0.0, 0.01)) - hr - 0.01, hc.y + hr * 0.3 - q.y), length(q - hc - vec2(0.0, hr + 0.035)) - 0.045); // a bun
+  else if (st < 4.0) hair = min(sdBox2(q - hc - vec2(0.0, hr * 0.5), vec2(hr + 0.05, 0.011)), sdBox2(q - hc - vec2(0.0, hr * 0.5 + 0.055), vec2(hr * 0.8, 0.055)) - 0.008); // a hat
+  // a scarf, or a shirt collar in the open coat
+  float acc = r1 > 0.5
+    ? min(sdBox2(q - vec2(hc.x * 0.4, shY + 0.005), vec2(0.075, 0.028)) - 0.015, sdBox2(q - vec2(0.05, shY - 0.08), vec2(0.022, 0.07)))
+    : max(abs(q.x) - (q.y - shY + 0.16) * 0.42, max(q.y - shY - 0.01, shY - 0.16 - q.y));
+  dd = vec4(head, hair, acc, legs);
+  return min(min(min(coat, neck), min(head, hair)), legs);
 }
 vec3 vwTone(float id) {
   int k = int(mod(id * 2.0, 5.0) + 0.5);
@@ -714,17 +755,36 @@ vec3 renderVisaWindow(vec2 uv) {
         if (fg.y < ropeD) nearCov = max(nearCov, fg.z);
         continue;
       }
-      if (abs(m.x) > 0.3 || m.y < -0.01 || m.y > 1.95) continue;
-      float hgt = 1.5 + 0.2 * hash11(fg.w * 7.31 + 2.0);
+      if (abs(m.x) > 0.34 || m.y < -0.01 || m.y > 1.95) continue;
+      float fid = mod(fg.w, 1000.0);
+      float hgt = 1.5 + 0.2 * hash11(fid * 7.31 + 2.0);
       float aa = pm * fg.y;
-      float d = vwPerson(m, hgt);
+      // standing about: a slow sway; at the window, a nod now and then
+      float sway = sin(t * 0.37 + fid * 1.7) * 0.012;
+      float nod = step(999.5, fg.w) * smoothstep(0.55, 1.0, sin(t * 1.1 + fid)) * 0.022;
+      vec2 mq = vec2(m.x - sway * smoothstep(0.3, hgt, m.y), m.y);
+      vec4 dd;
+      float d = vwApplicant(mq, hgt, fid, nod, dd);
       float a = vwIn(d, aa) * fg.z;
       if (a <= 0.0) continue;
       vec3 Lp = vwLight(fg.x, fg.y);
-      vec3 tone = vwTone(fg.w) * Lp * (0.7 + 0.32 * smoothstep(0.0, hgt, m.y));
+      float shade = 0.7 + 0.32 * smoothstep(0.0, hgt, m.y);
+      vec3 tone = vwTone(fid);
+      float hs = hash11(fid * 2.17 + 4.3);
+      vec3 skin = hs < 0.25 ? vec3(0.86, 0.67, 0.53) : hs < 0.5 ? vec3(0.66, 0.47, 0.34) : hs < 0.75 ? vec3(0.44, 0.3, 0.21) : vec3(0.92, 0.77, 0.65);
+      float hh = hash11(fid * 6.1 + 0.9);
+      vec3 hairC = floor(hash11(fid * 5.37 + 2.91) * 5.0) == 3.0 ? vwTone(fid + 2.0) * 0.7
+                 : hh < 0.35 ? vec3(0.07, 0.06, 0.06) : hh < 0.65 ? vec3(0.25, 0.15, 0.09) : hh < 0.85 ? vec3(0.62, 0.6, 0.58) : vec3(0.48, 0.22, 0.1);
+      float ha = hash11(fid * 8.3 + 1.7);
+      vec3 accC = hash11(fid * 3.71 + 1.13) > 0.5 ? (ha < 0.33 ? vec3(0.66, 0.2, 0.18) : ha < 0.66 ? vec3(0.78, 0.62, 0.25) : vec3(0.2, 0.5, 0.52)) : vec3(0.9, 0.89, 0.85);
+      tone = mix(tone, tone * 0.55, vwIn(dd.w, aa));
+      tone = mix(tone, skin * 0.85, vwIn(dd.x, aa));
+      tone = mix(tone, accC, vwIn(dd.z, aa));
+      tone = mix(tone, hairC, vwIn(dd.y, aa));
+      tone *= Lp * shade;
       tone += vwDay * 0.1 * smoothstep(0.1, -0.2, m.x);
       // a number ticket, or a folder of papers
-      float odd = mod(fg.w, 2.0);
+      float odd = mod(fid, 2.0);
       vec2 hq = m - vec2(odd > 0.5 ? 0.06 : -0.05, hgt * 0.57);
       float held = odd > 0.5 ? vwBox(hq, vec2(0.105, 0.14), 0.012) : vwBox(hq, vec2(0.05, 0.068), 0.006);
       vec3 heldC = (odd > 0.5 ? vec3(0.8, 0.69, 0.47) : vec3(0.95, 0.94, 0.9)) * Lp;
@@ -817,12 +877,22 @@ vec3 renderVisaWindow(vec2 uv) {
       st *= mix(0.3, 1.05, smoothstep(0.035, -0.035, tq.y));
       st += (boothL * 0.3 + roomSpill * 0.2) * vwIn(abs(dish + 0.007) - 0.0028, px);
       col = mix(col, st, vwIn(dish, px));
-      // a form left in the tray
-      vec2 fq = vec2(tq.x + 0.012 + tq.y * 0.35, tq.y + 0.004) / tw;
+      // the applicant's form and passport, slid through the slot while they are at the window
+      float trayK = u_vwD.x;
+      float eF = smoothstep(0.0, 0.85, trayK), eP = smoothstep(0.15, 1.0, trayK);
+      float inDish = vwIn(dish + 0.008, px);
+      vec2 tf = tq - vec2(0.0, (1.0 - eF) * 0.075);
+      vec2 fq = vec2(tf.x + 0.012 + tf.y * 0.35, tf.y + 0.004) / tw;
       float form = vwBox(fq, vec2(0.5, 0.25), 0.01) * tw;
-      vec3 paper = vec3(0.9, 0.885, 0.84) * (boothL * 0.62 + roomSpill * 0.3) * mix(0.55, 1.0, smoothstep(0.03, -0.03, tq.y));
+      vec3 lit = (boothL * 0.62 + roomSpill * 0.3) * mix(0.55, 1.0, smoothstep(0.03, -0.03, tq.y));
+      vec3 paper = vec3(0.9, 0.885, 0.84) * lit;
       paper *= 1.0 - 0.3 * step(fract(fq.y * 13.0 + 0.4), 0.3) * step(abs(fq.x + 0.04), 0.36) * step(abs(fq.y), 0.17);
-      col = mix(col, paper, vwIn(form, px) * vwIn(dish + 0.008, px));
+      col = mix(col, paper, vwIn(form, px) * inDish * step(0.001, eF));
+      vec2 pq = rot2(0.12) * (tq - vec2(tw * 0.3, -0.012 + (1.0 - eP) * 0.085));
+      float book = vwBox(pq, vec2(tw * 0.2, tw * 0.14), 0.004);
+      vec3 pc = vec3(0.12, 0.17, 0.3) * lit * (1.0 + 0.5 * vwIn(abs(book + 0.0025) - 0.0012, px));
+      pc = mix(pc, vec3(0.75, 0.6, 0.3) * lit, vwIn(abs(length(pq - vec2(0.0, tw * 0.02)) - tw * 0.055) - 0.0013, px)); // a plain round emblem
+      col = mix(col, pc, vwIn(book, px) * inDish * step(0.001, eP));
     }
     float slot = vwBox(p - vec2(0.0, yC + sill * 0.5 + 0.004), vec2(tw * 0.9, sill * 0.5 + 0.007), 0.004);
     col = mix(col, vec3(0.012, 0.012, 0.014) + roomSpill * 0.03 * smoothstep(yC, yC + sill, p.y), vwIn(slot, px));
@@ -847,6 +917,13 @@ vec3 renderVisaWindow(vec2 uv) {
     }
     float n2 = noiset(vec2(sq.x * 9.0 + lean * 6.0, hgt * 5.0 - t * 0.16), ivec2(91, 5));
     dens *= (0.4 + 0.95 * n2) * smoothstep(0.0, 0.045, hgt) * smoothstep(0.6, 0.08, hgt);
+    // a click on the cup sends up one round puff
+    float pf = u_vwD.y;
+    if (pf > 0.0) {
+      vec2 pc = sq - vec2(lean * 0.6, 0.05 + (1.0 - pf) * 0.42);
+      float pr = 0.05 + (1.0 - pf) * 0.07;
+      dens += 1.3 * pf * exp(-dot(pc, pc) / (pr * pr)) * (0.6 + 0.6 * n2);
+    }
     vec3 steamC = vec3(0.96, 0.97, 1.0) * (0.8 + 0.9 * dot(boothL, vec3(0.33))) + roomSpill * 0.6;
     col = mix(col, max(steamC, col * 1.5), clamp(dens * (0.42 + 0.24 * u_vwC.x), 0.0, 0.75));
   }

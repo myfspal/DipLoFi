@@ -88,6 +88,7 @@ const UNIFORM_NAMES = [
   'u_layerCell',
   'u_noise',
   'u_onCall',
+  'u_veranda', // tropicalCoast
   'u_sprintGlow',
   'u_rc', // rainCorridor
   'u_rcB', // rainCorridor
@@ -117,6 +118,7 @@ const UNIFORM_NAMES = [
   'u_vwA', // visaWindow
   'u_vwB', // visaWindow
   'u_vwC', // visaWindow
+  'u_vwD', // visaWindow
   'u_vwFig', // visaWindow
   'u_resA', // residence
   'u_resB', // residence
@@ -239,6 +241,7 @@ export class WorldRenderer {
   private cloudSeaSprintDoneMs = -1e9; // cloudSea: when the last focus sprint ran to its end
   private csStory = new CloudSeaStory(); // cloudSea: chapters of a long flight, driven by time on this world
   private onCall = 0;
+  private veranda = 0; // tropicalCoast: Bossa Nova's Consulate Veranda (VD3), put away while on call
   private rcSessionSec = 0; // rainCorridor: real seconds since load (session details)
   private rcDoneSec = -1e9; // rainCorridor: session second the last focus sprint finished
   private rcQuiet = 0; // rainCorridor
@@ -1109,6 +1112,7 @@ export class WorldRenderer {
     if (this.activeWorld === 14) this.po.update(this.poTod(), k, dt, this.reducedMotion, this.config.weather); // packout: the weather shows through its window
     if (this.activeWorld === 4 || this.activeWorld === 8) this.sd.update(_now, this.activeWorld, this.sky.night, this.reducedMotion, this.config.lowPower, this.worldCanvas.width / Math.max(1, this.worldCanvas.height), this.config.seed, [this.pointerX, this.pointerY]); // spaceDrift: strays seen in Deep Field go in its field log
     this.onCall += (this.onCallTarget - this.onCall) * k;
+    this.veranda += ((this.config.genre === 'bossa' && this.onCallTarget === 0 ? 1 : 0) - this.veranda) * k; // tropicalCoast
     this.rcSessionSec += dt; // rainCorridor
     if (this.activeWorld === 11) this.vwDesk.update(dt, motion, this.sky.night, this.config.weather, metrics.energy, intensity, this.worldCanvas.width / Math.max(1, this.worldCanvas.height)); else this.vwDesk.rest(dt); // visaWindow
     if (this.activeWorld === 12) this.desk.setNight(this.sky.night); // deskInbox: the screen dims with the sky
@@ -1176,6 +1180,7 @@ export class WorldRenderer {
     gl.uniform1f(u.u_highs, metrics.highs * calm);
     gl.uniform1f(u.u_intensity, intensity);
     gl.uniform1f(u.u_onCall, this.onCall);
+    if (this.activeWorld === 1) gl.uniform1f(u.u_veranda, this.veranda); // tropicalCoast
     if (this.activeWorld <= 4) { const g = this.postcardGlow(); gl.uniform2f(u.u_sprintGlow, g[0], g[1]); } // the classic postcards
     gl.uniform2f(u.u_pointer, this.pointerX, this.pointerY);
     gl.uniform1f(u.u_rain, this.wetness());

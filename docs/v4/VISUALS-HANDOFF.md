@@ -119,3 +119,72 @@ The changes that do show:
 **Not confirmed by eye:** the lens colour split and the rain tint are subtle and did not show clearly in a still screenshot. Both run without errors.
 
 **Not tested:** a real GPU or phone.
+
+## 16 Dec 2026, Phase 3 (V4V-12 to V4V-16): interiors and postcards
+
+**Done:**
+- **Packout Day (V4V-12).**
+  - The open MISC box fills with crumpled paper as a focus sprint runs (`u_poA.z`, which was uploaded but unused before). A newsprint-wrapped vase and a map tube peek over the rim. They fade as the flaps fold.
+  - Cat eyes look out from the carrier grille now and then (green-gold, with a slow blink).
+  - An acoustic guitar leans on the right wall in the sunbeam: sunburst spruce top, rosette, frets and pegs, with a wall shadow and a floor contact shadow.
+  - The outer box stacks have narrow side faces toward the vanishing point. Box 2's long label is wider and more widely spaced, so it reads.
+  - Dust motes warm slightly with the music's energy.
+- **Visa Window (V4V-13).**
+  - Applicants are drawn figures: round shoulders, a neck, a head, legs or a skirt, and one of five hair styles (short, long, bun, hat, none), with a scarf or a shirt collar. All of it is seeded per person. They sway a little while waiting, and the one at the window nods while being served.
+  - A form and a plain navy passport (round emblem, no real seal) slide into the pass-through tray when someone steps up, and slide back out when they leave. Under reduced motion they jump instead of sliding.
+  - Clicking the big mug lets off a puff of steam and shows a coffee toast. It is throttled to one every 0.9 s. The puff is skipped under reduced motion, but the toast still shows.
+- **Residence (V4V-14).**
+  - The four paintings are now different: a harbour, a portrait, a night arch with a moon, and hills.
+  - Guests vary in height and hair, and pairs turn slightly toward each other.
+  - The quartet moves with the music: the horn player leans on louder passages, the drummer's brush arm follows the highs, and the bassist plucks with the energy.
+  - Six warm bokeh motes drift near the chandelier.
+- **Tropical Coast and the Consulate Veranda (V4V-15, VD3).**
+  - Tropical Coast:
+    - a shallow turquoise-gold shoal and rolling surf lace;
+    - two far sailboats with masthead lights;
+    - a few birds every 83 s;
+    - a warm rim light on the palm fronds on the sun side.
+  - Consulate Veranda: with Bossa Nova playing, a terracotta stone balustrade fades in along the bottom, with two strings of café bulbs above and bay lights across the water. It fades out when the On Call beach mode is on, and comes back when it ends (eased over about 2 s, through `u_veranda`).
+- **Embassy Window and Cascade Valley (V4V-16).**
+  - Embassy Window:
+    - a green-shade banker's lamp, a steaming mug and a potted plant on the sill;
+    - the lamp's faint reflection in the beaded glass, with beads glinting near it;
+    - street reflections anchored under the street lamps instead of a broad band.
+  - Cascade Valley:
+    - the aurora only after dark (`smoothstep(0.35, 0.9, night)`), and fainter;
+    - a lakeside pavilion on stilts with a lantern, and the lantern's wavering column in the mirror lake;
+    - slow drop rings on the lake;
+    - a crane pair every 97 s;
+    - a thin tea-house eave along the top-left with rafter tails and a hanging paper lantern.
+
+**New copy (draft, for owner approval):** the six coffee toasts in `VISA_CUP_LINES` (`src/visuals/visaWindowDesk.ts`):
+1. "A toast to the coffee: cleared for every post, no waiver required."
+2. "To the pot in the consular section, which has never once asked for a supporting document."
+3. "Cheers. The coffee is the only thing in this building approved on the first submission."
+4. "Raise the mug: it has outlasted three section chiefs and a reorganization."
+5. "To fresh coffee and short lines. One of them is in your hands."
+6. "Toast noted for the record. The coffee remains unclassified and freely shared."
+
+**Measured** (software renderer, 480x270, median ms per draw; the pre-v4 commit 421cd73 against now, both on dev servers, same run):
+- Embassy Window 7.3 to 8.3;
+- Tropical Coast 6.7 to 10.3 (the shoal, surf, boats and palm rim; the veranda only draws with Bossa);
+- Cascade Valley 42.3 to 47.7 (this machine is faster today than in the Phase 1 run, so these do not compare with the 58.9 above);
+- Visa Window 7.7 to 7.8;
+- Residence 5.4 to 6.7;
+- Packout Day 12.5 to 10.1.
+- Bundle `index-*.js`: 947.5 kB after Phase 2, 970.1 kB now (gzip 329.3 kB). Phase 5's lazy world chunks are meant to take this back out of the first load.
+
+**Verified:**
+- `npm run build` (tsc clean);
+- gate.cjs on the built preview: 103/103 (19 programs, 38 shaders, 0 failures);
+- shaders.cjs on dev: 18 programs, 0 errors;
+- Zen screenshots of each changed scene, including Tropical Coast with Bossa (veranda), with Tropical House and with On Call on;
+- the full regression run on dev and the built previews:
+  - poolside 24/24, neon 19/19, screens 48/48, prelaunch 102/102, passport-move 29/29;
+  - inbox 28/28, encounters 27/27, quiet 21/21, audioonly 22/22, duck 20/20, step2 30/30;
+  - analytics 27/27, extras and flows 454/454 with no errors or other-origin requests;
+  - compat all passed, shaders 18 programs with 0 errors, smoke 0 errors and 0 other-origin requests.
+
+**Not confirmed by eye:** the lake drop rings, the crane pair and the tropical birds are timed or slow. The mug's steam puff is quick. All run without errors, but none was caught in a still screenshot.
+
+**Not tested:** a real GPU or phone.

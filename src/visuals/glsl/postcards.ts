@@ -198,7 +198,13 @@ vec3 renderStudyWindow(vec2 uv) {
     col = mix(col, road, smoothstep(streetY, streetY - 0.025, uv.y));
     // Soft vertical puddle reflections of building lights when damp
     float refl = (0.28 + damp * 0.55) * (0.7 + 0.3 * sin(ax * 42.0 + sin(uv.y * 85.0 + t * 0.7)));
-    col += mix(vec3(0.95, 0.72, 0.38), accent, 0.35) * exp(-abs(uv.y - 0.065) * 18.0) * refl * 0.22 * (0.45 + 0.55 * night);
+    col += mix(vec3(0.95, 0.72, 0.38), accent, 0.35) * exp(-abs(uv.y - 0.065) * 18.0) * refl * 0.12 * (0.45 + 0.55 * night);
+    // each street lamp's own reflection: a wavering column on the wet road straight below it
+    float lx2 = (ax + u_pointer.x * 0.032) * 5.2;
+    float wob = 0.035 * sin(uv.y * 170.0 + t * 1.3 + floor(lx2) * 2.3);
+    float colW = 0.0035 + 0.006 * (streetY - uv.y) / streetY;
+    float lampCol = exp(-pow((fract(lx2) - 0.5 + wob) * 0.32 / colW, 2.0));
+    col += vec3(1.0, 0.8, 0.5) * lampCol * smoothstep(streetY, streetY - 0.012, uv.y) * (0.6 + 0.4 * sin(uv.y * 420.0 - t * 0.9)) * (0.12 + 0.4 * damp) * (0.4 + 0.6 * night);
     col *= 1.0 - roadFade * 0.22;
   }
 
@@ -244,7 +250,9 @@ vec3 renderStudyWindow(vec2 uv) {
     float runs = paneRunnel(pIso + vec2(0.31, 0.0), t, 16.0);
     float droplets = clamp(beads * 0.7 + runs, 0.0, 1.0) * smoothstep(0.10, 0.45, damp);
     vec3 glassSpec = mix(horizon, vec3(1.0, 0.88, 0.68), 0.55);
-    col += glassSpec * droplets * 0.24;
+    // beads near the lamp's reflection catch its warm light
+    vec2 lg = vec2((uv.x - 0.5) * asp - (-asp * 0.5 + 0.2 * clamp(aw, 0.6, 1.0)), uv.y - 0.27);
+    col += glassSpec * droplets * (0.24 + 0.5 * exp(-dot(lg, lg) * 30.0) * (0.4 + 0.6 * night));
   }
 
   // ---- Interior Chancery Window Frame & Desk-Lamp Warmth ----
@@ -267,6 +275,72 @@ vec3 renderStudyWindow(vec2 uv) {
   col = mix(col, woodCol, frameMask);
   col = mix(col, vec3(0.034, 0.026, 0.026) * 0.85, sill);
   col += vec3(0.55, 0.38, 0.22) * sillEdge * (0.20 + 0.25 * exp(-uv.x * 2.2));
+
+  // ---- On the sill (V4V-16): a green banker's lamp, the embassy mug and a small plant ----
+  float os = clamp(aw, 0.6, 1.0);
+  vec2 Q = vec2(mx, uv.y);
+  float oa = 1.2 / u_resolution.y / os;
+  vec3 warm = vec3(1.0, 0.72, 0.42) * (0.55 + 0.3 * night) * (1.0 + 0.6 * sg);
+  vec2 L = (Q - vec2(-asp * 0.5 + 0.15 * os, 0.052)) / os;
+  // the lamp's faint ghost in the glass, up and to the right of it
+  vec2 gq = (L - vec2(0.07, 0.24)) / vec2(0.075, 0.03);
+  col += vec3(0.55, 0.75, 0.45) * exp(-dot(gq, gq) * 1.2) * 0.035 * (0.3 + 0.7 * night) + warm * exp(-dot(gq + vec2(0.0, 1.4), gq + vec2(0.0, 1.4)) * 2.5) * 0.03;
+  if (abs(L.x) < 0.1 && L.y < 0.24) {
+    vec3 brass = vec3(0.55, 0.42, 0.2) * (0.12 + 0.55 * warm * smoothstep(0.03, -0.03, L.x));
+    float base = sdRBox2(L - vec2(0.0, 0.007), vec2(0.04, 0.007), 0.005);
+    float stem = sdBox2(L - vec2(0.0, 0.09), vec2(0.0032, 0.083));
+    float rimB = sdBox2(L - vec2(0.0, 0.171), vec2(0.074, 0.0035));
+    float shade = max((length((L - vec2(0.0, 0.171)) / vec2(0.07, 0.036)) - 1.0) * 0.036, 0.171 - L.y);
+    float chain = max(abs(L.x - 0.045) - 0.0008, abs(L.y - 0.152) - 0.017);
+    float bead = length(L - vec2(0.045, 0.134)) - 0.0028;
+    col = mix(col, brass, aaFill(min(min(base, stem), min(chain, bead)), oa));
+    vec3 glass = vec3(0.02, 0.1, 0.05) + vec3(0.1, 0.4, 0.18) * 0.18 * (0.6 + 0.4 * night) * smoothstep(0.171, 0.21, L.y);
+    glass += vec3(0.5, 0.8, 0.55) * 0.08 * exp(-pow((L.y - 0.197) * 90.0, 2.0)) * smoothstep(0.06, 0.0, abs(L.x + 0.02)); // highlight
+    col = mix(col, glass, aaFill(shade, oa));
+    col = mix(col, brass * 1.3, aaFill(rimB, oa));
+    // light under the shade, and its pool on the sill
+    col += warm * 0.5 * exp(-pow((L.y - 0.163) * 160.0, 2.0)) * smoothstep(0.075, 0.03, abs(L.x));
+    col += warm * 0.16 * exp(-length((L - vec2(0.0, 0.02)) * vec2(1.0, 3.0)) * 18.0) * step(L.y, 0.0);
+  }
+  vec2 M = (Q - vec2(-asp * 0.5 + 0.33 * os, 0.052)) / os;
+  if (abs(M.x) < 0.04 && M.y < 0.15) {
+    float cup = sdRBox2(M - vec2(0.0, 0.024), vec2(0.018, 0.024), 0.003);
+    float handle = max(abs(length(M - vec2(0.02, 0.026)) - 0.01) - 0.0028, 0.016 - M.x);
+    vec3 cream = vec3(0.86, 0.82, 0.74) * (0.1 + 0.6 * warm * smoothstep(0.03, -0.025, M.x));
+    cream = mix(cream, vec3(0.1, 0.16, 0.3) * (0.15 + 0.5 * warm), step(abs(M.y - 0.031), 0.004) * step(abs(M.x), 0.018)); // its band
+    col = mix(col, cream, aaFill(min(cup, handle), oa));
+    // steam, two thin wisps
+    float sy = M.y - 0.05;
+    if (sy > 0.0) {
+      float dens = 0.0;
+      for (int i = 0; i < 2; i++) {
+        float fi = float(i);
+        float off = (fi - 0.5) * 0.008 + sin(sy * 70.0 - t * 1.1 + fi * 2.0) * (0.002 + 0.05 * sy);
+        dens += exp(-pow((M.x - off) / (0.0018 + 0.03 * sy), 2.0));
+      }
+      dens *= smoothstep(0.0, 0.012, sy) * smoothstep(0.09, 0.02, sy) * (0.55 + 0.45 * noise(vec2(M.x * 160.0, sy * 50.0 - t * 0.8)));
+      col += vec3(0.85, 0.85, 0.82) * dens * 0.08 * (0.6 + 0.4 * night);
+    }
+  }
+  vec2 Pn = (Q - vec2(asp * 0.5 - 0.3 * os, 0.052)) / os;
+  if (abs(Pn.x) < 0.07 && Pn.y < 0.13) {
+    float pot = max(abs(Pn.x) - (0.016 + 0.006 * Pn.y / 0.032), abs(Pn.y - 0.016) - 0.016);
+    pot = min(pot, sdBox2(Pn - vec2(0.0, 0.033), vec2(0.024, 0.004)));
+    vec3 clay = vec3(0.42, 0.2, 0.11) * (0.12 + 0.3 * warm * smoothstep(0.02, -0.02, Pn.x)) + skyMid * 0.04;
+    col = mix(col, clay, aaFill(pot, oa));
+    float leaf = 9.0;
+    for (int i = 0; i < 6; i++) {
+      float fi = float(i);
+      float a = 1.5708 + (fi - 2.5) * 0.34 + sin(t * 0.3 + fi) * 0.02;
+      vec2 dir = vec2(cos(a), sin(a));
+      float ln = 0.05 + 0.025 * hash11(fi * 4.1 + 1.0);
+      vec2 lp = Pn - vec2(0.0, 0.036);
+      float sL = clamp(dot(lp, dir) / ln, 0.0, 1.0);
+      vec2 c = dir * ln * sL - vec2(0.0, 0.012 * sL * sL * abs(fi - 2.5));
+      leaf = min(leaf, length(lp - c) - 0.0075 * sin(3.1416 * sL));
+    }
+    col = mix(col, vec3(0.04, 0.12, 0.06) + skyMid * 0.05 + warm * 0.03, aaFill(leaf, oa));
+  }
 
   return col;
 }
@@ -377,6 +451,90 @@ vec3 onCallBeach(vec3 col, vec2 P, float asp, float t, vec3 sunCol, vec3 horizon
   return mix(col, outCol, a);
 }
 
+uniform float u_veranda; // 0..1: Bossa Nova's Consulate Veranda (VD3), put away while on call
+
+// A few birds in a loose line: x0, y0 the leader (uv), ss the clock that moves them.
+vec3 tcBirds(vec3 col, vec2 uv, float asp, float x0, float y0, float ss, int n, float k) {
+  for (int i = 0; i < 5; i++) {
+    if (i >= n) break;
+    float fi = float(i);
+    vec2 bc = vec2(x0 + fi * 0.035 * (1.0 + 0.3 * sin(fi * 3.1)), y0 + 0.025 * sin(fi * 2.3) + 0.004 * sin(ss * 0.7 + fi));
+    vec2 bq = vec2((uv.x - bc.x) * asp, uv.y - bc.y) * 260.0;
+    float flap = sin(ss * 6.0 + fi * 1.7) * 0.6;
+    float wing = abs(bq.y - abs(bq.x) * (0.55 + flap * 0.5));
+    float bird = smoothstep(1.2, 0.4, wing) * step(abs(bq.x), 3.2);
+    col = mix(col, vec3(0.05, 0.06, 0.08), bird * k * 0.8);
+  }
+  return col;
+}
+
+// The Consulate Veranda: a stone balustrade along the bottom, café string lights overhead and the
+// lights of the bay coming on across the water. P in screen heights.
+vec3 tcVeranda(vec3 col, vec2 uv, vec2 P, float asp, float hor, float t, float night, vec3 sunCol, vec3 horizon, float k) {
+  float lit = 0.3 + 0.7 * smoothstep(0.0, 0.6, night + 0.15); // the bulbs and the bay read strongest from dusk on
+  // the far shore, all along the horizon, and their wavering reflections
+  float hx = uv.x * asp * 70.0;
+  float hid = floor(hx);
+  float hr = hash11(hid * 3.71 + 9.0);
+  if (abs(uv.y - hor - 0.003) < 0.006) {
+    vec2 hd = vec2((fract(hx) - 0.5) / 70.0, uv.y - hor - 0.002 - hr * 0.003);
+    col += vec3(1.0, 0.74, 0.42) * exp(-dot(hd, hd) * 2.4e6) * step(0.55, hr) * lit * k * (0.85 + 0.15 * sin(t * 0.6 + hr * 30.0));
+  }
+  if (uv.y < hor && uv.y > hor - 0.035) {
+    float wob = sin((hor - uv.y) * 240.0 + t * 1.1 + hid) * 0.14;
+    float dpt = hor - uv.y;
+    col += vec3(1.0, 0.72, 0.4) * smoothstep(0.18, 0.0, abs(fract(hx) - 0.5 + wob)) * step(0.72, hr) * smoothstep(0.035, 0.0, dpt) * (0.5 + 0.5 * sin(dpt * 900.0 + hr * 20.0)) * lit * k * 0.14;
+  }
+  // two strings of bulbs, sagging across the top, swaying a little
+  vec3 bulbC = vec3(1.0, 0.72, 0.38);
+  for (int s = 0; s < 2; s++) {
+    float fs = float(s);
+    float x0 = fs < 0.5 ? -0.05 : asp * 0.32, x1 = asp + 0.06;
+    float top = fs < 0.5 ? 0.975 : 0.9, sag = fs < 0.5 ? 0.1 : 0.07;
+    if (P.x < x0 - 0.08 || P.x > x1 + 0.08 || P.y < top - sag - 0.1 || P.y > top + 0.08) continue;
+    float xm = (x0 + x1) * 0.5, hs = (x1 - x0) * 0.5;
+    float sw = sin(t * 0.45 + fs * 2.0) * 0.004;
+    float u = (P.x - xm) / hs;
+    float wy = top - sag * (1.0 - u * u) + sw * (1.0 - u * u);
+    col = mix(col, vec3(0.04, 0.035, 0.04), smoothstep(0.0022, 0.0008, abs(P.y - wy)) * step(x0, P.x) * k * 0.9);
+    float sp = 0.068;
+    float bx = clamp((floor((P.x - x0) / sp) + 0.5) * sp, 0.5 * sp, floor((x1 - x0) / sp - 0.5) * sp + 0.5 * sp) + x0;
+    float bu = (bx - xm) / hs;
+    vec2 bp = vec2(bx, top - sag * (1.0 - bu * bu) + sw * (1.0 - bu * bu) - 0.013);
+    vec2 bd = P - bp;
+    float hb = hash11(floor((P.x - x0) / sp) + fs * 31.0);
+    float glowK = lit * (0.94 + 0.06 * sin(t * 0.7 + hb * 20.0)) * k;
+    col = mix(col, vec3(0.05), smoothstep(0.004, 0.002, length(bd - vec2(0.0, 0.008))) * k); // the socket
+    col += bulbC * (smoothstep(0.0065, 0.004, length(bd / vec2(1.0, 1.25))) * 1.3 + exp(-dot(bd, bd) / 0.0006) * 0.34) * glowK;
+  }
+  // the balustrade
+  if (P.y < 0.225) {
+    vec3 stoneL = mix(horizon * 0.36 + sunCol * 0.26, vec3(0.05, 0.048, 0.07), night) + bulbC * 0.1 * lit;
+    vec3 stone = vec3(0.44, 0.27, 0.2) * stoneL;
+    float m = 0.0;
+    vec3 c = stone;
+    if (P.y > 0.188) { // the rail, its top catching the light
+      m = smoothstep(0.226, 0.223, P.y);
+      c = stone * (1.0 + 0.35 * smoothstep(0.205, 0.222, P.y));
+      c += (sunCol * (1.0 - night) * 0.25 + bulbC * 0.25 * lit) * smoothstep(0.217, 0.222, P.y);
+      c *= 1.0 - 0.35 * smoothstep(0.196, 0.188, P.y);
+    } else if (P.y < 0.032) { // the plinth
+      m = 1.0;
+      c = stone * (0.82 + 0.18 * smoothstep(0.0, 0.03, P.y));
+      c *= 1.0 - 0.3 * smoothstep(0.026, 0.032, P.y);
+    } else { // vase-shaped balusters
+      float bs = 0.072;
+      float lx = (fract(P.x / bs + 0.5) - 0.5) * bs;
+      float yy = (P.y - 0.032) / 0.156;
+      float w = 0.0085 + 0.0095 * exp(-pow((yy - 0.33) * 4.0, 2.0)) + 0.003 * smoothstep(0.85, 1.0, yy) + 0.004 * smoothstep(0.1, 0.0, yy);
+      m = smoothstep(w + 0.0012, w - 0.0012, abs(lx));
+      c = stone * (0.7 + 0.4 * smoothstep(w, -w, lx)); // rounded: lit from the left
+    }
+    col = mix(col, c, m * k);
+  }
+  return col;
+}
+
 vec3 renderTropicalCoast(vec2 uv) {
   float t = u_time;
   vec3 skyTop = u_skyTop, skyMid = u_skyMid, horizon = u_horizon, accent = u_accent, sunCol = u_sunCol;
@@ -455,6 +613,18 @@ vec3 renderTropicalCoast(vec2 uv) {
       float rc = smoothstep(0.22, 0.0, abs(fract(hx) - 0.5 + wob)) * step(0.62, hr) * step(0.35, onIsl);
       col += vec3(1.0, 0.78, 0.45) * rc * smoothstep(0.09, 0.0, depth) * night * 0.35 * facet;
     }
+    // the shallows: turquoise and gold over the sand, and a lace of surf rolling in along the bottom
+    float shoal = smoothstep(0.16, 0.02, uv.y) * (1.0 - 0.75 * night);
+    if (shoal > 0.0) {
+      vec3 shallow = mix(vec3(0.16, 0.66, 0.62), mix(sunCol, vec3(0.95, 0.8, 0.5), 0.5), 0.35 + 0.3 * smoothstep(0.06, 0.0, uv.y));
+      col = mix(col, shallow * (0.75 + 0.35 * u_sky.z), shoal * 0.55);
+      float roll = fract(t * 0.045);
+      float yf = 0.018 + roll * 0.07 + 0.008 * sin(ax * 11.0 + t * 0.3) + 0.004 * sin(ax * 29.0 - t * 0.2);
+      float lace = noise(vec2(ax * 70.0, uv.y * 90.0 - t * 0.4));
+      float foam = smoothstep(0.006, 0.0, abs(uv.y - yf)) * (0.55 + 0.45 * lace) + smoothstep(0.0, -0.03, uv.y - yf) * smoothstep(0.68, 0.85, lace) * 0.28;
+      foam *= smoothstep(1.0, 0.75, roll) * smoothstep(0.0, 0.15, roll) * (1.0 - u_veranda);
+      col = mix(col, mix(vec3(0.95, 0.96, 0.94), vec3(0.45, 0.5, 0.62), night), clamp(foam, 0.0, 1.0) * shoal * 1.1);
+    }
   }
 
   // Distant island silhouettes along the horizon (soft edge, a little haze at the waterline)
@@ -473,6 +643,26 @@ vec3 renderTropicalCoast(vec2 uv) {
     col += mix(vec3(1.0, 0.76, 0.42), vec3(0.9, 0.95, 1.0), step(0.9, hr)) * lamp * night * (0.85 + 0.15 * sin(t * 0.7 + hr * 40.0));
   }
 
+  // a sailboat or two, far out, drifting along the horizon
+  for (int i = 0; i < 2; i++) {
+    float fi = float(i);
+    float bx = fract(0.27 + fi * 0.46 + t * 0.0011 * (1.0 + fi * 0.5)) * 1.3 - 0.15;
+    vec2 bq = vec2((uv.x - bx) * asp, uv.y - hor + 0.001) * (1.0 + fi * 0.35);
+    if (abs(bq.x) < 0.02 && bq.y > -0.004 && bq.y < 0.03) {
+      float hull = max(abs(bq.x) - 0.009 + bq.y * 0.6, abs(bq.y - 0.0005) - 0.0022);
+      float sail = max(max(-bq.x - 0.0005, bq.x - 0.0085 + (bq.y - 0.003) * 0.32), max(0.0035 - bq.y, bq.y - 0.027 + bq.x * 2.0));
+      float jib = max(max(bq.x + 0.0007, -bq.x - 0.0055 + (bq.y - 0.003) * 0.22), max(0.0035 - bq.y, bq.y - 0.021 - bq.x * 1.4));
+      float aa = 0.0015;
+      vec3 sailC = mix(mix(horizon, vec3(0.95, 0.92, 0.86), 0.55), vec3(0.08, 0.1, 0.16), night);
+      col = mix(col, sailC, smoothstep(aa, -aa, min(sail, jib)) * 0.9);
+      col = mix(col, mix(skyTop * 0.35, vec3(0.03), night), smoothstep(aa, -aa, hull));
+      col += vec3(1.0, 0.85, 0.6) * exp(-dot(bq - vec2(0.0, 0.028), bq - vec2(0.0, 0.028)) * 6e5) * night * 0.8; // masthead light
+    }
+  }
+  // now and then a few birds cross over the bay
+  float bph = fract(t / 83.0 + 0.6);
+  if (bph < 0.3) col = tcBirds(col, uv, asp, 1.12 - bph * 4.2, hor + 0.2, t, 3, 1.0 - night * 0.6);
+
   // Palm at the left edge, in isotropic units (1 = screen height) so it keeps its shape on any
   // screen. On a narrow phone it shrinks and hugs the edge so it never covers the sun.
   vec2 P = vec2(uv.x * asp, uv.y);
@@ -485,7 +675,8 @@ vec3 renderTropicalCoast(vec2 uv) {
   float trunkW = mix(0.013, 0.0075, ty) * (len / 0.25);
   float trunk = smoothstep(trunkW + 0.002, trunkW - 0.001, abs(P.x - trunkX)) * step(P.y, crown.y);
   vec2 cp = P - crown;
-  float fr = 0.0;
+  float fr = 0.0, frO = 0.0;
+  vec2 toSun = normalize(vec2((sunPos.x - uv.x) * asp, sunPos.y - uv.y)) * 0.008;
   if (dot(cp, cp) < (len * 1.25) * (len * 1.25)) {
     for (int i = 0; i < 8; i++) {
       float fi = float(i);
@@ -493,11 +684,16 @@ vec3 renderTropicalCoast(vec2 uv) {
       float up = sin(a);
       float L = len * (0.82 + 0.18 * hash11(fi * 3.7 + 1.0)) * (0.8 + 0.2 * max(up, 0.0));
       fr = max(fr, palmFrond(cp, a, L, L * (0.40 - 0.16 * up)));
+      if (fr > 0.01) frO = max(frO, palmFrond(cp + toSun, a, L, L * (0.40 - 0.16 * up))); // the same frond, a step toward the sun
     }
     fr = max(fr, smoothstep(0.02, 0.012, length(cp)) * (len / 0.25));
   }
+  float trunkO = smoothstep(trunkW + 0.002, trunkW - 0.001, abs(P.x + toSun.x - trunkX)) * step(P.y, crown.y);
   float sil = clamp(max(trunk, fr), 0.0, 1.0);
   col = mix(col, vec3(0.02, 0.04, 0.07), sil * 0.94);
+  // the edges that face the low sun glow gold
+  float rim = clamp(sil - max(trunkO, frO), 0.0, 1.0);
+  col += mix(sunCol, vec3(1.0, 0.78, 0.4), 0.4) * rim * (1.0 - night) * (0.5 + 0.35 * smoothstep(0.6, 0.2, u_sky.z));
 
   // a completed sprint (V4V-06): the far lighthouse sweeps the bay and a few birds cross the horizon
   float sg = u_sprintGlow.x;
@@ -512,18 +708,11 @@ vec3 renderTropicalCoast(vec2 uv) {
     float glow = 0.35 + 0.65 * night;
     col += vec3(1.0, 0.92, 0.72) * (beam * 0.5 + exp(-dot(lv, lv) * 40000.0) * 1.2) * sg * glow;
     // birds: five small wing-beats, crossing right to left
-    for (int i = 0; i < 5; i++) {
-      float fi = float(i);
-      vec2 bc = vec2(1.15 - ss * 0.045 + fi * 0.035 * (1.0 + 0.3 * sin(fi * 3.1)), hor + 0.16 + 0.025 * sin(fi * 2.3) + 0.004 * sin(ss * 0.7 + fi));
-      vec2 bq = vec2((uv.x - bc.x) * asp, uv.y - bc.y) * 260.0;
-      float flap = sin(ss * 6.0 + fi * 1.7) * 0.6;
-      float wing = abs(bq.y - abs(bq.x) * (0.55 + flap * 0.5));
-      float bird = smoothstep(1.2, 0.4, wing) * step(abs(bq.x), 3.2);
-      col = mix(col, vec3(0.05, 0.06, 0.08), bird * sg * 0.8);
-    }
+    col = tcBirds(col, uv, asp, 1.15 - ss * 0.045, hor + 0.16, ss, 5, sg);
   }
 
   if (u_onCall > 0.001) col = onCallBeach(col, P, asp, t, sunCol, horizon, accent);
+  if (u_veranda > 0.001) col = tcVeranda(col, uv, P, asp, hor, t, night, sunCol, horizon, u_veranda);
 
   return col;
 }
@@ -567,7 +756,7 @@ vec3 renderCascadeValley(vec2 uv) {
   float ribbonWave = sin(sax * 3.6 + t * 0.24 + fbmr(vec2(sax * 2.0, t * 0.08)) * 2.2);
   float ribbonDist = abs(suv.y - (0.80 + ribbonWave * 0.06));
   float curtain = 0.6 + 0.4 * sin(sax * 38.0 + ribbonWave * 5.0 + t * 0.5);
-  col += mix(accent, sunCol, 0.3) * exp(-ribbonDist * 13.0) * curtain * (0.06 + 0.5 * night) * (0.5 + u_energy * 0.4 + u_highs * 0.3);
+  col += mix(accent, sunCol, 0.3) * exp(-ribbonDist * 13.0) * curtain * 0.56 * smoothstep(0.35, 0.9, night) * (0.5 + u_energy * 0.4 + u_highs * 0.3); // only once it is properly dark
 
   // High cloud streaks catching the light
   float cs = fbmr(vec2(sax * 2.2 - t * 0.012, suv.y * 9.0 + 3.0));
@@ -632,6 +821,38 @@ vec3 renderCascadeValley(vec2 uv) {
     }
   }
 
+  // a little lakeside pavilion on stilts, lantern lit (drawn in mirror space, so the lake reflects it)
+  vec2 pv = vec2((sax - 0.24) * 1.7778, suv.y - lakeY);
+  vec3 lanternC = vec3(1.0, 0.66, 0.32);
+  if (abs(pv.x) < 0.04 && pv.y > -0.002 && pv.y < 0.05) {
+    float stilts = max(abs(abs(pv.x) - 0.011) - 0.0012, pv.y - 0.008);
+    float floorD = sdBox2(pv - vec2(0.0, 0.009), vec2(0.016, 0.0014));
+    float posts = max(abs(abs(pv.x) - 0.012) - 0.001, abs(pv.y - 0.0165) - 0.0075);
+    float rw = 0.026 - (pv.y - 0.024) * 0.9 + 0.006 * smoothstep(0.012, 0.026, abs(pv.x)) * step(pv.y, 0.027);
+    float roof = max(abs(pv.x) - rw, max(0.023 - pv.y, pv.y - 0.038 + abs(pv.x) * 0.25));
+    float sil = min(min(stilts, floorD), min(posts, roof));
+    vec3 dark = mix(skyTop * 0.12, vec3(0.02, 0.025, 0.03), 0.6);
+    col = mix(col, dark, smoothstep(0.0012, -0.0006, sil));
+    vec2 lq = pv - vec2(0.0, 0.016);
+    col += lanternC * (smoothstep(0.004, 0.0025, length(lq / vec2(1.0, 1.3))) * 1.4 + exp(-dot(lq, lq) * 9000.0) * 0.35) * (0.45 + 0.55 * night);
+  }
+
+  // a pair of cranes gliding high over the valley, now and then
+  float cph = fract(t / 97.0 + 0.15);
+  if (!isWater && cph < 0.35 && uv.y > lakeY + 0.25) {
+    for (int i = 0; i < 2; i++) {
+      float fi = float(i);
+      vec2 cc = vec2(1.12 - cph * 3.6 + fi * 0.045, 0.7 + 0.02 * fi + 0.012 * sin(cph * 9.0 + fi));
+      vec2 cq = vec2((uv.x - cc.x) * asp, uv.y - cc.y) * 170.0;
+      float flap = sin(t * 1.4 + fi * 2.0) * 0.45;
+      float wing = abs(cq.y - abs(cq.x + 0.3) * (0.35 + flap * 0.4)) - 0.25;
+      wing = max(wing, abs(cq.x + 0.3) - 3.4);
+      float body = max(abs(cq.y + 0.15) - 0.22, abs(cq.x) - 2.6); // the long neck ahead, the legs trailing
+      float crane = smoothstep(0.6, -0.2, min(wing, body));
+      col = mix(col, mix(skyMid * 0.35, vec3(0.04), 0.5), crane * 0.75);
+    }
+  }
+
   // Lake: darker, cooler mirror with a bright far shoreline, soft ripple glints and a light path
   if (isWater) {
     float fres = smoothstep(0.0, 0.27, wd);
@@ -641,6 +862,24 @@ vec3 renderCascadeValley(vec2 uv) {
     float pathX = abs(((uv.x - 0.5) * aw + 0.5) - lightPos.x) / (0.03 + wd * 0.5);
     col += sunCol * exp(-pathX * pathX * 2.5) * (0.07 + 0.3 * smoothstep(0.5, 0.88, bands)) * smoothstep(0.26, 0.02, wd);
     col += mix(horizon, vec3(1.0), 0.25) * exp(-wd * 120.0) * 0.2;
+    // the pavilion lantern's reflection: one wavering column
+    float pwob = sin(wd * 380.0 + t * 1.6) * 0.0018;
+    float pcol = exp(-pow(((uv.x - 0.5) * aw + 0.5 - 0.24 + pwob) * 1.7778 * 260.0, 2.0));
+    col += lanternC * pcol * smoothstep(0.12, 0.0, wd) * (0.6 + 0.4 * sin(wd * 900.0 - t * 1.2)) * 0.32 * (0.45 + 0.55 * night);
+    // a drop now and then: slow rings spreading on the still water
+    for (int i = 0; i < 3; i++) {
+      float fi = float(i);
+      float per = 7.0 + fi * 2.3;
+      float cyc = t / per + fi * 0.37;
+      float ph = fract(cyc);
+      float cid = floor(cyc) + fi * 17.0;
+      vec2 dc = vec2(0.12 + 0.76 * hash11(cid * 1.7), lakeY - 0.03 - 0.16 * hash11(cid * 3.1 + 2.0));
+      float persp = 0.35 + (lakeY - dc.y) * 4.0;
+      vec2 dq = vec2((uv.x - dc.x) * asp, (uv.y - dc.y) * 3.2) / persp;
+      float dr = length(dq);
+      float ring = exp(-pow((dr - ph * 0.07) / 0.0022, 2.0)) + 0.5 * exp(-pow((dr - ph * 0.045) / 0.0018, 2.0)) * step(0.2, ph);
+      col += hazeCol * ring * pow(1.0 - ph, 2.0) * 0.2;
+    }
     // a completed sprint (V4V-06): one paper lantern drifts slowly across the mirror lake
     float sg = u_sprintGlow.x;
     if (sg > 0.001) {
@@ -679,6 +918,39 @@ vec3 renderCascadeValley(vec2 uv) {
   float bank = 0.035 + 0.035 * exp(-edgeDist * 5.0) + (noiset(vec2(P.x * 14.0, 1.0), ivec2(0)) - 0.5) * 0.012;
   fg = max(fg, smoothstep(bank + 0.003, bank - 0.002, uv.y) * smoothstep(0.62, 0.3, edgeDist / max(asp, 0.5)));
   col = mix(col, mix(skyTop * 0.1, vec3(0.012, 0.02, 0.025), 0.6), fg * 0.96);
+
+  // the tea house: the edge of its timber eave along the top-left, the tip turned up
+  float eL = min(0.4 * asp, 0.72);
+  float es = P.x / eL;
+  float yU = 0.958 + 0.03 * pow(clamp(es, 0.0, 1.0), 5.0); // underside of the eave
+  if (es < 1.04 && uv.y > yU - 0.02) {
+    float tipCut = step(es, 1.0 + (uv.y - yU) * 0.5);
+    vec3 timber = mix(skyTop * 0.08, vec3(0.025, 0.018, 0.015), 0.7);
+    float under = uv.y - yU;
+    // rafter tails along the underside, each a short block pointing down the slope
+    float tails = step(abs(fract(es * 16.0) - 0.5), 0.14) * smoothstep(-0.012, -0.0105, under) * step(under, 0.0) * step(es, 0.9);
+    float fascia = smoothstep(-0.0012, 0.0008, under) * tipCut;
+    vec3 eave = timber * (0.8 + 0.2 * step(0.5, fract(under * 55.0 + es * 3.0)));                   // tile courses on the roof
+    eave = mix(eave, timber * 1.7 + vec3(0.07, 0.04, 0.02) * (0.25 + 0.75 * night), smoothstep(0.02, 0.016, under)); // the fascia board, warmed from inside
+    col = mix(col, eave, fascia);
+    col = mix(col, timber, tails);
+  }
+  // a paper lantern hangs from it on a cord
+  float lsx = 0.72 * eL;
+  float lsy = 0.958 + 0.03 * pow(0.72, 5.0);
+  vec2 lc = vec2(lsx + sin(t * 0.4) * 0.002, lsy - 0.12);
+  if (abs(P.x - lc.x) < 0.04 && uv.y > lc.y - 0.04 && uv.y < lsy + 0.002) {
+    float cord = max(abs(P.x - mix(lsx, lc.x, (lsy - uv.y) / 0.12)) - 0.0011, uv.y - lsy);
+    vec2 lq = P - lc;
+    float body = length(lq / vec2(1.0, 1.25)) - 0.016;
+    float caps = sdBox2(vec2(lq.x, abs(lq.y) - 0.02), vec2(0.008, 0.0025));
+    vec3 warmL = vec3(1.0, 0.62, 0.3);
+    float glowK = 0.35 + 0.65 * smoothstep(0.1, 0.7, night);
+    vec3 paper = warmL * glowK * (0.9 + 0.3 * smoothstep(0.016, 0.0, abs(lq.x))) * (1.0 - 0.18 * step(0.5, fract(lq.y * 160.0)));
+    col = mix(col, vec3(0.03, 0.022, 0.02), smoothstep(0.001, 0.0, min(cord, caps)));
+    col = mix(col, paper, smoothstep(0.0012, -0.0008, body));
+    col += warmL * exp(-dot(lq, lq) * 900.0) * 0.18 * glowK;
+  }
 
   return col;
 }
