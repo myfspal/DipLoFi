@@ -20,16 +20,7 @@
  * lights through Advent (u_ntDate). u_ntLow selects the Low-Power path.
  */
 
-export const TRAIN_LAYERS = [
-  { freq: 1.1, parallax: 0.012 }, // 0 far massif
-  { freq: 1.7, parallax: 0.03 }, //  1 mid range
-  { freq: 2.3, parallax: 0.07 }, //  2 wooded hills
-  { freq: 14.0, parallax: 0.15 }, // 3 villages
-  { freq: 5.0, parallax: 0.3 }, //   4 line-side trees
-  { freq: 1.8, parallax: 0.55 }, //  5 poles and wires (v4: wider spacing, was 2.4)
-  { freq: 1.0, parallax: 1.0 }, //   6 embankment
-  { freq: 2.6, parallax: 1.7 }, //   7 brush against the glass
-];
+import { TRAIN_LAYERS } from './layers';
 
 const F = (i: number) => TRAIN_LAYERS[i].freq.toFixed(2);
 const P = (i: number) => (TRAIN_LAYERS[i].parallax * 0.014).toFixed(5);

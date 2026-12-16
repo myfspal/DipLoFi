@@ -85,9 +85,11 @@ function contentSecurityPolicy(): Plugin {
 }
 
 /**
- * Emits sw.js with the exact list of built files, so the second visit works
- * with the network cable unplugged. Only the Latin font files are precached;
- * the other scripts are fetched (and then cached) if a page ever needs them.
+ * Emits sw.js with the exact list of built files. Install precaches the app shell: the page's own
+ * script and styles, the Latin fonts, the icons and the default scene (the postcards). Each other
+ * scene's chunk is cached the first time it is used, so a scene once visited works with the network
+ * cable unplugged; a page that has been open a while asks the worker to fetch the rest quietly
+ * (never in Audio only or with Save-Data on).
  */
 function offlineServiceWorker(): Plugin {
   return {
@@ -101,12 +103,18 @@ function offlineServiceWorker(): Plugin {
         if (/\.woff2?$/.test(name)) return /-latin-(wght|opsz|full|standard)-normal/.test(name);
         return true;
       }).sort();
+      // a scene's own chunk (loaded with import() on first use), except the default scene's
+      const lazy = (name: string): boolean => {
+        const c = bundle[name];
+        return c.type === 'chunk' && c.isDynamicEntry && !c.isEntry && !/glsl\/postcards\.ts$/.test(c.facadeModuleId ?? '');
+      };
       const staticAssets = ['manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];
       const precache = [
         ...staticAssets.map((f) => `./${f}`),
-        ...files.filter((f) => f !== 'index.html').map((f) => `./${f}`),
+        ...files.filter((f) => f !== 'index.html' && !lazy(f)).map((f) => `./${f}`),
       ];
-      const hash = createHash('sha256').update(precache.join('|'));
+      const later = files.filter(lazy).map((f) => `./${f}`);
+      const hash = createHash('sha256').update(precache.join('|') + '|' + later.join('|'));
       const indexEntry = bundle['index.html'];
       if (indexEntry && indexEntry.type === 'asset') {
         hash.update(typeof indexEntry.source === 'string' ? indexEntry.source : Buffer.from(indexEntry.source));
@@ -122,6 +130,8 @@ function offlineServiceWorker(): Plugin {
       const source = `/* Generated at build time. Everything the app needs is precached and served cache-first. */
 const CACHE = 'diplofi-${version}';
 const PRECACHE = ${JSON.stringify(precache)};
+// The other scenes' chunks: cached on first use, or all at once when the page asks (see 'message').
+const LATER = ${JSON.stringify(later)};
 
 // The page itself is cached under the worker's scope, which is the page's own address wherever the app is hosted
 // (a folder with a trailing slash, or a single address without one).
@@ -129,6 +139,24 @@ const PAGE = self.registration.scope;
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll([PAGE, ...PRECACHE])).then(() => self.skipWaiting()));
+});
+
+// The page has been open a while (not in Audio only, not on Save-Data): fetch the scenes not yet
+// cached, one at a time, so every scene works offline from the next visit on.
+self.addEventListener('message', (event) => {
+  if (event.data !== 'diplofi:prefetch') return;
+  event.waitUntil(caches.open(CACHE).then(async (cache) => {
+    for (const f of LATER) {
+      const url = new URL(f, self.location.href).href;
+      try {
+        if (await cache.match(url, { ignoreVary: true })) continue;
+        const response = await fetch(url);
+        if (response.ok) await cache.put(url, response);
+      } catch {
+        return; // offline again: the rest wait for their first use
+      }
+    }
+  }));
 });
 
 self.addEventListener('activate', (event) => {

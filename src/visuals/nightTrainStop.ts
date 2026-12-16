@@ -1,4 +1,4 @@
-import { TRAIN_LAYERS } from './glsl/nightTrain';
+import { TRAIN_LAYERS } from './glsl/layers';
 import { hashI } from './math';
 
 /**

@@ -11,7 +11,7 @@
  * finds the waystone to stop at (the shader's own integer hash, mirrored exactly), and sets
  * the walking pace the journey applies to the forest's scroll.
  */
-import { FOREST_LAYERS } from './glsl/pixelForest';
+import { FOREST_LAYERS } from './glsl/layers';
 import { EXTRA_FRAMES, PfEncounters } from './pfEncounter';
 import { hashI, smooth } from './math';
 

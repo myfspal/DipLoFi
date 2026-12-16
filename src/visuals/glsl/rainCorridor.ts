@@ -58,15 +58,6 @@ import { SKY3D } from './sky3d';
  * searchlights through u_pA / u_rcEnv.z.
  */
 
-let rcLowPower = false;
-/** The renderer sets this before (re)compiling the corridor: Low Power gets the RC_LOW variant. */
-export function setRainCorridorLowPower(on: boolean): void {
-  rcLowPower = on;
-}
-/** Preprocessor lines to put in front of RAIN_CORRIDOR. */
-export function rainCorridorDefines(): string {
-  return rcLowPower ? '#define RC_LOW 1\n' : '';
-}
 
 export const RAIN_CORRIDOR = `
 #define SKY_LITE 1

@@ -1,5 +1,5 @@
-import { TRAIN_LAYERS } from './glsl/nightTrain';
-import { FOREST_LAYERS } from './glsl/pixelForest';
+import { TRAIN_LAYERS } from './glsl/layers';
+import { FOREST_LAYERS } from './glsl/layers';
 import { mulberry } from './math';
 
 /**

@@ -15,17 +15,6 @@
  *    the canopy slowly turns to autumn over a long session
  */
 
-export const FOREST_LAYERS: ReadonlyArray<{ parallax: number; freq: number }> = [
-  { parallax: 0.04, freq: 1.8 },  // 0: drifting pixel clouds
-  { parallax: 0.11, freq: 2.2 },  // 1: distant pixel mountains & castle spires
-  { parallax: 0.24, freq: 4.5 },  // 2: far misty woodland ridge
-  { parallax: 0.46, freq: 3.4 },  // 3: mid-ground enchanted pines & ancient oaks
-  { parallax: 0.78, freq: 2.6 },  // 4: foreground glade trees, shrines & mushrooms
-  { parallax: 1.00, freq: 5.0 },  // 5: mossy footpath, grass tufts & shimmering brook
-  { parallax: 0.62, freq: 2.0 },  // 6: drifting pixel firefly swarm
-  { parallax: 0.34, freq: 1.5 },  // 7: dappled diagonal sunbeams / moonbeams
-];
-
 export const PIXEL_FOREST = `
 // x: flags (1 = low power, 2 = reduced motion), y: session minutes,
 // z: focus sprint progress 0..1 (-1 none), w: seconds since a sprint finished (-1 none)

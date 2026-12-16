@@ -1,24 +1,24 @@
 import type { RareId } from '../encounters';
 import { AudioMetrics } from '../audio/engine';
 import { DipLoFiConfig, SKYLESS_WORLDS, WeatherId, WorldId } from '../state';
-import { BLIT_FRAGMENT, buildFragmentShader, VERTEX_SHADER } from './glsl/index';
+import { BLIT_FRAGMENT, buildFragmentShader, loadWorldShader, VERTEX_SHADER, worldShaderReady } from './glsl/index';
 import { DeepFieldSpotter } from './deepFieldSpotter'; // deepField
 import { Journey } from './journey';
-import { PfTraveller } from './pfTraveller'; // pixelForest
+import type { PfTraveller } from './pfTraveller'; // pixelForest: its own chunk, with the woods' encounters
 import { NightTrainStop } from './nightTrainStop'; // nightTrain
-import { CloudSeaStory } from './cloudSeaStory'; // cloudSea
+import type { CloudSeaStory } from './cloudSeaStory'; // cloudSea: its own chunk
 import { createNoiseData, NOISE_SIZE } from './noiseTexture';
 import { mixSky, skyAt, SkyState, TOD_INDEX } from './sky';
 import { RainCorridorState } from './rainCorridorState'; // rainCorridor
 import { RcMotorcade } from './rcMotorcade';
-import { rainCorridorDefines, setRainCorridorLowPower } from './glsl/rainCorridor'; // rainCorridor
+import { rainCorridorDefines, setRainCorridorLowPower } from './glsl/rcFlags'; // rainCorridor
 import { VisaWindowDesk } from './visaWindowDesk'; // visaWindow
 import { DeskInboxHost } from './deskInboxHost'; // deskInbox
 import { PackoutState } from './packoutState'; // packout
 import { PoolScene } from './poolside'; // poolside
 import { NeonSky } from './neonSky'; // neonCity
 import { RangeSky } from './rangeSky';
-import { SpaceDrift } from './spaceDrift'; // spaceDrift
+import type { SpaceDrift } from './spaceDrift'; // spaceDrift: its own chunk
 
 const WORLD_INDEX: Record<WorldId, number> = {
   rainCorridor: 9,
@@ -200,6 +200,8 @@ export class WorldRenderer {
   private building = new Map<number, { program: WebGLProgram; vs: WebGLShader; fs: WebGLShader }>();
   /** The world the listener picked while its program is still being built; the old world plays on until it is in. */
   private pendingWorld: number | null = null;
+  /** Worlds whose shader chunk could not be fetched (offline before it was ever cached): drawn by the fallback. */
+  private srcFailed = new Set<number>();
   private skySettled = false; // deskInbox idle rate
   private wakeAt = 0;
   private wasIdle = false;
@@ -239,7 +241,7 @@ export class WorldRenderer {
   private ntStop = new NightTrainStop(); // nightTrain: the train calls at a halt when a focus sprint completes
   private onCallTarget = 0;
   private cloudSeaSprintDoneMs = -1e9; // cloudSea: when the last focus sprint ran to its end
-  private csStory = new CloudSeaStory(); // cloudSea: chapters of a long flight, driven by time on this world
+  private csStory: CloudSeaStory | null = null; // cloudSea: chapters of a long flight, driven by time on this world (loaded with the world)
   private onCall = 0;
   private veranda = 0; // tropicalCoast: Bossa Nova's Consulate Veranda (VD3), put away while on call
   private rcSessionSec = 0; // rainCorridor: real seconds since load (session details)
@@ -252,7 +254,13 @@ export class WorldRenderer {
   private rcLowOf = new WeakMap<WebGLProgram, boolean>(); // rainCorridor: which variant (Laptop saver or not) each corridor program was built as
   private rcSwap: { program: WebGLProgram; vs: WebGLShader; fs: WebGLShader } | null = null; // rainCorridor: the other variant, building while the current one keeps drawing
   private pfSprintDoneAt = -1e12; // pixelForest: when the last focus sprint ran to completion (ms)
-  private pfWalker = new PfTraveller(); // pixelForest: the courier on foot
+  private pfWalker: PfTraveller | null = null; // pixelForest: the courier on foot (loaded with the world)
+  private pfBreak = false; // pixelForest: kept for the walker until it is loaded
+  private pfLineFn: ((line: string) => void) | null = null; // pfEncounter
+  private pfRare = false; // pfEncounter: the pigeon armed before the woods were ever loaded
+  private seenFn: ((id: string) => void) | null = null;
+  /** Scene scripts being fetched with their world's shader (world index). */
+  private ctlPending = new Set<number>();
   private rangeWx = [0, 0]; // endlessRange
   private rangeDoneAt = -1; // endlessRange
   private rangeT0 = performance.now(); // endlessRange
@@ -278,7 +286,8 @@ export class WorldRenderer {
   private pool = new PoolScene(); // poolside: its own time-of-day palette, and the encounters on and over the pool
   private neon = new NeonSky(); // neonCity: the airship now and then, and the wet grid in rain
   private rangeEv = new RangeSky(); // rangeSky: now and then a far-off launch, or fireworks at night, over Endless Range
-  private sd = new SpaceDrift(); // spaceDrift: now and then something drifts past in Orbital Horizon and Deep Field
+  private sd: SpaceDrift | null = null; // spaceDrift: now and then something drifts past in Orbital Horizon and Deep Field (loaded on the first visit)
+  private sdLoading = false; // spaceDrift
 
   // Transitions
   private activeWorld: number;
@@ -339,6 +348,7 @@ export class WorldRenderer {
 
     // Audio only: no context is asked for until the backdrop is turned back on. A canvas that has handed
     // out a 2D context can never give a WebGL one, so nothing may draw on it until then either.
+    this.needSource(this.activeWorld); // the scene's shader chunk, fetched alongside the rest of start-up (none in Audio only)
     if (!audioOnly) this.initWebGL();
     this.buildSprites();
     this.seedParticles(initialConfig.weather);
@@ -402,6 +412,7 @@ export class WorldRenderer {
     const seedChanged = next.seed !== prev.seed;
     const lookChanged = nextWorld !== this.activeWorld || (seedChanged && this.activeWorld >= 5);
     const worldChanged = nextWorld !== this.activeWorld;
+    if (worldChanged) this.srcFailed.delete(nextWorld); // picked again: try its chunk again (the connection may be back)
     if (this.audioOnly) {
       // Audio only: nothing is built or drawn. The scene is only remembered, and built when the backdrop returns.
       this.pendingWorld = null;
@@ -446,7 +457,7 @@ export class WorldRenderer {
     const profileChanged = HEAVY_WORLDS.has(world) !== HEAVY_WORLDS.has(this.activeWorld);
     this.activeWorld = world;
     this.desk.setActive(world === 12 && !this.audioOnly); // deskInbox
-    if (world === 10) this.pfWalker.enc.freshVisit(); // pfEncounter: arriving from another world starts the wait afresh (a hidden tab only pauses it)
+    if (world === 10) this.pfWalker?.enc.freshVisit(); // pfEncounter: arriving from another world starts the wait afresh (a hidden tab only pauses it)
     if (world === 14) this.po.resettle(); // packout: props snap to the current time of day
     if (world === 15) this.pool.resettle(this.poTod()); // poolside: the palette snaps to the time of day
     if (world === 3) this.neon.resettle(this.config.weather === 'rain'); // neonCity: the grid is wet at once if it is raining
@@ -454,8 +465,8 @@ export class WorldRenderer {
   }
 
   pfSprintDone(): void { this.pfSprintDoneAt = performance.now(); } // pixelForest: a focus sprint ran to completion
-  pfSetBreak(on: boolean): void { this.pfWalker.breakOn = on; } // pixelForest: a timer break is running (the courier rests)
-  pfOnEncounter(fn: (line: string) => void): void { this.pfWalker.enc.onLine = fn; } // pfEncounter: one quiet ticker line per encounter on the road
+  pfSetBreak(on: boolean): void { this.pfBreak = on; if (this.pfWalker) this.pfWalker.breakOn = on; } // pixelForest: a timer break is running (the courier rests)
+  pfOnEncounter(fn: (line: string) => void): void { this.pfLineFn = fn; if (this.pfWalker) this.pfWalker.enc.onLine = fn; } // pfEncounter: one quiet ticker line per encounter on the road
   poolOnEncounter(fn: (line: string) => void): void { this.pool.onLine = fn; } // poolside: one quiet caption when something drifts by
   poolForce(kind: number): void { this.pool.force(kind); } // poolside: tests
   neonOnEncounter(fn: (line: string) => void): void { this.neon.onLine = fn; } // neonCity: a caption when the airship comes over
@@ -463,8 +474,9 @@ export class WorldRenderer {
 
   /** Every encounter a scene shows, once each time it is seen (ids as in encounters.ts), for the Passport. */
   onEncounter(fn: (id: string) => void): void {
-    this.pfWalker.enc.onSeen = (k) => fn(k === 'pigeon' ? 'rare:pigeon' : `woods:${k}`);
-    this.sd.onSeen = fn;
+    this.seenFn = fn;
+    if (this.pfWalker) this.pfWalker.enc.onSeen = (k) => fn(k === 'pigeon' ? 'rare:pigeon' : `woods:${k}`);
+    if (this.sd) this.sd.onSeen = fn;
     this.rangeEv.onSeen = fn;
     this.vwDesk.onSeen = fn;
     this.rcMot.onSeen = fn;
@@ -474,7 +486,7 @@ export class WorldRenderer {
 
   /** A very rare encounter armed at load: its scene plays it the next time it would show something. */
   armRare(id: RareId): void {
-    if (id === 'pigeon') this.pfWalker.enc.armRare('pigeon');
+    if (id === 'pigeon') { this.pfRare = true; this.pfWalker?.enc.armRare('pigeon'); }
     if (id === 'visaCourier') this.vwDesk.courierArmed = true;
     if (id === 'motorcade') this.rcMot.arm();
   }
@@ -766,6 +778,7 @@ export class WorldRenderer {
   private startBuild(world: number): void {
     const gl = this.gl;
     if (!gl || this.contextLost || this.programs.has(world) || this.building.has(world)) return;
+    if (!this.needSource(world)) return; // its chunk is on the way: buildReady starts the build when it is in
     const b = this.compileAsync(world);
     if (b) this.building.set(world, b);
   }
@@ -814,12 +827,80 @@ export class WorldRenderer {
     return entry;
   }
 
+  /**
+   * A world's shader chunk is here (true), or has been asked for (false). Never fetches in Audio only,
+   * and stops asking once a fetch has failed (offline before the chunk was ever cached).
+   */
+  private needSource(world: number): boolean {
+    if (this.srcFailed.has(world)) return false;
+    const shader = worldShaderReady(world);
+    const ctl = this.ctlReady(world);
+    if (shader && ctl) return true;
+    if (this.audioOnly) return false;
+    if (!shader) {
+      void loadWorldShader(world).then((ok) => {
+        if (!ok) this.srcFailed.add(world);
+        this.wake();
+      });
+    }
+    if (!ctl) this.loadCtl(world);
+    return false;
+  }
+
+  /** The active world's chunk is still being fetched: nothing to draw yet, and no reason for the fallback. */
+  private sourcePending(world: number): boolean {
+    return !this.srcFailed.has(world) && (!worldShaderReady(world) || !this.ctlReady(world));
+  }
+
+  /** The scene scripts a world cannot draw without are here (8-Bit Woods: the walker; Above the Weather: its chapters). */
+  private ctlReady(world: number): boolean {
+    return world === 10 ? !!this.pfWalker : world === 6 ? !!this.csStory : true;
+  }
+
+  /** Fetch a world's scene script (its own chunk). A failed fetch is treated like a failed shader chunk. */
+  private loadCtl(world: number): void {
+    if (this.ctlPending.has(world)) return;
+    this.ctlPending.add(world);
+    const done = (): void => { this.ctlPending.delete(world); this.wake(); };
+    const fail = (): void => { this.srcFailed.add(world); done(); };
+    if (world === 10) {
+      import('./pfTraveller').then((m) => {
+        const w = new m.PfTraveller();
+        w.breakOn = this.pfBreak;
+        if (this.pfLineFn) w.enc.onLine = this.pfLineFn;
+        const fn = this.seenFn;
+        if (fn) w.enc.onSeen = (k) => fn(k === 'pigeon' ? 'rare:pigeon' : `woods:${k}`);
+        if (this.pfRare) w.enc.armRare('pigeon');
+        this.pfWalker = w;
+        done();
+      }, fail);
+    } else if (world === 6) {
+      import('./cloudSeaStory').then((m) => { this.csStory = new m.CloudSeaStory(); done(); }, fail);
+    } else done();
+  }
+
+  /** Space drift (Orbital Horizon, Deep Field): fetched on the first visit; until then nothing drifts past. */
+  private sdLoad(): void {
+    if (this.sd || this.sdLoading || this.audioOnly) return;
+    this.sdLoading = true;
+    import('./spaceDrift').then((m) => {
+      const d = new m.SpaceDrift();
+      if (this.seenFn) d.onSeen = this.seenFn;
+      this.sd = d;
+    }, () => { this.sdLoading = false; });
+  }
+
   /** True once a world's program can be drawn without a wait (built, failed, or nothing to build). */
   private buildReady(world: number): boolean {
     if (this.programs.has(world)) return true;
     const gl = this.gl;
-    const b = this.building.get(world);
-    if (!gl || this.contextLost || !b) return true;
+    if (!gl || this.contextLost) return true;
+    if (!this.needSource(world)) return this.srcFailed.has(world); // still fetching; or failed, and the fallback draws it
+    if (!this.building.has(world)) {
+      this.startBuild(world); // the chunk has just come in
+      if (!this.building.has(world)) return true;
+    }
+    const b = this.building.get(world)!;
     const ext = this.parallelExt;
     if (ext && !gl.getProgramParameter(b.program, ext.COMPLETION_STATUS_KHR)) return false;
     this.building.delete(world);
@@ -832,8 +913,9 @@ export class WorldRenderer {
   private programFor(world: number): WorldProgram | null {
     const gl = this.gl;
     if (!gl || this.contextLost) return null;
-    if (world === 6 && this.csStory.need) { const p = this.csStory.program(gl, VERTEX_SHADER, () => buildFragmentShader(6), UNIFORM_NAMES); if (p) return p; } // cloudSea: a chapter's build of the program
+    if (world === 6 && this.csStory?.need) { const p = this.csStory.program(gl, VERTEX_SHADER, () => buildFragmentShader(6), UNIFORM_NAMES); if (p) return p; } // cloudSea: a chapter's build of the program
     if (this.programs.has(world)) return this.programs.get(world) ?? null;
+    if (!this.needSource(world)) return null; // the chunk is on its way (see sourcePending)
     const program = this.link(gl, VERTEX_SHADER, buildFragmentShader(world), `world ${world}`);
     let entry: WorldProgram | null = null;
     if (program) {
@@ -852,8 +934,8 @@ export class WorldRenderer {
     this.programs.clear();
     this.building.clear();
     this.rcSwap = null; // rainCorridor
-    this.csStory.drop(); // cloudSea
-    this.sd.drop(); // spaceDrift
+    this.csStory?.drop(); // cloudSea
+    this.sd?.drop(); // spaceDrift
     this.blit = null;
     this.fadeAlpha = 0;
   };
@@ -1098,9 +1180,10 @@ export class WorldRenderer {
     if (this.activeWorld === 7) this.journey.ntSpeed = this.ntStop.update(dt, this.journey.ntPoles(), intensity, this.worldCanvas.width / Math.max(1, this.worldCanvas.height), this.reducedMotion); // nightTrain
     this.journey.advance(dt, this.activeWorld, intensity, motion);
     if (this.activeWorld === 5) this.rangeEv.update(dt, this.sky.night, this.config.weather === 'rain', this.reducedMotion); // rangeSky
-    if (this.activeWorld === 10) this.pfWalker.setEnv(this.sky.night, this.config.weather === 'rain', this.config.lowPower); // pfEncounter
-    if (this.activeWorld === 10) this.pfWalker.viewH = this.worldCanvas.clientHeight || window.innerHeight; // pixelForest
-    if (this.activeWorld === 10) this.journey.pfPace = this.pfWalker.step(dt, this.journey.pfRef(), this.worldCanvas.width, this.worldCanvas.height, this.pfSprintDoneAt, this.reducedMotion); // pixelForest
+    const pw = this.activeWorld === 10 ? this.pfWalker : null; // pixelForest
+    if (pw) pw.setEnv(this.sky.night, this.config.weather === 'rain', this.config.lowPower); // pfEncounter
+    if (pw) pw.viewH = this.worldCanvas.clientHeight || window.innerHeight; // pixelForest
+    if (pw) this.journey.pfPace = pw.step(dt, this.journey.pfRef(), this.worldCanvas.width, this.worldCanvas.height, this.pfSprintDoneAt, this.reducedMotion); // pixelForest
 
     // Selected time of day / drift / sprint ease in over ~2 s instead of cutting.
     const k = dt <= 0 ? 0 : 1 - Math.exp(-dt / 0.55);
@@ -1110,13 +1193,14 @@ export class WorldRenderer {
     if (this.activeWorld === 15) this.pool.update(dt, this.poTod(), this.config.weather === 'rain', this.reducedMotion); // poolside
     if (this.activeWorld === 3) this.neon.update(dt, this.config.weather === 'rain', this.reducedMotion); // neonCity
     if (this.activeWorld === 14) this.po.update(this.poTod(), k, dt, this.reducedMotion, this.config.weather); // packout: the weather shows through its window
-    if (this.activeWorld === 4 || this.activeWorld === 8) this.sd.update(_now, this.activeWorld, this.sky.night, this.reducedMotion, this.config.lowPower, this.worldCanvas.width / Math.max(1, this.worldCanvas.height), this.config.seed, [this.pointerX, this.pointerY]); // spaceDrift: strays seen in Deep Field go in its field log
+    if ((this.activeWorld === 4 || this.activeWorld === 8) && !this.sd) this.sdLoad(); // spaceDrift
+    if (this.activeWorld === 4 || this.activeWorld === 8) this.sd?.update(_now, this.activeWorld, this.sky.night, this.reducedMotion, this.config.lowPower, this.worldCanvas.width / Math.max(1, this.worldCanvas.height), this.config.seed, [this.pointerX, this.pointerY]); // spaceDrift: strays seen in Deep Field go in its field log
     this.onCall += (this.onCallTarget - this.onCall) * k;
     this.veranda += ((this.config.genre === 'bossa' && this.onCallTarget === 0 ? 1 : 0) - this.veranda) * k; // tropicalCoast
     this.rcSessionSec += dt; // rainCorridor
     if (this.activeWorld === 11) this.vwDesk.update(dt, motion, this.sky.night, this.config.weather, metrics.energy, intensity, this.worldCanvas.width / Math.max(1, this.worldCanvas.height)); else this.vwDesk.rest(dt); // visaWindow
     if (this.activeWorld === 12) this.desk.setNight(this.sky.night); // deskInbox: the screen dims with the sky
-    if (this.activeWorld === 6) this.csStory.update(_now, this.journey.cloudSeaZ, this.reducedMotion, this.config.seed, this.journey.seedF[1], this.config.lowPower); // cloudSea
+    if (this.activeWorld === 6) this.csStory?.update(_now, this.journey.cloudSeaZ, this.reducedMotion, this.config.seed, this.journey.seedF[1], this.config.lowPower); // cloudSea
     this.rcQuiet += (this.rcQuietTarget - this.rcQuiet) * k * 0.1; // rainCorridor
     if (this.activeWorld === 13) this.resTick(dt, metrics.energy); // residence
     if (this.activeWorld === 9) {
@@ -1149,6 +1233,8 @@ export class WorldRenderer {
         this.switchWorld(this.pendingWorld);
         this.pendingWorld = null;
       }
+    } else if (this.gl && !this.contextLost && this.sourcePending(this.activeWorld)) {
+      // the first frames after load: the scene's shader chunk is still on its way; the canvas waits as it is
     } else {
       this.fadeAlpha = 0;
       this.renderCanvas2DFallback(metrics);
@@ -1226,9 +1312,10 @@ export class WorldRenderer {
       gl.uniform3fv(u.u_sun, j.sun);
       gl.uniform4fv(u.u_pA, j.pA);
       gl.uniform4f(u.u_pB, this.config.lowPower ? 1 : 0, ['clear', 'rain', 'mist', 'starlight'].indexOf(this.config.weather), this.cloudSeaHalo(), calm); // cloudSea
-      gl.uniform4fv(u.u_csA, this.csStory.a); // cloudSea
-      gl.uniform4fv(u.u_csB, this.csStory.b); // cloudSea
-      gl.uniform4fv(u.u_csC, this.csStory.c); // cloudSea
+      const cs = this.csStory!; // cloudSea: loaded with the world (ctlReady)
+      gl.uniform4fv(u.u_csA, cs.a); // cloudSea
+      gl.uniform4fv(u.u_csB, cs.b); // cloudSea
+      gl.uniform4fv(u.u_csC, cs.c); // cloudSea
     } else if (world === 7) {
       const j = this.journey.nightTrain();
       gl.uniform1iv(u.u_layerCell, j.layerCell);
@@ -1279,11 +1366,12 @@ export class WorldRenderer {
       const pfAge = (performance.now() - this.pfSprintDoneAt) / 1000; // pixelForest
       const pfLantern = pfAge > 150 ? -1 : this.reducedMotion ? 40 : pfAge; // pixelForest: held still under reduced motion
       gl.uniform4f(u.u_pfState, (this.config.lowPower ? 1 : 0) + (this.reducedMotion ? 2 : 0), performance.now() / 60000, this.sprintProgress ?? -1, pfLantern); // pixelForest
-      gl.uniform1f(u.u_pfLift, this.pfWalker.lift); // pixelForest
-      gl.uniform4fv(u.u_pfTrav, this.pfWalker.trav); // pixelForest
-      gl.uniform4fv(u.u_pfTravB, this.pfWalker.travB); // pixelForest
-      gl.uniform2iv(u.u_pfTravRows, this.pfWalker.rows); // pixelForest
-      this.pfWalker.enc.upload(gl, u); // pfEncounter: the encounter overlay (nothing bound or read between encounters)
+      const pw = this.pfWalker!; // pixelForest: loaded with the world (ctlReady)
+      gl.uniform1f(u.u_pfLift, pw.lift); // pixelForest
+      gl.uniform4fv(u.u_pfTrav, pw.trav); // pixelForest
+      gl.uniform4fv(u.u_pfTravB, pw.travB); // pixelForest
+      gl.uniform2iv(u.u_pfTravRows, pw.rows); // pixelForest
+      pw.enc.upload(gl, u); // pfEncounter: the encounter overlay (nothing bound or read between encounters)
     } else if (world === 11) { // visaWindow
       this.vwDesk.upload(gl, u, this.config.lowPower, this.config.weather === 'starlight'); // visaWindow
     } else if (world === 15) { // poolside
@@ -1301,7 +1389,7 @@ export class WorldRenderer {
     if (world === 13) this.resUniforms(u); // residence
     gl.drawArrays(gl.TRIANGLES, 0, 6);
     if (world === 9) this.rcState.drawLens(gl, w, h, this.config.weather === 'mist'); // rainCorridor: drops on the lens, over the finished frame
-    if (world === 4 || world === 8) this.sd.draw(gl, w, h, this.simTime, this.wetness(), s); // spaceDrift: a passing object, over the finished frame
+    if (world === 4 || world === 8) this.sd?.draw(gl, w, h, this.simTime, this.wetness(), s); // spaceDrift: a passing object, over the finished frame
   }
 
   /**

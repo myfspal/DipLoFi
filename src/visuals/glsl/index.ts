@@ -1,34 +1,72 @@
-import { RAIN_CORRIDOR } from './rainCorridor';
-import { rainCorridorDefines } from './rainCorridor'; // rainCorridor
 import { COMMON, MAIN } from './common';
-import { CLOUD_SEA } from './cloudSea';
-import { DEEP_FIELD } from './deepField';
-import { NIGHT_TRAIN } from './nightTrain';
-import { PIXEL_FOREST } from './pixelForest';
-import { POSTCARD_FN, POSTCARDS } from './postcards';
-import { RANGE } from './range';
-import { VISA_WINDOW } from './visaWindow'; // visaWindow
-import { RESIDENCE } from './residence'; // residence
-import { DESK_INBOX } from './deskInbox'; // deskInbox
-import { PACKOUT } from './packout'; // packout
-import { POOLSIDE } from './poolside'; // poolside
+import { rainCorridorDefines } from './rcFlags'; // rainCorridor
 
 export { BLIT_FRAGMENT, VERTEX_SHADER } from './common';
 
 export const WORLD_COUNT = 16;
 
-/** Assembles the fragment shader for a single world (index as in WORLD_INDEX). */
+/**
+ * Each world's shader text is its own chunk, fetched the first time the world is wanted
+ * (the five postcards share one). Nothing is fetched in Audio only: the renderer asks only
+ * when it is about to build a program.
+ */
+type Source = (world: number) => string;
+const loaded = new Map<number, Source>();
+const pending = new Map<number, Promise<boolean>>();
+
+function chunk(world: number): Promise<Source> {
+  if (world >= 0 && world < 5) return import('./postcards').then((m) => (w: number) => COMMON + m.POSTCARDS[w] + MAIN(m.POSTCARD_FN[w]));
+  switch (world) {
+    case 5: return import('./range').then((m) => () => COMMON + m.RANGE + MAIN('renderRange'));
+    case 6: return import('./cloudSea').then((m) => () => COMMON + m.CLOUD_SEA + MAIN('renderCloudSea'));
+    case 7: return import('./nightTrain').then((m) => () => COMMON + m.NIGHT_TRAIN + MAIN('renderNightTrain'));
+    case 8: return import('./deepField').then((m) => () => COMMON + m.DEEP_FIELD + MAIN('renderDeepField'));
+    case 9: return import('./rainCorridor').then((m) => () => COMMON + rainCorridorDefines() + m.RAIN_CORRIDOR + MAIN('renderRainCorridor')); // rainCorridor: Low Power variant
+    case 11: return import('./visaWindow').then((m) => () => COMMON + m.VISA_WINDOW + MAIN('renderVisaWindow')); // visaWindow
+    case 12: return import('./deskInbox').then((m) => () => COMMON + m.DESK_INBOX + MAIN('renderDeskInbox')); // deskInbox
+    case 13: return import('./residence').then((m) => () => COMMON + m.RESIDENCE + MAIN('renderResidence')); // residence
+    case 14: return import('./packout').then((m) => () => COMMON + m.PACKOUT + MAIN('renderPackout')); // packout
+    case 15: return import('./poolside').then((m) => () => COMMON + m.POOLSIDE + MAIN('renderPoolside')); // poolside
+    default: return import('./pixelForest').then((m) => () => COMMON + m.PIXEL_FOREST + MAIN('renderPixelForest'));
+  }
+}
+
+/** The key a world's chunk is kept under (the postcards share one). */
+const key = (world: number): number => (world >= 0 && world < 5 ? 0 : world >= 5 && world < WORLD_COUNT ? world : 10);
+
+/** True once the world's shader text is here and buildFragmentShader can be called. */
+export function worldShaderReady(world: number): boolean {
+  return loaded.has(key(world));
+}
+
+/**
+ * Fetch a world's shader text. Resolves true once it is here, false if the fetch failed (offline before
+ * the chunk was ever cached); a later call tries again.
+ */
+export function loadWorldShader(world: number): Promise<boolean> {
+  const k = key(world);
+  if (loaded.has(k)) return Promise.resolve(true);
+  let p = pending.get(k);
+  if (!p) {
+    p = chunk(world).then(
+      (src) => {
+        loaded.set(k, src);
+        pending.delete(k);
+        return true;
+      },
+      () => {
+        pending.delete(k);
+        return false;
+      }
+    );
+    pending.set(k, p);
+  }
+  return p;
+}
+
+/** Assembles the fragment shader for a single world (index as in WORLD_INDEX); its chunk must be loaded. */
 export function buildFragmentShader(world: number): string {
-  if (world === 13) return COMMON + RESIDENCE + MAIN('renderResidence'); // residence
-  if (world >= 0 && world < 5) return COMMON + POSTCARDS[world] + MAIN(POSTCARD_FN[world]);
-  if (world === 5) return COMMON + RANGE + MAIN('renderRange');
-  if (world === 6) return COMMON + CLOUD_SEA + MAIN('renderCloudSea');
-  if (world === 7) return COMMON + NIGHT_TRAIN + MAIN('renderNightTrain');
-  if (world === 8) return COMMON + DEEP_FIELD + MAIN('renderDeepField');
-  if (world === 9) return COMMON + rainCorridorDefines() + RAIN_CORRIDOR + MAIN('renderRainCorridor'); // rainCorridor: Low Power variant
-  if (world === 11) return COMMON + VISA_WINDOW + MAIN('renderVisaWindow'); // visaWindow
-  if (world === 12) return COMMON + DESK_INBOX + MAIN('renderDeskInbox'); // deskInbox
-  if (world === 14) return COMMON + PACKOUT + MAIN('renderPackout'); // packout
-  if (world === 15) return COMMON + POOLSIDE + MAIN('renderPoolside'); // poolside
-  return COMMON + PIXEL_FOREST + MAIN('renderPixelForest');
+  const src = loaded.get(key(world));
+  if (!src) throw new Error(`world ${world}: shader not loaded`);
+  return src(world);
 }

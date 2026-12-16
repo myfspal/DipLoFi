@@ -12,6 +12,8 @@ const only = process.argv.slice(3).map(Number);
   await page.goto(URL, { waitUntil: 'load' });
   const res = await page.evaluate(async (only) => {
     const idx = await import('/src/visuals/glsl/index.ts');
+    // v4: each world's shader text is its own chunk; fetch them all before building
+    if (idx.loadWorldShader) await Promise.all(Array.from({ length: idx.WORLD_COUNT }, (_, w) => idx.loadWorldShader(w)));
     const nz = await import('/src/visuals/noiseTexture.ts');
     const c = document.createElement('canvas'); c.width = 480; c.height = 270;
     const gl = c.getContext('webgl2');

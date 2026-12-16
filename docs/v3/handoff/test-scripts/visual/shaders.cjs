@@ -4,7 +4,10 @@ const { launch, sleep, URL } = require('./lib.cjs');
   await page.goto(URL, { waitUntil: 'load' }); await sleep(1000);
   const res = await page.evaluate(async () => {
     const idx = await import('/src/visuals/glsl/index.ts');
-    const rc = await import('/src/visuals/glsl/rainCorridor.ts');
+    // v4: each world's shader text is its own chunk; fetch them all before building
+    if (idx.loadWorldShader) await Promise.all(Array.from({ length: idx.WORLD_COUNT }, (_, w) => idx.loadWorldShader(w)));
+    // v4: the Low Power switch lives in rcFlags.ts (the corridor's shader text is its own chunk)
+    const rc = await import('/src/visuals/glsl/rcFlags.ts').catch(() => import('/src/visuals/glsl/rainCorridor.ts'));
     const c = document.createElement('canvas'); c.width = 64; c.height = 64;
     const gl = c.getContext('webgl2');
     if (!gl) return 'no webgl2';

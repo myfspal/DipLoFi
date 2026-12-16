@@ -1,6 +1,4 @@
-import '@fontsource-variable/inter/wght.css';
-import '@fontsource-variable/fraunces/opsz.css';
-import '@fontsource-variable/jetbrains-mono/wght.css';
+import './styles/fonts.css'; // Latin-only @font-face rules for the three variable fonts
 import './styles/index.css';
 import './styles/landing.css';
 import './styles/player.css';
@@ -352,6 +350,17 @@ function bootstrap(): void {
         });
       };
       navigator.serviceWorker.addEventListener('controllerchange', checkOnceActive);
+      // After a minute on the page, when the browser is idle: let the worker cache the scenes not
+      // visited yet, so they work offline next time. Never in Audio only (no scene fetches at all)
+      // or when the connection asks to save data.
+      window.setTimeout(() => {
+        const idle = (window as Window & { requestIdleCallback?: (f: () => void, o?: { timeout: number }) => number }).requestIdleCallback ?? ((f: () => void) => window.setTimeout(f, 1));
+        idle(() => {
+          const conn = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+          if (store.get().audioOnly || conn?.saveData || /(^|-)2g$/.test(conn?.effectiveType ?? '')) return;
+          navigator.serviceWorker.controller?.postMessage('diplofi:prefetch');
+        }, { timeout: 20000 });
+      }, 60000);
       // BASE_URL is where the built files live; __DIPLOFI_PAGE__ is set only when the page's own address is not that folder.
       const opts: RegistrationOptions = __DIPLOFI_PAGE__
         ? { scope: __DIPLOFI_PAGE__, updateViaCache: 'none' }

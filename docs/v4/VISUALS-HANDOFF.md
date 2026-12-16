@@ -252,3 +252,69 @@ The changes that do show:
 **Not confirmed by eye:** the chimney smoke, the dune ripples and the Above the Weather chapters (they start minutes in) did not show in the stills. The cloud shadows drift with `u_time`; the clock's 4-hour wrap already happens behind a dissolve, so they do not jump.
 
 **Not tested:** a real GPU or phone.
+
+## 16 Dec 2026, Phase 5 (V4V-22 to V4V-24): bundle, caching and fonts
+
+**Done:**
+- **Lazy scenes (V4V-22).**
+  - Each world's shader text is its own chunk, loaded with `import()` the first time the world is wanted. The five postcards share one chunk.
+  - `glsl/index.ts` now has `loadWorldShader(world)` and `worldShaderReady(world)`. `buildFragmentShader(world)` still builds the source, once the world's chunk is in.
+  - The renderer asks for a chunk only when it is about to build a program (`needSource`). It never asks in Audio-Only.
+  - The world picked keeps the old one on screen until its chunk and program are both in, through the existing `pendingWorld` / `startBuild` path. On first load the canvas simply waits a frame or two for the default scene.
+  - A chunk that cannot be fetched (offline, never cached) falls back to the Canvas2D scene. Picking that world again tries the fetch again.
+  - The heavy scene scripts load with their world:
+    - the 8-Bit Woods walker and its encounters (`pfTraveller` and `pfEncounter`, 36 kB);
+    - the Above the Weather chapters (`cloudSeaStory`, 4 kB);
+    - space drift for Orbital Horizon and Deep Field (`spaceDrift` and its shader, 23 kB).
+  - Calls made before a script is in are kept and applied when it arrives: the timer break, the encounter ticker, the Passport sightings and the armed pigeon.
+  - The static imports that tied the shader files to the main bundle are moved into small modules:
+    - `TRAIN_LAYERS` and `FOREST_LAYERS` to `glsl/layers.ts`;
+    - Rain Corridor's Low Power switch to `glsl/rcFlags.ts`;
+    - the Visa Window button and cup layout to `glsl/visaLayout.ts`.
+  - `poGlyphMask` and `VW_MARK` were already shared through `glsl/sharedMarks.ts`.
+  - The Visa Window desk script (9 kB) and the Rain Corridor state (10 kB) stay in the main bundle. Tests and `main.ts` reach into them at start-up, so moving them was not worth the risk.
+- **Service worker (V4V-23).**
+  - Install now precaches only the app shell: the page, its script and styles, the three Latin fonts, the icons and the default scene (the postcards chunk, plus two small shared chunks).
+  - Every other scene's chunk is cached the first time it is used. `LATER` in `sw.js` lists them.
+  - After a minute on the page, when the browser is idle, the page asks the worker to fetch the rest quietly, one at a time. It does not ask in Audio-Only, with Save-Data on, or on a 2G connection. Every scene then works offline from the next visit on.
+- **Fonts (V4V-24, VD4).**
+  - The three `@fontsource-variable` barrel imports are replaced by `src/styles/fonts.css`. It holds the package's own Latin `@font-face` rule for each font, with the same family names, weights and unicode ranges.
+  - Fraunces keeps its `opsz` build.
+  - No text in the app uses characters outside the Latin range (the only ones are two Greek letters in an audio code comment).
+  - A landing-page screenshot with the scene hidden matches the old one pixel for pixel, except the featured-tasking card that VD2 changed.
+
+**Sizes** (bytes; pre-v4 is commit 421cd73):
+
+| | pre-v4 | after Phase 4 | now |
+|---|---|---|---|
+| `dist/assets/index-*.js` | 992,293 (gzip 320,425) | 975,530 (gzip 331,260) | **625,704 (gzip 204,846)** |
+| fonts | 16 files, 451,148 | 16 files, 451,148 | **3 files, 155,964** |
+| `index-*.css` | 52,198 | about 52,200 | 48,300 |
+| installed by the worker on a first visit | 1,290,180 | | **921,149** |
+| `dist/` (no maps) | 1,714,637 | | 1,404,903 |
+
+- The main script is 37% smaller than before v4 and 36% smaller than after Phase 4. That meets the gate's 30% bar.
+- The spec's 580 kB target is not met. About 352 kB of what is left is `src/audio/`, which this round could not touch (it was finished in the v4 audio work). Splitting the stations into their own chunks would be the next step, and it would need changes inside `src/audio/`.
+
+**Verified:**
+- `npm run build` (tsc clean);
+- gate.cjs on the built preview: 103/103, with 19 programs and 38 shaders, normal and Low Power, 0 failures, and Audio-Only drawing nothing and fetching no world code;
+- new `docs/v4/test-scripts/lazy.cjs` on the built preview, 32/32:
+  - a fresh load fetches only the active scene's chunk;
+  - each scene fetches its own chunk once and draws;
+  - Audio-Only from the start fetches no scene code and draws nothing;
+  - only the Latin fonts are requested;
+  - the worker precaches the shell, and on request caches the other 15 chunks;
+  - offline, both the last scene and a prefetched scene draw;
+- shaders.cjs on dev, 18 programs and 0 errors, and all six cloud-chapter builds. shaders.cjs and gpubench.cjs now load the shader chunks first;
+- Zen screenshots from the built preview:
+  - Rain Corridor at midnight in the rain;
+  - Neon Grid City at twilight;
+  - Tropical Coast at golden hour with Tropical House;
+  - the Consulate Veranda at twilight with Bossa;
+  - Packout Day and Visa Window at golden hour;
+  - Embassy Window at twilight in the rain;
+  - 8-Bit Woods at twilight;
+- the full regression run, `npm run audit:check`, compat and prelaunch (results below).
+
+**Not tested:** a real GPU or phone, and a real slow network. The idle prefetch's one-minute timer was not waited out in a test; the test sends the worker the same message directly.

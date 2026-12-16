@@ -1,4 +1,4 @@
-import { VW_LINE, visaWindowButton, visaWindowCup, vwLay } from './glsl/visaWindow';
+import { VW_LINE, visaWindowButton, visaWindowCup, vwLay } from './glsl/visaLayout';
 
 /**
  * Visa Window: everything that happens over time at the interview window.
