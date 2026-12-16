@@ -47,8 +47,8 @@ const B = { since: now - 10 * day, seen: now - day, listenedMin: 900, hourMin: h
     const sec = document.querySelector('.pp-root .endorse');
     return { head: sec.querySelector('h3').textContent, cells: sec.querySelectorAll('.endorse-cell').length, blanks: sec.querySelectorAll('.endorse-blank').length, blankText: [...sec.querySelectorAll('.endorse-blank')].map((b) => b.textContent + (b.getAttribute('aria-label') || '')).join(''), text: sec.innerText };
   });
-  const N = 18; // with the Inbox Desk burn bag's stamp
-  ok(/1 of 18/.test(en.head), 'the heading says 1 of 18', en.head);
+  const N = 19; // with the Inbox Desk burn bag's stamp and the woods' message in a bottle
+  ok(/1 of 19/.test(en.head), 'the heading says 1 of 19', en.head);
   ok(en.cells === 1 && en.blanks === N - 1, 'one stamp and seventeen blank spaces', en);
   ok(en.blankText === '', 'the blanks carry no label', en.blankText);
   ok(!/Home leave|month away|Visa Window|Packout|pigeon|motorcade|field log/i.test(en.text), 'nothing says how an unearned stamp is earned', en.text);
@@ -100,7 +100,7 @@ const B = { since: now - 10 * day, seen: now - day, listenedMin: 900, hourMin: h
   ok(r.firstCode === 'OSLO-1234', 'this browser keeps its own passport number', r.firstCode);
   ok(Math.abs(r.since - A.since) < 60000, 'issued: the earlier date', [r.since, A.since]);
   const head = await b.page.evaluate(() => document.querySelector('.pp-root .endorse h3').textContent);
-  ok(/2 of 18/.test(head), 'the book shows the merged stamps', head);
+  ok(/2 of 19/.test(head), 'the book shows the merged stamps', head);
   // Esc: the restore box first, then the book
   await clickShown(b.page, '.pp-restore');
   await b.page.keyboard.press('Escape');

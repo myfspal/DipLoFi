@@ -12,19 +12,21 @@
 
 import type { WorldId } from './state';
 
-export const WOODS_KINDS = ['border', 'inn', 'relay', 'ferry', 'toll', 'shelter', 'sheep', 'bird', 'crossroads', 'teaCart', 'fallenLog', 'sealRepress', 'carriage', 'delivery'] as const;
+export const WOODS_KINDS = ['border', 'inn', 'relay', 'ferry', 'toll', 'shelter', 'sheep', 'bird', 'crossroads', 'teaCart', 'fallenLog', 'sealRepress', 'carriage', 'delivery',
+  'pouchOverboard', 'mailBoat', 'duckConvoy', 'heron', 'paperLanterns', 'steppingStones'] as const; // on the brook (owner, 16 Dec 2026)
 export const SPACE_KINDS = ['box', 'mold', 'suitcase', 'pouch', 'flag', 'satellite', 'meteors', 'mug', 'transformer'] as const;
 export const RANGE_KINDS = ['launch', 'fireworks'] as const;
 export const POOL_KINDS = ['sunbather', 'box', 'fireworks'] as const;
 export const NEON_KINDS = ['airship'] as const;
 
-export type RareId = 'pigeon' | 'visaCourier' | 'motorcade' | 'inboxBurnBag';
+export type RareId = 'pigeon' | 'visaCourier' | 'motorcade' | 'inboxBurnBag' | 'bottle';
 /** Each rare encounter and the world that shows it. */
 export const RARE: Record<RareId, WorldId> = {
   pigeon: 'pixelForest',
   visaCourier: 'visaWindow',
   motorcade: 'rainCorridor',
   inboxBurnBag: 'deskInbox', // the courier offers to help with inbox zero (owner, 16 Dec 2026)
+  bottle: 'pixelForest', // a message in a bottle comes down the brook (owner, 16 Dec 2026)
 };
 export const RARE_ODDS = 1 / 25;
 

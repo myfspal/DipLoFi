@@ -13,6 +13,7 @@
  */
 import { FOREST_LAYERS } from './glsl/layers';
 import { EXTRA_FRAMES, PfEncounters } from './pfEncounter';
+export { PfNote } from './pfNote'; // the woods' 8-Bit Quest box, in this chunk with the encounters
 import { hashI, smooth } from './math';
 
 // 10x13 frames, bottom row first, 3 bits per pixel (bit 3x = column x, facing right).

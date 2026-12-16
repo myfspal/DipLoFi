@@ -1,4 +1,5 @@
 import { smooth } from './math';
+import { noteMs } from './pfNote';
 /**
  * 8-Bit Woods: encounters on the courier's road.
  *
@@ -21,7 +22,11 @@ import { smooth } from './math';
 
 export type EncKind = 'border' | 'inn' | 'relay' | 'ferry' | 'toll' | 'shelter' | 'sheep' | 'bird' | 'crossroads'
   | 'teaCart' | 'fallenLog' | 'sealRepress' | 'carriage' | 'delivery'
-  | 'pigeon'; // very rare: only when armed at load (see encounters.ts)
+  | 'pouchOverboard' | 'mailBoat' | 'duckConvoy' | 'heron' | 'paperLanterns' | 'steppingStones' // on the brook (owner, 16 Dec 2026)
+  | 'pigeon' | 'bottle'; // very rare: only when armed at load (see encounters.ts)
+
+/** The very rare ones: recorded as rare:<kind>, not woods:<kind>. */
+export const RARE_KINDS: ReadonlySet<string> = new Set(['pigeon', 'bottle']);
 
 /** Extra courier frames, 10x13, top row first; digits are the sprite's palette (see pixelForest.ts). */
 const COURIER_EXTRA: Record<string, string[]> = {
@@ -39,6 +44,11 @@ const COURIER_EXTRA: Record<string, string[]> = {
   nod: ['..........', '..........', '....2222..', '...222222.', '...22241..', '...22244..', '..2222532.', '..2225232.', '.662522332', '.672222232', '.12222242.', '...11.1...', '...11.11..'],
   // peering ahead at something: the head leans forward a pixel
   peer: ['..........', '.....2222.', '....222222', '....22241.', '....22244.', '...22225..', '..2222532.', '..2225232.', '.662522332', '.672222232', '.12222242.', '...11.1...', '...11.11..'],
+  // waving at a passing boat: the right hand up by the hood, two frames
+  waveA: ['..........', '....2222..', '...222222.', '...22241.4', '...22244.3', '...222253.', '..2222532.', '..2225232.', '.66252233.', '.67222223.', '.1222222..', '...11.1...', '...11.11..'],
+  waveB: ['..........', '....2222..', '...222222.', '...22241..', '...22244.4', '...22225.3', '..22225323', '..2225232.', '.66252233.', '.67222223.', '.1222222..', '...11.1...', '...11.11..'],
+  // a hop from stone to stone: the standing frame a pixel off the ground
+  hop: ['....2222..', '...222222.', '...22241..', '...22244..', '...22225..', '..2222532.', '..2225232.', '.662522332', '.672222232', '.12222242.', '...11.1...', '...11.11..', '..........'],
   // asleep: the sprite is hidden and the overlay draws them lying down
   none: Array(13).fill('..........'),
 };
@@ -91,7 +101,7 @@ const P: Record<string, RGB> = {
   q: [0.8, 0.82, 0.86], // pigeon
   Q: [0.44, 0.47, 0.58], // pigeon wing
   // courier palette 1..7 as the shader draws them
-  '1': [0.13, 0.11, 0.14], '2': [0.27, 0.33, 0.54], '3': [0.44, 0.52, 0.72], '4': [0.9, 0.7, 0.52],
+  '1': [0.13, 0.11, 0.14], '2': [0.2, 0.34, 0.72], '3': [0.42, 0.6, 0.95], '4': [0.9, 0.7, 0.52],
   '5': [0.47, 0.29, 0.16], '6': [0.9, 0.66, 0.22], '7': [0.78, 0.2, 0.18],
 };
 /** The relay courier: an olive cloak instead of the blue one. */
@@ -164,6 +174,8 @@ class Overlay {
   night = 0;
   rain = 0;
   ox = OX;
+  /** Local rows below this are left alone (the brook under something afloat). */
+  clipY = -1e9;
 
   /** Rows written since the last upload (with the rows cleared), so only those go to the GPU (V4V-04). */
   y0 = 0;
@@ -185,6 +197,7 @@ class Overlay {
 
   /** Write one pixel: `prop` colours take the forest's night tint, characters the courier's dimming. */
   px(x: number, y: number, c: RGB, layer = 0, prop = true, a = 1): void {
+    if (y < this.clipY) return;
     // whole pixels only: a fractional index into the buffer writes nothing
     const tx = Math.floor(this.ox + x);
     const ty = Math.floor(OY + y);
@@ -309,6 +322,7 @@ interface KindDef {
   act: (e: Enc) => Act | null; // null: done, walk on
   draw: (o: Overlay, e: Enc) => void;
   brisk?: boolean; // walk on briskly for a few seconds
+  note?: { text: string; at: number }; // a message in the 8-Bit Quest box (pfNote.ts), at this moment
 }
 
 /** Depth placement: a row offset from the courier's feet for a world-height offset. */
@@ -336,7 +350,7 @@ function dirt(o: Overlay, x: number, y: number): void {
 function water(o: Overlay, x: number, y: number, t: number, still: boolean): void {
   // as the brook: per-row glints drifting slowly along the current (held still in Low Power)
   const sh = Math.sin(x * 0.55 + (still ? 0 : t * 1.2) + h2(y, 11) * 6.283);
-  o.px(x, y, sh > 0.9 ? [0.4, 0.6, 0.7] : sh > 0.1 ? [0.14, 0.34, 0.48] : [0.08, 0.24, 0.36]);
+  o.px(x, y, sh > 0.9 ? [0.44, 0.7, 0.84] : sh > 0.1 ? [0.16, 0.46, 0.68] : [0.07, 0.3, 0.5]);
 }
 
 /** A dark line from (x0,y0) to (x1,y1) (poles, barrier arm). */
@@ -503,6 +517,124 @@ const walkFrame = (dist: number): Spr => {
 };
 
 // ---- The nine encounters ----------------------------------------------------------------
+// ---- The brook: what floats and wades on it ------------------------------------------------
+const WATER_PAL: Record<string, RGB> = {
+  ...P,
+  u: [0.36, 0.64, 0.5], U: [0.2, 0.42, 0.34], z: [0.78, 0.94, 0.86], // bottle glass
+  n: [0.56, 0.4, 0.24], N: [0.38, 0.27, 0.17], M: [0.72, 0.56, 0.36], a: [0.95, 0.62, 0.2], // duck, wing, bill
+  Y: [0.98, 0.86, 0.36], // duckling
+  q: [0.66, 0.7, 0.76], Q: [0.44, 0.48, 0.56], // heron
+};
+const RIPPLE: RGB = [0.58, 0.8, 0.92];
+/** The brook's middle lane, in rows from the courier's feet: clear of both banks wherever they wander. */
+const lane = (e: Enc): number => D(e, -0.105);
+
+/** Something afloat: its bottom row under the waterline, a glint either side, a wake behind it (to the right). */
+function afloat(o: Overlay, s: Spr, x: number, wl: number, t: number, flip: boolean, wake = 0): void {
+  o.clipY = wl;
+  o.blit(s, x, wl - 1, WATER_PAL, flip, 0, true);
+  o.clipY = -1e9;
+  o.px(x - 1, wl, RIPPLE);
+  o.px(x + s.w, wl, RIPPLE);
+  for (let i = 1; i <= wake; i++) if (((i + Math.floor(t * 4)) & 1) === 0) o.px(x + s.w + i * 2, wl - (i & 1), RIPPLE);
+}
+
+const POUCH_FLOAT = sp(['.ooooo.', 'oooyooo', 'ooorooo', 'ooooooo', '.bbbbb.']);
+const BOTTLE_FLOAT = sp(['.uuuuu...', 'uzwwwuuub', 'uwwwwuuub', '.UUUUU...']);
+const BOTTLE_UP = sp(['.b.', '.u.', '.u.', 'uzu', 'uwu', 'uwu', 'UUU']);
+const BOTTLE_OPEN = sp(['...', '.u.', '.u.', 'uzu', 'u.u', 'u.u', 'UUU']);
+// facing right (drawn flipped: they swim downstream, to the left)
+const DUCK = sp(['......nn...', '.....nnnkaa', '......nn...', 'n....nnnn..', 'nnnMMMnnn..', 'NNNNNNNN...', 'NNNNNNN....']);
+const DUCKLING = sp(['...YY.', '..YYka', 'Y..YY.', 'YYYYY.', 'YYYY..']);
+
+/** A grey heron wading in the brook, facing left: legs from w (its waterline) up; 0 neck up, 1 halfway, 2 bill in the water. */
+function heron(o: Overlay, x: number, w: number, pose: number, cable: boolean, look: boolean): void {
+  const q = WATER_PAL.q;
+  const Q = WATER_PAL.Q;
+  const k = P.k;
+  const bill: RGB = [0.9, 0.74, 0.34];
+  for (let y = w; y < w + 3; y++) { o.px(x + 1, y, k); o.px(x + 3, y, k); }
+  // a tapering body, the tail end to the right, the dark flight feathers along its back
+  o.rect(x, w + 3, 4, 1, q);
+  o.rect(x - 1, w + 4, 7, 1, q);
+  o.rect(x - 1, w + 5, 8, 1, Q);
+  o.rect(x, w + 6, 6, 1, Q);
+  o.rect(x + 1, w + 7, 3, 1, q);
+  o.rect(x + 2, w + 5, 5, 1, [0.26, 0.28, 0.34]);
+  if (pose === 0) {
+    for (const [nx, ny] of [[0, 8], [-1, 9], [-1, 10], [0, 11], [0, 12]]) o.px(x + nx, w + ny, q);
+    o.rect(x - 1, w + 13, 3, 1, q);
+    o.px(x + 2, w + 13, k); // the black plume, trailing back
+    o.px(x + 3, w + 12, k);
+    o.px(x - 1, w + 13, k); // the eye
+    const lift = look ? 1 : 0; // the head tilts a little now and then
+    for (let i = 1; i <= 4; i++) o.px(x - 1 - i, w + 13 + (i > 2 ? lift : 0), bill);
+    if (cable) { o.rect(x - 6, w + 9, 2, 4, P.w); o.px(x - 6, w + 10, P.r); }
+  } else if (pose === 1) {
+    line(o, x, w + 7, x - 4, w + 7, () => q);
+    o.rect(x - 6, w + 7, 2, 1, q);
+    o.px(x - 6, w + 7, k);
+    for (let i = 1; i <= 3; i++) o.px(x - 6 - i, w + 7 - i, bill);
+  } else {
+    line(o, x, w + 7, x - 4, w + 3, () => q);
+    o.rect(x - 5, w + 1, 1, 2, q);
+    o.px(x - 6, w, bill);
+    o.px(x - 6, w + 1, bill);
+  }
+}
+
+/** A paper lantern on its little float, lit past the palette, its light broken in the water below. */
+function paperLantern(o: Overlay, x: number, w: number, t: number, i: number, still: boolean): void {
+  const f = still ? 1 : 0.86 + 0.14 * Math.sin(t * 6.5 + i * 2.1);
+  o.rect(x - 2, w, 5, 1, [0.86, 0.8, 0.66]);
+  o.rect(x - 1, w + 1, 3, 3, [2.1 * f, 1.05 * f, 0.32], HOT);
+  o.px(x, w + 2, [2.9 * f, 2.2 * f, 0.95], HOT);
+  o.rect(x - 1, w + 4, 3, 1, [0.5, 0.3, 0.2]);
+  for (let r = 1; r <= 3; r++) if ((r + Math.floor(t * 3 + i)) % 3 !== 0) o.px(x + (r & 1 ? 0 : -1), w - r, [1.3 * f, 0.62, 0.2], HOT, true, 0.55);
+  for (const [dx, dy] of [[-2, 2], [2, 2], [0, 5], [-2, 3], [2, 3]]) o.px(x + dx, w + dy, [1.1 * f, 0.5, 0.16], HOT, true, 0.28);
+}
+
+/** The mail packet: a little steamer, bow to the left, its smoke trailing back; it toots once as it passes. */
+function packetBoat(o: Overlay, x: number, wl: number, t: number, still: boolean, toot: boolean): void {
+  const hull: RGB = [0.55, 0.17, 0.14];
+  const dark: RGB = [0.16, 0.12, 0.12];
+  const cream: RGB = [0.93, 0.89, 0.77];
+  const wood: RGB = [0.42, 0.3, 0.18];
+  o.rect(x + 2, wl, 24, 1, dark);
+  o.rect(x + 1, wl + 1, 26, 1, hull);
+  o.rect(x, wl + 2, 28, 1, hull);
+  o.rect(x, wl + 3, 28, 1, cream); // the rail
+  o.rect(x + 8, wl + 4, 13, 3, cream);
+  for (const wx of [x + 10, x + 13, x + 16]) o.window(wx, wl + 5, 2, 1, dark, false);
+  o.rect(x + 7, wl + 7, 15, 1, dark);
+  o.rect(x + 16, wl + 8, 3, 4, hull); // the funnel, a brass band, a black top
+  o.rect(x + 16, wl + 9, 3, 1, P.y);
+  o.rect(x + 16, wl + 12, 3, 1, dark);
+  for (let y = wl + 4; y <= wl + 11; y++) o.px(x + 4, y, wood); // the mast at the bow, a plain pennant
+  o.rect(x + 5, wl + 11, 3, 1, P.y);
+  o.px(x + 5, wl + 10, P.y);
+  for (let i = 0; i < 4; i++) {
+    const a = still ? i * 0.25 : (t * 0.9 + i * 0.25) % 1;
+    const g = 0.66 - a * 0.14;
+    o.rect(x + 17 + Math.round(a * 11), wl + 13 + Math.round(a * 6), a > 0.5 ? 3 : 2, 2, [g, g, g + 0.04]);
+  }
+  if (toot && !still) {
+    o.rect(x + 14, wl + 12, 1, 2, cream); // the whistle's steam
+    if (Math.floor(t * 4) & 1) o.rect(x + 13, wl + 14, 2, 1, cream);
+  }
+  o.px(x - 1, wl, RIPPLE);
+  o.px(x - 2, wl - 1, RIPPLE);
+  for (let i = 0; i < 4; i++) if (((i + Math.floor(t * 5)) & 1) === 0 || still) o.px(x + 28 + i * 3, wl - (i & 1), RIPPLE);
+}
+
+/** Where the packet is: it comes in past the right edge once the courier has stopped, and steams off to the left. */
+const BOAT_STILL = -100;
+const boatX = (e: Enc): number => (e.t === BOAT_STILL ? 6 : Math.round(Math.max(1, e.env.right) + 4 - 12 * e.t));
+
+/** The message in the bottle (owner, 16 Dec 2026), and how long he reads it: as long as the box is up. */
+const BOTTLE_NOTE = "The scroll outlines the entire 3 FAM. You don't have time for this.";
+const bottleRead = (): number => noteMs(BOTTLE_NOTE, false) / 1000;
+
 const KINDS: Record<EncKind, KindDef> = {
   // 1. Border crossing (about a minute): barrier, gatehouse, two guards
   border: {
@@ -1289,9 +1421,267 @@ const KINDS: Record<EncKind, KindDef> = {
       if (t >= 2.8 && t < 11) textBox(o, PIGEON_POST[e.v.msg], 5, 22, Math.min(e.env.left, e.env.right), smooth(2.8, 3.3, t) * smooth(11, 10.5, t));
     },
   },
+
+  // ---- On the brook (owner, 16 Dec 2026). Their lines are drafts for the owner. ----
+
+  // A pouch floats down; the courier hooks it out with a pole, checks the seal and takes it on
+  pouchOverboard: {
+    minX: 30, maxX: 40, fps: 12, ok: () => true, stillT: 8.4,
+    line: 'A pouch came down the brook. Fished out, seal intact. Contents: damp, but still classified.', lineT: 12,
+    act: (e) => {
+      const t = e.t;
+      if (t < 1) return { pose: 'stand' };
+      if (t < 6.5) return { pose: 'peer' };
+      if (t < 9.4) return { pose: 'offer' }; // the pole out, hooking it, lifting it in
+      if (t < 10.4) return { pose: 'stand' };
+      if (t < 12) return { pose: 'present' };
+      if (t < 13) return { pose: 'tap' };
+      if (t < 14) return { pose: 'nod' };
+      return null;
+    },
+    draw: (o, e) => {
+      const t = e.t;
+      const wl = lane(e);
+      const bob = Math.floor(t * 1.6) & 1;
+      const pole = (tx: number, ty: number): void => line(o, 9, 5, tx, ty, (i) => (i & 3 ? [0.46, 0.33, 0.2] : [0.36, 0.25, 0.15]), FRONT);
+      const px = t < 0 ? 30 : Math.round(30 - Math.min(t, 6.8) * 2.2);
+      if (t < 7.5) afloat(o, POUCH_FLOAT, px, wl + bob, t, false, 2);
+      if (t >= 6.5 && t < 7.5) {
+        // the pole goes down to it
+        const k = smooth(6.5, 7.4, t);
+        pole(Math.round(12 + (px + 3 - 12) * k), Math.round(1 + (wl + 3 - 1) * k));
+      } else if (t >= 7.5 && t < 9.4) {
+        // and lifts it, dripping, up onto the bank beside him
+        const k = smooth(7.5, 9.2, t);
+        const tx = Math.round(px + 3 + (13 - px - 3) * k);
+        const ty = Math.round(wl + 3 + (5 - wl - 3) * k + Math.sin(k * Math.PI) * 4);
+        pole(tx, ty);
+        o.blit(POUCH_FLOAT, tx - 3, ty - 4, WATER_PAL, false, 0, true);
+        if (Math.floor(t * 6) & 1) o.px(tx - 1, ty - 6, RIPPLE);
+      }
+      if (t >= 9.4 && t < 10.4) o.blit(POUCH_FLOAT, 11, 0, WATER_PAL, false, 0, true);
+    },
+  },
+
+  // The mail packet steams past downstream; the courier waves
+  mailBoat: {
+    minX: 0, maxX: 30, fps: 16, ok: () => true, stillT: BOAT_STILL,
+    line: 'The mail packet steamed past downstream. It does not stop for couriers; it barely stops for mail.', lineT: 7,
+    act: (e) => {
+      if (e.t === BOAT_STILL) return { pose: 'waveA' };
+      const bx = boatX(e);
+      if (bx > 34) return { pose: 'stand' };
+      if (bx > -8) return { pose: Math.floor(e.t * 3) % 2 ? 'waveA' : 'waveB' };
+      if (bx > -36) return { pose: 'stand' };
+      return null;
+    },
+    draw: (o, e) => {
+      if (e.t < 0 && e.t !== BOAT_STILL) return;
+      const bx = boatX(e);
+      packetBoat(o, bx, lane(e) + 1, e.t === BOAT_STILL ? 0 : e.t, e.env.low || e.t === BOAT_STILL, bx > 6 && bx < 20);
+    },
+  },
+
+  // A duck convoy swims by in formation; the last duckling carries an envelope
+  duckConvoy: {
+    minX: 44, maxX: 84, fps: 10, ok: (env) => env.night < 0.6, stillT: 9,
+    line: 'A duck convoy passed in formation. The last duckling was carrying the diplomatic bag.', lineT: 13,
+    act: (e) => {
+      const t = e.t;
+      if (t < 2) return { pose: 'stand' };
+      if (t < 13) return { pose: 'peer' };
+      if (t < 14) return { pose: 'nod' };
+      if (t < 17) return { pose: 'stand' };
+      return null;
+    },
+    draw: (o, e) => {
+      const t = e.t;
+      const wl = lane(e);
+      const x0 = Math.round(46 - 4.5 * Math.max(0, t));
+      afloat(o, DUCK, x0, wl, t, true, 3);
+      for (let i = 0; i < 4; i++) {
+        const x = x0 + 13 + i * 8;
+        const bob = Math.floor(t * 2.4 + i * 0.7) & 1;
+        afloat(o, DUCKLING, x, wl + bob, t, true, 1);
+        if (i === 3) {
+          // the envelope, on its back
+          o.rect(x + 3, wl + 1 + bob, 3, 2, P.w);
+          o.px(x + 4, wl + 2 + bob, P.r);
+        }
+      }
+    },
+  },
+
+  // A heron in the shallows strikes, comes up with an old cable, reads it and lets it go
+  heron: {
+    minX: 12, maxX: 34, fps: 12, ok: () => true, stillT: 7,
+    line: 'A heron fished out an old cable, read it, judged it unclassified, and let it go.', lineT: 10,
+    act: (e) => {
+      const t = e.t;
+      if (t < 4) return { pose: 'stand' };
+      if (t < 9.5) return { pose: 'peer' };
+      if (t < 10.5) return { pose: 'nod' };
+      if (t < 13) return { pose: 'stand' };
+      return null;
+    },
+    draw: (o, e) => {
+      const t = e.t;
+      const hx = 26;
+      const w = lane(e) + 2;
+      const pose = t < 4 ? 0 : t < 4.25 ? 1 : t < 5 ? 2 : t < 5.4 ? 1 : 0;
+      heron(o, hx, w, pose, t >= 5 && t < 9.2, t < 4 && Math.floor(t / 1.7) % 2 === 1);
+      if (pose === 2) {
+        o.px(hx - 8, w, RIPPLE);
+        o.px(hx - 4, w, RIPPLE);
+        if (t > 4.6) o.px(hx - 6, w + 2, RIPPLE);
+      }
+      if (t >= 9.2) {
+        // the cable drops to the water and drifts off downstream
+        const s = t - 9.2;
+        const fall = Math.min(1, s / 0.4);
+        const cx = Math.round(hx - 6 - Math.max(0, s - 0.4) * 2.5);
+        const cy = Math.round(w + 9 - fall * 9);
+        o.rect(cx, cy, 3, 1, P.w);
+        o.px(cx + 1, cy, P.r);
+        if (fall >= 1) { o.px(cx - 1, w, RIPPLE); o.px(cx + 3, w, RIPPLE); }
+      }
+    },
+  },
+
+  // At night: paper lanterns float past, lit, their light broken in the water
+  paperLanterns: {
+    minX: 40, maxX: 112, fps: 12, ok: (env) => env.night > 0.55, stillT: 8,
+    line: 'Paper lanterns floated past, each one a wish sent down from a post upstream.', lineT: 7,
+    act: (e) => {
+      const t = e.t;
+      if (t < 3) return { pose: 'stand' };
+      if (t < 15) return { pose: 'peer' };
+      if (t < 16) return { pose: 'nod' };
+      if (t < 18) return { pose: 'stand' };
+      return null;
+    },
+    draw: (o, e) => {
+      const t = e.t;
+      const wl = lane(e);
+      for (let i = 0; i < 5; i++) {
+        const x = Math.round(42 + i * 17 - 3.4 * Math.max(0, t));
+        paperLantern(o, x, wl + (i % 3) - 1, t, i, e.env.low);
+      }
+    },
+  },
+
+  // In rain: the brook is over the road, and the courier crosses by stepping stones
+  steppingStones: {
+    minX: 12, maxX: 54, fps: 12, ok: (env) => env.rain, stillT: 6,
+    line: 'The brook was over the road. Crossed by stepping stone, boots nearly dry.', lineT: 8,
+    act: (e) => {
+      const t = e.t;
+      if (t < 1.8) return { pose: 'peer' };
+      if (e.cl < 44 && !e.v.over) return { pose: Math.floor(t * 2.6) & 1 ? 'hop' : 'stand', to: 44, max: 0.28 };
+      if (!e.v.over) e.v.over = t;
+      if (t - e.v.over < 1) return { pose: 'nod' };
+      return null;
+    },
+    draw: (o, e) => {
+      const t = e.t;
+      // a rounded spill over the road, and a run-off channel down to the brook
+      const lo = D(e, -0.075);
+      const top = D(e, 0.028);
+      const bot = D(e, -0.03);
+      const mid = (top + bot) / 2;
+      const half = Math.max(1, (top - bot) / 2);
+      for (let y = lo; y <= top; y++) {
+        let x0: number;
+        let x1: number;
+        if (y >= bot) {
+          const f = Math.sqrt(Math.max(0, 1 - ((y - mid) / (half + 0.8)) ** 2));
+          x0 = Math.round(33 - 21 * f + h2(y, 5) * 2);
+          x1 = Math.round(33 + 21 * f - h2(y, 9) * 2);
+        } else {
+          x0 = 27 + Math.floor(h2(y, 3) * 2);
+          x1 = 36 - Math.floor(h2(y, 7) * 2);
+        }
+        for (let x = x0; x <= x1; x++) water(o, x, y, t, e.env.low);
+      }
+      // rain rings on the flood
+      if (!e.env.low) for (let i = 0; i < 3; i++) {
+        const k = Math.floor(t * 2 + i * 0.37);
+        const rx = 16 + Math.floor(h2(k, i) * 34);
+        const ry = bot + Math.floor(h2(i, k) * (top - bot));
+        o.px(rx, ry, RIPPLE);
+      }
+      for (const sx of [14, 22, 30, 38, 46]) {
+        o.rect(sx, -1, 5, 1, [0.36, 0.38, 0.42]);
+        o.rect(sx, 0, 5, 1, [0.62, 0.64, 0.68]);
+        o.rect(sx + 1, 1, 3, 1, [0.74, 0.76, 0.8]);
+        o.px(sx - 1, -1, RIPPLE);
+        o.px(sx + 5, -1, RIPPLE);
+      }
+    },
+  },
+
+  // Very rare: a message in a bottle. He fishes it out and reads the scroll (in the 8-Bit Quest box),
+  // then puts it back and sets it on its way down the brook (owner, 16 Dec 2026).
+  bottle: {
+    minX: 30, maxX: 30, fps: 12, ok: () => true, stillT: 9,
+    line: '', lineT: 4.6,
+    note: { text: BOTTLE_NOTE, at: 4.6 },
+    act: (e) => {
+      const t = e.t;
+      const r = bottleRead();
+      if (t < 1) return { pose: 'stand' };
+      if (t < 3) return { pose: 'peer' };
+      if (t < 3.8) return { pose: 'crouch' }; // down to the water for it
+      if (t < 4.6) return { pose: 'hold' }; // uncorked, the scroll out
+      if (t < 4.6 + r) return { pose: 'read' };
+      if (t < 5.4 + r) return { pose: 'hold' }; // rolled up and back in
+      if (t < 6.2 + r) return { pose: 'crouch' }; // set back on the water
+      if (t < 8.6 + r) return { pose: 'stand' };
+      if (t < 9.6 + r) return { pose: 'nod' };
+      return null;
+    },
+    draw: (o, e) => {
+      const t = e.t;
+      const r = bottleRead();
+      const wl = lane(e);
+      const bob = Math.floor(t * 1.4) & 1;
+      if (t < 3.2) {
+        // drifting in from upstream
+        const bx = t < 0 ? 30 : Math.round(30 - Math.min(t, 3) * 5);
+        afloat(o, BOTTLE_FLOAT, bx, wl + bob, t, true, 2);
+      } else if (t < 3.8) {
+        // lifted out, dripping
+        const k = smooth(3.2, 3.8, t);
+        const x = Math.round(15 - 5 * k);
+        const y = Math.round(wl + (3 - wl) * k);
+        o.blit(BOTTLE_UP, x, y, WATER_PAL, false, FRONT, false);
+        o.px(x + 1, y - 2, RIPPLE);
+      } else if (t < 4.6 || (t >= 4.6 + r && t < 5.4 + r)) {
+        // held at the chest; the cork out while the scroll is
+        o.blit(t < 4.2 || t >= 5.1 + r ? BOTTLE_UP : BOTTLE_OPEN, 10, 3, WATER_PAL, false, FRONT, false);
+      } else if (t < 4.6 + r) {
+        // reading the scroll; the bottle stood on the path beside him
+        o.rect(8, 6, 2, 3, P.w, FRONT, false);
+        o.px(8, 8, P.r, FRONT, false);
+        o.blit(BOTTLE_OPEN, 12, 0, WATER_PAL, false, 0, true);
+      } else if (t < 6.2 + r) {
+        // set back on the water
+        const k = smooth(5.4 + r, 6.1 + r, t);
+        const x = Math.round(10 + 4 * k);
+        const y = Math.round(3 + (wl - 3) * k);
+        if (k < 0.9) o.blit(BOTTLE_UP, x, y, WATER_PAL, false, FRONT, false);
+        else afloat(o, BOTTLE_FLOAT, x, wl, t, true, 0);
+      } else {
+        // and on down the brook it goes
+        const bx = Math.round(14 - (t - 6.2 - r) * 4.5);
+        afloat(o, BOTTLE_FLOAT, bx, wl + bob, t, true, 2);
+      }
+    },
+  },
 };
 
-const ALL: EncKind[] = ['border', 'inn', 'relay', 'ferry', 'toll', 'shelter', 'sheep', 'bird', 'crossroads', 'teaCart', 'fallenLog', 'sealRepress', 'carriage', 'delivery'];
+const ALL: EncKind[] = ['border', 'inn', 'relay', 'ferry', 'toll', 'shelter', 'sheep', 'bird', 'crossroads', 'teaCart', 'fallenLog', 'sealRepress', 'carriage', 'delivery',
+  'pouchOverboard', 'mailBoat', 'duckConvoy', 'heron', 'paperLanterns', 'steppingStones'];
 const BRAKE_PX = 0.35; // forestX units, as the waystone brake
 const BIRD_FLY = 5; // seconds of the messenger bird's flight in
 const TABLEAU_FADE = 3;
@@ -1310,6 +1700,8 @@ export class PfEncounters {
   onLine: ((line: string) => void) | null = null;
   /** An encounter has been seen (once per encounter, at the moment of its line). */
   onSeen: ((kind: EncKind) => void) | null = null;
+  /** A message for the 8-Bit Quest box (pfNote.ts); null takes it down. still: shown whole (reduced motion). */
+  onNote: ((text: string | null, still: boolean) => void) | null = null;
   /** A very rare encounter armed for this visit: it is the next one to play. */
   private rare: EncKind | null = null;
 
@@ -1340,6 +1732,7 @@ export class PfEncounters {
    * so the walk simply pauses and the minutes walked add up across short looks at the page.
    */
   freshVisit(): void {
+    if (this.cur?.v.noted) this.onNote?.(null, false);
     this.cur = null;
     this.walkSec = 0;
     this.nextAt = 180 + Math.random() * 120;
@@ -1450,6 +1843,12 @@ export class PfEncounters {
     if (e.phase === 'done') {
       // the scenery scrolls away to the left, then the overlay switches off
       if (def.sky ? e.v.gone : e.cl - cx0 > def.maxX + 2) { this.finish(); return null; }
+    }
+
+    // ---- A message in the 8-Bit Quest box, once ----
+    if (def.note && !e.v.noted && !e.v.abort && (e.phase === 'tableau' ? e.tableau > TABLEAU_FADE : e.phase === 'act' && e.t >= def.note.at)) {
+      e.v.noted = 1;
+      this.onNote?.(def.note.text, e.phase === 'tableau');
     }
 
     // ---- The ticker line, once ----

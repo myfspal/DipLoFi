@@ -48,6 +48,8 @@ const SHELTERED_WORLDS = new Set([0, 4, 6, 8, 13, 14]); // studyWindow (its shad
 
 /** Raymarched worlds: rendered at 30 FPS and a conservative starting resolution. */
 const HEAVY_WORLDS = new Set([5, 6, 9]);
+/** The Passport id of a woods encounter: the very rare ones (pfEncounter.ts RARE_KINDS) are rare:<kind>. */
+const pfEncId = (k: string): string => (k === 'pigeon' || k === 'bottle' ? `rare:${k}` : `woods:${k}`);
 
 /**
  * Calm indoor rooms with long shaders: 30 FPS is plenty for them. Only the frame rate is capped; unlike
@@ -266,7 +268,8 @@ export class WorldRenderer {
   private pfWalker: PfTraveller | null = null; // pixelForest: the courier on foot (loaded with the world)
   private pfBreak = false; // pixelForest: kept for the walker until it is loaded
   private pfLineFn: ((line: string) => void) | null = null; // pfEncounter
-  private pfRare = false; // pfEncounter: the pigeon armed before the woods were ever loaded
+  private pfRare: 'pigeon' | 'bottle' | null = null; // pfEncounter: a rare one armed before the woods were ever loaded
+  private pfNote: { show(text: string, still: boolean): void; stop(): void; dismiss(): boolean } | null = null; // the woods' 8-Bit Quest box (pfNote.ts)
   private seenFn: ((id: string) => void) | null = null;
   /** Scene scripts being fetched with their world's shader (world index). */
   private ctlPending = new Set<number>();
@@ -378,6 +381,7 @@ export class WorldRenderer {
   setAudioOnly(on: boolean): void {
     if (on === this.audioOnly) return;
     this.audioOnly = on;
+    if (on) this.pfNote?.stop();
     this.wake();
     this.desk.setActive(this.activeWorld === 12 && !on); // deskInbox
     if (on) {
@@ -468,6 +472,7 @@ export class WorldRenderer {
   private switchWorld(world: number): void {
     const profileChanged = HEAVY_WORLDS.has(world) !== HEAVY_WORLDS.has(this.activeWorld);
     this.activeWorld = world;
+    if (world !== 10) this.pfNote?.stop(); // pfEncounter: the bottle's message goes with the woods
     this.governHoldUntil = performance.now() + 1500;
     this.desk.setActive(world === 12 && !this.audioOnly); // deskInbox
     if (world === 10) this.pfWalker?.enc.freshVisit(); // pfEncounter: arriving from another world starts the wait afresh (a hidden tab only pauses it)
@@ -488,7 +493,7 @@ export class WorldRenderer {
   /** Every encounter a scene shows, once each time it is seen (ids as in encounters.ts), for the Passport. */
   onEncounter(fn: (id: string) => void): void {
     this.seenFn = fn;
-    if (this.pfWalker) this.pfWalker.enc.onSeen = (k) => fn(k === 'pigeon' ? 'rare:pigeon' : `woods:${k}`);
+    if (this.pfWalker) this.pfWalker.enc.onSeen = (k) => fn(pfEncId(k));
     if (this.sd) this.sd.onSeen = fn;
     this.rangeEv.onSeen = fn;
     this.vwDesk.onSeen = fn;
@@ -500,7 +505,7 @@ export class WorldRenderer {
 
   /** A very rare encounter armed at load: its scene plays it the next time it would show something. */
   armRare(id: RareId): void {
-    if (id === 'pigeon') { this.pfRare = true; this.pfWalker?.enc.armRare('pigeon'); }
+    if (id === 'pigeon' || id === 'bottle') { this.pfRare = id; this.pfWalker?.enc.armRare(id); }
     if (id === 'visaCourier') this.vwDesk.courierArmed = true;
     if (id === 'motorcade') this.rcMot.arm();
     if (id === 'inboxBurnBag') this.desk.armCourier(); // deskInbox
@@ -527,6 +532,7 @@ export class WorldRenderer {
   deskSetTheme(theme: 'auto' | 'light' | 'dark'): void { this.desk.setTheme(theme); } // deskInbox: the listener's light / dark choice
   deskSetQuiet(on: boolean): void { this.desk.setQuiet(on); } // deskInbox: no courier visit in Quiet hours
   deskDismissCourier(): boolean { return this.desk.dismissCourier(); } // deskInbox: Esc sends the courier off
+  pfDismissNote(): boolean { return this.pfNote?.dismiss() ?? false; } // pfEncounter: Esc closes the bottle's message
   deskForceCourier(): void { this.desk.forceCourier(); } // deskInbox: tests
   poSprintDone(): void { this.po.sprintDone(); } // packout: a focus sprint ran to its end: tape the box, tick the list
 
@@ -887,8 +893,11 @@ export class WorldRenderer {
         w.breakOn = this.pfBreak;
         if (this.pfLineFn) w.enc.onLine = this.pfLineFn;
         const fn = this.seenFn;
-        if (fn) w.enc.onSeen = (k) => fn(k === 'pigeon' ? 'rare:pigeon' : `woods:${k}`);
-        if (this.pfRare) w.enc.armRare('pigeon');
+        if (fn) w.enc.onSeen = (k) => fn(pfEncId(k));
+        if (this.pfRare) w.enc.armRare(this.pfRare);
+        const note = new m.PfNote();
+        this.pfNote = note;
+        w.enc.onNote = (text, still) => (text ? note.show(text, still) : note.stop());
         this.pfWalker = w;
         done();
       }, fail);

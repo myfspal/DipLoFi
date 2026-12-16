@@ -243,6 +243,7 @@ function bootstrap(): void {
       // The ladder: guide, small prompts, text field, menu, stations, settings, hidden controls.
       if (view.dismissTransient()) return;
       else if (renderer.deskDismissCourier()) return; // the courier on the Inbox Desk goes on his way
+      else if (renderer.pfDismissNote()) return; // 8-Bit Woods: the message in a bottle closes
       else if (typing) target?.blur();
       else if (state.menuOpen) store.updateUI({ menuOpen: false });
       else if (state.stationsOpen) store.updateUI({ stationsOpen: false });

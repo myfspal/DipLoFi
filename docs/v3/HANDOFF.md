@@ -627,3 +627,55 @@ The owner's handwritten notes from testing, with their answers. Item 1 (the pian
 - gate 103/103, lazy 32/32.
 - burnbag: 33/33 on three runs. One earlier run had 1 failure, which was not captured and did not come back.
 - The audio audit was not re-run (src/audio is unchanged).
+
+
+### 16 Dec 2026, 8-Bit Woods: encounters on the brook, and the message in a bottle
+
+The owner asked for water encounters now that more of the brook shows, and approved the seven ideas. For the rare one, the owner specified its own Passport stamp, a message in the same game text as the loading screen ("The scroll outlines the entire 3 FAM. You don't have time for this."), and the bottle going on down the brook afterwards.
+
+**Six new encounters on the brook** (`pfEncounter.ts`, ids `woods:<kind>`, in the ordinary shuffled bag):
+- `pouchOverboard`: a pouch floats down. The courier hooks it out with a pole, lifts it onto the bank, takes it and checks the seal.
+- `mailBoat`: a small steam packet with a plain pennant steams past downstream and toots; the courier waves (new `waveA` and `waveB` frames).
+- `duckConvoy` (not at night): a duck and four ducklings swim past in a line; the last duckling carries an envelope.
+- `heron`: a heron wading in the brook strikes, comes up with an old cable, holds it, then lets it go to drift away.
+- `paperLanterns` (night only): five lit paper lanterns float past, their light broken in the water.
+- `steppingStones` (rain only): the brook spills over the road and the courier crosses by five stones (new `hop` frame).
+
+**The rare one, `bottle`** (`rare:bottle`, 1 in 25 loads with the other rares):
+- A bottle floats down and the courier fishes it out and reads the scroll.
+- The message comes up in the 8-Bit Quest box: new `src/visuals/pfNote.ts`, with the opening's frame, colors, font, typing pace and brass marker.
+  - It is centred across the screen in the sky, below the top bar.
+  - It takes no pointer or focus, and is read out once to screen readers.
+  - Esc closes it; the next Esc goes on down the ladder.
+  - Leaving the woods or turning on Audio-Only takes it down. Under reduced motion it is shown whole, then fades.
+- He puts the scroll back and sets the bottle on its way down the brook.
+- Passport stamp `bottle`, "FORWARDED / DOWNSTREAM" (draft).
+- The pixel font gains the digits 0 to 9 (it needed a 3).
+
+**Draft copy for the owner** (the caption line each encounter sends once):
+- Pouch overboard: "A pouch came down the brook. Fished out, seal intact. Contents: damp, but still classified."
+- Mail packet: "The mail packet steamed past downstream. It does not stop for couriers; it barely stops for mail."
+- Duck convoy: "A duck convoy passed in formation. The last duckling was carrying the diplomatic bag."
+- Heron: "A heron fished out an old cable, read it, judged it unclassified, and let it go."
+- Paper lanterns: "Paper lanterns floated past, each one a wish sent down from a post upstream."
+- Stepping stones: "The brook was over the road. Crossed by stepping stone, boots nearly dry."
+- Bottle stamp: "FORWARDED / DOWNSTREAM", note "A message in a bottle came down the brook."
+
+**Also:**
+- The encounters' own copy of the courier's colors and the brook's water now match the brighter shader colors from the earlier change today.
+- Release notes: rare visits are "one of five"; there is a new line on the brook.
+- Wiring: `encounters.ts` (six woods ids and the rare), `passport.ts`, `renderer.ts` (the box lives in the woods chunk; `pfEncId`), `main.ts` (Esc).
+
+**Tests (16 Dec 2026):**
+- New `docs/v4/test-scripts/brook.cjs`, 58/58 on dev. It checks:
+  - each brook encounter plays, holds the courier, is recorded as `woods:<kind>` and finishes;
+  - the lanterns are not offered by day, nor the stepping stones without rain; no bottle without the roll;
+  - the bottle: no box until he reads; then the box, with the line in a live region, centred below the bar, taking no pointer or focus; recorded as `rare:bottle` with its stamp; the box goes by itself and the bottle floats on;
+  - Esc closes the box and stays in Zen, and the next Esc leaves Zen; leaving the woods removes the box;
+  - reduced motion (a still tableau, box and record still come); a 390×844 phone; 0 errors, 0 other-origin requests.
+- Full regression on dev and a fresh preview, all green:
+  - poolside 24, neon 19, screens 48, prelaunch 102, passport-move 29, inbox 28, encounters 27;
+  - quiet, audioonly, duck, step2 30, analytics 27, extras 178, flows 454, compat all passed;
+  - shaders 18 with 0 errors, smoke 0 errors and 0 other-origin requests;
+  - gate 103/103, lazy 32/32, burnbag 33/33.
+- The audio audit was not re-run: nothing under `src/audio` changed.
