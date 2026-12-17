@@ -409,13 +409,13 @@ function coach(o: Overlay, x: number, y: number, t: number): void {
 // ---- The carrier pigeon's message ------------------------------------------------------------
 const WHITE_PIGEON: Record<string, RGB> = { ...P, q: [0.96, 0.95, 0.92], Q: [0.74, 0.74, 0.78], y: [0.74, 0.22, 0.18] };
 
-/** Messages by pigeon post. Owner's lines first; the rest are drafts for the owner. */
+/** Messages by pigeon post, all approved by the owner (17 Dec 2026). */
 const PIGEON_POST = [
   'FREQUENT WALKER CLUB: 1,000,000 STEPS!',
   'PER DIEM UPDATE: $0 LODGING',
   'EXTRA MILE AWARD: POUCH QUEST',
   'TRAVEL VOUCHER RETURNED FOR CORRECTION',
-  'HOME OFFICE: PLEASE ADVISE ETA',
+  'POST: DEFER ROUTINE TRAVEL',
   'BOOTS ALLOWANCE APPROVED. EVENTUALLY.',
 ];
 
