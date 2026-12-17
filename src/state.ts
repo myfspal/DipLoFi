@@ -504,14 +504,15 @@ export const TASKINGS: Tasking[] = [
   { id: 'reception', label: 'National Day Reception', blurb: 'Canapés, small talk, a quartet in the corner.', genre: 'jazz', patch: { energy: 0.45, world: 'residence', timeOfDay: 'twilight', weather: 'clear', ambienceMode: 'cafe', rain: 0.24 }, cadence: [45, 15] }, // residence
   { id: 'codel', label: 'CODEL Inbound', blurb: 'Wheels down in ninety minutes. Nobody panic.', genre: 'downtempo', patch: { energy: 0.58, journey: 0.5, world: 'studyWindow', timeOfDay: 'twilight', weather: 'rain', ambienceMode: 'rain', rain: 0.22 }, cadence: [15, 3] },
   { id: 'packout', label: 'PCS Packout', blurb: 'The movers arrive at eight. The coffee maker is already in a crate.', genre: 'packout', patch: { energy: 0.5, journey: 0.6, world: 'packout', timeOfDay: 'dawn', weather: 'clear', ambienceMode: 'rain', rain: 0.08 }, cadence: [50, 10] }, // packout
+  { id: 'quest', label: 'Side-Quest Sprint', blurb: 'Small tasks, one at a time. Each one is a quest.', genre: 'chiptune', patch: { energy: 0.6 }, cadence: [25, 5] }, // v4: the 8-Bit Quest tasking (draft copy, 17 Dec 2026)
 ];
 
-/** The four taskings offered on the welcome screen; the rest are one step away. */
-export const FEATURED_TASKINGS = ['urgent', 'analysis', 'visaline', 'nightshift']; // v4: Visa Line (Lo-Fi, Visa Window) in for Language Study
+/** The six taskings offered on the welcome screen; the rest are one step away. */
+export const FEATURED_TASKINGS = ['urgent', 'analysis', 'inbox', 'quest', 'visaline', 'nightshift']; // v4: Visa Line in for Language Study; Inbox Zero and 8-Bit Quest added (owner, 17 Dec 2026)
 
 /** The stations panel lists taskings by the kind of day it is. */
 export const TASKING_GROUPS: Array<{ name: string; ids: string[] }> = [
-  { name: 'Against the clock', ids: ['urgent', 'talkers', 'inbox', 'codel'] },
+  { name: 'Against the clock', ids: ['urgent', 'talkers', 'inbox', 'codel', 'quest'] },
   { name: 'One long thought', ids: ['analysis', 'language', 'nightshift', 'longhaul'] },
   { name: 'Holding the line', ids: ['visaline', 'weekend', 'packout'] },
   { name: 'Standing down', ids: ['decompress', 'reception'] },
