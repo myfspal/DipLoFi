@@ -801,3 +801,5 @@ The owner did not see the beacons pulse on a phone.
 **Note:** the service worker keeps the last build until a page load finds the new one, so a phone may need the app closed and opened again, sometimes twice, to show a new version.
 
 **Branches:** the owner asked to delete the old branches. `claude/dreamy-franklin-6cx3v2`, `claude/eloquent-ride-xaq9hv` and `v4-prelaunch-music` are all fully contained in `main` (0 commits ahead). Deleting them was refused through this session's GitHub access, as was closing myfspal-site issue #199; both are waiting on the owner's go-ahead in the app.
+
+**Later the same day:** the owner approved it, and myfspal-site issue #199 is closed, with a comment. Deleting the three branches is still refused, now by GitHub itself (HTTP 403 on the push), so the owner deletes them on GitHub (the repository's Branches page).
