@@ -37,7 +37,7 @@ Nothing is streamed: every note is synthesized with Web Audio and every scene is
 - Lock & Mutate: freeze chords, beat or melody and reroll the rest.
 - 15 worlds: six endless WebGL2 scenes and nine postcards; time of day, weather, living sky, CRT, Laptop saver.
 - Drafting Sprint timer (25/5, 50/10, 15/3, 90/15), Handover note, Quiet hours.
-- Cable codes (`26-DUBLIN-3592`), share links, a daily Duty Officer mix, a Diplomatic pouch of up to 12 saved mixes (local only).
+- Cable codes (`26-DUBLIN-35921`), share links, a daily Duty Officer mix, a Diplomatic pouch of up to 12 saved mixes (local only).
 - About 360 dispatch lines that react to station, time, sprint and musical section.
 - Full keyboard control; a help overlay on `?`.
 - No accounts. No server. No build-time framework: Vite and plain TypeScript. Fonts are bundled, not fetched.

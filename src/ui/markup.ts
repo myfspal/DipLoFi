@@ -552,7 +552,7 @@ function helpSheet(): string {
           <li><b>Stations</b> are sixteen kinds of music, each with a post title. Press the station name to change station.</li>
           <li><b>Taskings</b> pick for you by what you are working on: a station, a mix and a view in one step.</li>
           <li><b>Mix</b> shapes the music: Energy, Journey and Atmosphere, with the rest under Fine-tune.</li>
-          <li><b>Cable code</b> (like 26-DUBLIN-3592) is the number of this exact piece. The same code always composes the same music, so a code or a link shares a mix.</li>
+          <li><b>Cable code</b> (like 26-DUBLIN-35921) is the number of this exact piece. The same code always composes the same music, so a code or a link shares a mix.</li>
         </ul>
 
         <h3 class="modal-sub">Glossary</h3>

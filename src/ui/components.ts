@@ -366,8 +366,8 @@ export class DipLoFiUI {
       if (!seed) {
         seedError(
           typed
-            ? `“${typed.slice(0, 24)}” is not a cable code. Use letters, numbers, spaces and dashes, like 26-DUBLIN-3592.`
-            : 'Type a cable code first, like 26-DUBLIN-3592.'
+            ? `“${typed.slice(0, 24)}” is not a cable code. Use letters, numbers, spaces and dashes, like 26-DUBLIN-35921.`
+            : 'Type a cable code first, like 26-DUBLIN-35921.'
         );
         seedInput.value = cur.seed;
         seedInput.select();
