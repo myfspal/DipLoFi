@@ -196,7 +196,7 @@ bool rcBlade(int wz, float side, out vec4 b, out float h) {
   return true;
 }
 
-// The blade signs on one side of the street over the next ten blocks, nearest first. Only the
+// The blade signs on one side of the street over the next forty blocks, nearest first. Only the
 // blocks where this ray is within reach of that side's blades (|x| 0.55..2, y 1.55..8.25) are
 // visited, so most pixels test one to three planes. The first blade the ray meets covers what
 // lies behind it; the halos of the nearer ones it passes are added in glow.
@@ -217,7 +217,7 @@ vec4 rcBladeSide(vec3 ro, vec3 rd, float side, float maxT, float pixA, float neo
   float off = side < 0.0 ? 0.32 : 0.68;
   float zf = u_frac.y + ro.z - off;
   int j0 = max(0, int(ceil(zf + rd.z * tA)));
-  int j1 = min(9, int(floor(zf + rd.z * tE)));
+  int j1 = min(39, int(floor(zf + rd.z * tE)));
   float invZ = 1.0 / rd.z;
   for (int j = j0; j <= j1; j++) {
     float t = (float(j) - zf) * invZ;
@@ -225,9 +225,10 @@ vec4 rcBladeSide(vec3 ro, vec3 rd, float side, float maxT, float pixA, float neo
     float ax = q.x * side;
     vec4 b;
     float h;
-    // only the next ten blocks are searched: a blade comes out of the haze over its last few blocks
-    // instead of popping in, letters and all, when its block comes into range
-    float farK = 1.0 - smoothstep(5.2, 8.3, float(j) - zf);
+    // the next forty blocks are searched, about as far as the towers are drawn, so a blade is there
+    // from the far end of the canyon (its glow on the wall is drawn at any distance); over the last
+    // few blocks it comes out of the haze rather than popping in
+    float farK = 1.0 - smoothstep(31.0, 38.5, float(j) - zf);
     if (farK <= 0.0 || !rcBlade(u_cell.y + j, side, b, h)) continue;
     float fw = max(t * pixA, 1e-4);
     vec3 sc = neonSide(h * 2.9, side) * neonK;

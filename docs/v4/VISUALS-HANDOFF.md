@@ -578,3 +578,25 @@ A list of last fixes from the owner, made on `main` (from `411aec8`) in one comm
   - gate 103/103, lazy 39/39, burnbag 33/33, brook 58/58.
 - The audio audit was not re-run: the sequencer only records kick times, nothing it plays changed. CI runs the audit on push.
 - Not checked: the beacons watched live on a real screen (headless frames are a few a second).
+
+### 17 Dec 2026, Rain Corridor: blade signs there from the far end of the street
+
+The owner reported that neon signs still appear suddenly and close to the camera, when they should have been there from the start.
+
+**Cause:**
+- The blade signs, which jut out from the front-row walls, were only searched for over the next ten blocks, and faded in over blocks 5 to 8.
+- Down this canyon that is mid-screen, while the towers behind are drawn out to about 44 blocks.
+- The glow a blade throws onto its own wall is drawn at any distance. So far off there was sign light on a wall with no sign, and the sign itself came in only a few blocks away.
+- The fade added in the test-note fix only softened that pop; it did not move it.
+
+**Fix (`src/visuals/glsl/rainCorridor.ts`, `rcBladeSide`):**
+- Blades are searched over the next 40 blocks, about as far as the towers are drawn, and fade in over blocks 31 to 38.5, where the fog already hides most of them.
+- Only blocks whose slab this ray crosses are visited, as before.
+- Low Power has no blades, unchanged.
+
+**Cost:** the Rain Corridor shader's draw (`gpubench.cjs`, 480×270, software renderer, four alternating runs each) went from a median of about 22 ms to about 25 ms, roughly 12%. The resolution governor absorbs it on slower machines.
+
+**Tests (17 Dec 2026):**
+- shaders 18 with 0 errors; smoke on a production build 0 errors and 0 other-origin requests; gate 103/103; screens 48/48.
+- Looked at: before and after stills at midnight in rain and at dusk; eight frames 2.5 s apart along one flight, where each blade is visible far down the street and grows as the flight approaches.
+- Not checked: a real GPU.
