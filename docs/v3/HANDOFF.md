@@ -778,3 +778,26 @@ The owner reported that neon signs still appear suddenly and close to the camera
 - shaders 18 with 0 errors; smoke on a production build 0 errors and 0 other-origin requests; gate 103/103; screens 48/48.
 - Looked at: before and after stills at midnight in rain and at dusk; eight frames 2.5 s apart along one flight, where each blade is visible far down the street and grows as the flight approaches.
 - Not checked: a real GPU.
+
+### 17 Dec 2026, Neon Grid City: beacons on phones
+
+The owner did not see the beacons pulse on a phone.
+
+**Cause:** a phone held upright has none at all.
+- The skyline is the same on every load. A beacon sits on a spire, and a spire went only on a tower that passed a random roll (1 in 5) and was still tall after the centre dip.
+- Upright, a phone sees only towers 9 to 16, the middle of the skyline, all lowered by the dip. None of the three that are tall before the dip (12, 13 and 16) passed the roll.
+- Desktop has spires on towers 5 and 7, as before.
+
+**Fix (`src/visuals/glsl/postcards.ts`, `ngBuildings`):**
+- On a narrow screen (`aw < 0.6`: a phone or tablet held upright), every tower that is tall before the dip gets a spire. That is two in view on a 390×844 phone (the third is at the edge) and three on an 820×1180 tablet.
+- Wider screens keep the old rule, so the desktop and landscape skylines are unchanged.
+- The beacons flash with the kick as before.
+
+**Tests (17 Dec 2026):**
+- neon 22/22, screens 48/48, shaders 18 with 0 errors, build OK.
+- Looked at: phone before (no spires) and after, a portrait tablet, and desktop (unchanged).
+- Not checked: a real phone.
+
+**Note:** the service worker keeps the last build until a page load finds the new one, so a phone may need the app closed and opened again, sometimes twice, to show a new version.
+
+**Branches:** the owner asked to delete the old branches. `claude/dreamy-franklin-6cx3v2`, `claude/eloquent-ride-xaq9hv` and `v4-prelaunch-music` are all fully contained in `main` (0 commits ahead). Deleting them was refused through this session's GitHub access, as was closing myfspal-site issue #199; both are waiting on the owner's go-ahead in the app.

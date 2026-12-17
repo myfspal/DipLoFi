@@ -971,10 +971,14 @@ vec4 ngBuildings(vec2 uv, float hor, float aw, float asp, float t, vec3 skyTop, 
   float scrollX = ax * 26.0 + u_pointer.x * 0.3;
   float bid = floor(scrollX);
   float bWidthGap = fract(scrollX);
-  float bH = hor + 0.02 + pow(hash11(bid * 2.31), 1.6) * 0.16;
+  float bH0 = hor + 0.02 + pow(hash11(bid * 2.31), 1.6) * 0.16;
   float centerDip = 1.0 - 0.62 * exp(-pow((ax - 0.5) * 4.6, 2.0));
-  bH = hor + (bH - hor) * centerDip;
-  if (hash11(bid * 5.7) > 0.8 && bH > hor + 0.09) {
+  float bH = hor + (bH0 - hor) * centerDip;
+  // a spire with a blinking red light on some tall towers. A narrow screen (a phone held upright)
+  // sees only the dipped middle of the skyline, about eight towers, and the roll could leave it with
+  // none: there every tower that is tall before the dip gets one (three on a phone, four on a tablet)
+  bool spire0 = aw < 0.6 ? bH0 > hor + 0.085 : hash11(bid * 5.7) > 0.8 && bH > hor + 0.09;
+  if (spire0) {
     // a spire with a blinking red light
     float sx = (bWidthGap - 0.52) / 26.0 / aw * asp;
     float spire = step(abs(sx), 0.0012) * step(bH, uv.y) * step(uv.y, bH + 0.035);
