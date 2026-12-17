@@ -507,8 +507,8 @@ export const TASKINGS: Tasking[] = [
   { id: 'quest', label: 'Side-Quest Sprint', blurb: 'Small tasks, one at a time. Each one is a quest.', genre: 'chiptune', patch: { energy: 0.6 }, cadence: [25, 5] }, // v4: the 8-Bit Quest tasking (draft copy, 17 Dec 2026)
 ];
 
-/** The six taskings offered on the welcome screen; the rest are one step away. */
-export const FEATURED_TASKINGS = ['urgent', 'analysis', 'inbox', 'quest', 'visaline', 'nightshift']; // v4: Visa Line in for Language Study; Inbox Zero and 8-Bit Quest added (owner, 17 Dec 2026)
+/** The four taskings offered on the welcome screen; the rest are one step away. */
+export const FEATURED_TASKINGS = ['urgent', 'inbox', 'quest', 'nightshift']; // owner, 17 Dec 2026: Inbox Zero and 8-Bit Quest in for Deep Analysis and Visa Line, so a phone still sees the scene
 
 /** The stations panel lists taskings by the kind of day it is. */
 export const TASKING_GROUPS: Array<{ name: string; ids: string[] }> = [

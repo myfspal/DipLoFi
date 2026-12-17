@@ -43,7 +43,7 @@ async function landing(browser, w, h, touch) {
   await page.keyboard.press('Tab');
   check('landing: primary is first in tab order', (await active(page)) === 'btn-tune-in', await active(page));
   const feat = await page.$$eval('.featured-btn', (bs) => bs.map((b) => { const bl = b.querySelector('.featured-blurb'); const r = bl.getBoundingClientRect(); return { t: b.dataset.tasking, blurb: bl.textContent, vis: r.width > 0 && r.height > 0 && getComputedStyle(bl).visibility !== 'hidden' }; }));
-  check('landing: six featured taskings with blurbs visible', feat.length === 6 && feat.every((f) => f.vis && f.blurb), feat.map((f) => f.t));
+  check('landing: four featured taskings with blurbs visible', feat.length === 4 && feat.every((f) => f.vis && f.blurb), feat.map((f) => f.t));
   const ov = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
   check('landing: no horizontal overflow', ov <= 0, ov);
   // More taskings and pick a station open the sheet on the right list
