@@ -1485,7 +1485,7 @@ const KINDS: Record<EncKind, KindDef> = {
   // A duck convoy swims by in formation; the last duckling carries an envelope
   duckConvoy: {
     minX: 44, maxX: 84, fps: 10, ok: (env) => env.night < 0.6, stillT: 9,
-    line: 'A duck convoy passed in formation. The last duckling was carrying the diplomatic bag.', lineT: 13,
+    line: 'The duck convoy really messed up brook traffic, during rush hour too!', lineT: 13,
     act: (e) => {
       const t = e.t;
       if (t < 2) return { pose: 'stand' };
@@ -1515,7 +1515,7 @@ const KINDS: Record<EncKind, KindDef> = {
   // A heron in the shallows strikes, comes up with an old cable, reads it and lets it go
   heron: {
     minX: 12, maxX: 34, fps: 12, ok: () => true, stillT: 7,
-    line: 'A heron fished out an old cable, read it, judged it unclassified, and let it go.', lineT: 10,
+    line: 'A heron fished out the cable, yet another daily activity report, and released it back into the wild.', lineT: 10,
     act: (e) => {
       const t = e.t;
       if (t < 4) return { pose: 'stand' };

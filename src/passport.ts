@@ -60,8 +60,8 @@ export const ENDORSEMENTS = {
   pigeon: { lines: ['PIGEON POST', 'RECEIVED'], ink: 'red', note: 'A carrier pigeon found the courier.' },
   visacourier: { lines: ['APPLICANT', 'KNOWN TO US'], ink: 'red', note: 'The courier queued for a visa of his own.' },
   motorcade: { lines: ['MOTORCADE', 'ROAD CLOSED'], ink: 'red', note: 'A motorcade went by in the rain.' },
-  burnbag: { lines: ['OFFER DECLINED', '(BY SILENCE)'], ink: 'red', note: 'The courier offered to put your computer in a burn bag.' },
-  bottle: { lines: ['FORWARDED', 'DOWNSTREAM'], ink: 'red', note: 'A message in a bottle came down the brook.' },
+  burnbag: { lines: ['CONTINGENCY', 'PLANNING'], ink: 'red', note: 'The courier offered to put your computer in a burn bag.' },
+  bottle: { lines: ['DOWNSTREAM'], ink: 'red', note: 'A message in a bottle came down the brook.' },
 } as const;
 export type EndorsementId = keyof typeof ENDORSEMENTS;
 

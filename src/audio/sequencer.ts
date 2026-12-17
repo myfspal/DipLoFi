@@ -205,6 +205,8 @@ function laneAt(lane: Lane | undefined, bar: number, step: number): string {
 export class Sequencer {
   nextTime = 0;
   energyNow = 0.5;
+  /** Audio times and velocities of the kicks scheduled lately (for the visuals; the engine reads and prunes it). */
+  kicks: Array<[number, number]> = [];
   sectionNow: SectionType = 'intro';
   /** Wall-clock ms when an active Focus Sprint ends (Handover Note gentle cadence). */
   private sprintEnd: number | null = null;
@@ -797,7 +799,10 @@ export class Sequencer {
     const gridId = cfg.drumPattern === 'auto' ? auto : PATTERN_TO_GRID[cfg.drumPattern];
     const grid = DRUM_GRIDS[gridId][b.tier - 1];
     if (cfg.drumPattern === 'auto' && style.voices?.drums) { // garage
-      const sidechain = (t: number, amount: number, dur: number): void => this.bus.triggerSidechain(t, amount, dur); // garage
+      const sidechain = (t: number, amount: number, dur: number): void => { // garage: the station's own kit pumps the sidechain on each kick
+        this.bus.triggerSidechain(t, amount, dur);
+        if (this.kicks.length < 64) this.kicks.push([t, Math.min(1, amount / 0.4)]); // for the visuals
+      }; // garage
       const tier = b.tier as 1 | 2 | 3 | 4; // garage
       const dyn = (0.82 + b.I.drums * 0.18) * (0.92 + Math.random() * 0.16); // garage
       const jitter = Math.random() * style.humanize * 0.4; // garage
@@ -844,6 +849,7 @@ export class Sequencer {
       if (vd) vd(ctx, out, 'k', kt, k * dyn); // chiptune
       else playKick(ctx, out, kt, k * dyn * (style.kickGain ?? 1), kit.kick);
       this.bus.triggerSidechain(kt, style.duck * k, six * 3);
+      if (this.kicks.length < 64) this.kicks.push([kt, Math.min(1, k * dyn)]);
     }
     const s = lane('s');
     if (kit.snare === 'neonGate') setNeonSixteenth(six); // synthwave

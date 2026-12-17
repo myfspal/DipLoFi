@@ -297,6 +297,9 @@ export class WorldRenderer {
   private po = new PackoutState(); // packout: time-of-day props, the box clock, the sprint box
   private pool = new PoolScene(); // poolside: its own time-of-day palette, and the encounters on and over the pool
   private neon = new NeonSky(); // neonCity: the airship now and then, and the wet grid in rain
+  // neonCity: the rooftop beacons flash with the kick
+  private nkEnv = 0;
+  private nkLast = -1e9;
   private rangeEv = new RangeSky(); // rangeSky: now and then a far-off launch, or fireworks at night, over Endless Range
   private sd: SpaceDrift | null = null; // spaceDrift: now and then something drifts past in Orbital Horizon and Deep Field (loaded on the first visit)
   private sdLoading = false; // spaceDrift
@@ -490,6 +493,17 @@ export class WorldRenderer {
     if (world === 15) this.pool.resettle(this.poTod()); // poolside: the palette snaps to the time of day
     if (world === 3) this.neon.resettle(this.config.weather === 'rain'); // neonCity: the grid is wet at once if it is raining
     if (profileChanged) this.resetScale();
+  }
+
+  /** neonCity: follow the kick the engine reports (an envelope from each kick as it is heard). */
+  private neonKick(kick: number): void {
+    if (kick > 0.05) this.nkLast = performance.now();
+    this.nkEnv = kick;
+  }
+
+  /** neonCity: the kick envelope for the beacons, or -1 (their own slow blink) with no beat for 2.5 s or under reduced motion. */
+  private neonBeat(): number {
+    return !this.reducedMotion && performance.now() - this.nkLast < 2500 ? this.nkEnv : -1;
   }
 
   pfSprintDone(): void { this.pfSprintDoneAt = performance.now(); } // pixelForest: a focus sprint ran to completion
@@ -1248,6 +1262,7 @@ export class WorldRenderer {
     if (this.activeWorld === 6) this.csStory?.update(_now, this.journey.cloudSeaZ, this.reducedMotion, this.config.seed, this.journey.seedF[1], this.config.lowPower); // cloudSea
     this.rcQuiet += (this.rcQuietTarget - this.rcQuiet) * k * 0.1; // rainCorridor
     if (this.activeWorld === 13) this.resTick(dt, metrics.energy); // residence
+    if (this.activeWorld === 3) this.neonKick(metrics.kick ?? 0); // neonCity
     if (this.activeWorld === 9) {
       this.rcState.tick(dt, { weather: this.config.weather, lowPower: this.config.lowPower, reducedMotion: this.reducedMotion, journey: this.config.journey, aspect: this.worldCanvas.width / Math.max(1, this.worldCanvas.height) }); // rainCorridor
       this.rcMot.update(dt, this.reducedMotion); // rcMotorcade
@@ -1426,7 +1441,7 @@ export class WorldRenderer {
       gl.uniform4f(u.u_poolS, this.config.lowPower ? 1 : 0, wx, this.reducedMotion ? 0 : 1, 0); // poolside
     } else if (world === 3) { // neonCity
       gl.uniform4fv(u.u_neonE, this.neon.uni); // neonCity
-      gl.uniform4f(u.u_neonS, this.neon.wet, this.config.lowPower ? 1 : 0, this.reducedMotion ? 0 : 1, 0); // neonCity
+      gl.uniform4f(u.u_neonS, this.neon.wet, this.config.lowPower ? 1 : 0, this.reducedMotion ? 0 : 1, this.neonBeat()); // neonCity
     } else if (world === 14) { // packout
       this.po.upload(gl, u, this.config.lowPower, this.reducedMotion, this.sprintProgress, performance.now()); // packout
     }

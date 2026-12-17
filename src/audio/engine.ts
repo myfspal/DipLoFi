@@ -26,6 +26,8 @@ export interface AudioMetrics {
   highs: number;    // 0..1 upper shimmer
   bins: Uint8Array; // raw frequency bins
   intensity: number; // 0..1 slow arrangement energy (intro/breakdown low, peak high)
+  /** 0..1, a fast-decaying envelope from the latest kick as it is heard (0 when stopped or without a kick). */
+  kick?: number;
 }
 
 export interface EngineEvents {
@@ -457,6 +459,22 @@ export class DipLoFiAudioEngine {
     this.ambience.setLevels(this.ctx, this.config.rain, this.config.vinyl, this.isPlaying, this.config.ambienceMode);
   }
 
+  /** The latest kick heard, as an envelope: the sequencer schedules ahead, so its times are compared with the output clock. */
+  private kickNow(): number {
+    const seq = this.sequencer;
+    const ctx = this.ctx;
+    if (!seq || !ctx || !this.isPlaying) {
+      if (seq) seq.kicks.length = 0;
+      return 0;
+    }
+    const heard = ctx.currentTime - (ctx.outputLatency || ctx.baseLatency || 0);
+    const q = seq.kicks;
+    while (q.length > 1 && q[1][0] <= heard) q.shift();
+    const k = q[0];
+    if (!k || k[0] > heard) return 0;
+    return k[1] * Math.exp(-(heard - k[0]) * 7);
+  }
+
   /** Smoothed real-time audio metrics for the visuals. */
   getMetrics(): AudioMetrics {
     if (!this.bus || !this.isPlaying) {
@@ -482,6 +500,7 @@ export class DipLoFiAudioEngine {
       this.smoothIntensity += (target - this.smoothIntensity) * 0.01;
     }
     return {
+      kick: this.kickNow(),
       energy: this.smoothEnergy,
       bass: this.smoothBass,
       highs: this.smoothHighs,

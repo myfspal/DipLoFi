@@ -102,6 +102,12 @@ npm run audit:check
 - The glossary line "BCL: Briefing checklist" (redesign).
 - Whether the fake mail client in the Inbox Desk scene belongs on a government screen (raised by the critique).
 - Passport copy and rank thresholds.
+- iOS "interrupted" auto-resume (hotfix list item 13): not done; it would restart playback by itself and needs a real iPhone to test.
+
+## Backlog
+
+Agreed with the owner, not scheduled:
+- **Poolside sprint payoff** (owner, 16 Dec 2026): a soft underwater pool-light glow and a gentle ripple ring when a focus sprint completes. Poolside is the only world without one (`u_poolS.w` is free). Sketch it for the owner before building.
 
 ## Status log
 
@@ -716,3 +722,37 @@ A list of last fixes from the owner, made on `main` (from `411aec8`) in one comm
 - Full regression, all green: poolside 24, neon 19, screens 48, prelaunch 102, passport-move 29, inbox 28, encounters 27, quiet, audioonly, duck, step2 30, analytics 27, extras 178, flows 454, compat all passed, shaders 18 with 0 errors, smoke 0 errors and 0 other-origin requests.
 - Poolside at midnight, clear and Starlight: stars now show (screenshots compared before and after).
 - Not tested here: the octave and pedal changes by ear (the audit checks levels, not notes), and the sprint unlock on a real phone.
+
+### 16 Dec 2026, owner decisions: brook copy, stamps, beacons on the kick; main moved
+
+`main` was moved up to the branch (`c0333c7`, a fast-forward) on the owner's word, with the 8-Bit Woods test-note fixes and the brook encounters. Build and deploy passed.
+
+**Owner decisions:**
+- Duck convoy line: "The duck convoy really messed up brook traffic, during rush hour too!"
+- Heron line: "A heron fished out the cable, yet another daily activity report, and released it back into the wild." (the owner's words, with "A" and "and" added).
+- The other four brook lines stand as drafted.
+- Bottle stamp: "DOWNSTREAM" (one line, red), note unchanged.
+- Burn-bag stamp: "CONTINGENCY / PLANNING" (red), note unchanged.
+- The airship's caption and LED notices are fine as they are.
+- Poolside sprint payoff: into the backlog (see Backlog near the top of `docs/v3/HANDOFF.md`).
+- Neon Grid City's rooftop beacons pulse with the kick: yes, built.
+
+**Beacons on the kick:**
+- The analyser's low end is smoothed and mostly bass line, so it hardly shows the kick. Instead the sequencer notes each kick it schedules (time and velocity, at most 64 waiting), including the stations that play their own kit through the sidechain hook (UK Garage, the Noir station). The engine's metrics gain an optional `kick`: an envelope from the latest kick as it is heard (output latency allowed for), falling by e^-7t.
+- In Neon Grid City (`u_neonS.w`, unused before) the beacons flash on each kick, from a floor of 0.18 to full, each spire a little differently. With no kick for 2.5 s (paused, an intro or breakdown without drums) or under reduced motion they keep their own slow blink.
+- A soft rise and fall on small red lights, a few times a second at most: no hard strobe.
+
+**Markdown:** release notes (the brook lines, the beacons, and the hotfixes in plain words), the Backlog section and the iOS auto-resume open question in this handoff.
+
+**Tests (16–17 Dec 2026):**
+- `neon.cjs` now 22 checks, three new:
+  - on Synthwave past its drumless intro, the beacon envelope is live, rises and falls, with 3 to 16 kicks in 4 seconds (6 seen at 104 bpm);
+  - reduced motion keeps the slow blink;
+  - paused, back to the slow blink.
+- Full regression on dev and a fresh preview, all green:
+  - poolside 24, neon 22, screens 48, prelaunch 102, passport-move 29, inbox 28, encounters 27;
+  - quiet, audioonly, duck, step2 30, analytics 27, extras 178, flows 454, compat all passed;
+  - shaders 18 with 0 errors, smoke 0 errors and 0 other-origin requests;
+  - gate 103/103, lazy 39/39, burnbag 33/33, brook 58/58.
+- The audio audit was not re-run: the sequencer only records kick times, nothing it plays changed. CI runs the audit on push.
+- Not checked: the beacons watched live on a real screen (headless frames are a few a second).

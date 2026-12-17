@@ -957,7 +957,7 @@ vec3 renderCascadeValley(vec2 uv) {
 `,
   `
 uniform vec4 u_neonE; // the airship: on (0/1), progress across 0..1, which notice (0/1), direction (+1/-1)
-uniform vec4 u_neonS; // wetness 0..1 (rain), low power, motion (0 under reduced motion), 0
+uniform vec4 u_neonS; // wetness 0..1 (rain), low power, motion (0 under reduced motion), kick envelope 0..1 (-1: no beat)
 const int NG_MSG_A[${NEON_MSG_LEN}] = ${neonMsg(0)};
 const int NG_MSG_B[${NEON_MSG_LEN}] = ${neonMsg(1)};
 // The skyline: office windows that come and go through the night shift, and a few spires with a blinking light.
@@ -980,6 +980,8 @@ vec4 ngBuildings(vec2 uv, float hor, float aw, float asp, float t, vec3 skyTop, 
     float spire = step(abs(sx), 0.0012) * step(bH, uv.y) * step(uv.y, bH + 0.035);
     if (spire > 0.0) return vec4(skyTop * 0.25, 1.0);
     float blink = smoothstep(0.0, 0.08, fract(t * 0.45 + hash11(bid))) * smoothstep(0.4, 0.25, fract(t * 0.45 + hash11(bid)));
+    // with the music, the beacons flash on the kick instead (a soft rise and fall, never a hard strobe)
+    if (u_neonS.w >= 0.0) blink = 0.18 + 0.82 * u_neonS.w * (0.75 + 0.25 * hash11(bid * 3.3));
     float dd = length(vec2(sx, uv.y - bH - 0.037));
     glow += vec3(1.0, 0.1, 0.12) * (exp(-dd * dd / 0.000006) * 2.5 + exp(-dd * 70.0) * 0.4) * blink;
   }

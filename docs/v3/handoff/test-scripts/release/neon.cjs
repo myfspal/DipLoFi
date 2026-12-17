@@ -101,6 +101,24 @@ const HOOKS = async (page) => {
     ok(s.world === 'neonCity' && s.active === 3, 'Synthwave brings Neon Grid City', s);
     ok(s.fb === false, 'drawn by the shader, not the fallback', s);
     ok(s.wx === 'rain' && s.wet > 0.9, 'Synthwave arrives in rain, and the grid is wet', s);
+    // the rooftop beacons follow the kick while the music plays
+    const beat = await page.evaluate(async () => {
+      const r = window.__r; const v = [];
+      const t0 = performance.now(); // the intro has no drums: wait for the first kick (at most a minute)
+      while (r.neonBeat() < 0 && performance.now() - t0 < 60000) await new Promise((f) => setTimeout(f, 100));
+      for (let i = 0; i < 80; i++) { v.push(r.neonBeat()); await new Promise((f) => setTimeout(f, 50)); }
+      const hits = v.filter((x, i) => i > 0 && x > v[i - 1] + 0.2).length; // a new kick: the envelope jumps up
+      return { live: v.filter((x) => x >= 0).length, max: Math.max(...v), low: v.filter((x) => x >= 0 && x < 0.3).length, hits, playing: window.__store.get().isPlaying };
+    });
+    ok(beat.playing && beat.live > 60 && beat.max > 0.6 && beat.low > 5 && beat.hits >= 3 && beat.hits <= 16, 'the beacons flash with the kick (rise and fall, a few a second at most)', beat);
+    const still = await page.evaluate(async () => { window.__r.reducedMotion = true; const b = window.__r.neonBeat(); window.__r.reducedMotion = false; return b; });
+    ok(still === -1, 'under reduced motion the beacons keep their slow blink', still);
+    await page.evaluate(() => document.querySelector('#btn-play-pause').click());
+    await sleep(3500);
+    const paused = await page.evaluate(() => ({ b: window.__r.neonBeat(), playing: window.__store.get().isPlaying }));
+    ok(!paused.playing && paused.b === -1, 'paused: back to the slow blink', paused);
+    await page.evaluate(() => document.querySelector('#btn-play-pause').click());
+    await sleep(1000);
     await page.evaluate(() => window.__store.updateConfig({ weather: 'clear' }));
     await sleep(6000);
     const dry = await page.evaluate(() => window.__r.neon.wet);
