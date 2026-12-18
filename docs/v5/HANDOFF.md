@@ -1,0 +1,72 @@
+# DipLoFi v5 handoff log
+
+Work done against "DipLoFi v5 Follow-Up: Responses to 13 Points and Adjusted Runbook". The hard rules in `docs/v3/HANDOFF.md` still apply: no other-origin requests, old links, cable codes and `diplofi:v2` keep working, analytics only in the site build, no new dependencies. Composition stays seeded and deterministic; nothing here moves toward probabilistic generation.
+
+## Phase 0 (v5.1.0)
+
+### WO-0.6 Space Ambient: Deep Field by default, joke strays off
+
+- `GENRES.ambient.defaultWorld` is now `deepField`, with `driftJokes: false`. Other stations are unchanged.
+- `src/visuals/spaceDrift.ts`: while jokes are off, the drift deals only neutral kinds: on Orbital Horizon the satellite, meteors and a bare asteroid (`SD_ROCK`, the flag shader built without its pole and flag); on Deep Field the bare asteroid only. No box, mug, transformer, suitcase or pouch.
+- The Backdrop switch "Postcards from the Pouch" (pref `pouchStrays`, default off) brings the strays back. It shows only on skyless worlds for a station whose jokes are off.
+- Test: `docs/v5/test-scripts/drift.cjs` (dev server). It simulates 8 hours of drift per scene with jokes on and off and checks the switch's visibility.
+
+### WO-0.1 Versioning, What's new, updates that wait
+
+- `package.json` is at 5.1.0. `CHANGELOG.md` (Keep a Changelog) feeds `src/changelog.json` through `scripts/build-changelog.cjs`, which `npm run build` runs and which fails if the newest section isn't the package version.
+- `src/version.ts`: version, short sha (`DIPLOFI_SHA`, `GITHUB_SHA` or git) and build date, defined at build time by `vite.config.ts`.
+- The guide shows "DipLoFi v5.1.0 · sha · date" and the newest changes.
+- What's new card: shown once per version, only to a browser that had used DipLoFi before, never during play. Key `diplofi:version-seen` (a separate key; `diplofi:v2` is untouched).
+- Service worker: install no longer calls `skipWaiting`.
+  - A waiting release takes over only at the next open, or when the page posts `diplofi:skip-waiting`.
+  - The page posts that by itself only before the listener has entered and while nothing plays. Otherwise the toast says "Update ready. It applies the next time you open DipLoFi." and offers "Restart now" only while paused (also in the guide).
+- `.github/workflows/release.yml`: a `v*.*.*` tag checks the tag against `package.json` and the changelog, then creates the GitHub release with that version's notes.
+- Test: `docs/v5/test-scripts/update.cjs` (builds twice, its own static server). 19/19: the card shows once, a first-time browser doesn't see it, and a release found mid-play waits without reload or silence; Restart applies it.
+
+### WO-0.2 Trouble?, diagnostics, report paths
+
+- The guide's "Trouble?" section has five fixes.
+- Copy diagnostics (`src/support/diagnostics.ts`):
+  - Under 1,500 characters: version, build, browser, platform, display mode, audio state, sample rate and latency, graphics class (full GPU string only if ticked), station, tasking id, world, the main settings and sprint state, and the cable code (ticked by default, can be unticked).
+  - Never pouch names or typed text.
+  - Copy uses the clipboard with an `execCommand` fallback for older iOS.
+- Report links:
+  - "Report on GitHub" opens `issues/new?template=bug.yml` with the diagnostics prefilled (`.github/ISSUE_TEMPLATE/bug.yml`, `config.yml`).
+  - The email link stays hidden until the owner names an alias (`REPORT_EMAIL` in `diagnostics.ts`).
+- Fixed in passing: following a valid share link while the app was open said "That link could not be read" (`main.ts` treated `loadMix`'s "Quiet hours ended" result as failure).
+
+### WO-0.3 myFSpal cross-links (this repository's part)
+
+- The landing footnote says "A free side project from myFSpal", and the guide has an About block with the credit and links.
+- Not done: the myfspal-site part (nav item, `/diplofi/about` with JSON-LD, sitemap). That repository isn't attached to this session.
+
+### WO-0.4 Telemetry v2 and the zero-request proof
+
+- `src/analytics.ts`: a common block on every event (`app_version`, `build`, `platform`, `display`) and health events (timing, audio state, interruptions, late ticks, errors by code, WebGL, wake lock, updates). Definitions, deviations from the runbook schema and the GA4 dimensions to register: `docs/metrics.md`.
+- `src/audio/engine.ts`: `onAudioState`, a count of scheduler ticks that ran late (`takeLateStats`), and `audioInfo()` for diagnostics. Nothing that schedules or sounds was changed.
+- Test: `docs/v5/test-scripts/no-network.cjs` (`npm run test:no-network` after `npm run build`). It plays 60 s, changes station, and fails on any other-origin request or any Google tag or event code in the bundle. It fails as it should on a site build. It runs in `deploy.yml` as the `no-network` job, which the deploy now needs.
+- `release/analytics.cjs` was updated for the common block: 28/28.
+
+### WO-0.5 Keep screen awake
+
+- `src/wakeLock.ts`, switch in Backdrop → Display (pref `keepAwake`, default off). It is hidden where the browser has no Screen Wake Lock.
+- The lock is held only while playing, with the scene showing and the page visible. It is re-requested when the page comes back.
+- While held, the scene shifts by a pixel every 3 minutes.
+- A refusal is said once: "Your device declined to keep the screen on (Low Power Mode or a battery saver?)."
+- Not done: the optional auto-on during a Drafting Sprint.
+- Not verified on iOS hardware.
+
+## Far Station (WO-1.4 concept, not built)
+
+`docs/v5/FAR-STATION-CONCEPT.md`, plus the "Far Station scene concepts" design canvas (an artifact, private to the owner).
+
+The premise: the farthest embassy, an orbital post with a night watch. The doc gives three directions, the station parts, the events tied to the music, ten encounters, copy drafts, what it replaces and a build order. Owner decisions are listed at its end.
+
+## Open questions for the owner
+
+1. The email alias for problem reports (never a .gov address); until then only GitHub is offered.
+2. Confirm the GitHub repository is public with Issues on, or the report link is a dead end.
+3. Register the GA4 custom dimensions listed in `docs/metrics.md`, and turn on the BigQuery export.
+4. Attach `myfspal/myfspal-site` for the rest of WO-0.3.
+5. Approve the copy: What's new and changelog lines, Trouble? fixes, "Postcards from the Pouch", Keep screen awake, the About credit.
+6. The Far Station decisions in its concept doc (direction, the device on the hull, Orbital Horizon's fate, the old station, copy, the optional tasking).
