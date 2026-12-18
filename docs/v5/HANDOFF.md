@@ -32,7 +32,7 @@ Work done against "DipLoFi v5 Follow-Up: Responses to 13 Points and Adjusted Run
   - Copy uses the clipboard with an `execCommand` fallback for older iOS.
 - Report links:
   - "Report on GitHub" opens `issues/new?template=bug.yml` with the diagnostics prefilled (`.github/ISSUE_TEMPLATE/bug.yml`, `config.yml`).
-  - The email link stays hidden until the owner names an alias (`REPORT_EMAIL` in `diagnostics.ts`).
+  - "Report by email" goes to hello@myfspal.com (`REPORT_EMAIL` in `diagnostics.ts`), with the version in the subject and the diagnostics in the body.
 - Fixed in passing: following a valid share link while the app was open said "That link could not be read" (`main.ts` treated `loadMix`'s "Quiet hours ended" result as failure).
 
 ### WO-0.3 myFSpal cross-links (this repository's part)
@@ -85,11 +85,11 @@ Work done against "DipLoFi v5 Follow-Up: Responses to 13 Points and Adjusted Run
 
 The premise: the farthest embassy, an orbital post with a night watch. The doc gives three directions, the station parts, the events tied to the music, ten encounters, copy drafts, what it replaces and a build order. Owner decisions are listed at its end.
 
-## Open questions for the owner
+## Owner answers (18 Dec 2026)
 
-1. The email alias for problem reports (never a .gov address); until then only GitHub is offered.
-2. Confirm the GitHub repository is public with Issues on, or the report link is a dead end.
-3. Register the GA4 custom dimensions listed in `docs/metrics.md`, and turn on the BigQuery export.
-4. Attach `myfspal/myfspal-site` for the rest of WO-0.3.
-5. Approve the copy: What's new and changelog lines, Trouble? fixes, "Postcards from the Pouch", Keep screen awake, the About credit.
-6. The Far Station decisions in its concept doc (direction, the device on the hull, Orbital Horizon's fate, the old station, copy, the optional tasking).
+1. Problem reports by email go to hello@myfspal.com. Done.
+2. The GitHub repository is public with Issues on.
+3. The owner registers the GA4 dimensions and turns on BigQuery.
+4. `myfspal/myfspal-site` may be attached for the rest of WO-0.3.
+5. The copy is approved.
+6. Far Station: Direction A, The Ring.

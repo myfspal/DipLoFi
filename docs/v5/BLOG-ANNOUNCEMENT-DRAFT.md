@@ -36,7 +36,7 @@ It doesn't need an account, and it never sends your cable codes, saved mixes or 
 
 **[Open DipLoFi](https://www.myfspal.com/diplofi)**. Then try *Today's mix*, or the tasking that fits the job in front of you. On a phone, add it to your Home Screen and it opens like an app.
 
-Found a problem, or want a station? [Tell us]: [the report link or the alias, once you have chosen one].
+Found a problem, or want a station? Write to [hello@myfspal.com](mailto:hello@myfspal.com), or press `?` in DipLoFi and use *Report a problem*: it fills in the details for you.
 
 *DipLoFi is a free side project from myFSpal, independent tools for the Foreign Service community. Not affiliated with or endorsed by the U.S. Government.*
 

@@ -107,10 +107,10 @@ export function githubIssueUrl(diag: string): string {
 }
 
 /**
- * The address problem reports go to by e-mail: a personal or myFSpal alias, never a .gov address.
- * Empty until the owner names one; the Email link stays hidden while it is.
+ * The address problem reports go to by e-mail: myFSpal's own alias, never a .gov address (owner, 18 Dec 2026).
+ * Set it to '' to hide the Email link again.
  */
-export const REPORT_EMAIL = '';
+export const REPORT_EMAIL = 'hello@myfspal.com';
 export function mailtoUrl(diag: string): string {
   const subject = `DipLoFi v${APP_VERSION} problem`;
   const body = `What happened, and what you expected:\n\n\n---\n${diag}\n`;
