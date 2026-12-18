@@ -1,0 +1,42 @@
+[
+  {
+    "version": "5.1.0",
+    "date": "2026-12-18",
+    "items": [
+      {
+        "kind": "added",
+        "text": "Space Ambient opens on Deep Field, with only stars and stone drifting past. \"Postcards from the Pouch\" in Backdrop brings back the strays from moving day."
+      },
+      {
+        "kind": "added",
+        "text": "\"Keep screen awake\" in Backdrop keeps the scene on screen while music plays, where your browser allows it."
+      },
+      {
+        "kind": "added",
+        "text": "The guide (?) has a \"Trouble?\" section with the usual fixes, a \"Copy diagnostics\" button and a way to report a problem."
+      },
+      {
+        "kind": "added",
+        "text": "The guide shows which version you are on, and after an update a short \"What's new\" card says what changed, once."
+      },
+      {
+        "kind": "changed",
+        "text": "Updates never interrupt the music: a new version waits until the next time you open DipLoFi, or applies straight away with \"Restart now\" while paused."
+      },
+      {
+        "kind": "fixed",
+        "text": "Following a share link while DipLoFi was already open no longer says the link could not be read."
+      }
+    ]
+  },
+  {
+    "version": "5.0.0",
+    "date": "2026-12-17",
+    "items": [
+      {
+        "kind": "added",
+        "text": "Sixteen stations, fifteen worlds, taskings, Lock & Mutate, the Drafting Sprint, the Diplomatic Passport, the Mini player and Audio only, as released on www.myfspal.com/diplofi. See docs/v3/RELEASE-NOTES.md for the full list."
+      }
+    ]
+  }
+]

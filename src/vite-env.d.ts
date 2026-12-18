@@ -5,3 +5,8 @@ declare const __DIPLOFI_PAGE__: string;
 
 /** True only in the build for www.myfspal.com (DIPLOFI_ANALYTICS=site): see src/analytics.ts. */
 declare const __DIPLOFI_ANALYTICS__: boolean;
+
+/** v5 WO-0.1: package.json's version, the short commit hash and the build date (YYYY-MM-DD), set in vite.config.ts. */
+declare const __APP_VERSION__: string;
+declare const __GIT_SHA__: string;
+declare const __BUILD_DATE__: string;

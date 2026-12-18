@@ -689,6 +689,8 @@ export interface Prefs {
   deskTheme: DeskTheme;
   /** "Postcards from the Pouch": the joke strays drift through Space Ambient's scenes too. Absent in older saved data (off). */
   pouchStrays: boolean;
+  /** v5 WO-0.5 "Keep screen awake": hold a screen wake lock while playing in front. Absent in older saved data (off). */
+  keepAwake: boolean;
 }
 
 export type DeskTheme = 'auto' | 'light' | 'dark';
@@ -714,6 +716,7 @@ export function loadPrefs(): Prefs {
     audioOnly: false,
     deskTheme: 'auto',
     pouchStrays: false,
+    keepAwake: false,
   };
   try {
     const raw = window.localStorage.getItem(PREFS_KEY);
@@ -758,6 +761,7 @@ export function loadPrefs(): Prefs {
       audioOnly: p.audioOnly === true,
       deskTheme: DESK_THEMES.includes(p.deskTheme as DeskTheme) ? (p.deskTheme as DeskTheme) : 'auto',
       pouchStrays: p.pouchStrays === true,
+      keepAwake: p.keepAwake === true,
     };
   } catch {
     return defaults;
@@ -834,6 +838,8 @@ export interface AppState {
   deskTheme: DeskTheme;
   /** "Postcards from the Pouch" (a preference, never in links). */
   pouchStrays: boolean;
+  /** "Keep screen awake" (a preference, never in links). */
+  keepAwake: boolean;
   /** The hallway knock (D): the music is turned well down until D again, or the volume is touched. Never saved. */
   ducked: boolean;
 }
@@ -903,6 +909,7 @@ export class Store {
       audioOnly: prefs.audioOnly,
       deskTheme: prefs.deskTheme,
       pouchStrays: prefs.pouchStrays,
+      keepAwake: prefs.keepAwake,
       ducked: false,
     };
   }
@@ -952,6 +959,7 @@ export class Store {
         audioOnly: s.audioOnly,
         deskTheme: s.deskTheme,
         pouchStrays: s.pouchStrays,
+        keepAwake: s.keepAwake,
       };
       savePrefs(this.prefs);
     }, 400);
@@ -1201,7 +1209,7 @@ export class Store {
 
   updateUI(patch: Partial<Omit<AppState, 'config' | 'timer' | 'quietHours'>>): void {
     this.state = { ...this.state, ...patch };
-    if ('volume' in patch || 'followStation' in patch || 'pouches' in patch || 'taskingId' in patch || 'audioOnly' in patch || 'deskTheme' in patch || 'pouchStrays' in patch) this.persist();
+    if ('volume' in patch || 'followStation' in patch || 'pouches' in patch || 'taskingId' in patch || 'audioOnly' in patch || 'deskTheme' in patch || 'pouchStrays' in patch || 'keepAwake' in patch) this.persist();
     this.emit(Object.keys(patch));
   }
 

@@ -11,8 +11,11 @@ import { WorldRenderer } from './visuals/renderer';
 import { rollRare } from './encounters';
 import { fieldLogWhisper, onFieldLogFiled, setFieldLogWatch } from './fieldLog'; // deepField
 import { initQuestIntro } from './ui/questIntro'; // questIntro
-import { applySiteFootnote, initAnalytics, setVia } from './analytics'; // analytics
+import { applySiteFootnote, initAnalytics, noteAudioState, noteFirstNote, noteInterrupted, setVia, trackError, trackUpdate, trackWakeLock } from './analytics'; // analytics
 import { initMiniPlayer, initPassport } from './ui/extras';
+import { initHelpExtras, setUpdateReady } from './support/helpExtras'; // v5 WO-0.1 to 0.3
+import { initWakeLock } from './wakeLock'; // v5 WO-0.5
+import { APP_VERSION, previousVersion } from './version';
 
 /**
  * A silent, looping <audio> element played alongside the Web Audio graph.
@@ -67,7 +70,11 @@ function bootstrap(): void {
   let ui: DipLoFiUI | null = null;
 
   const audio = new DipLoFiAudioEngine(store.get().config, {
-    onChord: (label) => store.updateUI({ currentChordLabel: label }),
+    onChord: (label) => {
+      store.updateUI({ currentChordLabel: label });
+      noteFirstNote(); // analytics: ends a play / switch timing
+    },
+    onAudioState: (state) => noteAudioState(state), // analytics
     onSection: (type, chapter) => {
       const patch: { sectionLabel: string; dispatchLine?: string } = { sectionLabel: sectionLabel(type) };
       // The whisper line reacts to the music's arc: always at a new chapter, often at the big moments.
@@ -82,6 +89,7 @@ function bootstrap(): void {
       store.updateUI(patch);
     },
     onInterrupted: () => {
+      noteInterrupted(); // analytics
       store.updateUI({ isPlaying: false });
       ui?.showToast('Your device paused the audio. A higher authority, apparently. Press play to resume.', 5000);
     },
@@ -109,7 +117,11 @@ function bootstrap(): void {
   }
   initQuestIntro(store); // questIntro: the once-a-day opening screen on 8-Bit Quest
   applySiteFootnote(appRoot); // analytics
-  initAnalytics(store, { fromLink: !!fromHash, audioRunning: () => audio.playing }); // analytics
+  initWakeLock(store, { toast: (m, ms) => view.showToast(m, ms), onResult: trackWakeLock });
+  initHelpExtras({ store, audioInfo: () => audio.audioInfo(), glRenderer: () => renderer.glRenderer(), toast: (m, ms) => view.showToast(m, ms) });
+  const prevVersion = previousVersion();
+  if (prevVersion) trackUpdate(prevVersion, APP_VERSION, true); // analytics: this page is the first of a newer release here
+  initAnalytics(store, { fromLink: !!fromHash, audioRunning: () => audio.playing, lateStats: () => audio.takeLateStats(), canvas: worldCanvas, glRenderer: () => renderer.glRenderer() }); // analytics
   const mini = initMiniPlayer(store, view);
   const passport = initPassport(store, view, appRoot, prefs, { fromLink: !!fromHash && !resumed });
   // Encounters seen go in the Passport; one roll per load may arm a very rare one (encounters.ts).
@@ -356,7 +368,40 @@ function bootstrap(): void {
           if (worker.state === 'activated') refreshIfStale();
         });
       };
-      navigator.serviceWorker.addEventListener('controllerchange', checkOnceActive);
+      let restarting = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (restarting) window.location.reload(); // "restart now": the listener asked for the new version
+        else checkOnceActive();
+      });
+      // v5 WO-0.1: a new release that has installed waits (sw.js). Before anything has played on this page (it was
+      // just opened, so it is the new release already: the page is fetched network-first) it takes over at once.
+      // Later it never cuts in: the listener hears that it applies next time, and while paused may restart now.
+      let offered = false;
+      const onWaiting = (w: ServiceWorker): void => {
+        const s = store.get();
+        if (!s.hasEntered && !s.isPlaying) {
+          w.postMessage('diplofi:skip-waiting');
+          return;
+        }
+        const restart = (): void => {
+          restarting = true;
+          w.postMessage('diplofi:skip-waiting');
+        };
+        setUpdateReady(restart);
+        if (offered) return;
+        offered = true;
+        trackUpdate(APP_VERSION, 'unknown', false); // analytics: a newer release is waiting
+        view.showToast('Update ready. It applies the next time you open DipLoFi.', 7000, s.isPlaying ? {} : { action: { label: 'Restart now', run: restart } });
+      };
+      const watchUpdates = (reg: ServiceWorkerRegistration): void => {
+        if (reg.waiting && navigator.serviceWorker.controller) onWaiting(reg.waiting);
+        reg.addEventListener('updatefound', () => {
+          const w = reg.installing;
+          w?.addEventListener('statechange', () => {
+            if (w.state === 'installed' && navigator.serviceWorker.controller) onWaiting(w);
+          });
+        });
+      };
       // After a minute on the page, when the browser is idle: let the worker cache the scenes not
       // visited yet, so they work offline next time. Never in Audio only (no scene fetches at all)
       // or when the connection asks to save data.
@@ -374,8 +419,11 @@ function bootstrap(): void {
         : { updateViaCache: 'none' };
       navigator.serviceWorker
         .register(`${import.meta.env.BASE_URL}sw.js`, opts)
-        .then((reg) => reg.update())
-        .catch(() => undefined)
+        .then((reg) => {
+          watchUpdates(reg);
+          return reg.update().catch(() => undefined); // offline, most likely: not worth a report
+        })
+        .catch(() => trackError('E_SW_UPDATE', 'sw')) // analytics: registration itself failed
         // A new worker can take over before this page has finished loading, in which case the
         // event above was missed: look once more after the update check.
         .then(checkOnceActive);

@@ -31,7 +31,7 @@ import {
   type DeskTheme,
 } from '../state';
 import { ICONS } from './icons';
-import { setVia, track } from '../analytics'; // analytics
+import { setVia, track, trackError } from '../analytics'; // analytics
 import { renderFieldLog } from './fieldLogView'; // deepField
 import { ALL_SLIDERS, PctKey, skeleton } from './markup';
 import { initRest, RestController } from './rest';
@@ -512,6 +512,11 @@ export class DipLoFiUI {
     });
     $('toggle-crt').addEventListener('click', () => this.store.updateConfig({ crt: !this.store.get().config.crt }));
     $('toggle-oncall').addEventListener('click', () => this.store.updateConfig({ onCall: !this.store.get().config.onCall }));
+    $('toggle-wakelock').addEventListener('click', () => {
+      const next = !this.store.get().keepAwake;
+      this.store.updateUI({ keepAwake: next });
+      this.showToast(next ? 'Keep screen awake: on while DipLoFi is in front and playing.' : 'The screen sleeps as usual again.');
+    });
     $('toggle-pouchstrays').addEventListener('click', () => {
       const next = !this.store.get().pouchStrays;
       this.store.updateUI({ pouchStrays: next });
@@ -604,6 +609,7 @@ export class DipLoFiUI {
       return;
     }
     this.store.updateUI({ isPlaying: false });
+    trackError('E_AUDIO_START', 'audio'); // v5 WO-0.4
     this.showToast(AUDIO_FAILED, 0, { persistent: true });
     this.toastIsAudioNotice = true;
     // The browser may yet answer (a permission prompt, a device waking up).
@@ -1315,6 +1321,8 @@ export class DipLoFiUI {
     $('desktheme-section').hidden = config.world !== 'deskInbox';
     $('pouchstrays-section').hidden = !(SKYLESS_WORLDS.includes(config.world) && GENRES[config.genre].driftJokes === false); // v5 WO-0.6
     setSwitch('toggle-pouchstrays', state.pouchStrays);
+    $('wakelock-row').hidden = !('wakeLock' in navigator); // v5 WO-0.5
+    setSwitch('toggle-wakelock', state.keepAwake);
     mark('[data-desktheme]', 'desktheme', state.deskTheme);
     $('weather-section').hidden = SKYLESS_WORLDS.includes(config.world);
     setSwitch('toggle-lowpower', config.lowPower);

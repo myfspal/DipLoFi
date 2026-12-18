@@ -1,0 +1,30 @@
+# Changelog
+
+What changed in DipLoFi, newest first, in plain words. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version numbers follow the app's own "v5" numbering (major: a new station family or a change to the link format; minor: features; patch: fixes).
+
+The first three lines of the newest version are what the "What's new" card shows after an update, so put the most noticeable change first. `npm run changelog` (also run by `npm run build`) turns this file into `src/changelog.json`.
+
+## [Unreleased]
+
+## [5.1.0] - 2026-12-18
+
+### Added
+
+- Space Ambient opens on Deep Field, with only stars and stone drifting past. "Postcards from the Pouch" in Backdrop brings back the strays from moving day.
+- "Keep screen awake" in Backdrop keeps the scene on screen while music plays, where your browser allows it.
+- The guide (`?`) has a "Trouble?" section with the usual fixes, a "Copy diagnostics" button and a way to report a problem.
+- The guide shows which version you are on, and after an update a short "What's new" card says what changed, once.
+
+### Changed
+
+- Updates never interrupt the music: a new version waits until the next time you open DipLoFi, or applies straight away with "Restart now" while paused.
+
+### Fixed
+
+- Following a share link while DipLoFi was already open no longer says the link could not be read.
+
+## [5.0.0] - 2026-12-17
+
+### Added
+
+- Sixteen stations, fifteen worlds, taskings, Lock & Mutate, the Drafting Sprint, the Diplomatic Passport, the Mini player and Audio only, as released on www.myfspal.com/diplofi. See `docs/v3/RELEASE-NOTES.md` for the full list.

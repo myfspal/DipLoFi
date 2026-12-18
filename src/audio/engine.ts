@@ -35,6 +35,8 @@ export interface EngineEvents {
   onSection?: (type: SectionType, chapter: number) => void;
   /** The browser or OS stopped audio (device change, interruption) and it could not be resumed. */
   onInterrupted?: () => void;
+  /** v5 WO-0.4: the AudioContext changed state (running, suspended, interrupted, closed). For telemetry only. */
+  onAudioState?: (state: string) => void;
 }
 
 /** Layer loudness at slider = 100%, calibrated with the offline audit so no layer buries another. */
@@ -137,6 +139,7 @@ export class DipLoFiAudioEngine {
   private muted = false;
   private isPlaying = false;
   private sprintEndsAt: number | null = null;
+  private late = { count: 0, maxMs: 0 };
 
   private freqBins: Uint8Array<ArrayBuffer> = new Uint8Array(new ArrayBuffer(128));
   private smoothEnergy = 0;
@@ -291,6 +294,11 @@ export class DipLoFiAudioEngine {
     // A hidden tab gets no idle moments and one timer a second, but this clock still ticks: do the background rendering here.
     if (typeof document !== 'undefined' && document.hidden && slicesPending()) pumpSlices(10);
 
+    // v5 WO-0.4: the scheduler found itself behind (its next note's time already past): counted for telemetry
+    if (seq.nextTime < ctx.currentTime) {
+      this.late.count++;
+      this.late.maxMs = Math.max(this.late.maxMs, Math.round((ctx.currentTime - seq.nextTime) * 1000));
+    }
     if (seq.nextTime < ctx.currentTime - 0.25) seq.nextTime = ctx.currentTime + 0.05;
 
     // The longer horizon while keys render is reached over several ticks, not in one long one (which
@@ -319,6 +327,7 @@ export class DipLoFiAudioEngine {
 
   private handleStateChange(): void {
     const ctx = this.ctx;
+    if (ctx) this.events.onAudioState?.(ctx.state);
     if (!ctx || !this.isPlaying || ctx.state === 'running') return;
     this.tryResume();
     window.setTimeout(() => {
@@ -376,6 +385,21 @@ export class DipLoFiAudioEngine {
 
   get playing(): boolean {
     return this.isPlaying;
+  }
+
+  /** v5 WO-0.4: how often the scheduler found itself behind since the last call, and by how much at most; resets. */
+  takeLateStats(): { count: number; maxMs: number } {
+    const out = this.late;
+    this.late = { count: 0, maxMs: 0 };
+    return out;
+  }
+
+  /** v5 WO-0.2: the audio facts a bug report needs (no context yet before the first Play). */
+  audioInfo(): { state: string; sampleRate: number; baseLatencyMs: number | null; outputLatencyMs: number | null; session: string | null } {
+    const ctx = this.ctx;
+    const ms = (v: number | undefined) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(v * 1000) : null);
+    const session = (navigator as Navigator & { audioSession?: { type?: string } }).audioSession?.type ?? null;
+    return { state: ctx?.state ?? 'not started', sampleRate: ctx?.sampleRate ?? 0, baseLatencyMs: ms(ctx?.baseLatency), outputLatencyMs: ms(ctx?.outputLatency), session };
   }
 
   getEffectiveBpm(): number {

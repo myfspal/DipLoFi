@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { execSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { defineConfig, type Plugin } from 'vite';
 import { minifyGlslInModule } from './scripts/glsl-minify.mjs';
@@ -137,13 +138,20 @@ const LATER = ${JSON.stringify(later)};
 // (a folder with a trailing slash, or a single address without one).
 const PAGE = self.registration.scope;
 
+// v5 WO-0.1: a new release installs and then waits. It takes over when the page asks (on opening, before anything
+// plays, or "restart now" while paused) or once every DipLoFi tab is closed; never in the middle of a session.
+// The very first install has nothing to wait for and takes over at once.
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll([PAGE, ...PRECACHE])).then(() => self.skipWaiting()));
+  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll([PAGE, ...PRECACHE])));
 });
 
 // The page has been open a while (not in Audio only, not on Save-Data): fetch the scenes not yet
 // cached, one at a time, so every scene works offline from the next visit on.
 self.addEventListener('message', (event) => {
+  if (event.data === 'diplofi:skip-waiting') {
+    self.skipWaiting();
+    return;
+  }
   if (event.data !== 'diplofi:prefetch') return;
   event.waitUntil(caches.open(CACHE).then(async (cache) => {
     for (const f of LATER) {
@@ -258,11 +266,31 @@ function manifestStartUrl(): Plugin {
   };
 }
 
+/** v5 WO-0.1: the version the help footer shows and bug reports carry: package.json's, the commit and the build date. */
+const APP_VERSION: string = JSON.parse(readFileSync('package.json', 'utf8')).version;
+function gitSha(): string {
+  const env = process.env.DIPLOFI_SHA || process.env.GITHUB_SHA;
+  if (env) return env.slice(0, 7);
+  try {
+    return execSync('git rev-parse --short=7 HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim() || 'unknown';
+  } catch {
+    return 'unknown'; // built from a copy without git history
+  }
+}
+const GIT_SHA = gitSha();
+const BUILD_DATE = new Date().toISOString().slice(0, 10);
+
 export default defineConfig({
   // Relative base ensures the build works on GitHub Pages subpaths
   // (e.g. myfspal.github.io/DipLoFi/), custom domains, and local static servers.
   base: BASE,
-  define: { __DIPLOFI_PAGE__: JSON.stringify(PAGE), __DIPLOFI_ANALYTICS__: JSON.stringify(ANALYTICS) },
+  define: {
+    __DIPLOFI_PAGE__: JSON.stringify(PAGE),
+    __DIPLOFI_ANALYTICS__: JSON.stringify(ANALYTICS),
+    __APP_VERSION__: JSON.stringify(APP_VERSION),
+    __GIT_SHA__: JSON.stringify(GIT_SHA),
+    __BUILD_DATE__: JSON.stringify(BUILD_DATE),
+  },
   plugins: [smallerShaders(), contentSecurityPolicy(), offlineServiceWorker(), manifestStartUrl()],
   build: {
     target: 'es2022',

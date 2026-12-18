@@ -1,0 +1,43 @@
+name: Report a problem
+description: Something in DipLoFi does not work, sounds wrong or looks wrong.
+title: "Problem: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for writing in. Please do not include anything personal or work-related: DipLoFi never needs it.
+        The "Copy diagnostics" button in DipLoFi's guide (press `?`, then Trouble?) fills the box below for you.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+      placeholder: "I pressed Play on Space Ambient on my iPhone, locked the screen, and the music stopped after about a minute."
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What kind of problem is it?
+      options:
+        - No sound, or the sound stops
+        - Stutter, crackle or lag
+        - Something sounds wrong in the music
+        - Something looks wrong in a scene
+        - Controls, keyboard or layout
+        - Install, offline or update
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: Pasted from "Copy diagnostics". The cable code in it is random and says nothing about you; remove the line if you prefer.
+      render: text
+  - type: input
+    id: device
+    attributes:
+      label: Device
+      description: If the diagnostics are missing, the device and browser (for example "iPhone 15, iOS 26.1, Safari").

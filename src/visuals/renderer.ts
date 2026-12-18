@@ -563,6 +563,14 @@ export class WorldRenderer {
   deskSprintDone(): void { this.desk.sprintDone(); } // deskInbox: a focus sprint ran to its end
   deskSetPlaying(on: boolean): void { this.desk.setPlaying(on); } // deskInbox: the story follows listening time
   deskSetTheme(theme: 'auto' | 'light' | 'dark'): void { this.desk.setTheme(theme); } // deskInbox: the listener's light / dark choice
+  /** v5 WO-0.2: the graphics card's name, as the browser reports it (null with no WebGL2, e.g. in Audio only before any scene). */
+  glRenderer(): string | null {
+    const gl = this.gl;
+    if (!gl || gl.isContextLost()) return null;
+    const ext = gl.getExtension('WEBGL_debug_renderer_info') as { UNMASKED_RENDERER_WEBGL: number } | null;
+    const r = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+    return typeof r === 'string' ? r : null;
+  }
   /** "Postcards from the Pouch": the joke strays drift through every station's space scenes, Space Ambient's too (v5 WO-0.6). */
   setPouchStrays(on: boolean): void { this.pouchStrays = on; }
   private pouchStrays = false;

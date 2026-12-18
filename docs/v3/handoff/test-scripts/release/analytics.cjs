@@ -45,7 +45,10 @@ const T0 = Date.now(); const log = (m) => process.env.TRACE && console.log(((Dat
   const calls = (page) => page.evaluate(() => window.__ga);
   const events = async (page, name) => (await calls(page)).filter((c) => c[0] === 'event' && (!name || c[1] === name));
   const click = (page, s) => page.evaluate((q) => { const el = document.querySelector(q); if (!el) throw new Error('no ' + q); el.click(); }, s);
-  const everyParamClean = (all) => all.every((c) => c[0] !== 'event' || Object.entries(c[2] || {}).every(([k, v]) => k === 'page_location' || typeof v === 'number' || /^[A-Za-z0-9_-]{1,32}$/.test(String(v))));
+  const everyParamClean = (all) => all.every((c) => c[0] !== 'event' || Object.entries(c[2] || {}).every(([k, v]) => k === 'page_location' || typeof v === 'number' || /^[A-Za-z0-9_-]{1,32}$/.test(String(v)) || (k === 'app_version' && /^\d+\.\d+\.\d+$/.test(String(v)))));
+  // v5: every event also carries app_version, build, platform and display; the checks below look past them.
+  const COMMON = ['app_version', 'build', 'platform', 'display'];
+  const own = (p) => Object.keys(p).filter((k) => !COMMON.includes(k)).sort().join();
   const noSecrets = (all) => !SECRETS.some((re) => re.test(JSON.stringify(all)));
 
   // ---- 1. A normal visit: the footnote, play, stations by several routes, settings, a pouch, a share link, a sprint ----
@@ -124,7 +127,7 @@ const T0 = Date.now(); const log = (m) => process.env.TRACE && console.log(((Dat
     await click(page, '#btn-save-pouch');
     await sleep(400);
     const fav = (await events(page, 'diplofi_favorite_save')).map((c) => c[2]);
-    ok(fav.length === 1 && Object.keys(fav[0]).sort().join() === 'page_location,station', 'a saved mix sends the station only', fav);
+    ok(fav.length === 1 && own(fav[0]) === 'page_location,station', 'a saved mix sends the station only', fav);
     await page.keyboard.press('Escape');
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write']).catch(() => {});
     await click(page, '#btn-customize');
@@ -132,12 +135,13 @@ const T0 = Date.now(); const log = (m) => process.env.TRACE && console.log(((Dat
     await click(page, '#btn-copy-link').catch(() => {});
     await sleep(600);
     const share = (await events(page, 'diplofi_share_copy')).map((c) => c[2]);
-    ok(share.length === 1 && Object.keys(share[0]).sort().join() === 'page_location,station', 'a copied link sends the station only', share);
+    ok(share.length === 1 && own(share[0]) === 'page_location,station', 'a copied link sends the station only', share);
 
     const all = await calls(page);
     ok(everyParamClean(all), 'every parameter is a short id or a number', all);
     ok(noSecrets(all), 'no cable code, link, hash or pouch name in any event', all);
     ok(all.every((c) => c[0] !== 'event' || /^diplofi_[a-z_]+$/.test(c[1])), 'every event is named diplofi_…', all.map((c) => c[1]));
+    ok(all.every((c) => c[0] !== 'event' || (c[2].app_version === require('../../../../../package.json').version && /^[0-9a-f]{7}$|^unknown$/.test(c[2].build) && c[2].platform === 'linux' && c[2].display === 'browser')), 'every event carries the version, build, platform and display', all.slice(0, 2));
     ok(all.every((c) => c[0] !== 'event' || c[2].page_location === new URL(BASE).origin + new URL(BASE).pathname), 'every event carries the address without the mix');
     await ctx.close();
   }
