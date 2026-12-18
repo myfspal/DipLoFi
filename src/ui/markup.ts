@@ -187,8 +187,10 @@ function bar(): string {
           <button type="button" class="bar-btn b-mix" id="btn-customize" title="Mix, backdrop and sprint settings (C)" aria-expanded="false" aria-controls="briefing-drawer">
             ${ICONS.sliders}<span>Mix</span>
           </button>
+          <!-- Hook: the Passport, on the bar so it can be found. Hidden until DipLoFiUI.registerPassport() is given a handler. -->
+          <button type="button" class="bar-btn b-passport" id="btn-bar-passport" title="Diplomatic Passport" hidden>${ICONS.passport}<span>Passport</span><i class="new-dot" aria-hidden="true"></i></button>
           <button type="button" class="bar-btn b-more" id="btn-more" aria-haspopup="menu" aria-expanded="false" aria-controls="more-menu">
-            ${ICONS.more}<span>More</span>
+            ${ICONS.more}<span>More</span><i class="new-dot" aria-hidden="true"></i>
           </button>
         </div>
       </div>
@@ -641,6 +643,12 @@ export function skeleton(): string {
       </div>
       <div class="bar-scrim hud-hideable" aria-hidden="true"></div>
       ${bar()}
+      <!-- A stamp just earned: says so for a few seconds at the bottom right, then goes (src/ui/passportChip.ts). -->
+      <div class="stamp-chip-wrap hud-hideable" aria-live="polite">
+        <button type="button" class="stamp-chip" id="stamp-chip" hidden>
+          ${ICONS.passport}<span class="stamp-chip-text"><span class="stamp-chip-what" id="stamp-chip-what"></span><span class="stamp-chip-sub" id="stamp-chip-sub">Diplomatic Passport</span></span>
+        </button>
+      </div>
     </div>
 
     ${stationsSheet()}

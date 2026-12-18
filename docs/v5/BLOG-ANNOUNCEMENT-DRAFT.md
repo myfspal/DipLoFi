@@ -19,7 +19,7 @@ It started as a side project for the hours between the morning cable and the eve
 - **A cable code for every mix.** Every mix has a code like `26-DUBLIN-35921`. Send it to a colleague at another post and they hear the same music. *Today's mix*, picked by the Duty Officer, is the same for everyone each day.
 - **A Drafting Sprint.** A 15-, 25-, 50- or 90-minute timer. Near the end the music thins out to tell you to wrap up, and a soft chime marks the break.
 - **Scenes for the music.** Embassy windows, a residence salon, packout day, a night train and endless landscapes. They change with the time of day, and they turn down by themselves on a laptop running warm.
-- **The Diplomatic Passport.** An entry stamp for each station you tune to, a city stamp for each cable code you play, and endorsements for the hours you put in. It's kept on your device only.
+- **The Diplomatic Passport.** An entry stamp for each station you tune to, a city stamp for each cable code you play, and endorsements for the hours you put in. Its button is on the player bar, and a small note says when you earn a stamp. It's kept on your device only.
 
 ## New this week (v5.1)
 
@@ -46,7 +46,7 @@ Found a problem, or want a station? [Tell us]: [the report link or the alias, on
 
 - **Facts to check before posting:**
   - The station count is 16.
-  - The Passport sits in the More menu for now. If the queued change brings it onto the main panel first, say where.
+  - The Passport is on the player bar from v5.1 (in More on a phone). Hold this line if that change isn't released when the post goes up.
   - "Works offline once you've opened it once" relies on the service worker. That's true in Safari and Chrome, but not in private windows.
   - "Keep screen awake" is only verified in desktop Chromium so far, not on an iPhone.
 - **Pick one:**

@@ -182,6 +182,7 @@ export class DipLoFiUI {
     this.el('passport-label').textContent = label;
     this.el('passport-sub').textContent = sub;
     this.el('btn-passport').hidden = !handler;
+    this.el('btn-bar-passport').hidden = !handler;
   }
 
   /** A one-time note for a first. Shown once per browser, then never again. */
@@ -263,6 +264,7 @@ export class DipLoFiUI {
     };
     fromMenu('btn-share-code', () => void this.copyShareUrl());
     fromMenu('btn-passport', () => this.passportHandler?.($('btn-more')));
+    $('btn-bar-passport').addEventListener('click', () => this.passportHandler?.($('btn-bar-passport')));
     fromMenu('btn-dock-random', () => this.randomDispatch());
     fromMenu('btn-zen-mode', () => this.store.updateUI({ zenMode: true, drawerOpen: false, stationsOpen: false }));
     fromMenu('btn-shortcuts', () => this.store.updateUI({ shortcutsOpen: true }));

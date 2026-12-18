@@ -56,6 +56,29 @@ Work done against "DipLoFi v5 Follow-Up: Responses to 13 Points and Adjusted Run
 - Not done: the optional auto-on during a Drafting Sprint.
 - Not verified on iOS hardware.
 
+## Owner requests after Phase 0
+
+### The Passport on the bar, and the stamp chip
+
+- The bar has a Passport button (`btn-bar-passport`) between Mix and More. It shows as an icon below 1500 px, like the mini player button. On phones there's no room in the bar's second row, so the passport stays in More, which carries the dot.
+- `src/ui/passportChip.ts`:
+  - When a new entry stamp, city stamp or endorsement is earned, a chip at the bottom right says what it was for 7 s, for example "Admitted · The Chancery Desk", with "and one more · Diplomatic Passport" when several land together.
+  - Then it goes. A dot stays on the button (on More and the menu entry on phones) until the passport is next opened.
+  - On phones the chip shows at the top right, because the dispatch line fills the space above the bar.
+- It stays quiet in these cases:
+  - No sound, nothing about days in a row.
+  - No chip with controls hidden, a panel or the guide open, or the mini player docked. The dot still shows.
+  - A promotion keeps its own toast and only adds to the dot.
+  - Stamps "ON FILE" from before dates were kept never count.
+  - A browser with an existing record starts with everything seen.
+- What's been seen is kept under `diplofi:passport-seen`. The passport record and `diplofi:v2` are untouched.
+- Copy is a draft: "Admitted · {post}", "{City} · city stamp", "Endorsed · {stamp words}", "and one more".
+- Test: `docs/v5/test-scripts/passport-chip.cjs` (dev server), 33/33. It also checks that no bar controls overlap at six viewports.
+
+### Blog announcement
+
+`docs/v5/BLOG-ANNOUNCEMENT-DRAFT.md`, for the owner to edit and post on the myFSpal blog.
+
 ## Far Station (WO-1.4 concept, not built)
 
 `docs/v5/FAR-STATION-CONCEPT.md`, plus the "Far Station scene concepts" design canvas (an artifact, private to the owner).

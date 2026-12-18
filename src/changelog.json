@@ -5,6 +5,10 @@
     "items": [
       {
         "kind": "added",
+        "text": "The Diplomatic Passport is on the player bar, and a small note at the bottom right says when you earn a stamp."
+      },
+      {
+        "kind": "added",
         "text": "Space Ambient opens on Deep Field, with only stars and stone drifting past. \"Postcards from the Pouch\" in Backdrop brings back the strays from moving day."
       },
       {

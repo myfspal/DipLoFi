@@ -10,6 +10,7 @@ The first three lines of the newest version are what the "What's new" card shows
 
 ### Added
 
+- The Diplomatic Passport is on the player bar, and a small note at the bottom right says when you earn a stamp.
 - Space Ambient opens on Deep Field, with only stars and stone drifting past. "Postcards from the Pouch" in Backdrop brings back the strays from moving day.
 - "Keep screen awake" in Backdrop keeps the scene on screen while music plays, where your browser allows it.
 - The guide (`?`) has a "Trouble?" section with the usual fixes, a "Copy diagnostics" button and a way to report a problem.
