@@ -98,15 +98,13 @@ npm run audit:check
 ## Open questions for the owner
 
 - Confirm `PRODUCT.md`.
-- BUG-04 pause semantics: answered 14 Dec, keep the pause.
-- The glossary line "BCL: Briefing checklist" (redesign).
-- Whether the fake mail client in the Inbox Desk scene belongs on a government screen (raised by the critique).
-- Passport copy and rank thresholds.
 - iOS "interrupted" auto-resume (hotfix list item 13): not done; it would restart playback by itself and needs a real iPhone to test.
+- Settled and kept here for the record: BUG-04 pause semantics (keep the pause, 14 Dec); the glossary line "BCL: Briefing checklist" stays, the Inbox Desk's mail client stays, Passport ranks set (all 14 Dec).
 
 ## Backlog
 
 Agreed with the owner, not scheduled:
+- **Neon Grid City beacons bigger and brighter on phones** (offered 17 Dec 2026, not yet asked for): they show on phones now but are only a few pixels.
 - **Poolside sprint payoff** (owner, 16 Dec 2026): a soft underwater pool-light glow and a gentle ripple ring when a focus sprint completes. Poolside is the only world without one (`u_poolS.w` is free). Sketch it for the owner before building.
 
 ## Status log
