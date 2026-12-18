@@ -981,13 +981,23 @@ vec4 ngBuildings(vec2 uv, float hor, float aw, float asp, float t, vec3 skyTop, 
   if (spire0) {
     // a spire with a blinking red light
     float sx = (bWidthGap - 0.52) / 26.0 / aw * asp;
-    float spire = step(abs(sx), 0.0012) * step(bH, uv.y) * step(uv.y, bH + 0.035);
+    // bigger and brighter (owner, 18 Dec 2026): on a narrow screen they grow further, and never below a few pixels
+    float bk = mix(1.7, 1.25, smoothstep(0.3, 1.0, aw));
+    float px = 1.0 / u_resolution.y;
+    float sw = max(0.0012 * bk, 1.0 * px);
+    float sh = 0.035 * mix(1.25, 1.0, smoothstep(0.3, 1.0, aw));
+    float spire = step(abs(sx), sw) * step(bH, uv.y) * step(uv.y, bH + sh);
     if (spire > 0.0) return vec4(skyTop * 0.25, 1.0);
     float blink = smoothstep(0.0, 0.08, fract(t * 0.45 + hash11(bid))) * smoothstep(0.4, 0.25, fract(t * 0.45 + hash11(bid)));
     // with the music, the beacons flash on the kick instead (a soft rise and fall, never a hard strobe)
-    if (u_neonS.w >= 0.0) blink = 0.18 + 0.82 * u_neonS.w * (0.75 + 0.25 * hash11(bid * 3.3));
-    float dd = length(vec2(sx, uv.y - bH - 0.037));
-    glow += vec3(1.0, 0.1, 0.12) * (exp(-dd * dd / 0.000006) * 2.5 + exp(-dd * 70.0) * 0.4) * blink;
+    if (u_neonS.w >= 0.0) blink = 0.42 + 0.58 * u_neonS.w * (0.75 + 0.25 * hash11(bid * 3.3));
+    float dd = length(vec2(sx, uv.y - bH - sh - 0.002 * bk));
+    float core = max(0.0034 * bk, 3.0 * px);
+    // the halo fades out before the edge of this tower's column, so it never shows as a box
+    float hw = 0.48 / 26.0 / aw * asp;
+    float halo = exp(-dd * 55.0 / bk) * 0.75 * (1.0 - smoothstep(0.45 * hw, 0.92 * hw, abs(sx)));
+    glow += vec3(1.0, 0.1, 0.12) * (exp(-dd * dd / (core * core)) * 3.4 + halo) * blink;
+    glow += vec3(1.0, 0.55, 0.5) * exp(-dd * dd / (core * core * 0.2)) * 1.4 * blink; // a hot centre, so it reads as a lamp
   }
   if (uv.y < bH && bWidthGap > 0.12 && bWidthGap < 0.92) {
     vec3 bCol = skyTop * 0.32;
