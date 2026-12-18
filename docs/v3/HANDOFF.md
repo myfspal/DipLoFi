@@ -103,9 +103,7 @@ npm run audit:check
 
 ## Backlog
 
-Agreed with the owner, not scheduled:
-- **Neon Grid City beacons bigger and brighter on phones** (offered 17 Dec 2026, not yet asked for): they show on phones now but are only a few pixels.
-- **Poolside sprint payoff** (owner, 16 Dec 2026): a soft underwater pool-light glow and a gentle ripple ring when a focus sprint completes. Poolside is the only world without one (`u_poolS.w` is free). Sketch it for the owner before building.
+Agreed with the owner, not scheduled: nothing at the moment. Done on 18 Dec 2026: the Poolside sprint payoff and bigger Neon Grid City beacons (see the Status log).
 
 ## Status log
 
@@ -812,3 +810,9 @@ The owner did not see the beacons pulse on a phone.
 - **17 Dec 2026, www refreshed again.** At the owner's word main moved to `1880377` and myfspal-site PR #205 is merged (`94756cb`); www serves the four-card welcome screen. The owner asked to change the "No accounts, ads or trackers" footnote: the site copy already shows "No accounts or ads · Cookie settings · Privacy" (`applySiteFootnote` in src/analytics.ts), checked on the preview and on www, so nothing was changed; the standalone build, which has no analytics, keeps its line. The r/foreignservice announcement draft was given to the owner in chat.
 - **17 Dec 2026, five-digit cable codes.** Owner: the number at the end of a cable code is five digits, not four. New codes are now YY-POST-NNNNN (`generateDiplomaticSeed`, 10000–99999), and the examples in the guide, the code-entry errors, README and PRODUCT.md read 26-DUBLIN-35921. Any text is still a valid code, so 26-DUBLIN-3592 and DUBLIN-3592 play the same mix as before (the tests keep using them as the compatibility cases). The longest post gives 19 characters, under the 24-character limit.
 - **17 Dec 2026, five-digit codes live.** Full regression green (17 suites: flows 454, compat, extras 178, prelaunch 102, shaders 0 errors, smoke clean). At the owner's word ("Merge when ready and successful") main moved to `d4e29df` and myfspal-site PR #206 is merged (`337e044`); www serves it.
+- **18 Dec 2026, owner: bigger beacons, draft copy approved, Poolside sprint payoff.**
+  - Neon Grid City beacons (`ngBuildings`, postcards.ts): taller spire, a larger lamp with a hot centre, and a wider halo, all scaled up further on narrow screens (`bk` 1.7 on a phone, 1.25 at 16:9) and never smaller than a few pixels. On the beat the lamp now rests at 0.42 instead of 0.18, so it is never nearly dark. The halo fades out before the edge of its tower's column, so it never shows as a box. Commit `Neon Grid City: beacons bigger…` (neon 22/22, shaders 0 errors).
+  - The owner approved the Side-Quest Sprint label and blurb as drafted.
+  - Poolside sprint payoff (`u_poolS.w` = seconds since the sprint completed, 0 when none, 32 s long; held at 12 under reduced motion): the pool lights swell softly, the light threads on the pool floor brighten, and two ripple rings spread from the middle of the pool over about 11 s. Under reduced motion there is no ring, only the steady glow (checked: `poolSprintSec()` gives 12 under reduce, the running seconds otherwise, 0 after 32 s). Wired in main.ts on the same sprint count as the postcards. Screenshots at the blue hour and in the afternoon looked right on desktop.
+  - Release notes: Side-Quest Sprint, five-digit cable codes, the Poolside payoff and the bigger beacons. The Backlog is empty.
+  - Full regression green: 17 suites (flows 454, extras 178, prelaunch 102, compat, shaders 0 errors, smoke clean), gate 103/103, lazy 39/39.

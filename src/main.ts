@@ -205,6 +205,7 @@ function bootstrap(): void {
       if (t.completedSprints > dkSprints) renderer.deskSprintDone(); dkSprints = t.completedSprints; // deskInbox
       if (t.completedSprints > poSprints) renderer.poSprintDone(); // packout
       if (t.completedSprints > poSprints) renderer.postcardSprintDone(); // the classic postcards (uses packout's count)
+      if (t.completedSprints > poSprints) renderer.poolSprintDone(); // poolside (uses packout's count)
       poSprints = t.completedSprints; // packout
     }
   });

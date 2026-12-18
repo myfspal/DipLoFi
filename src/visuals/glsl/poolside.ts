@@ -43,7 +43,7 @@ const COURIER_STAND = sprite([
 export const POOLSIDE = `
 uniform vec4 u_poolW; // eased weights: morning (dawn), afternoon (golden), blue hour (twilight), night (midnight)
 uniform vec4 u_poolE; // encounter: kind (0 none, 1 sunbather, 2 PCS box, 3 fireworks), seconds in, seed, length (s)
-uniform vec4 u_poolS; // low power, weather (0 clear, 1 rain, 2 mist, 3 starlight), motion (0 under reduced motion), 0
+uniform vec4 u_poolS; // low power, weather (0 clear, 1 rain, 2 mist, 3 starlight), motion (0 under reduced motion), seconds since a sprint completed (0: none)
 
 const ivec2 PL_STAND[12] = ${COURIER_STAND};
 
@@ -172,6 +172,25 @@ vec3 renderPoolside(vec2 uv) {
       float lx = fract(P.x * 1.3 / max(asp, 0.5) + 0.5) - 0.5;
       float lp = exp(-pow(lx * 7.0, 2.0)) * exp(-(P.y - deckY) * 18.0);
       col += plLin(vec3(0.45, 0.92, 0.95)) * lp * lights * 0.9 + plLin(vec3(0.1, 0.5, 0.6)) * lights * (1.0 - far) * 0.25;
+      // a completed sprint (owner, 16 Dec 2026): the pool lights swell softly for half a minute, and a ripple ring
+      // or two spreads gently from the middle of the pool (no ring under reduced motion; the glow just holds)
+      float ps = u_poolS.w;
+      if (ps > 0.0) {
+        float env = min(1.0, ps / 2.0) * min(1.0, (32.0 - ps) / 10.0);
+        env = env * env * (3.0 - 2.0 * env);
+        col += plLin(vec3(0.4, 0.85, 0.95)) * env * (0.06 + 0.1 * lights) * (1.0 - far * 0.6) * (0.4 + 0.6 * exp(-(P.y - deckY) * 7.0));
+        col += plLin(vec3(0.75, 0.97, 0.98)) * ca * env * (0.12 + 0.18 * lights) * (1.0 - far * 0.8); // the light threads brighten
+        if (motion > 0.5) {
+          vec2 rq = (q - vec2(0.0, 2.6)) * vec2(1.0, 1.6);
+          for (int i = 0; i < 2; i++) {
+            float rs = ps - 0.6 - float(i) * 1.8;
+            if (rs > 0.0 && rs < 11.0) {
+              float d = abs(length(rq) - (0.15 + rs * 0.2));
+              col += plLin(vec3(0.85, 1.0, 1.0)) * smoothstep(0.07, 0.0, d) * (1.0 - rs / 11.0) * 0.6 * (1.0 - far * 0.7);
+            }
+          }
+        }
+      }
       // the sky in the surface, more of it toward the far edge (Fresnel)
       float fres = pow(smoothstep(deckY, edgeY, P.y), 2.2) * 0.55;
       col = mix(col, mix(skyHor, skyTop, 0.35), fres);

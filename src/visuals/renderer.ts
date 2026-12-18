@@ -511,6 +511,15 @@ export class WorldRenderer {
   pfOnEncounter(fn: (line: string) => void): void { this.pfLineFn = fn; if (this.pfWalker) this.pfWalker.enc.onLine = fn; } // pfEncounter: one quiet ticker line per encounter on the road
   poolOnEncounter(fn: (line: string) => void): void { this.pool.onLine = fn; } // poolside: one quiet caption when something drifts by
   poolForce(kind: number): void { this.pool.force(kind); } // poolside: tests
+  /** Poolside: a focus sprint ran to its end: the pool lights swell and a ripple spreads (owner, 16 Dec 2026). */
+  poolSprintDone(): void { this.poolDoneAt = performance.now(); } // poolside
+  private poolDoneAt = -1e9; // poolside
+  /** Seconds since the last completed sprint while the payoff runs (32 s), else 0; held at 12 s under reduced motion. */
+  private poolSprintSec(): number { // poolside
+    const sec = (performance.now() - this.poolDoneAt) / 1000;
+    if (sec <= 0 || sec >= 32) return 0;
+    return this.reducedMotion ? 12 : sec;
+  }
   neonOnEncounter(fn: (line: string) => void): void { this.neon.onLine = fn; } // neonCity: a caption when the airship comes over
   neonForce(): void { this.neon.force(); } // neonCity: tests
 
@@ -1438,7 +1447,7 @@ export class WorldRenderer {
       const wx = { clear: 0, rain: 1, mist: 2, starlight: 3 }[this.config.weather] ?? 0; // poolside
       gl.uniform4fv(u.u_poolW, this.pool.w); // poolside
       gl.uniform4fv(u.u_poolE, this.pool.uni); // poolside
-      gl.uniform4f(u.u_poolS, this.config.lowPower ? 1 : 0, wx, this.reducedMotion ? 0 : 1, 0); // poolside
+      gl.uniform4f(u.u_poolS, this.config.lowPower ? 1 : 0, wx, this.reducedMotion ? 0 : 1, this.poolSprintSec()); // poolside
     } else if (world === 3) { // neonCity
       gl.uniform4fv(u.u_neonE, this.neon.uni); // neonCity
       gl.uniform4f(u.u_neonS, this.neon.wet, this.config.lowPower ? 1 : 0, this.reducedMotion ? 0 : 1, this.neonBeat()); // neonCity
