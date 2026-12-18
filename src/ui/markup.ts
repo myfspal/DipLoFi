@@ -473,6 +473,10 @@ function drawer(): string {
             ${switchRow('toggle-oncall', 'Staffer on Duty', 'The work laptop and phone come to the beach. Shared links keep them.')}
           </section>
 
+          <section class="control-section" id="pouchstrays-section" hidden>
+            ${switchRow('toggle-pouchstrays', 'Postcards from the Pouch', 'Strays from moving day drift past out here too')}
+          </section>
+
           <section class="control-section" id="desktheme-section" hidden>
             <h2 class="section-heading" id="lbl-desktheme">Desk screen</h2>
             <div class="option-grid-3" role="group" aria-labelledby="lbl-desktheme">

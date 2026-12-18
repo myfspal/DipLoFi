@@ -96,6 +96,7 @@ function bootstrap(): void {
   const renderer = new WorldRenderer(worldCanvas, overlayCanvas, store.get().config, () => audio.getMetrics(), store.get().audioOnly);
   if (import.meta.env.DEV) (window as unknown as { __renderer: unknown }).__renderer = renderer; // dev-only test hook
   renderer.deskSetTheme(store.get().deskTheme); // deskInbox
+  renderer.setPouchStrays(store.get().pouchStrays); // spaceDrift: Postcards from the Pouch
   document.documentElement.classList.toggle('audio-only', store.get().audioOnly);
   let rangeSprints = store.get().timer.completedSprints; // endlessRange
 
@@ -175,6 +176,7 @@ function bootstrap(): void {
     if (changed.has('isPlaying') || changed.has('muted')) renderer.setRainCorridorPlaying(state.isPlaying && !state.muted); // rainCorridor
     if (changed.has('isPlaying') || changed.has('muted')) renderer.deskSetPlaying(state.isPlaying && !state.muted); // deskInbox
     if (changed.has('deskTheme')) renderer.deskSetTheme(state.deskTheme); // deskInbox: light / dark screen
+    if (changed.has('pouchStrays')) renderer.setPouchStrays(state.pouchStrays); // spaceDrift
     // A duck eases down and back up (about 0.6 s); every other change is immediate.
     if (changed.has('volume') || changed.has('muted') || changed.has('ducked')) audio.setVolume(level(state), state.muted, changed.has('ducked') ? 0.2 : undefined);
     if (changed.has('isPlaying')) {
@@ -308,10 +310,10 @@ function bootstrap(): void {
   window.addEventListener('hashchange', () => {
     const decoded = decodeConfigFromHash(window.location.hash);
     if (decoded) setVia('link'); // analytics
-    if (decoded && store.loadMix({ ...decoded, lowPower: store.get().config.lowPower }, false)) {
-      view.showToast('Link followed. Quiet hours cancelled: the new mix plays at its own levels.', 4200);
-    }
-    else if (window.location.hash.startsWith('#v=')) view.showToast('That link could not be read, so it was not followed. The mix has not changed.', 0, { persistent: true });
+    if (decoded) {
+      // loadMix's answer is whether Quiet hours ended, not whether the link worked: a good link is always followed
+      if (store.loadMix({ ...decoded, lowPower: store.get().config.lowPower }, false)) view.showToast('Link followed. Quiet hours cancelled: the new mix plays at its own levels.', 4200);
+    } else if (window.location.hash.startsWith('#v=')) view.showToast('That link could not be read, so it was not followed. The mix has not changed.', 0, { persistent: true });
   });
 
   // Offline: after the first visit the app works offline while always checking sw.js fresh.

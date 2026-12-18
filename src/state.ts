@@ -187,6 +187,9 @@ export interface GenreMeta {
   defaultTimeOfDay: TimeOfDayId;
   defaultWeather: WeatherId;
   defaultMix: MixDefaults;
+  /** false: the joke strays (moving boxes, the mug, the transformer, the pouch, the flag) stay out of this station's space scenes
+   * unless the listener turns on "Postcards from the Pouch". Only neutral things drift past. Absent means on. */
+  driftJokes?: boolean;
 }
 
 export const GENRES: Record<GenreId, GenreMeta> = {
@@ -264,7 +267,8 @@ export const GENRES: Record<GenreId, GenreMeta> = {
     id: 'ambient', name: 'Space Ambient', shortName: 'Ambient', postTitle: 'Orbital Attaché',
     tagline: 'Haunting slow-motion analog arps, cosmic brass swells and uncharted starlight.',
     defaultBpm: 64, bpmMin: 50, bpmMax: 84,
-    defaultWorld: 'orbitalHorizon', defaultTimeOfDay: 'midnight', defaultWeather: 'starlight', // v4: Dub Techno keeps Deep Field
+    defaultWorld: 'deepField', defaultTimeOfDay: 'midnight', defaultWeather: 'starlight', // v5 WO-0.6: the endless scene, not the postcard (was orbitalHorizon); links keep their own world
+    driftJokes: false, // v5 WO-0.6: awe, not whimsy; "Postcards from the Pouch" brings the strays back
     defaultMix: { vocals: 0.42, melody: 0.68, chords: 0.8, bass: 0.64, drumsLevel: 0, chiptune: 0, rain: 0.08, ambienceMode: 'cabin', vinyl: 0.12, warmth: 0.6, energy: 0.52, journey: 0.7, drumPattern: 'auto' },
   },
   zen: {
@@ -683,6 +687,8 @@ export interface Prefs {
   audioOnly: boolean;
   /** Inbox Desk's screen: follows the time of day, or always light / dark. Absent in older saved data. */
   deskTheme: DeskTheme;
+  /** "Postcards from the Pouch": the joke strays drift through Space Ambient's scenes too. Absent in older saved data (off). */
+  pouchStrays: boolean;
 }
 
 export type DeskTheme = 'auto' | 'light' | 'dark';
@@ -707,6 +713,7 @@ export function loadPrefs(): Prefs {
     lastTasking: '',
     audioOnly: false,
     deskTheme: 'auto',
+    pouchStrays: false,
   };
   try {
     const raw = window.localStorage.getItem(PREFS_KEY);
@@ -750,6 +757,7 @@ export function loadPrefs(): Prefs {
       lastTasking: TASKINGS.some((t) => t.id === p.lastTasking) ? (p.lastTasking as string) : '',
       audioOnly: p.audioOnly === true,
       deskTheme: DESK_THEMES.includes(p.deskTheme as DeskTheme) ? (p.deskTheme as DeskTheme) : 'auto',
+      pouchStrays: p.pouchStrays === true,
     };
   } catch {
     return defaults;
@@ -824,6 +832,8 @@ export interface AppState {
   audioOnly: boolean;
   /** Inbox Desk's screen theme (a preference, never in links). */
   deskTheme: DeskTheme;
+  /** "Postcards from the Pouch" (a preference, never in links). */
+  pouchStrays: boolean;
   /** The hallway knock (D): the music is turned well down until D again, or the volume is touched. Never saved. */
   ducked: boolean;
 }
@@ -892,6 +902,7 @@ export class Store {
       taskingId: tasking?.id ?? null,
       audioOnly: prefs.audioOnly,
       deskTheme: prefs.deskTheme,
+      pouchStrays: prefs.pouchStrays,
       ducked: false,
     };
   }
@@ -940,6 +951,7 @@ export class Store {
         lastTasking: s.taskingId ?? '',
         audioOnly: s.audioOnly,
         deskTheme: s.deskTheme,
+        pouchStrays: s.pouchStrays,
       };
       savePrefs(this.prefs);
     }, 400);
@@ -1189,7 +1201,7 @@ export class Store {
 
   updateUI(patch: Partial<Omit<AppState, 'config' | 'timer' | 'quietHours'>>): void {
     this.state = { ...this.state, ...patch };
-    if ('volume' in patch || 'followStation' in patch || 'pouches' in patch || 'taskingId' in patch || 'audioOnly' in patch || 'deskTheme' in patch) this.persist();
+    if ('volume' in patch || 'followStation' in patch || 'pouches' in patch || 'taskingId' in patch || 'audioOnly' in patch || 'deskTheme' in patch || 'pouchStrays' in patch) this.persist();
     this.emit(Object.keys(patch));
   }
 

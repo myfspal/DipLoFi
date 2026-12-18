@@ -1,6 +1,6 @@
 import type { RareId } from '../encounters';
 import { AudioMetrics } from '../audio/engine';
-import { DipLoFiConfig, SKYLESS_WORLDS, WeatherId, WorldId } from '../state';
+import { DipLoFiConfig, GENRES, SKYLESS_WORLDS, WeatherId, WorldId } from '../state';
 import { BLIT_FRAGMENT, buildFragmentShader, loadWorldShader, VERTEX_SHADER, worldShaderReady } from './glsl/index';
 import { DeepFieldSpotter } from './deepFieldSpotter'; // deepField
 import { Journey } from './journey';
@@ -563,6 +563,9 @@ export class WorldRenderer {
   deskSprintDone(): void { this.desk.sprintDone(); } // deskInbox: a focus sprint ran to its end
   deskSetPlaying(on: boolean): void { this.desk.setPlaying(on); } // deskInbox: the story follows listening time
   deskSetTheme(theme: 'auto' | 'light' | 'dark'): void { this.desk.setTheme(theme); } // deskInbox: the listener's light / dark choice
+  /** "Postcards from the Pouch": the joke strays drift through every station's space scenes, Space Ambient's too (v5 WO-0.6). */
+  setPouchStrays(on: boolean): void { this.pouchStrays = on; }
+  private pouchStrays = false;
   deskSetQuiet(on: boolean): void { this.desk.setQuiet(on); } // deskInbox: no courier visit in Quiet hours
   deskDismissCourier(): boolean { return this.desk.dismissCourier(); } // deskInbox: Esc sends the courier off
   pfDismissNote(): boolean { return this.pfNote?.dismiss() ?? false; } // pfEncounter: Esc closes the bottle's message
@@ -1262,6 +1265,7 @@ export class WorldRenderer {
     if (this.activeWorld === 3) this.neon.update(dt, this.config.weather === 'rain', this.reducedMotion); // neonCity
     if (this.activeWorld === 14) this.po.update(this.poTod(), k, dt, this.reducedMotion, this.config.weather); // packout: the weather shows through its window
     if ((this.activeWorld === 4 || this.activeWorld === 8) && !this.sd) this.sdLoad(); // spaceDrift
+    if (this.activeWorld === 4 || this.activeWorld === 8) this.sd?.setJokes(this.pouchStrays || GENRES[this.config.genre]?.driftJokes !== false); // v5 WO-0.6
     if (this.activeWorld === 4 || this.activeWorld === 8) this.sd?.update(_now, this.activeWorld, this.sky.night, this.reducedMotion, this.config.lowPower, this.worldCanvas.width / Math.max(1, this.worldCanvas.height), this.config.seed, [this.pointerX, this.pointerY]); // spaceDrift: strays seen in Deep Field go in its field log
     this.onCall += (this.onCallTarget - this.onCall) * k;
     this.veranda += ((this.config.genre === 'bossa' && this.onCallTarget === 0 ? 1 : 0) - this.veranda) * k; // tropicalCoast

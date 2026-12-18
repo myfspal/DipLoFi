@@ -512,6 +512,11 @@ export class DipLoFiUI {
     });
     $('toggle-crt').addEventListener('click', () => this.store.updateConfig({ crt: !this.store.get().config.crt }));
     $('toggle-oncall').addEventListener('click', () => this.store.updateConfig({ onCall: !this.store.get().config.onCall }));
+    $('toggle-pouchstrays').addEventListener('click', () => {
+      const next = !this.store.get().pouchStrays;
+      this.store.updateUI({ pouchStrays: next });
+      this.showToast(next ? 'Postcards from the Pouch: the strays from moving day may drift past.' : 'Only stars and stone out here now.');
+    });
     $('toggle-lowpower').addEventListener('click', () => this.toggleLowPower());
     $('toggle-audioonly').addEventListener('click', () => this.toggleAudioOnly());
     $('btn-audioonly-off').addEventListener('click', () => this.toggleAudioOnly());
@@ -1308,6 +1313,8 @@ export class DipLoFiUI {
     setSwitch('toggle-oncall', config.onCall);
     $('oncall-section').hidden = config.world !== 'tropicalCoast';
     $('desktheme-section').hidden = config.world !== 'deskInbox';
+    $('pouchstrays-section').hidden = !(SKYLESS_WORLDS.includes(config.world) && GENRES[config.genre].driftJokes === false); // v5 WO-0.6
+    setSwitch('toggle-pouchstrays', state.pouchStrays);
     mark('[data-desktheme]', 'desktheme', state.deskTheme);
     $('weather-section').hidden = SKYLESS_WORLDS.includes(config.world);
     setSwitch('toggle-lowpower', config.lowPower);
