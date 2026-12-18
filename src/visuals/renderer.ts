@@ -18,6 +18,7 @@ import { PackoutState } from './packoutState'; // packout
 import { PoolScene } from './poolside'; // poolside
 import { NeonSky } from './neonSky'; // neonCity
 import { RangeSky } from './rangeSky';
+import { FarStationState } from './farStation'; // farStation
 import type { SpaceDrift } from './spaceDrift'; // spaceDrift: its own chunk
 
 const WORLD_INDEX: Record<WorldId, number> = {
@@ -37,6 +38,7 @@ const WORLD_INDEX: Record<WorldId, number> = {
   deskInbox: 12, // deskInbox
   packout: 14, // packout
   poolside: 15, // poolside
+  farStation: 16, // farStation
 };
 
 /**
@@ -44,7 +46,7 @@ const WORLD_INDEX: Record<WorldId, number> = {
  * their windows, if anywhere), in space, and above the cloud sea (its shader draws the storms below).
  * Visa Window (11) and Inbox Desk (12) have their own handling.
  */
-const SHELTERED_WORLDS = new Set([0, 4, 6, 8, 13, 14]); // studyWindow (its shader rains outside the glass), orbitalHorizon, cloudSea, deepField, residence, packout
+const SHELTERED_WORLDS = new Set([0, 4, 6, 8, 13, 14, 16]); // studyWindow (its shader rains outside the glass), orbitalHorizon, cloudSea, deepField, residence, packout, farStation
 
 /** Raymarched worlds: rendered at 30 FPS and a conservative starting resolution. */
 const HEAVY_WORLDS = new Set([5, 6, 9]);
@@ -131,6 +133,10 @@ const UNIFORM_NAMES = [
   'u_neonE', // neonCity
   'u_neonS', // neonCity
   'u_poA', // packout
+  'u_fsA', // farStation
+  'u_fsB', // farStation
+  'u_fsC', // farStation
+  'u_fsD', // farStation
   'u_poB', // packout
   'u_poT', // packout
   'u_poS', // packout
@@ -295,6 +301,7 @@ export class WorldRenderer {
   private resPlay = 0; // residence: eased 'the quartet is playing' 0..1
   private desk: DeskInboxHost; // deskInbox: the readable desktop is DOM, loaded on first use
   private po = new PackoutState(); // packout: time-of-day props, the box clock, the sprint box
+  private fs = new FarStationState(); // farStation
   private pool = new PoolScene(); // poolside: its own time-of-day palette, and the encounters on and over the pool
   private neon = new NeonSky(); // neonCity: the airship now and then, and the wet grid in rain
   // neonCity: the rooftop beacons flash with the kick
@@ -513,6 +520,14 @@ export class WorldRenderer {
   poolForce(kind: number): void { this.pool.force(kind); } // poolside: tests
   /** Poolside: a focus sprint ran to its end: the pool lights swell and a ripple spreads (owner, 16 Dec 2026). */
   poolSprintDone(): void { this.poolDoneAt = performance.now(); } // poolside
+  /** Far Station: a sprint ran to its end: the dish sends a cable home. */ // farStation
+  fsSprintDone(): void { this.fs.sprintDone(); } // farStation
+  /** Far Station: Quiet hours put the chancery's windows out one by one; the night watch's stays on. */ // farStation
+  fsSetQuiet(on: boolean): void { this.fs.setQuiet(on); } // farStation
+  /** Far Station: the arrangement's section lights or dims the window band. */ // farStation
+  fsSetSection(type: string | null): void { this.fs.setSection(type); } // farStation
+  /** Far Station: a timer break is running: a shuttle idles at the consular dock. */ // farStation
+  fsSetBreak(on: boolean): void { this.fs.setBreak(on); } // farStation
   private poolDoneAt = -1e9; // poolside
   /** Seconds since the last completed sprint while the payoff runs (32 s), else 0; held at 12 s under reduced motion. */
   private poolSprintSec(): number { // poolside
@@ -1269,6 +1284,7 @@ export class WorldRenderer {
     const skyTo = this.targetSky();
     this.sky = mixSky(this.sky, skyTo, k);
     this.skySettled = Math.abs(this.sky.night - skyTo.night) < 0.002 && Math.abs(this.sky.ambient - skyTo.ambient) < 0.002 && Math.abs(this.sky.skyTop[2] - skyTo.skyTop[2]) < 0.002;
+    if (this.activeWorld === 16) this.fs.update(dt, this.poTod(), this.sprintProgress, intensity, this.reducedMotion, this.config.lowPower); // farStation
     if (this.activeWorld === 15) this.pool.update(dt, this.poTod(), this.config.weather === 'rain', this.reducedMotion); // poolside
     if (this.activeWorld === 3) this.neon.update(dt, this.config.weather === 'rain', this.reducedMotion); // neonCity
     if (this.activeWorld === 14) this.po.update(this.poTod(), k, dt, this.reducedMotion, this.config.weather); // packout: the weather shows through its window
@@ -1460,6 +1476,11 @@ export class WorldRenderer {
       gl.uniform4fv(u.u_poolW, this.pool.w); // poolside
       gl.uniform4fv(u.u_poolE, this.pool.uni); // poolside
       gl.uniform4f(u.u_poolS, this.config.lowPower ? 1 : 0, wx, this.reducedMotion ? 0 : 1, this.poolSprintSec()); // poolside
+    } else if (world === 16) { // farStation
+      gl.uniform4fv(u.u_fsA, this.fs.a); // farStation
+      gl.uniform4fv(u.u_fsB, this.fs.b); // farStation
+      gl.uniform4fv(u.u_fsC, this.fs.c); // farStation
+      gl.uniform4fv(u.u_fsD, this.fs.d); // farStation
     } else if (world === 3) { // neonCity
       gl.uniform4fv(u.u_neonE, this.neon.uni); // neonCity
       gl.uniform4f(u.u_neonS, this.neon.wet, this.config.lowPower ? 1 : 0, this.reducedMotion ? 0 : 1, this.neonBeat()); // neonCity

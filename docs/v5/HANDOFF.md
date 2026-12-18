@@ -79,7 +79,7 @@ Work done against "DipLoFi v5 Follow-Up: Responses to 13 Points and Adjusted Run
 
 `docs/v5/BLOG-ANNOUNCEMENT-DRAFT.md`, for the owner to edit and post on the myFSpal blog.
 
-## Far Station (WO-1.4 concept, not built)
+## Far Station (WO-1.4: concept, then build steps 1 to 3)
 
 `docs/v5/FAR-STATION-CONCEPT.md`, plus the "Far Station scene concepts" design canvas (an artifact, private to the owner).
 
@@ -93,3 +93,13 @@ The premise: the farthest embassy, an orbital post with a night watch. The doc g
 4. `myfspal/myfspal-site` may be attached for the rest of WO-0.3.
 5. The copy is approved.
 6. Far Station: Direction A, The Ring.
+
+## Far Station build, steps 1 to 3 (18 Dec 2026)
+
+World 16, `farStation`. In the scene picker after Deep Field; no station opens on it yet (Space Ambient stays on Deep Field until the owner approves the look). Not in the What's new card or CHANGELOG yet, for the same reason.
+
+- `src/visuals/glsl/farStation.ts`: the whole scene, analytic, no raymarching. The gas giant (bands, terminator, rim, the rings' shadow on it), the rings (the planet's soft shadow on them; they pass in front of and behind it), stars, dust, the old station far off, and the embassy: chancery ring with the window band, spokes, spindle and collars, comms mast and dish, consular dock with its green light, the Residence on a tether, Post One.
+- `src/visuals/farStation.ts`: the CPU side, fixed clocks only (no random draws). The sun angle follows the time of day and Living sky. Sections light or dim the windows, a running sprint dims them, its last tenth brightens Post One, a finished sprint sends a cable from the dish, a break brings a shuttle in to the dock, Quiet hours put the windows out one by one over a minute (one stays on: the night watch). The mast beacon swells every 47 s, the hull glints once in six minutes, and a close pass comes every 17 minutes (never under reduced motion).
+- Wiring: `renderer.fsSprintDone`, `fsSetQuiet`, `fsSetSection`, `fsSetBreak`, called from `main.ts` beside the other worlds' hooks. World 16 is sheltered (no weather overlay) and skyless.
+- Not done yet: the horn call and unease (wait for WO-1.3; `u_fsD.x` is held at 0), encounters and the watch log (step 4), the Passport stamp copy, the default switch (step 5), and a frame-time check on a real Iris Xe (the container renders with SwiftShader, so its numbers mean nothing).
+- Test: `node docs/v5/test-scripts/far-station.cjs [URL] [shotDir]` renders all four times of day at 1600x900 and 390x844 and checks the program builds with no console errors. smoke, gate and lazy now include world 16.

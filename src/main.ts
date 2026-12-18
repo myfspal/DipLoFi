@@ -86,6 +86,7 @@ function bootstrap(): void {
         patch.dispatchLine = pickDispatch({ genre, config, sprint, section: type === 'peak2' ? 'peak' : type });
       }
       renderer.setRainCorridorSection(type); // rainCorridor: the arrangement drifts the city between districts
+      renderer.fsSetSection(type); // farStation: the arrangement lights the chancery's windows
       store.updateUI(patch);
     },
     onInterrupted: () => {
@@ -129,6 +130,7 @@ function bootstrap(): void {
   const rare = rollRare(passport.get().encounters);
   if (rare) renderer.armRare(rare);
   renderer.deskSetQuiet(store.get().quietHours.active); // deskInbox: no courier visit in Quiet hours
+  renderer.fsSetQuiet(store.get().quietHours.active); // farStation
 
   // ---- Hardware media keys / lock-screen controls ---------------------------
   const anchor = createSilentAnchor();
@@ -185,6 +187,7 @@ function bootstrap(): void {
     }
     if (changed.has('quietHours')) renderer.setRainCorridorQuiet(state.quietHours.active); // rainCorridor
     if (changed.has('quietHours')) renderer.deskSetQuiet(state.quietHours.active); // deskInbox
+    if (changed.has('quietHours')) renderer.fsSetQuiet(state.quietHours.active); // farStation
     if (changed.has('isPlaying') || changed.has('muted')) renderer.setRainCorridorPlaying(state.isPlaying && !state.muted); // rainCorridor
     if (changed.has('isPlaying') || changed.has('muted')) renderer.deskSetPlaying(state.isPlaying && !state.muted); // deskInbox
     if (changed.has('deskTheme')) renderer.deskSetTheme(state.deskTheme); // deskInbox: light / dark screen
@@ -205,6 +208,7 @@ function bootstrap(): void {
       rcSprints = t.completedSprints; // rainCorridor
       if (t.completedSprints > pfSprints) renderer.pfSprintDone(); pfSprints = t.completedSprints; // pixelForest
       renderer.pfSetBreak(t.running && t.mode === 'break'); // pixelForest
+      renderer.fsSetBreak(t.running && t.mode === 'break'); // farStation
       if (t.completedSprints > cloudSeaSprints) renderer.cloudSeaSprintDone(); // cloudSea
       cloudSeaSprints = t.completedSprints; // cloudSea
       if (t.completedSprints > ntSprints) renderer.ntSprintDone(); // nightTrain
@@ -220,6 +224,7 @@ function bootstrap(): void {
       if (t.completedSprints > poSprints) renderer.poSprintDone(); // packout
       if (t.completedSprints > poSprints) renderer.postcardSprintDone(); // the classic postcards (uses packout's count)
       if (t.completedSprints > poSprints) renderer.poolSprintDone(); // poolside (uses packout's count)
+      if (t.completedSprints > poSprints) renderer.fsSprintDone(); // farStation (uses packout's count)
       poSprints = t.completedSprints; // packout
     }
   });

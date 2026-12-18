@@ -11,7 +11,7 @@
 const { chromium } = require('playwright');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const URL = process.argv[2] || 'http://localhost:5193/';
-const SCENES = /\/assets\/(range|cloudSea|nightTrain|deepField|rainCorridor|visaWindow|deskInbox|residence|packout|poolside|pixelForest|postcards|pfTraveller|cloudSeaStory|spaceDrift)-[\w-]+\.js$/;
+const SCENES = /\/assets\/(range|cloudSea|nightTrain|deepField|rainCorridor|visaWindow|deskInbox|residence|packout|poolside|farStation|pixelForest|postcards|pfTraveller|cloudSeaStory|spaceDrift)-[\w-]+\.js$/;
 let pass = 0, fail = 0;
 const ok = (c, msg, extra) => { if (c) pass++; else fail++; console.log(`${c ? 'PASS' : 'FAIL'} ${msg}${extra !== undefined ? ' :: ' + JSON.stringify(extra) : ''}`); };
 const ARGS = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'];

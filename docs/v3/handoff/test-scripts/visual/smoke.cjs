@@ -2,7 +2,7 @@ const { chromium } = require('playwright');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const URL = process.argv[2] || 'http://localhost:5182/';
 const DEV = !process.argv[3];
-const WORLDS = ['studyWindow', 'tropicalCoast', 'cascadeValley', 'neonCity', 'orbitalHorizon', 'endlessRange', 'cloudSea', 'nightTrain', 'deepField', 'rainCorridor', 'pixelForest', 'visaWindow', 'deskInbox', 'residence', 'packout', 'poolside'];
+const WORLDS = ['studyWindow', 'tropicalCoast', 'cascadeValley', 'neonCity', 'orbitalHorizon', 'endlessRange', 'cloudSea', 'nightTrain', 'deepField', 'rainCorridor', 'pixelForest', 'visaWindow', 'deskInbox', 'residence', 'packout', 'poolside', 'farStation'];
 (async () => {
   const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] });
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });

@@ -19,6 +19,7 @@ import {
   sanitizeSeed,
   STATION_MODES,
   SKYLESS_WORLDS,
+  DRIFT_WORLDS,
   StationStyleId,
   StationsView,
   Store,
@@ -1321,7 +1322,7 @@ export class DipLoFiUI {
     setSwitch('toggle-oncall', config.onCall);
     $('oncall-section').hidden = config.world !== 'tropicalCoast';
     $('desktheme-section').hidden = config.world !== 'deskInbox';
-    $('pouchstrays-section').hidden = !(SKYLESS_WORLDS.includes(config.world) && GENRES[config.genre].driftJokes === false); // v5 WO-0.6
+    $('pouchstrays-section').hidden = !(DRIFT_WORLDS.includes(config.world) && GENRES[config.genre].driftJokes === false); // v5 WO-0.6
     setSwitch('toggle-pouchstrays', state.pouchStrays);
     $('wakelock-row').hidden = !('wakeLock' in navigator); // v5 WO-0.5
     setSwitch('toggle-wakelock', state.keepAwake);
