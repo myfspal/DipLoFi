@@ -10,9 +10,8 @@ The first three lines of the newest version are what the "What's new" card shows
 
 ### Added
 
-- Space Ambient opens on Far Station: an embassy in orbit above a storm giant, seen from the window of a shuttle on approach, with a notice board that keeps you posted.
-- Now and then something passes the window, each with a line in the watch log: a pouch run, a courier, a comet, a shadow that darkens the music for a while. A few are very rare.
-- Far Station has a Passport entry stamp, endorsements of its own, fourteen dispatches, and a tasking, "Far Post Night Watch" (90-minute sprints).
+- Space Ambient opens on Far Station: an embassy in orbit above a storm giant, with its own Passport stamp, endorsements, dispatches and a tasking.
+- Things happen at Far Station now and again. A few are very rare. Surprises await in outer space.
 
 ### Changed
 
