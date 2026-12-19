@@ -16,12 +16,12 @@ It started as a side project for the hours between the morning cable and the eve
 
 ## What you get
 
-- **Sixteen stations.** Lo-Fi Study, Felt Piano, Bossa Nova, Café Jazz, Synthwave, Space Ambient, Liquid Drum & Bass, Dub Techno, 8-Bit Quest and more. Each has its own instruments and its own way of building and settling, so an hour on one doesn't sound like a single loop.
-- **Pick by task, not by genre.** Choose *Urgent Cable*, *Deep Analysis*, *Language Study*, *Visa Line Patience*, *PCS Packout* or the new *Far Post Night Watch*, and DipLoFi picks the station and the scene.
-- **A cable code for every mix.** Every mix has a code like `26-DUBLIN-35921`. Send it to a colleague at another post and they hear the same music. *Today's mix*, picked by the Duty Officer, is the same for everyone each day.
-- **A Drafting Sprint.** A 15-, 25-, 50- or 90-minute timer. Near the end the music thins out to tell you to wrap up, and a soft chime marks the break.
-- **Scenes for the music.** Embassy windows, a residence salon, packout day, a night train, an embassy in orbit and endless landscapes. They change with the time of day, and they turn down by themselves on a laptop running warm.
-- **The Diplomatic Passport.** An entry stamp for each station you tune to, a city stamp for each cable code you play, and endorsements for the hours you put in. Its button is on the player bar, and a small note says when you earn a stamp. It's kept on your device only.
+- Sixteen stations, from Lo-Fi Study, Felt Piano and Bossa Nova to Café Jazz, Synthwave, Space Ambient, Dub Techno and 8-Bit Quest. Each has its own instruments and its own way of building and settling, so an hour on one doesn't sound like a single loop.
+- Taskings, so you pick by the job, not the genre: *Urgent Cable*, *Deep Analysis*, *Language Study*, *Visa Line Patience*, *PCS Packout* or the new *Far Post Night Watch*. DipLoFi picks the station and the scene.
+- A cable code for every mix, like `26-DUBLIN-35921`. Send it to a colleague at another post and they hear the same music. *Today's mix*, picked by the Duty Officer, is the same for everyone each day.
+- A Drafting Sprint timer of 15, 25, 50 or 90 minutes. Near the end the music thins out to tell you to wrap up, and a soft chime marks the break.
+- Scenes for the music: embassy windows, a residence salon, packout day, a night train, an embassy in orbit and endless landscapes. They change with the time of day, and they turn down by themselves on a laptop running warm.
+- The Diplomatic Passport: an entry stamp for each station you tune to, a city stamp for each cable code you play, and endorsements for the hours you put in. It's kept on your device only.
 
 ## New this week (v5.2): Far Station
 
@@ -33,10 +33,10 @@ It has its own Passport stamp, endorsements and dispatches, and a tasking for th
 
 ## Also new (v5.1)
 
-- **The Passport is on the player bar,** and a small note says when you earn a stamp.
-- **Keep screen awake,** for when the scene is the point. Your browser and battery settings decide whether it's allowed.
-- **A "Trouble?" section** in the guide (press `?`), with the usual fixes and a one-click way to report a problem.
-- **Updates no longer interrupt you.** A new version waits until the next time you open DipLoFi.
+- The Passport is on the player bar, and a small note says when you earn a stamp.
+- Keep screen awake, for when the scene is the point. Your browser and battery settings decide whether it's allowed.
+- A "Trouble?" section in the guide (press `?`), with the usual fixes and a one-click way to report a problem.
+- Updates no longer interrupt you. A new version waits until the next time you open DipLoFi.
 
 ## What it doesn't do
 
