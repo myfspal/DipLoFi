@@ -9,6 +9,8 @@ Cable codes, share links and saved mixes from before this release still open, wi
 ## Music
 
 - **Café Jazz plays tunes the way a small band does.** A tune is the head, the lead's solo, a second soloist, the fours and the head again: about 5 minutes for a 32-bar standard (6 and a half with Journey at 60% or more), about 4 for a blues, about 5 for a ballad. Before, every standard ran 11 and a half minutes, and a ballad 15.
+- **Bossa Nova sounds like a small room, not a studio:** a drier nylon guitar (a warm thumb, brighter fingers), brushes and a shaker that come in as the piece builds, melodies phrased the way a singer would, and two chords in some bars, with bridges that change key.
+- **Tropical House is sunnier:** brighter, simpler chords, a plucked hook that repeats through each section, marimba, steelpan, pan flute and sax taking turns on the lead, and a real breakdown before every drop, with one silent beat before it lands.
 - **Space Ambient and Zen Garden breathe more slowly:** each groove and peak now holds two phrases (about a minute) instead of one, so a piece is about 5 and a half minutes, not 3 and a half.
 - **The slow stations start sooner:** a new piece on Dub Techno, Space Ambient, Zen Garden, Felt Piano or the Noir station starts partway into its first intro, about 15 seconds before the band, instead of 29 to 43. Later pieces keep their full intros.
 - **Dub Techno and UK Garage** have more chord progressions, so a new piece is seldom the one just heard, and the Dub melody no longer leaves the second half of every long chord empty.

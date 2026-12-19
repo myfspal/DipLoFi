@@ -42,3 +42,8 @@ The first three lines of the newest version are what the "What's new" card shows
 ### Added
 
 - Sixteen stations, fifteen worlds, taskings, Lock & Mutate, the Drafting Sprint, the Diplomatic Passport, the Mini player and Audio only, as released on www.myfspal.com/diplofi. See `docs/v3/RELEASE-NOTES.md` for the full list.
+
+### Changed
+
+- Bossa Nova: a drier nylon guitar, brushes and a shaker that build with the piece, melodies phrased like a singer's, and two chords in some bars.
+- Tropical House: sunnier chords, a plucked hook that repeats through each section, and a breakdown before every drop.
