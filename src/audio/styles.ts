@@ -335,11 +335,18 @@ export interface StationBarInfo { // ambient
   time: number; barSec: number; key: number; chord: ChordStep;
   barInPhrase: number; phraseBars: number; barInSection: number; section: SectionType;
   absBar: number; I: Intensities; contrast: number;
+  /** Bars left in this chapter, this one included: a long tail can end with the chapter (the next may change key). */
+  chapterBarsLeft: number;
 }
 
 export interface StationHooks { // ambient
   /** Wraps a layer's input node (e.g. through a station-only reverb); must return a stable node per `out`. */
   out?: (ctx: BaseAudioContext, layer: 'chords' | 'melody' | 'vocals', out: AudioNode) => AudioNode;
+  /**
+   * A wet-only input for a layer (no dry signal): what reaches `wet` as before, plus the station's own processing,
+   * e.g. its long hall's send. Must return a stable node per `wet`. Stock extras such as the shimmer use it.
+   */
+  wet?: (ctx: BaseAudioContext, layer: 'melody', out: AudioNode, wet: AudioNode) => AudioNode;
   /** Called once at the start of every bar, after the stock bar logic. */
   bar?: (info: StationBarInfo) => void;
   /** The station draws its own section-boundary effects (no stock impact / crash / downlifter). */

@@ -13,7 +13,8 @@
  * The shadow: now and then something vast passes between the station and the sun. The scene dims over
  * four seconds, a ring-shaped shadow crosses the planet's face, and the music darkens under a low swell
  * (engine.fsShadow), then all of it comes back. Never in Quiet hours, never during an encounter, never
- * sudden. It is the scene listening to itself: nothing in the music's composition changes.
+ * sudden, and only while the station is in sunlight: with the sun behind the planet there is nothing to
+ * block. If night comes while one passes (a picked time of day), the light comes back now and the music with it. It is the scene listening to itself: nothing in the music's composition changes.
  *
  * Randomness: one seeded stream of its own ("FARS"), as spaceDrift.ts keeps one. Reduced motion: an
  * encounter rests at its pose and fades in and out; the shadow holds still while the light dims and returns.
@@ -81,6 +82,9 @@ export function watchHeader(tod: number, extraMin: number): string {
 export const SHADOW_S = 44;
 const SHADOW_ATTACK = 4;
 const SHADOW_RELEASE = 7;
+/** The sun the station needs for a shadow to start (1 - u_fsD.w), and below which one under way ends. */
+const SUNLIT_MIN = 0.85;
+const SUNLIT_END = 0.4;
 
 interface Cur { kind: FeKind; t0: number; dur: number; told: boolean }
 
@@ -92,7 +96,7 @@ export class FsEncounters {
   onSeen?: (id: string) => void;
   /** A watch log line and its board line, at an encounter's moment. */
   onLog?: (kind: FeKind, log: string, board: string) => void;
-  /** The shadow begins (seconds it lasts): the music darkens with it. */
+  /** The shadow begins (seconds it lasts): the music darkens with it. 0 ends it at once; -n ends it over n seconds. */
   onShadow?: (sec: number) => void;
   /** A regular cable came up in the bag: the dish sends one (the renderer passes it to the scene). */
   onCable?: () => void;
@@ -102,6 +106,8 @@ export class FsEncounters {
   private nextAt = 180 + this.rnd() * 120;
   private shadeAt = 420 + this.rnd() * 180;
   private shadeT0 = -1;
+  /** seconds skipped ahead (night came mid-pass), so the release starts now */
+  private shadeSkip = 0;
   private bag: FeKind[] = [];
   private last: FeKind | null = null;
   private round = 0;
@@ -109,12 +115,15 @@ export class FsEncounters {
   private armed: FarRare | null = null;
   private strays = false;
   private quiet = false;
+  private sunlit = 1;
 
   /** The one roll per load armed a very rare encounter for Far Station: it plays next. */
   armRare(k: FarRare): void { this.armed = k; }
   /** "Postcards from the Pouch": the moving box may drift past too. */
   setStrays(on: boolean): void { this.strays = on; }
   setQuiet(on: boolean): void { this.quiet = on; }
+  /** How much sun reaches the station, 0..1 (1 - its share of the planet's shadow): the shadow needs the sun. */
+  setSunlit(v: number): void { this.sunlit = v; }
   get active(): FeKind | null { return this.cur?.kind ?? null; }
   get shadowing(): boolean { return this.shadeT0 >= 0; }
 
@@ -170,6 +179,7 @@ export class FsEncounters {
 
   private startShadow(): void {
     this.shadeT0 = this.sec;
+    this.shadeSkip = 0;
     this.onShadow?.(SHADOW_S);
   }
 
@@ -180,14 +190,21 @@ export class FsEncounters {
     // the shadow first: nothing else is dealt while it passes
     if (this.shadeT0 < 0 && !this.cur && this.sec >= this.shadeAt) {
       if (this.quiet) this.shadeAt = this.sec + 300; // not in Quiet hours; look again later
+      else if (this.sunlit < SUNLIT_MIN) this.shadeAt = this.sec + 120; // night at the station: nothing to block the sun
       else this.startShadow();
     }
     let lost = 0;
     let sp = -1;
+    if (this.shadeT0 >= 0 && this.sunlit < SUNLIT_END && this.sec - this.shadeT0 + this.shadeSkip < SHADOW_S - SHADOW_RELEASE) {
+      // night came while it passed: skip to the light coming back, and the music comes back with it
+      this.shadeSkip = SHADOW_S - SHADOW_RELEASE - (this.sec - this.shadeT0);
+      this.onShadow?.(-SHADOW_RELEASE);
+    }
     if (this.shadeT0 >= 0) {
-      const s = this.sec - this.shadeT0;
+      const s = this.sec - this.shadeT0 + this.shadeSkip;
       if (s >= SHADOW_S) {
         this.shadeT0 = -1;
+        this.shadeSkip = 0;
         this.shadeAt = this.sec + 960 + this.rnd() * 480;
         this.nextAt = Math.max(this.nextAt, this.sec + 45);
       } else {

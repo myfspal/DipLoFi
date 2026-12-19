@@ -9,6 +9,9 @@
 /** Sun angle (radians) at each time of day: dawn, golden, twilight, midnight, and dawn again. */
 const SUN_AT = [-0.35, 0.9, 2.3, 3 * Math.PI / 2, -0.35 + Math.PI * 2];
 
+/** The close pass, in seconds: first at, then every, lasting. */
+const PASS_FIRST = 720, PASS_EVERY = 1500, PASS_LEN = 240;
+
 /** The window band each section asks for (the music's arrangement lights the chancery). */
 const SECTION_LIGHT: Record<string, number> = { intro: 0.5, build: 0.75, peak: 0.95, peak2: 0.95, breakdown: 0.45, outro: 0.25 };
 
@@ -87,9 +90,11 @@ export class FarStationState {
     const gp = (this.t % 360) / 3;
     const glint = gp < 1 ? Math.sin(gp * Math.PI) * (1 - shadow) : 0;
 
-    // the close pass: once every 17 minutes the orbit swings near the ring for about 40 s (never under reduced motion)
-    const cp = (this.t % 1020) / 40;
-    const pass = reducedMotion || cp >= 1 ? 0 : smooth(0, 0.3, cp) * smooth(1, 0.7, cp);
+    // the close pass: the shuttle's orbit drifts a little nearer the ring, first about 12 minutes in and then
+    // every 25, over four minutes (a minute and a half in, one held, a minute and a half out), so it is felt
+    // more than seen. Never under reduced motion.
+    const cp = this.t < PASS_FIRST ? -1 : ((this.t - PASS_FIRST) % PASS_EVERY) / PASS_LEN;
+    const pass = reducedMotion || cp < 0 || cp >= 1 ? 0 : smooth(0, 0.375, cp) * smooth(1, 0.625, cp);
 
     // the sill follows the control bar up and down
     this.inset = reducedMotion ? this.insetTarget : this.inset + (this.insetTarget - this.inset) * k(0.16);

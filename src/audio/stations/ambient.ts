@@ -37,6 +37,10 @@ function lifetime(sinks: AudioNode[]): (src: AudioScheduledSourceNode) => void {
 
 interface HallEntry {
   input: AudioNode;
+  /** the send into the loop (no dry): the shimmer's wet-only tap feeds it */
+  send: AudioNode;
+  /** wet-only taps, by the stock wet node they also feed */
+  taps: Map<AudioNode, AudioNode>;
   fbs: GainNode[];
   nodes: AudioNode[];
   dead: boolean;
@@ -132,25 +136,50 @@ function hall(ctx: Ctx, layer: keyof typeof HALL_SEND, out: AudioNode): AudioNod
     fbs.push(fb);
     nodes.push(line, damp, fb, lineIn);
   });
-  const entry: HallEntry = { input: inGain, fbs, nodes, dead: false };
+  const entry: HallEntry = { input: inGain, send, taps: new Map(), fbs, nodes, dead: false };
   halls.set(out, entry);
   byLayer.set(layer, entry);
   return inGain;
+}
+
+/**
+ * A wet-only input: what reaches `wet` (the stock hall's send) as before, plus the long hall's send, with no
+ * dry signal, so the stock shimmer's glass and bell sparkles ring in the same deep space as the lead.
+ */
+function hallWet(ctx: Ctx, layer: 'melody', out: AudioNode, wet: AudioNode): AudioNode {
+  hall(ctx, layer, out);
+  const h = halls.get(out)!;
+  let tap = h.taps.get(wet);
+  if (!tap) {
+    tap = ctx.createGain();
+    tap.connect(wet);
+    tap.connect(h.send);
+    h.taps.set(wet, tap);
+    h.nodes.push(tap);
+  }
+  return tap;
 }
 
 /* ---------------------------------------------------------------------------
  * Nebula drone
  * ------------------------------------------------------------------------- */
 
-function playNebula(ctx: Ctx, out: AudioNode, root: number, time: number, phraseSec: number, level: number, seedPhase: number): void {
+/**
+ * One drone a phrase, cross-fading into the next. `until` caps its end (the chapter's end plus a short
+ * crossfade): the whole shape, bloom and fade, is then drawn in proportion over the shorter life.
+ */
+function playNebula(ctx: Ctx, out: AudioNode, root: number, time: number, phraseSec: number, level: number, seedPhase: number, until: number): void {
   const sinks: AudioNode[] = [];
   const track = lifetime(sinks);
-  const stop = time + phraseSec * 1.55;
+  const full = phraseSec * 1.55;
+  const stop = time + Math.max(phraseSec * 0.3, Math.min(full, until - time));
+  const f = (stop - time) / full;   // 1 for a whole drone; less when it must end with the chapter
+  const at = (share: number): number => time + phraseSec * share * f;
 
   const amp = ctx.createGain();
   amp.gain.setValueAtTime(0.0001, time);
-  amp.gain.linearRampToValueAtTime(level, time + phraseSec * 0.38);
-  amp.gain.setValueAtTime(level, time + phraseSec * 0.92);
+  amp.gain.linearRampToValueAtTime(level, at(0.38));
+  amp.gain.setValueAtTime(level, at(0.92));
   amp.gain.linearRampToValueAtTime(0.0001, stop - 0.05);
 
   const pan = ctx.createStereoPanner();
@@ -171,7 +200,7 @@ function playNebula(ctx: Ctx, out: AudioNode, root: number, time: number, phrase
   lp.Q.value = 3.2;
   const lo = 170 + 40 * seedPhase;
   lp.frequency.setValueAtTime(lo, time);
-  lp.frequency.exponentialRampToValueAtTime(lo * (3.6 + seedPhase), time + phraseSec * 0.55);
+  lp.frequency.exponentialRampToValueAtTime(lo * (3.6 + seedPhase), at(0.55));
   lp.frequency.exponentialRampToValueAtTime(lo * 1.4, stop);
   const wob = ctx.createOscillator();
   wob.frequency.value = 0.07 + 0.04 * seedPhase;
@@ -206,7 +235,7 @@ function playNebula(ctx: Ctx, out: AudioNode, root: number, time: number, phrase
   // slowly against each other — the "distant starlight" above the drone.
   const halo = ctx.createGain();
   halo.gain.setValueAtTime(0.0001, time);
-  halo.gain.linearRampToValueAtTime(0.07, time + phraseSec * 0.7);
+  halo.gain.linearRampToValueAtTime(0.07, at(0.7));
   halo.gain.linearRampToValueAtTime(0.0001, stop - 0.05);
   halo.connect(amp);
   sinks.push(halo);
@@ -350,12 +379,17 @@ function onBar(b: StationBarInfo): void {
   if (I.chords <= 0.05) return;
   const chords = hall(ctx, 'chords', mix.chords);
   const phraseSec = b.phraseBars * b.barSec;
-  const pedal = 38 + ((b.key + 10) % 12); // D2..C#3: low enough to feel, high enough for laptops
+  // C2..B2: the station's own keys (D to A) sit where they always did, and C sits at the bottom, not an
+  // octave up at C3, where the drone and its halo went thin and bright
+  const pedal = 36 + (((b.key % 12) + 12) % 12);
+  // a drone ends with its chapter (with an eight-second crossfade): the next chapter may change key
+  const chapterEnd = b.time + b.chapterBarsLeft * b.barSec;
 
   if (b.barInPhrase === 0) {
     const phase = (b.absBar * 0.618) % 1;
-    playNebula(ctx, chords, pedal, b.time, phraseSec, 0.13 + I.chords * 0.16, phase);
-    if (I.chords > 0.5) playSolarWind(ctx, chords, b.buffers.pink, b.time + b.barSec, phraseSec * 0.7, 0.1 * I.chords, phase > 0.5);
+    playNebula(ctx, chords, pedal, b.time, phraseSec, 0.13 + I.chords * 0.16, phase, chapterEnd + 8);
+    const windDur = Math.min(phraseSec * 0.7, chapterEnd + 4 - (b.time + b.barSec));
+    if (I.chords > 0.5 && windDur > 8) playSolarWind(ctx, chords, b.buffers.pink, b.time + b.barSec, windDur, 0.1 * I.chords, phase > 0.5);
   }
 
   // A few glints per bar, more as the lead layer opens up; chord tones up in the 2-4 kHz octave.
@@ -365,7 +399,7 @@ function onBar(b: StationBarInfo): void {
     for (let i = 0; i < count; i++) {
       const r = hash(b.absBar * 7 + i * 13 + 1);
       const pc = b.chord.pcs[Math.floor(r * b.chord.pcs.length)];
-      const midi = 96 + ((pc - 96 % 12 + 12) % 12) + (r > 0.7 ? 12 : 0);
+      const midi = 96 + (((pc % 12) + 12) % 12) + (r > 0.7 ? 12 : 0);   // C7 is pitch class 0
       playGlint(ctx, melody, midi, b.time + hash(b.absBar * 3 + i) * b.barSec, 0.018 + 0.02 * I.melody, (r - 0.5) * 1.4);
     }
   }
@@ -382,6 +416,7 @@ function onBar(b: StationBarInfo): void {
 export const AMBIENT_HOOKS: StationHooks = {
   // Voices keep the stock hall only: their own long tails plus a second hall cost more than they add.
   out: (ctx, layer, out) => (layer === 'vocals' ? out : hall(ctx, layer, out)),
+  wet: hallWet,
   bar: onBar,
   ownSectionFx: true,
 };

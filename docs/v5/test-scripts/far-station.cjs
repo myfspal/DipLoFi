@@ -43,7 +43,10 @@ const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++
     const a = run((f) => { for (let i = 0; i < 50; i++) f.update(0.1, 2, 0.3, 0.6, false, false, t0); });
     const b = run((f) => { for (let i = 0; i < 50; i++) f.update(0.1, 2, 0.3, 0.6, false, false, t0); });
     const rm = run((f) => { for (let i = 0; i < 12000; i++) f.update(0.1, 2, null, 0.6, true, false, t0); }).d[1];
-    return { lit, low, quiet: q.b[1], cable, dock, hand, mid, gold, same: [...a.a, ...a.b, ...a.c, ...a.d].join() === [...b.a, ...b.b, ...b.c, ...b.d].join(), rm };
+    // the close pass: nothing in the first ten minutes, felt about 14 minutes in, and only a touch nearer
+    let earlyPass = 0;
+    const pass = run((f) => { for (let i = 0; i < 8400; i++) { f.update(0.1, 2, null, 0.6, false, false, t0); if (i < 6000) earlyPass = Math.max(earlyPass, f.d[1]); } }).d[1];
+    return { lit, low, quiet: q.b[1], cable, dock, hand, mid, gold, same: [...a.a, ...a.b, ...a.c, ...a.d].join() === [...b.a, ...b.b, ...b.c, ...b.d].join(), rm, earlyPass, pass };
   });
   ok(ev.lit > ev.low + 0.3, `the peak lights the window band, the outro dims it (${ev.lit.toFixed(2)} vs ${ev.low.toFixed(2)})`);
   ok(Math.abs(ev.quiet - 0.5) < 0.02, `Quiet hours put the windows out over a minute (${ev.quiet.toFixed(2)} after 30 s)`);
@@ -53,6 +56,7 @@ const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++
   ok(ev.mid > 0.95 && ev.gold < 0.05, `the station is in the planet's shadow at midnight only (${ev.mid.toFixed(2)}, ${ev.gold.toFixed(2)})`);
   ok(ev.same, 'the same inputs give the same uniforms');
   ok(ev.rm === 0, 'no close pass under reduced motion');
+  ok(ev.earlyPass === 0 && ev.pass > 0.95, `the close pass comes later and slowly: none in the first ten minutes, held at 14 (${ev.earlyPass}, ${ev.pass.toFixed(2)})`);
   if (SHOTS) {
     await page.setViewportSize({ width: 1600, height: 900 });
     await page.goto('about:blank'); await page.goto(URL + hashes.twilight, { waitUntil: 'load' }); await sleep(1200);
@@ -141,13 +145,22 @@ const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++
     const after = [f.shade[0], f.shade[1], f.shadowing];
     const q = new E.FsEncounters(); let qShadow = false; q.onShadow = () => { qShadow = true; }; q.setQuiet(true);
     for (let i = 0; i < 1800 * 4; i++) q.update(0.25, false);
+    // the shadow needs the sun: none while the station is in the planet's shadow; night mid-pass ends it now
+    const n = new E.FsEncounters(); let nShadow = false; n.onShadow = () => { nShadow = true; }; n.setSunlit(0);
+    for (let i = 0; i < 1800 * 4; i++) n.update(0.25, false);
+    const e2 = new E.FsEncounters(); const told = []; e2.onShadow = (s) => told.push(s);
+    e2.forceShadow(); for (let i = 0; i < 40; i++) e2.update(0.25, false);
+    e2.setSunlit(0); e2.update(0.25, false);
+    const endLost = e2.shade[0];
+    for (let i = 0; i < 32; i++) e2.update(0.25, false);
+    const endAfter = [e2.shade[0], e2.shadowing];
     // reduced motion: an encounter rests at its pose
     const rm = new E.FsEncounters(); rm.force('comet', 0.2); rm.update(0.25, true);
     return {
       boardsOk: boards.every((l) => l.length <= 44 && /^[A-Z0-9 ·:'.\-]+$/.test(l)), long: boards.filter((l) => l.length > 44),
       idsKnown: ids.every((id) => R.ENCOUNTER_IDS.includes(id)), missing: ids.filter((id) => !R.ENCOUNTER_IDS.includes(id)),
       firstPouch: a[0] === 'far:pouch', dealt: a.length, distinct: new Set(a).size, repeatsInARow: a.some((x, i) => i > 0 && x === a[i - 1]),
-      shadowSec, mid, after, qShadow, rmPhase: rm.f[1], rmPose: E.FS_ENCOUNTERS.comet.pose,
+      shadowSec, mid, after, qShadow, nShadow, told, endLost, endAfter, rmPhase: rm.f[1], rmPose: E.FS_ENCOUNTERS.comet.pose,
       stamps: ['farstation', 'postclosed', 'alien', 'answered'].every((k) => k in P.ENDORSEMENTS),
       rareWorld: R.RARE.oldStation === 'farStation' && R.RARE.alien === 'farStation' && R.RARE.answer === 'farStation' && E.feId('answer') === 'rare:answer',
       header: E.watchHeader(3, 0),
@@ -158,6 +171,8 @@ const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++
   ok(ec.firstPouch && ec.dealt >= 10 && ec.distinct >= 9 && !ec.repeatsInARow, `the clock deals the pouch run first, then the bag, never the same twice running (${ec.dealt} in 3 h, ${ec.distinct} kinds)`);
   ok(ec.shadowSec === 44 && ec.mid[0] > 0.9 && ec.mid[1] > 0 && ec.after[0] === 0 && ec.after[1] === -1 && !ec.after[2], `the shadow dims, crosses and gives the light back (${ec.mid.map((x) => x.toFixed(2))}, then ${ec.after})`);
   ok(!ec.qShadow, 'no shadow in Quiet hours');
+  ok(!ec.nShadow, 'no shadow while the station is in the planet\'s shadow (night)');
+  ok(ec.told.join() === '44,-7' && ec.endLost > 0.9 && ec.endAfter[0] === 0 && !ec.endAfter[1], `night mid-pass: the light comes back over seven seconds and the music is told (${ec.told}, ${ec.endLost.toFixed(2)}, then ${ec.endAfter})`);
   ok(ec.rmPhase === ec.rmPose, `reduced motion: an encounter rests at its pose (${ec.rmPhase})`);
   ok(ec.stamps && ec.rareWorld, 'the Passport has the Far Station stamps, and the two very rare encounters belong to it');
   ok(ec.header === 'FAR STATION · WATCH LOG · 00:00', `the watch log's heading (${ec.header})`);

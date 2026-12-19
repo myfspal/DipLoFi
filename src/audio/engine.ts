@@ -411,12 +411,12 @@ export class DipLoFiAudioEngine {
 
   /**
    * Far Station's shadow (audio/shadow.ts): the music goes dark under a low swell for `sec` seconds, then
-   * comes back; 0 ends one early. Only while playing. Nothing in the composition changes.
+   * comes back; 0 ends one early, and -n ends it over n seconds. Only while playing. Nothing in the composition changes.
    */
   fsShadow(sec: number): void {
     const s = this.shadow;
     if (!s || !this.ctx) return;
-    if (sec <= 0) { if (s.running) s.cut(); return; }
+    if (sec <= 0) { if (s.running) s.cut(sec < 0 ? Math.max(1.5, -sec) : 1.5); return; }
     if (!this.isPlaying || this.ctx.state !== 'running') return;
     s.start(sec, this.sequencer?.keyPc ?? 2);
   }
