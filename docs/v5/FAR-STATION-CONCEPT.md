@@ -88,7 +88,7 @@ Reasons for the choices:
 
 ## Copy (all drafts)
 
-- **World name and subtitle:** **Far Station**, "An embassy in orbit, lights on for the night watch".
+- **World name and subtitle:** **Far Station**, "An embassy in orbit, from the shuttle window" (changed for the Arrival Window, 19 Dec 2026; it was "An embassy in orbit, lights on for the night watch").
 - **Landing line** (the "Tonight's view" footnote): "Tonight's view: Far Station, the farthest post there is".
 - **Toast on first visit:** "Far Station. The farthest post there is. Post One is staffed."
 - **Space Ambient dispatches** to add, shown only while Far Station is the world:
@@ -133,3 +133,10 @@ Reasons for the choices:
 5. **The old station** as the one haunting note, and its endorsement: in or out?
 6. **Copy:** approve, edit or strike any line above (world subtitle, watch log lines, dispatches, stamp, tasking).
 7. **The optional tasking** "Far Post Night Watch": add it, or not?
+
+## The Arrival Window (owner's brief, 19 Dec 2026)
+
+The owner chose to watch the station from a shuttle on approach: "a simple viewport looking at a scene like the original with a slightly more elegant and detailed ring station. The border of the scene is metal showing you're in a ship approach the station. Electronic notice board at the top of the window scrolls different messages. Maybe your pouch bag or carry on luggage rests in the corner. The outside should be the focus." After the round-2 boards: "Modern frame and smoked glass, go ahead and build it. I'll review the copy."
+
+Built: a modern satin frame with soft corners, the finer station (a bracing ring, six spokes with lights, a domed chancery, radiator fins, a seamed outer wall with two rows of windows), the pouch on the sill, and a smoked-glass notice board that shows one whole line at a time with a slow fade. The board's lines are in `src/visuals/fsBoard.ts` (`FS_BOARD`) and are drafts until the owner's copy review; the full script is the "Every line, event, encounter and stamp" board on the design canvas.
+

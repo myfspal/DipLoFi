@@ -209,6 +209,7 @@ function bootstrap(): void {
       if (t.completedSprints > pfSprints) renderer.pfSprintDone(); pfSprints = t.completedSprints; // pixelForest
       renderer.pfSetBreak(t.running && t.mode === 'break'); // pixelForest
       renderer.fsSetBreak(t.running && t.mode === 'break'); // farStation
+      renderer.fsTimer(t); // farStation: the notice board
       if (t.completedSprints > cloudSeaSprints) renderer.cloudSeaSprintDone(); // cloudSea
       cloudSeaSprints = t.completedSprints; // cloudSea
       if (t.completedSprints > ntSprints) renderer.ntSprintDone(); // nightTrain

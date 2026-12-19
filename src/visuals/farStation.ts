@@ -17,6 +17,8 @@ export class FarStationState {
   readonly b = new Float32Array(4);
   readonly c = new Float32Array(4);
   readonly d = new Float32Array(4);
+  /** (share of the screen's height the control bar covers, eased; 0 in Zen), the rest spare */
+  readonly e = new Float32Array(4);
 
   private sun = SUN_AT[3];
   private win = 0.6;
@@ -28,11 +30,15 @@ export class FarStationState {
   private breakOn = false;
   private dock = 0;
   private t = 0;
+  private inset = 0;
+  private insetTarget = 0;
 
   setSection(type: string | null): void { this.sectionLight = type && type in SECTION_LIGHT ? SECTION_LIGHT[type] : 0.6; }
   setQuiet(on: boolean): void { this.quietTarget = on ? 1 : 0; }
   setBreak(on: boolean): void { this.breakOn = on; }
   sprintDone(now = performance.now()): void { this.sprintDoneAt = now; }
+  /** The share of the screen's height the control bar covers (0 when it is hidden): the sill rises above it. */
+  setInset(frac: number): void { this.insetTarget = Math.max(0, Math.min(0.3, frac)); }
 
   /**
    * tod: 0..4 (dawn 0, golden 1, twilight 2, midnight 3), the same position the sky uses.
@@ -81,6 +87,9 @@ export class FarStationState {
     const cp = (this.t % 1020) / 40;
     const pass = reducedMotion || cp >= 1 ? 0 : smooth(0, 0.3, cp) * smooth(1, 0.7, cp);
 
+    // the sill follows the control bar up and down
+    this.inset = reducedMotion ? this.insetTarget : this.inset + (this.insetTarget - this.inset) * k(0.16);
+
     const since = (now - this.sprintDoneAt) / 1000;
     const cable = since >= 0 && since < 9 ? since : -1;
 
@@ -88,6 +97,7 @@ export class FarStationState {
     this.b[0] = this.win; this.b[1] = this.quiet; this.b[2] = this.post; this.b[3] = beacon;
     this.c[0] = cable; this.c[1] = progress ?? -1; this.c[2] = reducedMotion ? 0 : 1; this.c[3] = this.dock;
     this.d[0] = 0; this.d[1] = pass; this.d[2] = glint; this.d[3] = shadow;
+    this.e[0] = this.inset;
   }
 }
 

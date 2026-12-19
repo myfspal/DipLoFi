@@ -1123,6 +1123,7 @@ export class DipLoFiUI {
     document.body.classList.toggle('zen-mode', state.zenMode && state.hasEntered);
     document.body.classList.toggle('drawer-is-open', state.drawerOpen);
     document.body.classList.toggle('sheet-is-open', state.stationsOpen);
+    document.body.classList.toggle('world-far', config.world === 'farStation'); // the shuttle's sill and pouch show past the scrim
 
     // ---- Welcome screen
     $('landing-overlay').classList.toggle('is-hidden', state.hasEntered);

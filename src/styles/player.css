@@ -75,6 +75,77 @@ body.zen-mode .zen-restore-btn {
   background: linear-gradient(to top, rgba(9, 13, 20, 0.92) 0%, rgba(9, 13, 20, 0.88) 46%, rgba(9, 13, 20, 0.6) 70%, rgba(9, 13, 20, 0) 100%);
 }
 
+/* Far Station: the night gathers behind the dispatch line only, so the shuttle's sill and the pouch stay in view. */
+body.world-far .bar-scrim {
+  -webkit-mask-image: linear-gradient(to right, #000 0%, #000 22%, rgba(0, 0, 0, 0.25) 34%, transparent 46%);
+  mask-image: linear-gradient(to right, #000 0%, #000 22%, rgba(0, 0, 0, 0.25) 34%, transparent 46%);
+}
+
+@media (max-width: 600px) {
+  body.world-far .bar-scrim {
+    -webkit-mask-image: linear-gradient(to right, #000 0%, #000 56%, rgba(0, 0, 0, 0.3) 72%);
+    mask-image: linear-gradient(to right, #000 0%, #000 56%, rgba(0, 0, 0, 0.3) 72%);
+  }
+}
+
+/* Far Station: the notice board on the shuttle's window (fsBoard.ts): smoked glass, warm white type, one whole line. */
+.fs-board {
+  position: fixed;
+  z-index: 1;
+  left: 0;
+  right: 0;
+  width: fit-content;
+  margin: 0 auto;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  gap: 0.9em;
+  box-sizing: border-box;
+  padding: 0.55em 1.5em 0.55em 1.1em;
+  font-family: var(--font-mono);
+  font-size: clamp(11px, min(2.45vh, 3.4vw), 22px);
+  font-weight: 500;
+  line-height: 1.35;
+  letter-spacing: 0.11em;
+  color: #f2e6cf;
+  text-align: center;
+  white-space: normal;
+  background: rgba(11, 13, 17, 0.94);
+  border: 1.5px solid #4a515d;
+  border-radius: 1.2em;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  pointer-events: none;
+  user-select: none;
+  transition: opacity 1.2s ease;
+}
+
+.fs-board.is-quiet {
+  opacity: 0.5;
+}
+
+.fs-board-dot {
+  flex: none;
+  width: 0.42em;
+  height: 0.42em;
+  border-radius: 50%;
+  background: #f2c46b;
+  box-shadow: 0 0 0.5em rgba(242, 196, 107, 0.75);
+}
+
+.fs-board-text {
+  flex: 1 1 auto;
+  min-height: 1.35em;
+  transition: opacity 0.6s ease;
+  text-wrap: balance;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fs-board,
+  .fs-board-text {
+    transition: none;
+  }
+}
+
 .dock-wrapper {
   position: fixed;
   z-index: 2;

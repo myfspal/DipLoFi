@@ -8,6 +8,7 @@
  *   u_fsB = (window band 0..1, Quiet hours: share of windows out 0..1, Post One / handover glow 0..1, mast beacon 0..1)
  *   u_fsC = (seconds since a sprint finished or -1, sprint progress or -1, motion 0/1, break 0/1)
  *   u_fsD = (unease dim 0..1, close pass 0..1, hull glint 0..1, station in the planet's shadow 0..1)
+ *   u_fsE = (share of the screen's height under the control bar, eased; 0 in Zen, 0, 0, 0)
  *
  * No flags, seals or emblems; nothing shaped like a real agency's or a franchise's station.
  */
@@ -17,6 +18,7 @@ uniform vec4 u_fsA;
 uniform vec4 u_fsB;
 uniform vec4 u_fsC;
 uniform vec4 u_fsD;
+uniform vec4 u_fsE;
 
 vec3 fsSunDir() {
   float a = u_fsA.x;
@@ -210,14 +212,21 @@ vec3 fsStation(vec2 q, float aa, vec3 L, float sun, out float cover) {
     }
   }
 
-  // --- spokes (four), the hub and the spindle, inside the ring
-  for (int k = 0; k < 4; k++) {
-    float ph = spin + float(k) * 1.5707963;
+  // --- the bracing ring: a slim second rim inside the deck (its far half here, its near half below)
+  const float BR = 0.80;
+  float brace = aaFill(abs(rr - BR) - 0.011, aa / B);
+  if (far && brace > 0.0) { col = mix(col, hullDark + hull * topLit * 0.75, brace); cover = max(cover, brace); }
+
+  // --- spokes (six, slim), the hub and the spindle, inside the ring
+  for (int k = 0; k < 6; k++) {
+    float ph = spin + float(k) * 1.0471976;
     vec2 tip = vec2(cos(ph), sin(ph) * B) * (1.0 - W);
-    float d = sdSeg2(q, vec2(0.0), tip) - 0.012;
+    float d = sdSeg2(q, vec2(0.0), tip) - 0.0075;
     float m = aaFill(d, aa);
-    // a spoke on the near side passes in front of the spindle; one on the far side behind it
-    if (m > 0.0) { col = mix(col, hullDark + hull * topLit * 0.7, m); cover = max(cover, m); }
+    if (m > 0.0) { col = mix(col, hullDark + hull * topLit * 0.8, m); cover = max(cover, m); }
+    // a small light halfway along each spoke
+    vec2 lp = tip * 0.55;
+    col += warm * exp(-dot(q - lp, q - lp) / (aa * aa * 4.0 + 0.00001)) * 0.45 * (0.4 + 0.6 * win) * (1.0 - quietOut * 0.8);
   }
   // spindle
   {
@@ -235,6 +244,35 @@ vec3 fsStation(vec2 q, float aa, vec3 L, float sun, out float cover) {
     // collar windows
     float cw = step(0.5, fract(q.x * 40.0 + 0.25)) * aaFill(abs(q.y - 0.62) - 0.008, aa) * step(abs(q.x), 0.06);
     col += warm * cw * 0.5 * (0.4 + 0.6 * win) * (1.0 - quietOut);
+  }
+
+  // --- the chancery under its dome, at the top of the spindle; a band of warm windows round it
+  {
+    vec2 dq = vec2(q.x / 0.12, (q.y - 0.665) / 0.085);
+    float er = length(dq);
+    float dm = aaFill((er - 1.0) * 0.085, aa) * smoothstep(-aa, aa, q.y - 0.665);
+    float base = aaFill(sdRBox2(q - vec2(0.0, 0.658), vec2(0.132, 0.014), 0.006), aa);
+    if (dm > 0.0) {
+      vec3 dn = vec3(dq, sqrt(max(0.0, 1.0 - er * er)));
+      float lit = max(dot(normalize(dn), L), 0.0) * sun;
+      vec3 dc = hullDark + hull * (0.18 + 1.05 * lit);
+      dc += vec3(1.0) * pow(lit, 18.0) * 0.35;                         // a soft highlight
+      float wb = smoothstep(0.16, 0.22, dq.y) * smoothstep(0.42, 0.36, dq.y) * step(0.3, fract(dq.x * 7.0 + 0.5));
+      dc += warm * wb * (0.5 + 0.5 * win) * (1.0 - quietOut * 0.6);    // the chancery keeps a light on
+      col = mix(col, dc, dm); cover = max(cover, dm);
+    }
+    col = mix(col, hullDark + hull * topLit * 0.85, base); cover = max(cover, base);
+  }
+
+  // --- radiator fins: two pale pairs low on the spindle
+  for (int k = 0; k < 2; k++) {
+    float y0 = -0.40 - float(k) * 0.10;
+    for (int sgn = -1; sgn <= 1; sgn += 2) {
+      float x = float(sgn) * q.x - 0.034;
+      float y = q.y - y0 - x * 0.28;
+      float fm = aaFill(max(abs(y) - 0.011, abs(x - 0.075) - 0.075), aa) * 0.75;
+      col = mix(col, vec3(0.62, 0.65, 0.70) * (0.25 + 0.75 * sun) * 0.75, fm); cover = max(cover, fm);
+    }
   }
 
   // --- comms mast: a boom up and to the right, one dish, a beacon at its tip
@@ -289,7 +327,8 @@ vec3 fsStation(vec2 q, float aa, vec3 L, float sun, out float cover) {
     }
   }
 
-  // --- near half: the deck and the outer wall, over the hub and spindle
+  // --- near half: the bracing ring, then the deck and the outer wall, over the hub and spindle
+  if (!far && brace > 0.0) { col = mix(col, hullDark + hull * topLit * 0.85, brace); cover = max(cover, brace); }
   if (!far) {
     float m = aaFill(abs(rr - (1.0 - W * 0.5)) - W * 0.5, aa / B);
     if (m > 0.0) {
@@ -308,9 +347,12 @@ vec3 fsStation(vec2 q, float aa, vec3 L, float sun, out float cover) {
         float lit = sun * clamp(0.15 + 0.85 * dot(nrm, L), 0.0, 1.0);
         float thw = atan(-sqrt(1.0 - xo * xo), xo) + spin;
         vec3 wc = hullDark + hull * lit * 0.85;
-        wc *= 0.82 + 0.18 * step(0.5, fract(thw * 48.0 / TAU));          // panel seams
-        float band = smoothstep(0.3, 0.42, a) * smoothstep(0.7, 0.58, a);
-        wc += warm * fsWin(thw / TAU, 80.0, win * 0.8, quietOut, 2.0) * band * 0.55 * (0.4 + 0.6 * win);
+        wc *= 0.86 + 0.14 * step(0.5, fract(thw * 72.0 / TAU));          // panel seams
+        wc += hull * sun * 0.35 * smoothstep(0.16, 0.0, a);              // the sunlit top edge
+        float band = smoothstep(0.18, 0.26, a) * smoothstep(0.46, 0.38, a);
+        float band2 = smoothstep(0.56, 0.64, a) * smoothstep(0.84, 0.76, a);
+        wc += warm * fsWin(thw / TAU, 80.0, win * 0.8, quietOut, 2.0) * band * 0.6 * (0.4 + 0.6 * win);
+        wc += warm * fsWin(thw / TAU, 96.0, win * 0.6, quietOut, 3.0) * band2 * 0.38 * (0.4 + 0.6 * win);
         // the one mark on the hull: a brass glint, once per orbit (u_fsD.z)
         float g = exp(-pow((xo - 0.42) * 22.0, 2.0)) * band;
         wc += vec3(1.0, 0.82, 0.5) * g * u_fsD.z * 0.9;
@@ -344,16 +386,125 @@ vec3 fsStation(vec2 q, float aa, vec3 L, float sun, out float cover) {
   return col;
 }
 
+// --- the shuttle's window (the Arrival Window): metrics in screen-height units. fsBoard.ts sizes the
+// notice board from the same numbers (FS_FRAME there): keep the two in step.
+// inset: the share of the screen's height under the control bar; the sill keeps a strip above it.
+void fsWindow(float aspect, float inset, out vec2 c, out vec2 h, out float r, out float bottom) {
+  float fw = clamp((aspect - 0.7) / 0.5, 0.0, 1.0);
+  float side = mix(0.018, 0.044, fw);
+  float top = mix(0.055, 0.049, fw);
+  bottom = max(mix(0.075, 0.095, fw), inset + mix(0.024, 0.03, fw));
+  r = mix(0.08, 0.167, fw);
+  c = vec2(0.0, (bottom - top) * 0.5);
+  h = vec2(aspect * 0.5 - side, (1.0 - bottom - top) * 0.5);
+}
+
+// The pouch, resting on the sill: a canvas bag with a leather handle, a brass buckle and a luggage tag.
+// b: bag units (x -0.5..0.5 across, y 0 at the screen's bottom edge). Returns colour; 'a' its coverage.
+vec3 fsPouch(vec2 b, float aa, float quiet, out float a) {
+  a = 0.0;
+  vec3 col = vec3(0.0);
+  vec3 dark = vec3(0.18, 0.14, 0.10);
+  // body: a little narrower at the top, rounded top corners
+  vec2 bq = vec2(b.x * (1.0 + 0.22 * b.y), b.y - 0.262);
+  float body = sdRBox2(bq, vec2(0.5, 0.262), 0.06);
+  float bm = aaFill(body, aa);
+  if (bm > 0.0) {
+    vec3 cv = mix(vec3(0.24, 0.20, 0.14), vec3(0.43, 0.36, 0.26), smoothstep(0.0, 0.5, b.y));
+    float flapEdge = 0.32 - 0.06 * (1.0 - 4.0 * b.x * b.x);
+    cv = mix(cv, vec3(0.36, 0.30, 0.22), step(flapEdge, b.y));
+    cv = mix(cv, dark, aaFill(abs(b.y - flapEdge) - 0.0045, aa));
+    cv *= 0.94 + 0.06 * noise(b * vec2(60.0, 140.0));                  // the weave
+    cv += vec3(0.10, 0.12, 0.16) * smoothstep(0.44, 0.52, b.y) * smoothstep(-0.2, 0.5, b.x);   // window light on the top
+    col = cv; a = bm;
+  }
+  // the handle
+  if (b.y > 0.50) {
+    float er = length(vec2(b.x / 0.235, (b.y - 0.518) / 0.18));
+    float hm = aaFill(abs((er - 1.0) * 0.2) - 0.0175, aa);
+    vec3 hc = mix(dark, vec3(0.30, 0.23, 0.16), smoothstep(0.0, 1.0, (b.y - 0.6) * 8.0));
+    col = mix(col, hc, hm); a = max(a, hm);
+  }
+  // brass buckle
+  float bk = aaFill(sdRBox2(b - vec2(0.009, 0.31), vec2(0.05, 0.038), 0.012), aa);
+  col = mix(col, vec3(0.79, 0.64, 0.36), bk);
+  col = mix(col, vec3(0.24, 0.20, 0.14), aaFill(sdRBox2(b - vec2(0.009, 0.31), vec2(0.026, 0.017), 0.006), aa));
+  // the luggage tag on its string
+  float st = aaFill(sdSeg2(b, vec2(0.212, 0.382), vec2(0.27, 0.235)) - 0.003, aa);
+  col = mix(col, dark, st);
+  vec2 tq = rot2(-0.14) * (b - vec2(0.318, 0.159));
+  float tg = aaFill(sdRBox2(tq, vec2(0.147, 0.082), 0.014), aa);
+  vec3 tc = vec3(0.91, 0.87, 0.78);
+  tc = mix(tc, vec3(0.23, 0.20, 0.15), aaFill(length(tq - vec2(-0.112, 0.0)) - 0.013, aa));
+  float ink = aaFill(max(abs(tq.y - 0.022) - 0.006, abs(tq.x - 0.02) - 0.075), aa) + aaFill(max(abs(tq.y + 0.03) - 0.006, abs(tq.x - 0.005) - 0.06), aa);
+  tc = mix(tc, vec3(0.23, 0.20, 0.15), clamp(ink, 0.0, 1.0) * 0.75);
+  col = mix(col, tc, tg); a = max(a, tg);
+  return col * (1.0 - 0.3 * quiet);
+}
+
+vec3 fsOutside(vec2 p0, float aspect, vec3 L, float low, float drift, float wide);
+
 vec3 renderFarStation(vec2 uv) {
   float aspect = u_resolution.x / u_resolution.y;
-  vec2 p = (uv - 0.5) * vec2(aspect, 1.0);
+  vec2 p0 = (uv - 0.5) * vec2(aspect, 1.0);   // the cabin: the frame and the pouch stay still
   vec3 L = fsSunDir();
   float low = u_fsA.w;
   float drift = u_fsA.z;
   float wide = clamp((aspect - 0.6) / 1.0, 0.0, 1.0);
+  float px = 1.0 / u_resolution.y;
 
-  // the camera's own slow orbit: a gentle sway of everything, periods unrelated to the planet's spin
-  vec2 sway = vec2(sin(drift * 0.21) * 0.012 + sin(drift * 0.077) * 0.008, cos(drift * 0.17) * 0.008);
+  vec2 wc, wh; float wr, wb;
+  float inset = u_fsE.x;
+  fsWindow(aspect, inset, wc, wh, wr, wb);
+  float wd = sdRBox2(p0 - wc, wh, wr);          // < 0 on the glass
+
+  vec3 col = vec3(0.0);
+  if (wd < px * 2.0) col = fsOutside(p0, aspect, L, low, drift, wide);
+  // the glass: a soft inner shadow round the edge
+  col *= 1.0 - 0.5 * exp(min(wd, 0.0) / 0.024);
+  col += vec3(0.6, 0.7, 0.85) * 0.012 * smoothstep(0.5, -0.4, p0.y - p0.x * 0.4) * step(wd, 0.0);
+
+  // --- the frame: satin graphite, a lit inner edge, one trim line, a cabin light along the sill
+  float fm = aaFill(-wd, px * 1.4);
+  if (fm > 0.0) {
+    float y01 = p0.y + 0.5;
+    vec3 fc = y01 > 0.5 ? mix(vec3(0.110, 0.122, 0.145), vec3(0.149, 0.165, 0.192), (y01 - 0.5) * 2.0)
+                        : mix(vec3(0.165, 0.180, 0.208), vec3(0.110, 0.122, 0.145), y01 * 2.0);
+    fc *= 0.975 + 0.025 * noise(vec2(p0.x * 3.0, p0.y * 420.0));
+    fc += vec3(0.05, 0.06, 0.075) * exp(-wd / 0.012) * (1.0 - u_fsD.w * 0.6);   // the outside's light on the bezel
+    fc = mix(fc, vec3(0.62, 0.66, 0.72) * 0.55, aaFill(abs(wd - px * 1.4) - px * 0.75, px));
+    fc = mix(fc, vec3(0.21, 0.23, 0.265), aaFill(abs(wd - 0.018) - px * 0.6, px));
+    float ys = wc.y - wh.y - min(wb * 0.35, (wb - inset) * 0.45);
+    float dy = p0.y - ys;
+    float span = smoothstep(0.34 * aspect, 0.29 * aspect, abs(p0.x));
+    float cabin = (exp(-dy * dy / 0.00004) * 0.22 + aaFill(abs(dy) - px * 0.6, px) * 0.5) * span * (1.0 - 0.6 * u_fsB.y);
+    fc += vec3(1.0, 0.82, 0.55) * cabin;
+    col = mix(col, fc, fm);
+  }
+
+  // --- the pouch, on the sill: past the dispatch line on a wide screen, in the right-hand corner on a phone
+  // (clear of the dispatch line), standing on the control bar when it is up
+  float fw = clamp((aspect - 0.7) / 0.5, 0.0, 1.0);
+  float bw = mix(0.12, 0.227, fw);
+  float left = mix(aspect * 0.5 - 0.035 - bw, -0.2 * aspect, fw);
+  vec2 b = (p0 - vec2(left + bw * 0.5, -0.5 + inset)) / bw;
+  if (b.y < 0.75 && abs(b.x) < 0.75) {
+    col *= 1.0 - 0.45 * exp(-(b.x * b.x / 0.32 + b.y * b.y / 0.0016)) * step(0.0, wd);   // its shadow on the sill
+    float pa;
+    vec3 pc = fsPouch(b, px * 1.4 / bw, u_fsB.y, pa);
+    col = mix(col, pc, pa);
+  }
+  return col;
+}
+
+// Everything outside the glass: the sky, the old station, the planet, the dust and the station.
+vec3 fsOutside(vec2 p0, float aspect, vec3 L, float low, float drift, float wide) {
+  vec2 wc, wh; float wr, wb;
+  fsWindow(aspect, 0.0, wc, wh, wr, wb);   // the scene holds still while the sill follows the control bar
+  // the scene sits a touch higher, centred on the glass rather than the screen
+  vec2 p = p0 - vec2(0.0, wc.y * 0.6);
+  // the shuttle's slow drift: the outside sways against the still frame (none under reduced motion)
+  vec2 sway = vec2(sin(drift * 0.21) * 0.012 + sin(drift * 0.077) * 0.008, cos(drift * 0.17) * 0.008) * u_fsC.z;
   p += sway + u_pointer * 0.006;
 
   // --- sky: stars and a faint band of the galaxy
