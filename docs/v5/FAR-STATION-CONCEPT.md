@@ -140,3 +140,7 @@ The owner chose to watch the station from a shuttle on approach: "a simple viewp
 
 Built: a modern satin frame with soft corners, the finer station (a bracing ring, six spokes with lights, a domed chancery, radiator fins, a seamed outer wall with two rows of windows), the pouch on the sill, and a smoked-glass notice board that shows one whole line at a time with a slow fade. The board's lines are in `src/visuals/fsBoard.ts` (`FS_BOARD`) and are drafts until the owner's copy review; the full script is the "Every line, event, encounter and stamp" board on the design canvas.
 
+
+## The planet (owner's choice, 19 Dec 2026)
+
+The owner picked the storm giant, made darker and grittier: rust and slate bands with eddies, a great storm in a soot collar with lightning on the night side, sooty rings, a worn and grimy window, sodium lights and film grain (design canvas board 9). Every line of copy for review is in `docs/v5/FAR-STATION-COPY.md`.

@@ -37,32 +37,105 @@ const vec3 FS_RN = vec3(-0.16, 0.94, 0.30);
 const float FS_RIN = 1.32;
 const float FS_ROUT = 2.25;
 
+// The ring: a faint inner ring, a bright middle ring, the main gap, a thin outer gap and fine ringlets,
+// patchy and clumped with dust (the owner's grittier storm giant, 19 Dec 2026).
 float fsRingDensity(float rr) {
   if (rr < FS_RIN || rr > FS_ROUT) return 0.0;
   float x = (rr - FS_RIN) / (FS_ROUT - FS_RIN);
   float bands = 0.55 + 0.45 * noise(vec2(rr * 26.0, 3.7));
   bands *= 0.75 + 0.25 * noise(vec2(rr * 90.0, 11.0));
-  float gap = smoothstep(0.012, 0.0, abs(x - 0.62) - 0.018);          // one clear gap
+  bands *= 0.85 + 0.15 * noise(vec2(rr * 200.0, 7.0));
+  float gap = smoothstep(0.012, 0.0, abs(x - 0.62) - 0.018);          // the main gap
+  float gap2 = smoothstep(0.004, 0.0, abs(x - 0.9) - 0.004);          // a thin outer gap
   float inner = smoothstep(0.0, 0.08, x) * (0.45 + 0.55 * smoothstep(0.05, 0.3, x));
   float outer = smoothstep(1.0, 0.86, x);
-  return bands * inner * outer * (1.0 - gap * 0.9);
+  // fine ringlets, faded out where they would be finer than a pixel
+  float fine = 0.82 + 0.18 * sin(rr * 380.0 + noise(vec2(rr * 50.0, 2.0)) * 4.0) * clamp(1.0 - fwidth(rr) * 70.0, 0.0, 1.0);
+  float mid = 0.8 + 0.45 * smoothstep(0.24, 0.32, x) * smoothstep(0.6, 0.52, x);
+  float faint = mix(0.4, 1.0, smoothstep(0.16, 0.24, x));
+  float clump = 0.5 + 0.5 * noise(vec2(rr * 14.0, 9.0));
+  return clamp(bands * fine * mid * faint * inner * outer * clump * (1.0 - gap * 0.95) * (1.0 - gap2 * 0.85), 0.0, 1.0);
 }
 
-vec3 fsBands(float lat, float lon) {
-  vec3 teal = vec3(0.22, 0.44, 0.48);
-  vec3 amber = vec3(0.70, 0.52, 0.33);
-  vec3 blue = vec3(0.28, 0.36, 0.55);
-  vec3 cream = vec3(0.80, 0.74, 0.62);
-  float w = fbm(vec2(lon * 1.6, lat * 3.0)) - 0.5;
-  float b = lat * 7.5 + w * 1.4;
+float fsWrap(float a) { return a - TAU * floor((a + PI) / TAU); }
+
+// An oval storm in (lon, lat): returns the distance in oval units, and in 'e' a coordinate swirled
+// toward the centre for its texture.
+float fsOval(float lat, float lon, float lat0, float lon0, vec2 size, float spinAmt, out vec2 e) {
+  float dl = fsWrap(lon - lon0) * cos(lat0);
+  e = vec2(dl / size.x, (lat - lat0) / size.y);
+  float r = length(e);
+  float a = spinAmt * exp(-r * r * 1.6);
+  e = mat2(cos(a), sin(a), -sin(a), cos(a)) * e;
+  return r;
+}
+
+// The storm giant's clouds: rust, slate and bruised grey bands that flow and curl into eddies where they
+// meet, fine filaments along them, a great storm with a soot collar (the spin brings it round about every
+// 26 minutes), a string of small ovals and hazy poles, under a drained, hard grade. 'emit' is the storm's
+// lightning, which shows on the night side; it holds still under reduced motion.
+vec3 fsBands(float lat, float lon, float low, out vec3 emit) {
+  emit = vec3(0.0);
+  vec3 teal = vec3(0.15, 0.25, 0.26);
+  vec3 amber = vec3(0.50, 0.29, 0.15);
+  vec3 blue = vec3(0.19, 0.19, 0.25);
+  vec3 cream = vec3(0.60, 0.53, 0.40);
+  vec2 q = vec2(lon * 1.6, lat * 3.0);
+  vec2 w1 = vec2(fbm(q * 1.7 + vec2(0.0, 3.1)), fbm(q * 1.7 + vec2(5.2, 1.3))) - 0.5;
+  vec2 q2 = q + w1 * vec2(0.9, 0.16);
+  float w = fbm(q2) - 0.5;
+  float b = lat * 7.5 + w * 1.15;
+  // eddies where the bands meet: the flow curls along each boundary
+  float eddy = fbm(q2 * vec2(5.0, 13.0) + 2.0) - 0.5;
+  b += eddy * 1.1 * pow(abs(cos(b)), 2.0);
   float s = 0.5 + 0.5 * sin(b);
   float s2 = 0.5 + 0.5 * sin(b * 2.3 + 1.7);
-  vec3 col = mix(teal, amber, smoothstep(0.25, 0.85, s));
-  col = mix(col, blue, smoothstep(0.55, 0.95, s2) * 0.6);
-  col = mix(col, cream, smoothstep(0.86, 1.0, s) * 0.35);
-  // fine streaks along the bands
-  col *= 0.86 + 0.14 * noise(vec2(lon * 9.0, lat * 60.0 + w * 4.0));
-  return col;
+  vec3 col = mix(teal, amber, smoothstep(0.36, 0.72, s));
+  col = mix(col, blue, smoothstep(0.62, 0.92, s2) * 0.6);
+  col = mix(col, cream, smoothstep(0.84, 1.0, s) * 0.45);
+  // fine filaments drawn out along the flow, strongest where the bands shear
+  float fil = fbm(q2 * vec2(9.0, 34.0) + vec2(eddy * 3.0, 0.0)) - 0.5;
+  float fil2 = low > 0.5 ? 0.0 : noise(vec2(lon * 40.0 + eddy * 8.0 + fil * 6.0, lat * 260.0)) - 0.5;
+  float shear = 0.5 + 0.5 * pow(abs(cos(b)), 1.5);
+  col *= 0.9 + 0.22 * fil * shear + 0.12 * fil2;
+  col = mix(col, cream, smoothstep(0.18, 0.3, fil) * shear * 0.18);
+  // the poles: a cold haze
+  float pole = smoothstep(0.85, 1.3, abs(lat));
+  col = mix(col, vec3(0.16, 0.17, 0.18) * (0.9 + 0.2 * noise(vec2(lon * 6.0, lat * 30.0))), pole * 0.75);
+  // the great storm: a dark rust core, slowly turning, inside a wide soot collar, with a pale wake
+  vec2 e;
+  float r = fsOval(lat, lon, -0.24, 0.42, vec2(0.25, 0.105), 3.2, e);
+  float arms = mix(0.5, 0.5 + 0.5 * sin(atan(e.y, e.x) * 2.0 + length(e) * 7.0), smoothstep(0.0, 0.45, length(e)));
+  float tex = fbm(e * 2.6 + 7.0) * 0.6 + arms * 0.4;
+  vec3 storm = mix(vec3(0.40, 0.13, 0.07), vec3(0.70, 0.34, 0.16), smoothstep(0.35, 0.85, tex) * smoothstep(1.0, 0.1, r));
+  col = mix(col, col * 0.4, smoothstep(0.75, 1.0, r) * smoothstep(1.6, 1.0, r));
+  col = mix(col, storm, smoothstep(1.0, 0.7, r) * 0.92);
+  float wake = smoothstep(0.0, -2.8, e.x) * smoothstep(0.9, 0.0, abs(e.y)) * (fbm(vec2(lon * 12.0, lat * 40.0)) - 0.35);
+  col = mix(col, cream, clamp(wake, 0.0, 1.0) * 0.5 * step(1.0, r));
+  // lightning: now and then a flash in one cloud cell of the storm, striking and fading; each cell
+  // keeps its own time, so they never strobe together. Under reduced motion they hold still.
+  if (r < 1.0) {
+    // laid out in the storm's own oval, not the swirled coordinate, so a flash stays a flash
+    vec2 g = vec2(fsWrap(lon - 0.42) * cos(-0.24) / 0.25, (lat + 0.24) / 0.105) * 3.0;
+    ivec2 cell = ivec2(floor(g));
+    float tt = u_time * 0.8 * u_fsC.z + hashI2(cell + ivec2(0, 401)) * 9.0;
+    float hh = hashI2(cell + ivec2(int(floor(tt)) * 17, 400));
+    vec2 gc = fract(g) - 0.5 - (vec2(fract(hh * 31.0), fract(hh * 57.0)) - 0.5) * 0.5;
+    float flash = step(0.84, hh) * exp(-dot(gc, gc) * 16.0) * exp(-fract(tt) * 6.0) * (0.6 + fract(hh * 13.0));
+    emit = vec3(0.62, 0.72, 1.0) * smoothstep(0.95, 0.3, r) * flash * 1.6;
+  }
+  // a string of small dirty-white ovals along one belt
+  for (int k = 0; k < 6; k++) {
+    vec2 e2;
+    float r2 = fsOval(lat, lon, 0.37, float(k) * 1.05 + 0.15, vec2(0.05, 0.03), 1.2, e2);
+    if (r2 > 1.6) continue;
+    float ft = 0.6 + 0.4 * fbm(e2 * 3.0 + float(k));
+    col = mix(col, col * 0.88, smoothstep(0.7, 1.0, r2) * smoothstep(1.5, 1.0, r2));
+    col = mix(col, vec3(0.55, 0.50, 0.42), smoothstep(1.0, 0.3, r2) * 0.4 * ft);
+  }
+  // the grade: drained, harder, darker
+  col = mix(vec3(dot(col, vec3(0.3, 0.55, 0.15))), col, 0.72);
+  return pow(col, vec3(1.18)) * 0.92;
 }
 
 // Planet and rings, depth-ordered. Returns colour; 'cover' is how much of the sky behind is hidden.
@@ -92,7 +165,7 @@ vec3 fsPlanet(vec2 p, float aspect, vec3 L, out float cover) {
     // sunlight on a thin ring goes with the angle it strikes; with the sun behind, a faint forward glow
     float behind = max(-L.z, 0.0);
     float lit = 0.08 + 0.75 * sqrt(abs(dot(N, L))) * (1.0 - 0.75 * behind) + 0.22 * behind * behind;
-    ringCol = mix(vec3(0.62, 0.56, 0.48), vec3(0.75, 0.70, 0.62), noise(vec2(rr * 40.0, 1.0))) * lit * shade;
+    ringCol = mix(vec3(0.62, 0.56, 0.48), vec3(0.75, 0.70, 0.62), noise(vec2(rr * 40.0, 1.0))) * vec3(0.70, 0.60, 0.50) * lit * shade;   // dust and soot
     ringA = clamp(dens * 0.85, 0.0, 0.92);
   }
 
@@ -111,7 +184,8 @@ vec3 fsPlanet(vec2 p, float aspect, vec3 L, out float cover) {
     nb.xy = mat2(tc, ts, -ts, tc) * nb.xy;
     float lat = asin(clamp(nb.y, -1.0, 1.0));
     float lon = atan(nb.x, nb.z) + u_fsA.y;
-    vec3 base = fsBands(lat, lon);
+    vec3 storm;
+    vec3 base = fsBands(lat, lon, u_fsA.w, storm);
     float ndl = dot(n, L);
     float day = smoothstep(-0.06, 0.32, ndl);
     float limb = pow(max(sz, 0.0), 0.42);
@@ -122,10 +196,11 @@ vec3 fsPlanet(vec2 p, float aspect, vec3 L, out float cover) {
     vec3 lit = base * day * limb * (1.0 - rs) * 1.05;
     vec3 night = base * 0.025 + vec3(0.01, 0.015, 0.03);
     vec3 pc = lit + night * (1.0 - day);
+    pc += storm * smoothstep(0.2, -0.1, ndl) * limb;   // the lightning, after dark
     // atmosphere: a thin bright rim on the lit side, a faint one all round
     float fres = pow(1.0 - sz, 3.0);
     float rimLit = smoothstep(-0.25, 0.4, dot(normalize(vec3(d, 0.0)), L) + L.z * 0.3);
-    pc += vec3(0.35, 0.62, 0.72) * fres * (0.25 + 1.1 * rimLit) * 0.55;
+    pc += vec3(0.34, 0.34, 0.27) * fres * (0.25 + 1.1 * rimLit) * 0.55;   // a dull, smoggy haze
     // the unlit limb catches sunlight through the atmosphere when the sun is behind
     pc += vec3(0.55, 0.42, 0.30) * fres * smoothstep(0.0, -0.7, L.z) * rimLit * 0.6;
     col = mix(col, pc, edge);
@@ -135,7 +210,7 @@ vec3 fsPlanet(vec2 p, float aspect, vec3 L, out float cover) {
   if (r2 > 0.98) {
     float h = exp(-(sqrt(r2) - 1.0) * 26.0);
     float sideLit = smoothstep(-0.3, 0.6, dot(normalize(d), normalize(L.xy + 1e-4)) * length(L.xy) + max(-L.z, 0.0) * 0.8);
-    col += vec3(0.30, 0.55, 0.70) * h * (0.08 + 0.4 * sideLit) * (1.0 - cover);
+    col += vec3(0.30, 0.32, 0.28) * h * (0.08 + 0.4 * sideLit) * (1.0 - cover);
   }
   // the front half of the ring over everything
   if (dens > 0.0 && ringFront) { col = mix(col, ringCol, ringA); cover = max(cover, ringA); }
@@ -170,7 +245,7 @@ vec3 fsStation(vec2 q, float aa, vec3 L, float sun, out float cover) {
   const float H = 0.085;    // height of the walls
   vec3 hull = vec3(0.50, 0.53, 0.58);
   vec3 hullDark = vec3(0.05, 0.06, 0.08);
-  vec3 warm = vec3(1.0, 0.78, 0.46);
+  vec3 warm = vec3(1.0, 0.58, 0.26);   // sodium
 
   float spin = t * 0.012 * motion;
   // lighting for the parts of the station
@@ -463,6 +538,25 @@ vec3 renderFarStation(vec2 uv) {
   // the glass: a soft inner shadow round the edge
   col *= 1.0 - 0.5 * exp(min(wd, 0.0) / 0.024);
   col += vec3(0.6, 0.7, 0.85) * 0.012 * smoothstep(0.5, -0.4, p0.y - p0.x * 0.4) * step(wd, 0.0);
+  // a worn window: smears that catch the light, grime at the edges, a few long scratches (all still)
+  if (wd < 0.0) {
+    float lum = dot(col, vec3(0.3, 0.55, 0.15));
+    float smear = smoothstep(0.5, 0.82, fbm(p0 * vec2(2.6, 4.2) + 17.0));
+    col += vec3(0.46, 0.42, 0.36) * smear * (0.04 + lum * 0.45);
+    float grime = smoothstep(-0.09, 0.0, wd) * smoothstep(0.3, 0.75, fbm(p0 * 16.0 + 3.0));
+    col = mix(col, vec3(0.05, 0.04, 0.03), grime * 0.55);
+    if (low < 0.5) {
+      for (int k = 0; k < 6; k++) {
+        float ang = 0.35 + hashI2(ivec2(k, 77)) * 0.5;
+        vec2 cdir = vec2(cos(ang), sin(ang));
+        vec2 c0 = vec2((hashI2(ivec2(k, 78)) - 0.5) * aspect * 0.8, (hashI2(ivec2(k, 79)) - 0.5) * 0.6);
+        vec2 dq = p0 - c0;
+        float across = abs(dot(dq, vec2(-cdir.y, cdir.x)));
+        float len = 0.05 + 0.18 * hashI2(ivec2(k, 80));
+        col += vec3(0.55, 0.55, 0.52) * 0.09 * aaFill(across - px * 0.35, px) * smoothstep(len, len * 0.4, abs(dot(dq, cdir)));
+      }
+    }
+  }
 
   // --- the frame: satin graphite, a lit inner edge, one trim line, a cabin light along the sill
   float fm = aaFill(-wd, px * 1.4);
@@ -471,6 +565,9 @@ vec3 renderFarStation(vec2 uv) {
     vec3 fc = y01 > 0.5 ? mix(vec3(0.110, 0.122, 0.145), vec3(0.149, 0.165, 0.192), (y01 - 0.5) * 2.0)
                         : mix(vec3(0.165, 0.180, 0.208), vec3(0.110, 0.122, 0.145), y01 * 2.0);
     fc *= 0.975 + 0.025 * noise(vec2(p0.x * 3.0, p0.y * 420.0));
+    // worn and scuffed, dirtier at the foot
+    fc *= 0.8 * (0.88 + 0.2 * fbm(p0 * 38.0));
+    fc = mix(fc, vec3(0.10, 0.085, 0.065), smoothstep(0.35, 0.8, fbm(p0 * 7.0 + 5.0)) * smoothstep(0.1, -0.45, p0.y) * 0.6);
     fc += vec3(0.05, 0.06, 0.075) * exp(-wd / 0.012) * (1.0 - u_fsD.w * 0.6);   // the outside's light on the bezel
     fc = mix(fc, vec3(0.62, 0.66, 0.72) * 0.55, aaFill(abs(wd - px * 1.4) - px * 0.75, px));
     fc = mix(fc, vec3(0.21, 0.23, 0.265), aaFill(abs(wd - 0.018) - px * 0.6, px));
@@ -478,7 +575,7 @@ vec3 renderFarStation(vec2 uv) {
     float dy = p0.y - ys;
     float span = smoothstep(0.34 * aspect, 0.29 * aspect, abs(p0.x));
     float cabin = (exp(-dy * dy / 0.00004) * 0.22 + aaFill(abs(dy) - px * 0.6, px) * 0.5) * span * (1.0 - 0.6 * u_fsB.y);
-    fc += vec3(1.0, 0.82, 0.55) * cabin;
+    fc += vec3(1.0, 0.55, 0.22) * 0.6 * cabin;   // a dim sodium light
     col = mix(col, fc, fm);
   }
 
@@ -494,6 +591,8 @@ vec3 renderFarStation(vec2 uv) {
     vec3 pc = fsPouch(b, px * 1.4 / bw, u_fsB.y, pa);
     col = mix(col, pc, pa);
   }
+  // a fine film grain over everything (it holds still under reduced motion)
+  col += (hashI2(ivec2(gl_FragCoord.xy) + ivec2(int(u_time * 24.0 * u_fsC.z) * 131, 0)) - 0.5) * 0.035;
   return col;
 }
 
@@ -511,8 +610,8 @@ vec3 fsOutside(vec2 p0, float aspect, vec3 L, float low, float drift, float wide
   vec3 col = vec3(0.006, 0.009, 0.018);
   vec2 sp = p + vec2(drift * 0.004, 0.0);
   float band = fbm(sp * 1.6 + vec2(3.0, 7.0)) * smoothstep(0.55, 0.0, abs(sp.y * 0.8 + sp.x * 0.35 - 0.05));
-  col += vec3(0.10, 0.11, 0.16) * band * 0.35;
-  col += vec3(0.85, 0.9, 1.0) * starField(sp, 90.0, u_time) * 0.75;
+  col += vec3(0.12, 0.10, 0.08) * band * 0.35;   // a dirtier galaxy, fewer stars through the haze
+  col += vec3(0.85, 0.9, 1.0) * starField(sp, 90.0, u_time) * 0.5;
   if (low < 0.5) col += vec3(1.0, 0.92, 0.82) * starField(sp + 3.1, 240.0, u_time) * 0.45;
 
   // --- the old station: a half-built ring far off, dark for years (only its outline catches the light)

@@ -117,3 +117,14 @@ The owner's brief: the station seen from a shuttle on approach, through a modern
 - Test: `far-station.cjs` now also checks the board's lines and order on fixed steps (welcome, rotation, countdown, final approach, cable then hold, peak once, break end, reset, Quiet hours, same inputs give the same lines), its place at the top of the window on wide and phone screens, the half dim in Quiet hours, and that it leaves and returns with the world. With a shot directory it saves `far-wide-board.png` and `far-phone-board.png`.
 - Still to do after the copy review: the encounters and their board lines, the Passport stamp and endorsement (step 4), the default switch with What's new and CHANGELOG (step 5), and the frame-time check on a real Iris Xe.
 
+
+## Far Station: the grittier storm giant (19 Dec 2026)
+
+The owner chose a darker, grittier planet ("a tad more dystopian and darker... a grittier scene") from the planet rounds on the design canvas (board 8 has the three detailed planets; board 9, "The storm giant, grittier", is the one built). All in `src/visuals/glsl/farStation.ts`:
+
+- The planet: `fsBands` now draws drained rust, slate and bruised-grey bands that flow and curl into eddies where they meet, fine filaments along the shear, hazy poles, a great storm (a dark rust core inside a soot collar, a pale wake) with `fsOval`, and a string of small dirty-white ovals, under a harder, darker grade. The rim haze and the halo are a dull smog, not blue.
+- Lightning in the storm on the night side: now and then a flash in one cloud cell, striking and fading; each cell keeps its own time so they never strobe together. It holds still under reduced motion (`u_fsC.z`).
+- The rings: `fsRingDensity` adds fine ringlets (faded out below a pixel, with `fwidth`), a brighter middle ring, a faint inner ring, a thin outer gap and dusty clumps; the ring colour is sooty.
+- The cabin: sodium-amber station and cabin lights, a dirtier galaxy and fewer stars; on the glass, smears that catch the light, grime at the edges and six long fixed scratches (skipped in low power); the frame worn and scuffed, dirtier at the foot; a fine film grain over everything (still under reduced motion).
+- No new randomness: every new pattern comes from `hashI2` and noise on fixed inputs.
+- The copy for the owner to edit is all in one file, `docs/v5/FAR-STATION-COPY.md`.
