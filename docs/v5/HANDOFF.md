@@ -149,3 +149,14 @@ The owner reviewed the copy (`docs/v5/FAR-STATION-COPY.md`, now marked with what
 - The answering light (`answer`, kind 15, `rare:answer`), a third very rare encounter for Far Station, in the same draw as the old chancery (the vessel keeps its one-in-four). 48 s. Far across the system a pale point blinks back at our mast beacon, 1.2 s late, on the beacon's own rhythm (`u_time`, so the two stay in step); it gives three flashes of its own, then Post One flashes three back and the beacon swells with it (the beacon sits under the board's corner on wide screens, so Post One carries the reply), and it goes dark. Under reduced motion it glows steadily and fades. Drawn in `fsEncFar` (under the board on wide screens, upper left on a phone) and in `fsStation` (Post One and the beacon).
 - Log line (approved): "Another post answered our beacon. Nobody knows whose." Board line (draft): "BEACON ANSWERED · ORIGIN UNKNOWN". Endorsement `answered` (green, draft): BEACON ANSWERED / ORIGIN UNKNOWN, "Another post blinked back at ours."
 - `FAR_RARE` in `fsEncounters.ts` lists Far Station's very rare kinds; `feId` and `renderer.armRare` read it.
+
+## Far Station: step 5, the default switch (19 Dec 2026)
+
+The owner approved the answering light's board line and stamp, and asked for step 5.
+
+- Space Ambient opens on Far Station (`GENRES.ambient.defaultWorld`, was `deepField`). Links always carry their scene (`sc`), so old links and saved mixes keep theirs; the music never depended on the scene, so every cable code plays the same notes. Dub Techno still opens on Deep Field; Deep Field and Orbital Horizon stay in the picker (decide on Orbital Horizon after 30 days of `diplofi_world` counts, as the concept says).
+- "Postcards from the Pouch" now shows on Far Station on any station (the moving box drifts past there only with it on), as well as on Space Ambient's other space scenes.
+- Tasking `farpost`, "Far Post Night Watch", "Deep work at the farthest post. Nobody calls." Space Ambient, Far Station at midnight, 90/15, under More taskings in "One long thought". The welcome screen keeps its four.
+- Version 5.2.0: `package.json` and a new CHANGELOG section, whose first three lines are the "What's new" card (`src/changelog.json`, rebuilt by `npm run changelog`). README: seven endless scenes, Far Station first; the new tasking listed.
+- Tests: `drift.cjs` now expects Space Ambient on Far Station and the switch shown on Far Station.
+- Still open: the frame-time check on a real Iris Xe-class laptop (gate: at least 50 fps at the default resolution), and a listen to the shadow on real speakers.

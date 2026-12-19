@@ -67,7 +67,7 @@ export const ENDORSEMENTS = {
   postclosed: { lines: ['POST CLOSED', 'RECORDS RETIRED'], ink: 'grey', note: 'The old chancery passed close.' },
   // An unidentified vessel. The stamp is in a script nobody at post can read (passportView draws its glyphs).
   alien: { lines: ['VAEL THURIN', 'OSK NAERA'], ink: 'violet', note: 'A vessel on no manifest. Nobody here stamped this.' },
-  answered: { lines: ['BEACON ANSWERED', 'ORIGIN UNKNOWN'], ink: 'green', note: 'Another post blinked back at ours.' }, // draft
+  answered: { lines: ['BEACON ANSWERED', 'ORIGIN UNKNOWN'], ink: 'green', note: 'Another post blinked back at ours.' }, // the owner's copy, 19 Dec 2026
 } as const;
 export type EndorsementId = keyof typeof ENDORSEMENTS;
 

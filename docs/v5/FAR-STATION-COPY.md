@@ -2,7 +2,7 @@
 
 Edit the text in place and send this file back. You can also just tell me what you changed. I'll copy your edits into the code, so you don't need to touch any code.
 
-**Status, 19 Dec 2026:** your edits of this file are built in. Where I changed or added anything, a ✎ note says so. Lines marked *draft* are mine, waiting for you. Each section says where its lines live in the app.
+**Status, 19 Dec 2026:** your edits of this file are built in, and Far Station is now Space Ambient's opening scene (step 5, version 5.2.0). Where I changed or added anything, a ✎ note says so. Lines marked *draft* are mine, waiting for you. Each section says where its lines live in the app.
 
 How to edit:
 
@@ -118,7 +118,7 @@ How to edit:
 | Lights on the primary (new) | Seven lights come on one by one along a belt of the planet, glow steadily, then fade together | Lights on the primary. Steady, then gone. Not weather. *(draft)* | LIGHTS ON THE PRIMARY · NO SIGNAL |
 | The old station (very rare) | A dark, half-built ring passes close; one light flickers | Old chancery still in long orbit, closed before your time. Records retired. | OLD CHANCERY PASSING · DO NOT SIGNAL |
 | Unidentified vessel (new, the rarest) | Far off, a long slender seed with lights running along it; it drifts, then stretches to a thread and is gone | Unidentified vessel, far off the ring plane. No flag, no manifest. RSO notified. *(✎ your edit: "RSO notified")* | UNIDENTIFIED VESSEL · NOT ON MANIFEST |
-| The answering light (new, very rare) | Far across the system another post's beacon blinks back at ours, a beat late. It finds our rhythm, gives three flashes of its own, Post One flashes three back (our beacon swells with it), and it goes dark | Another post answered our beacon. Nobody knows whose. | BEACON ANSWERED · ORIGIN UNKNOWN *(draft)* |
+| The answering light (new, very rare) | Far across the system another post's beacon blinks back at ours, a beat late. It finds our rhythm, gives three flashes of its own, Post One flashes three back (our beacon swells with it), and it goes dark | Another post answered our beacon. Nobody knows whose. | BEACON ANSWERED · ORIGIN UNKNOWN *(✎ approved)* |
 | Postcards from the Pouch (switch on only) | A moving box drifts past | Item adrift, marked "SEND THIS TO THE OPPOSITE SIDE OF THE WORLD". Holding for pickup. | ITEM ADRIFT · HOLDING FOR PICKUP |
 
 How rare: one roll per page load is 1 in 25 for a very rare encounter, as on the other scenes. The old station and the answering light are in that draw; the unidentified vessel is in it only one time in four, so it comes about once in a hundred loads at most. Each comes only if you visit Far Station that time.
@@ -138,12 +138,12 @@ Once in a while (first at 7 to 10 minutes, then every 16 to 24), something vast 
 - Entry stamp (blue ink): FAR STATION. Note: "Arrived at Far Station."
 - Endorsement for seeing the old station (grey): POST CLOSED / RECORDS RETIRED. Note: "The old chancery passed close." *(draft note)*
 - Endorsement for the unidentified vessel (violet, new): a stamp in a made-up script, drawn as glyphs nobody can read. Note: "A vessel on no manifest. Nobody here stamped this." *(draft note)* Screen readers hear "A stamp in a script nobody here can read."
-- Endorsement for the answering light (green, new): BEACON ANSWERED / ORIGIN UNKNOWN. Note: "Another post blinked back at ours." *(draft stamp and note)*
+- Endorsement for the answering light (green, new): BEACON ANSWERED / ORIGIN UNKNOWN. Note: "Another post blinked back at ours." *(✎ approved)*
 
 
 ## 11. Optional tasking
 
-*Not built yet: it waits for Far Station to become Space Ambient's default (step 5). Listed under More taskings only. Space Ambient, Far Station at midnight, 90/15.*
+*Built with step 5: Space Ambient, Far Station at midnight, 90-minute sprints and 15-minute breaks. Listed under More taskings, in "One long thought"; the welcome screen keeps its four.*
 
 - Name: Far Post Night Watch
 - Line: Deep work at the farthest post. Nobody calls.

@@ -6,6 +6,20 @@ The first three lines of the newest version are what the "What's new" card shows
 
 ## [Unreleased]
 
+## [5.2.0] - 2026-12-19
+
+### Added
+
+- Space Ambient opens on Far Station: an embassy in orbit above a storm giant, seen from the window of a shuttle on approach, with a notice board that keeps you posted.
+- Now and then something passes the window, each with a line in the watch log: a pouch run, a courier, a comet, a shadow that darkens the music for a while. A few are very rare.
+- Far Station has a Passport entry stamp, endorsements of its own, fourteen dispatches, and a tasking, "Far Post Night Watch" (90-minute sprints).
+
+### Changed
+
+- Deep Field is still in the picker and still Dub Techno's opening scene. Links and saved mixes keep their own scene, and every cable code plays the same notes as before.
+- "Postcards from the Pouch" also shows on Far Station, on any station: with it on, a moving box drifts past.
+- "Nothing further to report" now also needs Far Station's encounters. If you already have it, you keep it.
+
 ## [5.1.0] - 2026-12-18
 
 ### Added

@@ -1,4 +1,4 @@
-// v5 WO-0.6: Space Ambient opens on Deep Field and keeps the joke strays out; other stations unchanged.
+// v5 WO-0.6: Space Ambient keeps the joke strays out; other stations unchanged. (Since WO-1.4 step 5 it opens on Far Station.)
 // node docs/v5/test-scripts/drift.cjs [URL] [shotDir]   (dev server; default http://localhost:5173/)
 const { launch, sleep } = require('../../v3/handoff/test-scripts/visual/lib.cjs');
 const URL = process.argv[2] || 'http://localhost:5173/';
@@ -34,7 +34,7 @@ const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++
     }
     return out;
   });
-  ok(r.ambientWorld === 'deepField', `Space Ambient opens on Deep Field (${r.ambientWorld})`);
+  ok(r.ambientWorld === 'farStation', `Space Ambient opens on Far Station (${r.ambientWorld})`);
   ok(r.dubWorld === 'deepField', 'Dub Techno still opens on Deep Field');
   ok(r.jokes.ambient === false && Object.entries(r.jokes).every(([k, v]) => k === 'ambient' || v), 'only Space Ambient keeps the jokes out');
   ok(r.build.every((b) => b.ok), 'all ten drift programs link ' + JSON.stringify(r.build.filter((b) => !b.ok)));
@@ -44,17 +44,17 @@ const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++
   ok(JSON.stringify(r.kinds['8:off']) === '[10]', `Deep Field, jokes off: only the bare asteroid ${r.kinds['8:off']}`);
   ok(r.kinds['4:off'].every((k) => [6, 7, 10].includes(k)) && r.kinds['4:off'].includes(10), `Orbital Horizon, jokes off: satellite, meteors, asteroid ${r.kinds['4:off']}`);
 
-  // the toggle shows on Space Ambient's space scenes only
+  // the toggle shows on Space Ambient's space scenes, and on Far Station on any station (its moving box)
   const vis = await page.evaluate(async () => {
     const st = await import('/src/state.ts');
     const res = {};
-    for (const [g, w] of [['ambient', 'deepField'], ['ambient', 'orbitalHorizon'], ['ambient', 'cloudSea'], ['dub', 'deepField']]) {
+    for (const [g, w] of [['ambient', 'deepField'], ['ambient', 'orbitalHorizon'], ['ambient', 'cloudSea'], ['dub', 'deepField'], ['ambient', 'farStation'], ['lofi', 'farStation']]) {
       const cfg = { ...st.createDefaultConfig(g, '26-DUBLIN-35921'), world: w };
       res[`${g}:${w}`] = st.encodeConfigToHash(cfg);
     }
     return res;
   });
-  const expect = { 'ambient:deepField': true, 'ambient:orbitalHorizon': true, 'ambient:cloudSea': false, 'dub:deepField': false };
+  const expect = { 'ambient:deepField': true, 'ambient:orbitalHorizon': true, 'ambient:cloudSea': false, 'dub:deepField': false, 'ambient:farStation': true, 'lofi:farStation': true };
   for (const [k, hash] of Object.entries(vis)) {
     await page.goto(URL + hash, { waitUntil: 'load' }); await sleep(900);
     const shown = await page.evaluate(() => !document.getElementById('pouchstrays-section').hidden);

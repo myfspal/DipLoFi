@@ -1323,7 +1323,8 @@ export class DipLoFiUI {
     setSwitch('toggle-oncall', config.onCall);
     $('oncall-section').hidden = config.world !== 'tropicalCoast';
     $('desktheme-section').hidden = config.world !== 'deskInbox';
-    $('pouchstrays-section').hidden = !(DRIFT_WORLDS.includes(config.world) && GENRES[config.genre].driftJokes === false); // v5 WO-0.6
+    // v5 WO-0.6; Far Station on any station: the moving box drifts past there only with this on
+    $('pouchstrays-section').hidden = !(config.world === 'farStation' || (DRIFT_WORLDS.includes(config.world) && GENRES[config.genre].driftJokes === false));
     setSwitch('toggle-pouchstrays', state.pouchStrays);
     $('wakelock-row').hidden = !('wakeLock' in navigator); // v5 WO-0.5
     setSwitch('toggle-wakelock', state.keepAwake);

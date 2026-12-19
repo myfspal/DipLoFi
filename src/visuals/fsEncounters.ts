@@ -61,7 +61,7 @@ export const FS_ENCOUNTERS: Record<FeKind, Spec> = {
   box: { dur: 40, at: 0.4, pose: 0.5, log: 'Item adrift, marked “SEND THIS TO THE OPPOSITE SIDE OF THE WORLD”. Holding for pickup.', board: 'ITEM ADRIFT · HOLDING FOR PICKUP' },
   oldStation: { dur: 75, at: 0.5, pose: 0.5, log: 'Old chancery still in long orbit, closed before your time. Records retired.', board: 'OLD CHANCERY PASSING · DO NOT SIGNAL' },
   alien: { dur: 30, at: 0.4, pose: 0.4, log: 'Unidentified vessel, far off the ring plane. No flag, no manifest. RSO notified.', board: 'UNIDENTIFIED VESSEL · NOT ON MANIFEST' }, // the owner's line, 19 Dec 2026
-  answer: { dur: 48, at: 0.55, pose: 0.5, log: 'Another post answered our beacon. Nobody knows whose.', board: 'BEACON ANSWERED · ORIGIN UNKNOWN' }, // the log line approved; the board line a draft
+  answer: { dur: 48, at: 0.55, pose: 0.5, log: 'Another post answered our beacon. Nobody knows whose.', board: 'BEACON ANSWERED · ORIGIN UNKNOWN' }, // the owner's copy, 19 Dec 2026
 };
 
 /** The Passport id of an encounter. */

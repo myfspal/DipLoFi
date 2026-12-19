@@ -270,7 +270,7 @@ export const GENRES: Record<GenreId, GenreMeta> = {
     id: 'ambient', name: 'Space Ambient', shortName: 'Ambient', postTitle: 'Orbital Attaché',
     tagline: 'Haunting slow-motion analog arps, cosmic brass swells and uncharted starlight.',
     defaultBpm: 64, bpmMin: 50, bpmMax: 84,
-    defaultWorld: 'deepField', defaultTimeOfDay: 'midnight', defaultWeather: 'starlight', // v5 WO-0.6: the endless scene, not the postcard (was orbitalHorizon); links keep their own world
+    defaultWorld: 'farStation', defaultTimeOfDay: 'midnight', defaultWeather: 'starlight', // v5 WO-1.4 step 5: Far Station (was deepField, before that orbitalHorizon); links keep their own world
     driftJokes: false, // v5 WO-0.6: awe, not whimsy; "Postcards from the Pouch" brings the strays back
     defaultMix: { vocals: 0.42, melody: 0.68, chords: 0.8, bass: 0.64, drumsLevel: 0, chiptune: 0, rain: 0.08, ambienceMode: 'cabin', vinyl: 0.12, warmth: 0.6, energy: 0.52, journey: 0.7, drumPattern: 'auto' },
   },
@@ -507,6 +507,7 @@ export const TASKINGS: Tasking[] = [
   { id: 'nightshift', label: 'Ops Center Night Shift', blurb: 'Awake at 3 a.m. in a rain-lit megacity.', genre: 'garage', patch: { rain: 0.48, ambienceMode: 'rain', energy: 0.52, world: 'rainCorridor', timeOfDay: 'midnight', weather: 'rain' }, cadence: [50, 10] },
   { id: 'talkers', label: 'Talking Points Sprint', blurb: 'Momentum, with a drop for every bullet.', genre: 'indie', patch: { energy: 0.8, journey: 0.8 }, cadence: [25, 5] },
   { id: 'weekend', label: 'Staffer on Duty', blurb: 'On call from the beach. Do Not Disturb off. Vibes on.', genre: 'bossa', patch: { world: 'tropicalCoast', timeOfDay: 'golden', weather: 'clear', ambienceMode: 'surf', rain: 0.2, onCall: true }, cadence: [25, 5] },
+  { id: 'farpost', label: 'Far Post Night Watch', blurb: 'Deep work at the farthest post. Nobody calls.', genre: 'ambient', patch: { world: 'farStation', timeOfDay: 'midnight', weather: 'starlight' }, cadence: [90, 15] }, // farStation (owner's copy, 19 Dec 2026)
   { id: 'longhaul', label: 'Long-Haul Flight', blurb: 'Fourteen hours, window seat, orbital calm.', genre: 'ambient', patch: { world: 'cloudSea', timeOfDay: 'twilight', weather: 'clear', skyDrift: true, journey: 0.72, ambienceMode: 'cabin', rain: 0.28 }, cadence: [90, 15] },
   { id: 'inbox', label: 'Inbox Zero Push', blurb: 'Triage at speed. Delete without remorse.', genre: 'stutter', patch: { energy: 0.75, journey: 0.5, world: 'deskInbox' }, cadence: [15, 3] }, // deskInbox
   { id: 'visaline', label: 'Visa Line Patience', blurb: 'The queue is long. You are calm.', genre: 'lofi', patch: { energy: 0.42, journey: 0.3, ambienceMode: 'rain', rain: 0.3, world: 'visaWindow' }, cadence: [50, 10] },
@@ -523,7 +524,7 @@ export const FEATURED_TASKINGS = ['urgent', 'inbox', 'quest', 'nightshift']; // 
 /** The stations panel lists taskings by the kind of day it is. */
 export const TASKING_GROUPS: Array<{ name: string; ids: string[] }> = [
   { name: 'Against the clock', ids: ['urgent', 'talkers', 'inbox', 'codel', 'quest'] },
-  { name: 'One long thought', ids: ['analysis', 'language', 'nightshift', 'longhaul'] },
+  { name: 'One long thought', ids: ['analysis', 'language', 'nightshift', 'longhaul', 'farpost'] },
   { name: 'Holding the line', ids: ['visaline', 'weekend', 'packout'] },
   { name: 'Standing down', ids: ['decompress', 'reception'] },
 ];
