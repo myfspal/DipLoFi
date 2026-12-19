@@ -147,4 +147,4 @@ The owner picked the storm giant, made darker and grittier: rust and slate bands
 
 ## Step 4 built (19 Dec 2026)
 
-Encounters with the watch log and the board, the shadow with its audio, the dispatches, the landing line, the first-arrival toast and the Passport stamps, from the owner's copy review. Added at the owner's request: the diplomatic courier, lights on the primary, and the unidentified vessel (the rarest encounter, with a stamp in a made-up script). Every line and what is still draft: `docs/v5/FAR-STATION-COPY.md`. Build notes: `docs/v5/HANDOFF.md`.
+Encounters with the watch log and the board, the shadow with its audio, the dispatches, the landing line, the first-arrival toast and the Passport stamps, from the owner's copy review. Added at the owner's request: the diplomatic courier, lights on the primary, and the unidentified vessel (the rarest encounter, with a stamp in a made-up script), and the answering light (another post blinks back at our beacon). Every line and what is still draft: `docs/v5/FAR-STATION-COPY.md`. Build notes: `docs/v5/HANDOFF.md`.

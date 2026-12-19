@@ -117,10 +117,11 @@ How to edit:
 | Comet | A small comet crosses the upper sky, slowly | Comet transiting. MOVE TO SAFE AREA. | COMET TRANSITING · MOVE TO SAFE AREA |
 | Lights on the primary (new) | Seven lights come on one by one along a belt of the planet, glow steadily, then fade together | Lights on the primary. Steady, then gone. Not weather. *(draft)* | LIGHTS ON THE PRIMARY · NO SIGNAL |
 | The old station (very rare) | A dark, half-built ring passes close; one light flickers | Old chancery still in long orbit, closed before your time. Records retired. | OLD CHANCERY PASSING · DO NOT SIGNAL |
-| Unidentified vessel (new, the rarest) | Far off, a long slender seed with lights running along it; it drifts, then stretches to a thread and is gone | Unidentified vessel, far off the ring plane. No flag, no manifest. Consular section notified. *(draft: your line was cut off at "The log line is")* | UNIDENTIFIED VESSEL · NOT ON MANIFEST |
+| Unidentified vessel (new, the rarest) | Far off, a long slender seed with lights running along it; it drifts, then stretches to a thread and is gone | Unidentified vessel, far off the ring plane. No flag, no manifest. RSO notified. *(✎ your edit: "RSO notified")* | UNIDENTIFIED VESSEL · NOT ON MANIFEST |
+| The answering light (new, very rare) | Far across the system another post's beacon blinks back at ours, a beat late. It finds our rhythm, gives three flashes of its own, Post One flashes three back (our beacon swells with it), and it goes dark | Another post answered our beacon. Nobody knows whose. | BEACON ANSWERED · ORIGIN UNKNOWN *(draft)* |
 | Postcards from the Pouch (switch on only) | A moving box drifts past | Item adrift, marked "SEND THIS TO THE OPPOSITE SIDE OF THE WORLD". Holding for pickup. | ITEM ADRIFT · HOLDING FOR PICKUP |
 
-How rare: one roll per page load is 1 in 25 for a very rare encounter, as on the other scenes. The old station is in that draw; the unidentified vessel is in it only one time in four, so it comes about once in a hundred loads at most, and only if you visit Far Station that time.
+How rare: one roll per page load is 1 in 25 for a very rare encounter, as on the other scenes. The old station and the answering light are in that draw; the unidentified vessel is in it only one time in four, so it comes about once in a hundred loads at most. Each comes only if you visit Far Station that time.
 
 ## 9b. The shadow (new)
 
@@ -137,6 +138,7 @@ Once in a while (first at 7 to 10 minutes, then every 16 to 24), something vast 
 - Entry stamp (blue ink): FAR STATION. Note: "Arrived at Far Station."
 - Endorsement for seeing the old station (grey): POST CLOSED / RECORDS RETIRED. Note: "The old chancery passed close." *(draft note)*
 - Endorsement for the unidentified vessel (violet, new): a stamp in a made-up script, drawn as glyphs nobody can read. Note: "A vessel on no manifest. Nobody here stamped this." *(draft note)* Screen readers hear "A stamp in a script nobody here can read."
+- Endorsement for the answering light (green, new): BEACON ANSWERED / ORIGIN UNKNOWN. Note: "Another post blinked back at ours." *(draft stamp and note)*
 
 
 ## 11. Optional tasking
@@ -155,4 +157,4 @@ Once in a while (first at 7 to 10 minutes, then every 16 to 24), something vast 
 - *"An ominous shadow cast with a really haunting dramatic audio. The shadow subsides and the music goes back to normal?"* Built: see 9b.
 - *"A series of lights that start to glow steadily on the planet and then subside."* Built: "Lights on the primary".
 - *"A diplomatic courier encounter."* Built: "Diplomatic courier". The log line is a draft.
-- *"One or two extremely rare encounters. Maybe a brief sighting of a very alien ship in the distance. Endorsement is a made up alien language. The log line is "* Built: "Unidentified vessel", with its stamp in a made-up script. Your log line was cut off, so the one in the table is my draft. If you want a second extremely rare one, an idea: *the answering light*, where far across the system another station's beacon blinks back at ours. "Another post answered our beacon. Nobody knows whose."
+- *"One or two extremely rare encounters. Maybe a brief sighting of a very alien ship in the distance. Endorsement is a made up alien language. The log line is "* Built: "Unidentified vessel", with its stamp in a made-up script. Your log line was cut off, so the one in the table is my draft. ✎ You finished the log line with "RSO notified". The second one, *the answering light*, is built too (see the table in section 9 and the stamp in section 10).

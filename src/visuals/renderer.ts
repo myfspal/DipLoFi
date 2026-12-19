@@ -20,7 +20,7 @@ import { NeonSky } from './neonSky'; // neonCity
 import { RangeSky } from './rangeSky';
 import { FarStationState } from './farStation'; // farStation
 import { FsBoard, type FsTimer } from './fsBoard'; // farStation: the notice board on the shuttle's window
-import { FsEncounters, FsLog, watchHeader, type FeKind } from './fsEncounters'; // farStation: step 4
+import { FsEncounters, FsLog, watchHeader, FAR_RARE, type FarRare, type FeKind } from './fsEncounters'; // farStation: step 4
 import type { SpaceDrift } from './spaceDrift'; // spaceDrift: its own chunk
 
 const WORLD_INDEX: Record<WorldId, number> = {
@@ -613,7 +613,7 @@ export class WorldRenderer {
     if (id === 'visaCourier') this.vwDesk.courierArmed = true;
     if (id === 'motorcade') this.rcMot.arm();
     if (id === 'inboxBurnBag') this.desk.armCourier(); // deskInbox
-    if (id === 'oldStation' || id === 'alien') this.fsEnc.armRare(id); // farStation
+    if ((FAR_RARE as readonly string[]).includes(id)) this.fsEnc.armRare(id as FarRare); // farStation
   }
   /**
    * Optional: tie the sky to a focus sprint. Pass 0..1 as the sprint elapses and

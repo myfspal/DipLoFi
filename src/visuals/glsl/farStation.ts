@@ -510,13 +510,19 @@ vec3 fsStation(vec2 q, float aa, vec3 L, float sun, out float cover) {
   // Post One: one steady white light at the main airlock. It never goes out.
   vec2 po = vec2(0.0, -0.79);
   float poD = dot(q - po, q - po);
-  col += vec3(0.95, 0.97, 1.0) * (exp(-poD / (aa * aa * 8.0 + 0.00002)) * 1.3 + exp(-poD / 0.0035) * 0.18 * (0.5 + u_fsB.z));
+  // the answering light (kind 15): once the far post has given its three, Post One gives three back
+  float pw = (u_fsF.y - 0.80) / 0.06;
+  float po3 = fsOn(15) * step(0.0, pw) * step(pw, 1.0) * step(fract(pw * 3.0), 0.45) * u_fsC.z;
+  col += vec3(0.95, 0.97, 1.0) * (exp(-poD / (aa * aa * 8.0 + 0.00002)) * (1.3 + po3) + exp(-poD / 0.0035) * 0.18 * (0.5 + u_fsB.z) + exp(-poD / 0.008) * 0.35 * po3);
   // mast beacon: a short blink every few seconds, swelling with u_fsB.w
   vec2 bp = m1 + vec2(0.012, 0.015);
   float bD = dot(q - bp, q - bp);
   float bl = step(0.9, fract(t * 0.42 * motion + 0.2)) + (1.0 - motion) * 0.3;
-  float bw = clamp(bl + u_fsB.w, 0.0, 1.6);
-  col += vec3(1.0, 0.45, 0.32) * (exp(-bD / (aa * aa * 9.0 + 0.00002)) * bw + exp(-bD / 0.004) * u_fsB.w * 0.35);
+  // the answering light (kind 15): the beacon swells with Post One's reply
+  float reply = fsOn(15) * smoothstep(0.80, 0.83, u_fsF.y) * smoothstep(0.90, 0.86, u_fsF.y);
+  float sw = u_fsB.w + reply;
+  float bw = clamp(bl + sw, 0.0, 1.6);
+  col += vec3(1.0, 0.45, 0.32) * (exp(-bD / (aa * aa * 9.0 + 0.00002)) * bw + exp(-bD / 0.004) * sw * 0.35);
   return col;
 }
 
@@ -750,6 +756,20 @@ vec3 fsEncFar(vec3 col, vec2 p, float aspect, vec3 L, float wide) {
     // where it was: a fading thread of light
     float thread = smoothstep(0.80, 0.86, ph) * smoothstep(0.98, 0.86, ph);
     col += vec3(0.7, 0.6, 1.0) * exp(-r.y * r.y / (px * px * 2.0)) * smoothstep(0.35, 0.0, abs(r.x)) * thread * fade * 0.5;
+  } else if (k == 15) {
+    // the answering light: far across the system another post's beacon blinks back at ours, a beat late
+    // (the light's long way here). It finds our rhythm, gives three of its own, Post One gives three back, and it goes.
+    vec2 ap = vec2(mix(-0.62, 0.03, wide) * hwid, mix(0.30, 0.31, wide));   // the empty sky: under the board, upper left on a phone
+    float motion = u_fsC.z;
+    float on = smoothstep(0.10, 0.20, ph) * smoothstep(0.93, 0.87, ph);
+    float echo = step(0.9, fract((u_time - 1.2) * 0.42 * motion + 0.2)) * step(0.12, ph) * step(ph, 0.68);
+    float w = (ph - 0.70) / 0.06;
+    float own = step(0.0, w) * step(w, 1.0) * step(fract(w * 3.0), 0.45);
+    float hold = smoothstep(0.78, 0.82, ph) * 0.35;
+    float b = max(max(echo * mix(0.35, 1.0, smoothstep(0.12, 0.40, ph)), own * 1.15), hold);
+    if (motion < 0.5) b = 0.7;
+    col += fsLamp(p, ap, vec3(0.78, 0.92, 1.0), px, 0.00010) * b * on * fade * 1.3;
+    col += vec3(0.55, 0.75, 1.0) * exp(-dot(p - ap, p - ap) / 0.0012) * b * on * fade * 0.05;
   } else if (k == 12) {
     // a moving box, tumbling slowly across the upper right
     vec2 bc = mix(vec2(1.15 * hwid, -0.08), vec2(0.2 * hwid, 0.30), ph);   // up across the planet's face, clear of the watch log

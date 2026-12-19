@@ -7,8 +7,8 @@
  * inside the world's own shader (glsl/farStation.ts) from four numbers: kind, phase, seconds and fade.
  *
  * At its moment each encounter writes one watch log line (lower case, the owner's copy) and puts a short
- * line on the notice board. Its Passport id is `far:<kind>`; the two very rare ones are `rare:oldStation`
- * and `rare:alien`, armed by the one roll per load (encounters.ts).
+ * line on the notice board. Its Passport id is `far:<kind>`; the three very rare ones are `rare:oldStation`,
+ * `rare:alien` and `rare:answer`, armed by the one roll per load (encounters.ts).
  *
  * The shadow: now and then something vast passes between the station and the sun. The scene dims over
  * four seconds, a ring-shaped shadow crosses the planet's face, and the music darkens under a low swell
@@ -25,12 +25,13 @@ import { FS_FRAME, stationMinutes } from './fsBoard';
 /** Kind numbers, as the shader reads u_fsF.x. Never renumber: the shader's branches use them. */
 export const FE = {
   pouch: 1, courier: 2, cable: 3, relief: 4, queue: 5, reception: 6, codel: 7, aurora: 8, ringglint: 9, comet: 10, lights: 11,
-  box: 12, oldStation: 13, alien: 14,
+  box: 12, oldStation: 13, alien: 14, answer: 15,
 } as const;
 export type FeKind = keyof typeof FE;
 
-/** The two very rare ones (encounters.ts RARE). The regular kinds' ids are far:<kind> (encounters.ts FAR_KINDS). */
-export type FarRare = 'oldStation' | 'alien';
+/** The three very rare ones (encounters.ts RARE). The regular kinds' ids are far:<kind> (encounters.ts FAR_KINDS). */
+export type FarRare = 'oldStation' | 'alien' | 'answer';
+export const FAR_RARE: readonly FarRare[] = ['oldStation', 'alien', 'answer'];
 
 interface Spec {
   /** seconds on screen */
@@ -59,12 +60,13 @@ export const FS_ENCOUNTERS: Record<FeKind, Spec> = {
   lights: { dur: 60, at: 0.5, pose: 0.55, log: 'Lights on the primary. Steady, then gone. Not weather.', board: 'LIGHTS ON THE PRIMARY · NO SIGNAL' }, // draft
   box: { dur: 40, at: 0.4, pose: 0.5, log: 'Item adrift, marked “SEND THIS TO THE OPPOSITE SIDE OF THE WORLD”. Holding for pickup.', board: 'ITEM ADRIFT · HOLDING FOR PICKUP' },
   oldStation: { dur: 75, at: 0.5, pose: 0.5, log: 'Old chancery still in long orbit, closed before your time. Records retired.', board: 'OLD CHANCERY PASSING · DO NOT SIGNAL' },
-  alien: { dur: 30, at: 0.4, pose: 0.4, log: 'Unidentified vessel, far off the ring plane. No flag, no manifest. Consular section notified.', board: 'UNIDENTIFIED VESSEL · NOT ON MANIFEST' }, // draft: the owner's line was cut short
+  alien: { dur: 30, at: 0.4, pose: 0.4, log: 'Unidentified vessel, far off the ring plane. No flag, no manifest. RSO notified.', board: 'UNIDENTIFIED VESSEL · NOT ON MANIFEST' }, // the owner's line, 19 Dec 2026
+  answer: { dur: 48, at: 0.55, pose: 0.5, log: 'Another post answered our beacon. Nobody knows whose.', board: 'BEACON ANSWERED · ORIGIN UNKNOWN' }, // the log line approved; the board line a draft
 };
 
 /** The Passport id of an encounter. */
 export function feId(k: FeKind): string {
-  if (k === 'oldStation' || k === 'alien') return `rare:${k}`;
+  if ((FAR_RARE as readonly string[]).includes(k)) return `rare:${k}`;
   if (k === 'box') return 'space:box'; // the same moving box as the other space scenes
   return `far:${k}`;
 }

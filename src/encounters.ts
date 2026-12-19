@@ -21,7 +21,7 @@ export const NEON_KINDS = ['airship'] as const;
 /** Far Station (v5 WO-1.4, step 4): see visuals/fsEncounters.ts. */
 export const FAR_KINDS = ['pouch', 'courier', 'cable', 'relief', 'queue', 'reception', 'codel', 'aurora', 'ringglint', 'comet', 'lights'] as const;
 
-export type RareId = 'pigeon' | 'visaCourier' | 'motorcade' | 'inboxBurnBag' | 'bottle' | 'oldStation' | 'alien';
+export type RareId = 'pigeon' | 'visaCourier' | 'motorcade' | 'inboxBurnBag' | 'bottle' | 'oldStation' | 'alien' | 'answer';
 /** Each rare encounter and the world that shows it. */
 export const RARE: Record<RareId, WorldId> = {
   pigeon: 'pixelForest',
@@ -31,6 +31,7 @@ export const RARE: Record<RareId, WorldId> = {
   bottle: 'pixelForest', // a message in a bottle comes down the brook (owner, 16 Dec 2026)
   oldStation: 'farStation', // the old chancery passes close (v5 WO-1.4)
   alien: 'farStation', // an unidentified vessel: the rarest of all (owner, 19 Dec 2026)
+  answer: 'farStation', // the answering light: another post blinks back at our beacon (owner, 19 Dec 2026)
 };
 export const RARE_ODDS = 1 / 25;
 /** The unidentified vessel is rarer still: on a hit it is in the running only one time in four. */

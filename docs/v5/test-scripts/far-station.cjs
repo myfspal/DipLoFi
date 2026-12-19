@@ -148,8 +148,8 @@ const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++
       idsKnown: ids.every((id) => R.ENCOUNTER_IDS.includes(id)), missing: ids.filter((id) => !R.ENCOUNTER_IDS.includes(id)),
       firstPouch: a[0] === 'far:pouch', dealt: a.length, distinct: new Set(a).size, repeatsInARow: a.some((x, i) => i > 0 && x === a[i - 1]),
       shadowSec, mid, after, qShadow, rmPhase: rm.f[1], rmPose: E.FS_ENCOUNTERS.comet.pose,
-      stamps: ['farstation', 'postclosed', 'alien'].every((k) => k in P.ENDORSEMENTS),
-      rareWorld: R.RARE.oldStation === 'farStation' && R.RARE.alien === 'farStation',
+      stamps: ['farstation', 'postclosed', 'alien', 'answered'].every((k) => k in P.ENDORSEMENTS),
+      rareWorld: R.RARE.oldStation === 'farStation' && R.RARE.alien === 'farStation' && R.RARE.answer === 'farStation' && E.feId('answer') === 'rare:answer',
       header: E.watchHeader(3, 0),
     };
   });
