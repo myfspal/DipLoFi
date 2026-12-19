@@ -11,8 +11,11 @@ import { WorldRenderer } from './visuals/renderer';
 import { rollRare } from './encounters';
 import { fieldLogWhisper, onFieldLogFiled, setFieldLogWatch } from './fieldLog'; // deepField
 import { initQuestIntro } from './ui/questIntro'; // questIntro
-import { applySiteFootnote, initAnalytics, setVia } from './analytics'; // analytics
+import { applySiteFootnote, initAnalytics, noteAudioState, noteFirstNote, noteInterrupted, setVia, trackError, trackUpdate, trackWakeLock } from './analytics'; // analytics
 import { initMiniPlayer, initPassport } from './ui/extras';
+import { initHelpExtras, setUpdateReady } from './support/helpExtras'; // v5 WO-0.1 to 0.3
+import { initWakeLock } from './wakeLock'; // v5 WO-0.5
+import { APP_VERSION, previousVersion } from './version';
 
 /**
  * A silent, looping <audio> element played alongside the Web Audio graph.
@@ -67,7 +70,11 @@ function bootstrap(): void {
   let ui: DipLoFiUI | null = null;
 
   const audio = new DipLoFiAudioEngine(store.get().config, {
-    onChord: (label) => store.updateUI({ currentChordLabel: label }),
+    onChord: (label) => {
+      store.updateUI({ currentChordLabel: label });
+      noteFirstNote(); // analytics: ends a play / switch timing
+    },
+    onAudioState: (state) => noteAudioState(state), // analytics
     onSection: (type, chapter) => {
       const patch: { sectionLabel: string; dispatchLine?: string } = { sectionLabel: sectionLabel(type) };
       // The whisper line reacts to the music's arc: always at a new chapter, often at the big moments.
@@ -79,9 +86,11 @@ function bootstrap(): void {
         patch.dispatchLine = pickDispatch({ genre, config, sprint, section: type === 'peak2' ? 'peak' : type });
       }
       renderer.setRainCorridorSection(type); // rainCorridor: the arrangement drifts the city between districts
+      renderer.fsSetSection(type); // farStation: the arrangement lights the chancery's windows
       store.updateUI(patch);
     },
     onInterrupted: () => {
+      noteInterrupted(); // analytics
       store.updateUI({ isPlaying: false });
       ui?.showToast('Your device paused the audio. A higher authority, apparently. Press play to resume.', 5000);
     },
@@ -96,6 +105,7 @@ function bootstrap(): void {
   const renderer = new WorldRenderer(worldCanvas, overlayCanvas, store.get().config, () => audio.getMetrics(), store.get().audioOnly);
   if (import.meta.env.DEV) (window as unknown as { __renderer: unknown }).__renderer = renderer; // dev-only test hook
   renderer.deskSetTheme(store.get().deskTheme); // deskInbox
+  renderer.setPouchStrays(store.get().pouchStrays); // spaceDrift: Postcards from the Pouch
   document.documentElement.classList.toggle('audio-only', store.get().audioOnly);
   let rangeSprints = store.get().timer.completedSprints; // endlessRange
 
@@ -108,7 +118,11 @@ function bootstrap(): void {
   }
   initQuestIntro(store); // questIntro: the once-a-day opening screen on 8-Bit Quest
   applySiteFootnote(appRoot); // analytics
-  initAnalytics(store, { fromLink: !!fromHash, audioRunning: () => audio.playing }); // analytics
+  initWakeLock(store, { toast: (m, ms) => view.showToast(m, ms), onResult: trackWakeLock });
+  initHelpExtras({ store, audioInfo: () => audio.audioInfo(), glRenderer: () => renderer.glRenderer(), toast: (m, ms) => view.showToast(m, ms) });
+  const prevVersion = previousVersion();
+  if (prevVersion) trackUpdate(prevVersion, APP_VERSION, true); // analytics: this page is the first of a newer release here
+  initAnalytics(store, { fromLink: !!fromHash, audioRunning: () => audio.playing, lateStats: () => audio.takeLateStats(), canvas: worldCanvas, glRenderer: () => renderer.glRenderer() }); // analytics
   const mini = initMiniPlayer(store, view);
   const passport = initPassport(store, view, appRoot, prefs, { fromLink: !!fromHash && !resumed });
   // Encounters seen go in the Passport; one roll per load may arm a very rare one (encounters.ts).
@@ -116,6 +130,15 @@ function bootstrap(): void {
   const rare = rollRare(passport.get().encounters);
   if (rare) renderer.armRare(rare);
   renderer.deskSetQuiet(store.get().quietHours.active); // deskInbox: no courier visit in Quiet hours
+  renderer.fsSetQuiet(store.get().quietHours.active); // farStation
+  renderer.fsOnShadow((sec) => audio.fsShadow(sec)); // farStation: the music darkens while the shadow passes
+  // farStation: the first arrival stamps the Passport and says where you are (once, ever)
+  const fsArrive = (): void => {
+    const s = store.get();
+    if (s.hasEntered && !s.audioOnly && s.config.world === 'farStation' && passport.endorse('farstation')) view.showToast('Embassy Far Station. Outer Rim. No POVs.', 6000);
+  };
+  fsArrive();
+  store.subscribe((_s, changed) => { if (changed.has('config.world') || changed.has('hasEntered') || changed.has('audioOnly')) fsArrive(); });
 
   // ---- Hardware media keys / lock-screen controls ---------------------------
   const anchor = createSilentAnchor();
@@ -172,9 +195,11 @@ function bootstrap(): void {
     }
     if (changed.has('quietHours')) renderer.setRainCorridorQuiet(state.quietHours.active); // rainCorridor
     if (changed.has('quietHours')) renderer.deskSetQuiet(state.quietHours.active); // deskInbox
+    if (changed.has('quietHours')) renderer.fsSetQuiet(state.quietHours.active); // farStation
     if (changed.has('isPlaying') || changed.has('muted')) renderer.setRainCorridorPlaying(state.isPlaying && !state.muted); // rainCorridor
     if (changed.has('isPlaying') || changed.has('muted')) renderer.deskSetPlaying(state.isPlaying && !state.muted); // deskInbox
     if (changed.has('deskTheme')) renderer.deskSetTheme(state.deskTheme); // deskInbox: light / dark screen
+    if (changed.has('pouchStrays')) renderer.setPouchStrays(state.pouchStrays); // spaceDrift
     // A duck eases down and back up (about 0.6 s); every other change is immediate.
     if (changed.has('volume') || changed.has('muted') || changed.has('ducked')) audio.setVolume(level(state), state.muted, changed.has('ducked') ? 0.2 : undefined);
     if (changed.has('isPlaying')) {
@@ -191,6 +216,8 @@ function bootstrap(): void {
       rcSprints = t.completedSprints; // rainCorridor
       if (t.completedSprints > pfSprints) renderer.pfSprintDone(); pfSprints = t.completedSprints; // pixelForest
       renderer.pfSetBreak(t.running && t.mode === 'break'); // pixelForest
+      renderer.fsSetBreak(t.running && t.mode === 'break'); // farStation
+      renderer.fsTimer(t); // farStation: the notice board
       if (t.completedSprints > cloudSeaSprints) renderer.cloudSeaSprintDone(); // cloudSea
       cloudSeaSprints = t.completedSprints; // cloudSea
       if (t.completedSprints > ntSprints) renderer.ntSprintDone(); // nightTrain
@@ -206,6 +233,7 @@ function bootstrap(): void {
       if (t.completedSprints > poSprints) renderer.poSprintDone(); // packout
       if (t.completedSprints > poSprints) renderer.postcardSprintDone(); // the classic postcards (uses packout's count)
       if (t.completedSprints > poSprints) renderer.poolSprintDone(); // poolside (uses packout's count)
+      if (t.completedSprints > poSprints) renderer.fsSprintDone(); // farStation (uses packout's count)
       poSprints = t.completedSprints; // packout
     }
   });
@@ -308,10 +336,10 @@ function bootstrap(): void {
   window.addEventListener('hashchange', () => {
     const decoded = decodeConfigFromHash(window.location.hash);
     if (decoded) setVia('link'); // analytics
-    if (decoded && store.loadMix({ ...decoded, lowPower: store.get().config.lowPower }, false)) {
-      view.showToast('Link followed. Quiet hours cancelled: the new mix plays at its own levels.', 4200);
-    }
-    else if (window.location.hash.startsWith('#v=')) view.showToast('That link could not be read, so it was not followed. The mix has not changed.', 0, { persistent: true });
+    if (decoded) {
+      // loadMix's answer is whether Quiet hours ended, not whether the link worked: a good link is always followed
+      if (store.loadMix({ ...decoded, lowPower: store.get().config.lowPower }, false)) view.showToast('Link followed. Quiet hours cancelled: the new mix plays at its own levels.', 4200);
+    } else if (window.location.hash.startsWith('#v=')) view.showToast('That link could not be read, so it was not followed. The mix has not changed.', 0, { persistent: true });
   });
 
   // Offline: after the first visit the app works offline while always checking sw.js fresh.
@@ -354,7 +382,40 @@ function bootstrap(): void {
           if (worker.state === 'activated') refreshIfStale();
         });
       };
-      navigator.serviceWorker.addEventListener('controllerchange', checkOnceActive);
+      let restarting = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (restarting) window.location.reload(); // "restart now": the listener asked for the new version
+        else checkOnceActive();
+      });
+      // v5 WO-0.1: a new release that has installed waits (sw.js). Before anything has played on this page (it was
+      // just opened, so it is the new release already: the page is fetched network-first) it takes over at once.
+      // Later it never cuts in: the listener hears that it applies next time, and while paused may restart now.
+      let offered = false;
+      const onWaiting = (w: ServiceWorker): void => {
+        const s = store.get();
+        if (!s.hasEntered && !s.isPlaying) {
+          w.postMessage('diplofi:skip-waiting');
+          return;
+        }
+        const restart = (): void => {
+          restarting = true;
+          w.postMessage('diplofi:skip-waiting');
+        };
+        setUpdateReady(restart);
+        if (offered) return;
+        offered = true;
+        trackUpdate(APP_VERSION, 'unknown', false); // analytics: a newer release is waiting
+        view.showToast('Update ready. It applies the next time you open DipLoFi.', 7000, s.isPlaying ? {} : { action: { label: 'Restart now', run: restart } });
+      };
+      const watchUpdates = (reg: ServiceWorkerRegistration): void => {
+        if (reg.waiting && navigator.serviceWorker.controller) onWaiting(reg.waiting);
+        reg.addEventListener('updatefound', () => {
+          const w = reg.installing;
+          w?.addEventListener('statechange', () => {
+            if (w.state === 'installed' && navigator.serviceWorker.controller) onWaiting(w);
+          });
+        });
+      };
       // After a minute on the page, when the browser is idle: let the worker cache the scenes not
       // visited yet, so they work offline next time. Never in Audio only (no scene fetches at all)
       // or when the connection asks to save data.
@@ -372,8 +433,11 @@ function bootstrap(): void {
         : { updateViaCache: 'none' };
       navigator.serviceWorker
         .register(`${import.meta.env.BASE_URL}sw.js`, opts)
-        .then((reg) => reg.update())
-        .catch(() => undefined)
+        .then((reg) => {
+          watchUpdates(reg);
+          return reg.update().catch(() => undefined); // offline, most likely: not worth a report
+        })
+        .catch(() => trackError('E_SW_UPDATE', 'sw')) // analytics: registration itself failed
         // A new worker can take over before this page has finished loading, in which case the
         // event above was missed: look once more after the update check.
         .then(checkOnceActive);

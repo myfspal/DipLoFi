@@ -16,6 +16,7 @@
  *   kind 7  one meteor of a gentle shower (Orbital Horizon, at night)
  *   kind 8  a ceramic mug with the DipLoFi device, three drops of coffee floating off it
  *   kind 9  the 15-lb gray step-down transformer, 110V and 220V, cord and plug trailing
+ *   kind 10 a bare asteroid: kind 5's rock with nothing planted on it (built as kind 5 with SD_BARE)
  *
  * The boxes and the suitcase are the ones from Packout Day (glsl/packout.ts):
  * same cardboard, tape, inventory stickers and the same sixteen-segment marker hand.
@@ -377,13 +378,14 @@ vec4 sdPouch(vec2 u, float px, float low, float glint, vec3 L, vec3 sunL, vec3 a
 // A small asteroid with an invented flag planted on it (violet field, cream foot band, an ochre square
 // with a seam down it in the upper fly: a box, of course). Flags do not fly in a vacuum, so a rod holds it out.
 vec4 sdRock(vec2 q, float px, float low, vec3 L, vec3 sunL, vec3 amb) {
+  vec3 col = vec3(0.0);
+  float cover = 0.0;
+#ifndef SD_BARE
   // flag and pole first; the rock is drawn over the pole's foot
   float pole = sdRect(q, vec2(0.12, 1.28), vec2(max(0.026, 0.75 * px), 0.46)); // never thinner than a pixel and a half
   vec2 fq = q - vec2(0.146, 1.28);                        // the flag's lower hoist corner
   float flag = sdRect(fq, vec2(0.37, 0.22), vec2(0.37, 0.22));
   float rod = sdRect(fq, vec2(0.38, 0.45), vec2(0.39, max(0.02, 0.6 * px)));
-  vec3 col = vec3(0.0);
-  float cover = 0.0;
   float mP = sdFill(min(pole, rod), px);
   col = vec3(0.7, 0.7, 0.72) * mP;
   cover = mP;
@@ -399,6 +401,7 @@ vec4 sdRock(vec2 q, float px, float low, vec3 L, vec3 sunL, vec3 amb) {
     col = mix(col, fc * (0.85 + 0.15 * L.z), mFl);
     cover = max(cover, mFl);
   }
+#endif
   float th = atan(q.y, q.x);
   float r = length(q);
   float R = 1.0 + 0.09 * sin(3.0 * th + 1.3) + 0.05 * sin(5.0 * th + 0.4) + 0.025 * sin(9.0 * th + 2.0);
@@ -521,7 +524,8 @@ void main() {
 }
 `;
 
-/** The fragment shader for one kind of encounter (1-9). */
+/** The fragment shader for one kind of encounter (1-10; 10 is kind 5's rock without its flag). */
 export function buildSpaceDriftShader(kind: number): string {
-  return COMMON.replace(/^(#version[^\n]*\n)/, `$1#define SD_KIND ${kind}\n`) + SPACE_DRIFT;
+  const defs = kind === 10 ? '#define SD_KIND 5\n#define SD_BARE 1\n' : `#define SD_KIND ${kind}\n`;
+  return COMMON.replace(/^(#version[^\n]*\n)/, `$1${defs}`) + SPACE_DRIFT;
 }

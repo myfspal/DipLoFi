@@ -33,6 +33,7 @@ export type DrumPatternId =
 export type AmbienceModeId = 'rain' | 'brown' | 'cabin' | 'hearth' | 'cafe' | 'surf';
 
 export type WorldId =
+  | 'farStation' // farStation
   | 'packout' // packout
   | 'poolside' // poolside
   | 'rainCorridor'
@@ -143,7 +144,9 @@ export function compositionChanged(
 }
 
 /** Worlds out in space: no sky to have weather in, so the Weather choice is not offered there. */
-export const SKYLESS_WORLDS: readonly WorldId[] = ['orbitalHorizon', 'deepField'];
+export const SKYLESS_WORLDS: readonly WorldId[] = ['orbitalHorizon', 'deepField', 'farStation'];
+/** The space scenes where strays from moving day can drift past (spaceDrift.ts; "Postcards from the Pouch"). */
+export const DRIFT_WORLDS: readonly WorldId[] = ['orbitalHorizon', 'deepField'];
 
 export const TIMES_OF_DAY: TimeOfDayId[] = ['dawn', 'golden', 'twilight', 'midnight'];
 export const WEATHERS: WeatherId[] = ['clear', 'rain', 'mist', 'starlight'];
@@ -187,6 +190,9 @@ export interface GenreMeta {
   defaultTimeOfDay: TimeOfDayId;
   defaultWeather: WeatherId;
   defaultMix: MixDefaults;
+  /** false: the joke strays (moving boxes, the mug, the transformer, the pouch, the flag) stay out of this station's space scenes
+   * unless the listener turns on "Postcards from the Pouch". Only neutral things drift past. Absent means on. */
+  driftJokes?: boolean;
 }
 
 export const GENRES: Record<GenreId, GenreMeta> = {
@@ -264,7 +270,8 @@ export const GENRES: Record<GenreId, GenreMeta> = {
     id: 'ambient', name: 'Space Ambient', shortName: 'Ambient', postTitle: 'Orbital Attaché',
     tagline: 'Haunting slow-motion analog arps, cosmic brass swells and uncharted starlight.',
     defaultBpm: 64, bpmMin: 50, bpmMax: 84,
-    defaultWorld: 'orbitalHorizon', defaultTimeOfDay: 'midnight', defaultWeather: 'starlight', // v4: Dub Techno keeps Deep Field
+    defaultWorld: 'farStation', defaultTimeOfDay: 'midnight', defaultWeather: 'starlight', // v5 WO-1.4 step 5: Far Station (was deepField, before that orbitalHorizon); links keep their own world
+    driftJokes: false, // v5 WO-0.6: awe, not whimsy; "Postcards from the Pouch" brings the strays back
     defaultMix: { vocals: 0.42, melody: 0.68, chords: 0.8, bass: 0.64, drumsLevel: 0, chiptune: 0, rain: 0.08, ambienceMode: 'cabin', vinyl: 0.12, warmth: 0.6, energy: 0.52, journey: 0.7, drumPattern: 'auto' },
   },
   zen: {
@@ -331,13 +338,15 @@ export const STATION_GROUPS: Array<{ name: string; note: string; ids: GenreId[] 
   { name: 'Driving', note: 'fast and bright', ids: ['synthwave', 'stutter', 'liquid', 'chiptune'] },
 ];
 
-export const WORLDS: Record<WorldId, { name: string; subtitle: string; kind: WorldKind }> = {
+/** `view`, when set, is the welcome screen's "Tonight's view" phrase in place of the name and subtitle. */
+export const WORLDS: Record<WorldId, { name: string; subtitle: string; kind: WorldKind; view?: string }> = {
   rainCorridor: { name: 'Rain Corridor', subtitle: 'Endless megacity & sky traffic', kind: 'infinite' },
   pixelForest: { name: '8-Bit Woods', subtitle: 'Procedural pixel RPG forest', kind: 'infinite' },
   endlessRange: { name: 'Endless Range', subtitle: 'Infinite terrain flyover', kind: 'infinite' },
   cloudSea: { name: 'Above the Weather', subtitle: 'Cruising an endless cloud sea', kind: 'infinite' },
   nightTrain: { name: 'Night Train', subtitle: 'Countryside rolling past forever', kind: 'infinite' },
   deepField: { name: 'Deep Field', subtitle: 'Slow drift through nebulae', kind: 'infinite' },
+  farStation: { name: 'Far Station', subtitle: 'An embassy in orbit, from the shuttle window', kind: 'infinite', view: 'Embassy Far Station, Hardship Post on the Outer Rim' }, // farStation (v5 WO-1.4)
   studyWindow: { name: 'Embassy Window', subtitle: 'Rainy capital skyline', kind: 'postcard' },
   tropicalCoast: { name: 'Tropical Coast', subtitle: 'Shimmering dusk ocean', kind: 'postcard' },
   cascadeValley: { name: 'Cascade Valley', subtitle: 'Misty alpine twilight', kind: 'postcard' },
@@ -357,6 +366,7 @@ export const WORLD_ORDER: WorldId[] = [
   'cloudSea',
   'nightTrain',
   'deepField',
+  'farStation', // farStation
   'studyWindow',
   'tropicalCoast',
   'poolside', // poolside
@@ -497,6 +507,7 @@ export const TASKINGS: Tasking[] = [
   { id: 'nightshift', label: 'Ops Center Night Shift', blurb: 'Awake at 3 a.m. in a rain-lit megacity.', genre: 'garage', patch: { rain: 0.48, ambienceMode: 'rain', energy: 0.52, world: 'rainCorridor', timeOfDay: 'midnight', weather: 'rain' }, cadence: [50, 10] },
   { id: 'talkers', label: 'Talking Points Sprint', blurb: 'Momentum, with a drop for every bullet.', genre: 'indie', patch: { energy: 0.8, journey: 0.8 }, cadence: [25, 5] },
   { id: 'weekend', label: 'Staffer on Duty', blurb: 'On call from the beach. Do Not Disturb off. Vibes on.', genre: 'bossa', patch: { world: 'tropicalCoast', timeOfDay: 'golden', weather: 'clear', ambienceMode: 'surf', rain: 0.2, onCall: true }, cadence: [25, 5] },
+  { id: 'farpost', label: 'Far Post Night Watch', blurb: 'Deep work at the farthest post. Nobody calls.', genre: 'ambient', patch: { world: 'farStation', timeOfDay: 'midnight', weather: 'starlight' }, cadence: [90, 15] }, // farStation (owner's copy, 19 Dec 2026)
   { id: 'longhaul', label: 'Long-Haul Flight', blurb: 'Fourteen hours, window seat, orbital calm.', genre: 'ambient', patch: { world: 'cloudSea', timeOfDay: 'twilight', weather: 'clear', skyDrift: true, journey: 0.72, ambienceMode: 'cabin', rain: 0.28 }, cadence: [90, 15] },
   { id: 'inbox', label: 'Inbox Zero Push', blurb: 'Triage at speed. Delete without remorse.', genre: 'stutter', patch: { energy: 0.75, journey: 0.5, world: 'deskInbox' }, cadence: [15, 3] }, // deskInbox
   { id: 'visaline', label: 'Visa Line Patience', blurb: 'The queue is long. You are calm.', genre: 'lofi', patch: { energy: 0.42, journey: 0.3, ambienceMode: 'rain', rain: 0.3, world: 'visaWindow' }, cadence: [50, 10] },
@@ -513,7 +524,7 @@ export const FEATURED_TASKINGS = ['urgent', 'inbox', 'quest', 'nightshift']; // 
 /** The stations panel lists taskings by the kind of day it is. */
 export const TASKING_GROUPS: Array<{ name: string; ids: string[] }> = [
   { name: 'Against the clock', ids: ['urgent', 'talkers', 'inbox', 'codel', 'quest'] },
-  { name: 'One long thought', ids: ['analysis', 'language', 'nightshift', 'longhaul'] },
+  { name: 'One long thought', ids: ['analysis', 'language', 'nightshift', 'longhaul', 'farpost'] },
   { name: 'Holding the line', ids: ['visaline', 'weekend', 'packout'] },
   { name: 'Standing down', ids: ['decompress', 'reception'] },
 ];
@@ -683,6 +694,10 @@ export interface Prefs {
   audioOnly: boolean;
   /** Inbox Desk's screen: follows the time of day, or always light / dark. Absent in older saved data. */
   deskTheme: DeskTheme;
+  /** "Postcards from the Pouch": the joke strays drift through Space Ambient's scenes too. Absent in older saved data (off). */
+  pouchStrays: boolean;
+  /** v5 WO-0.5 "Keep screen awake": hold a screen wake lock while playing in front. Absent in older saved data (off). */
+  keepAwake: boolean;
 }
 
 export type DeskTheme = 'auto' | 'light' | 'dark';
@@ -707,6 +722,8 @@ export function loadPrefs(): Prefs {
     lastTasking: '',
     audioOnly: false,
     deskTheme: 'auto',
+    pouchStrays: false,
+    keepAwake: false,
   };
   try {
     const raw = window.localStorage.getItem(PREFS_KEY);
@@ -750,6 +767,8 @@ export function loadPrefs(): Prefs {
       lastTasking: TASKINGS.some((t) => t.id === p.lastTasking) ? (p.lastTasking as string) : '',
       audioOnly: p.audioOnly === true,
       deskTheme: DESK_THEMES.includes(p.deskTheme as DeskTheme) ? (p.deskTheme as DeskTheme) : 'auto',
+      pouchStrays: p.pouchStrays === true,
+      keepAwake: p.keepAwake === true,
     };
   } catch {
     return defaults;
@@ -824,6 +843,10 @@ export interface AppState {
   audioOnly: boolean;
   /** Inbox Desk's screen theme (a preference, never in links). */
   deskTheme: DeskTheme;
+  /** "Postcards from the Pouch" (a preference, never in links). */
+  pouchStrays: boolean;
+  /** "Keep screen awake" (a preference, never in links). */
+  keepAwake: boolean;
   /** The hallway knock (D): the music is turned well down until D again, or the volume is touched. Never saved. */
   ducked: boolean;
 }
@@ -892,6 +915,8 @@ export class Store {
       taskingId: tasking?.id ?? null,
       audioOnly: prefs.audioOnly,
       deskTheme: prefs.deskTheme,
+      pouchStrays: prefs.pouchStrays,
+      keepAwake: prefs.keepAwake,
       ducked: false,
     };
   }
@@ -940,6 +965,8 @@ export class Store {
         lastTasking: s.taskingId ?? '',
         audioOnly: s.audioOnly,
         deskTheme: s.deskTheme,
+        pouchStrays: s.pouchStrays,
+        keepAwake: s.keepAwake,
       };
       savePrefs(this.prefs);
     }, 400);
@@ -1189,7 +1216,7 @@ export class Store {
 
   updateUI(patch: Partial<Omit<AppState, 'config' | 'timer' | 'quietHours'>>): void {
     this.state = { ...this.state, ...patch };
-    if ('volume' in patch || 'followStation' in patch || 'pouches' in patch || 'taskingId' in patch || 'audioOnly' in patch || 'deskTheme' in patch) this.persist();
+    if ('volume' in patch || 'followStation' in patch || 'pouches' in patch || 'taskingId' in patch || 'audioOnly' in patch || 'deskTheme' in patch || 'pouchStrays' in patch || 'keepAwake' in patch) this.persist();
     this.emit(Object.keys(patch));
   }
 

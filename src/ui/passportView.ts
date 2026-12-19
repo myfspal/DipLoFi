@@ -24,9 +24,9 @@ const longDate = (ms: number): string => {
 };
 const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-type Ink = 'blue' | 'red' | 'green' | 'violet';
+type Ink = 'blue' | 'red' | 'green' | 'violet' | 'grey';
 const INKS: Ink[] = ['blue', 'green', 'violet', 'red'];
-const INK: Record<Ink, string> = { blue: 'var(--stamp-blue)', red: 'var(--stamp-red)', green: 'var(--stamp-green)', violet: 'var(--stamp-violet)' };
+const INK: Record<Ink, string> = { blue: 'var(--stamp-blue)', red: 'var(--stamp-red)', green: 'var(--stamp-green)', violet: 'var(--stamp-violet)', grey: 'var(--stamp-grey)' };
 
 /** A small stable number from a string, so a stamp keeps its tilt and ink between visits. */
 function hash(s: string): number {
@@ -85,8 +85,43 @@ function cityStamp(city: string, at: number): string {
       </g></g></svg>`;
 }
 
-function endorseStamp(lines: readonly string[], ink: Ink, rot: number, label: string): string {
+/**
+ * Far Station's unidentified vessel: each letter of the stamp's words becomes a glyph of three or four
+ * strokes on a small grid, the same glyph for the same letter every time. A script, made up, that nobody reads.
+ */
+function alienLine(text: string, cx: number, base: number): string {
+  const gw = 7.2;
+  const x0 = cx - (text.length * gw) / 2;
+  const P = [[0, 0], [2.7, 0], [5.4, 0], [0, 3.6], [2.7, 3.6], [5.4, 3.6], [0, 7.2], [2.7, 7.2], [5.4, 7.2]];
+  let d = '';
+  [...text].forEach((ch, i) => {
+    if (ch === ' ') return;
+    let h = Math.imul(ch.charCodeAt(0) + 7, 2654435761) >>> 0;
+    const x = x0 + i * gw + 0.9;
+    const y = base - 7.2;
+    const n = 3 + (h & 1);
+    for (let s = 0; s < n; s++) {
+      h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0;
+      const a = P[h % 9];
+      const b = P[(h >>> 8) % 9];
+      if (a === b) { d += `M${(x + a[0]).toFixed(1)} ${(y + a[1]).toFixed(1)}h0.01`; continue; }
+      d += `M${(x + a[0]).toFixed(1)} ${(y + a[1]).toFixed(1)}L${(x + b[0]).toFixed(1)} ${(y + b[1]).toFixed(1)}`;
+    }
+  });
+  return `<path d="${d}" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>`;
+}
+
+function endorseStamp(lines: readonly string[], ink: Ink, rot: number, label: string, alien = false): string {
   const c = INK[ink];
+  if (alien) {
+    const w = Math.round(lines.reduce((m, l) => Math.max(m, l.length), 0) * 7.2 + 20);
+    const h = 12 + lines.length * 12.6;
+    return `<svg width="${w}" height="${h + 6}" viewBox="0 -3 ${w} ${h + 6}" role="img" aria-label="${esc(label)}">
+    <g transform="rotate(${rot} ${w / 2} ${h / 2})" filter="${filt()}" fill="none" stroke="${c}">
+      <rect x="1.5" y="1.5" width="${w - 3}" height="${h - 3}" rx="${(h - 3) / 2}" stroke-width="1.8"/>
+      ${lines.map((l, i) => alienLine(l, w / 2, 16.2 + i * 12.6)).join('')}
+    </g></svg>`;
+  }
   const longest = lines.reduce((m, l) => Math.max(m, l.length), 0);
   const w = Math.round(longest * 7.2 + 20);
   const h = 12 + lines.length * 12.6;
@@ -385,7 +420,7 @@ export class PassportView {
         .map((id) => {
           const e = ENDORSEMENTS[id];
           const rot = ((hash(id) - 0.5) * 5).toFixed(1);
-          return `<div class="endorse-cell">${endorseStamp(e.lines, e.ink as Ink, +rot, `${e.lines.join(' ')}. ${e.note}`)}<p>${e.note}</p></div>`;
+          return `<div class="endorse-cell">${endorseStamp(e.lines, e.ink as Ink, +rot, id === 'alien' ? `A stamp in a script nobody here can read. ${e.note}` : `${e.lines.join(' ')}. ${e.note}`, id === 'alien')}<p>${e.note}</p></div>`;
         })
         .join('') +
       (blanks

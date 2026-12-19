@@ -3,7 +3,7 @@ import { rainCorridorDefines } from './rcFlags'; // rainCorridor
 
 export { BLIT_FRAGMENT, VERTEX_SHADER } from './common';
 
-export const WORLD_COUNT = 16;
+export const WORLD_COUNT = 17;
 
 /**
  * Each world's shader text is its own chunk, fetched the first time the world is wanted
@@ -27,6 +27,7 @@ function chunk(world: number): Promise<Source> {
     case 13: return import('./residence').then((m) => () => COMMON + m.RESIDENCE + MAIN('renderResidence')); // residence
     case 14: return import('./packout').then((m) => () => COMMON + m.PACKOUT + MAIN('renderPackout')); // packout
     case 15: return import('./poolside').then((m) => () => COMMON + m.POOLSIDE + MAIN('renderPoolside')); // poolside
+    case 16: return import('./farStation').then((m) => () => COMMON + m.FAR_STATION + MAIN('renderFarStation')); // farStation
     default: return import('./pixelForest').then((m) => () => COMMON + m.PIXEL_FOREST + MAIN('renderPixelForest'));
   }
 }

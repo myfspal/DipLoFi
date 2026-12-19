@@ -33,6 +33,8 @@ export const SD_SATELLITE = 6;
 export const SD_METEORS = 7;
 export const SD_MUG = 8;
 export const SD_TRANSFORMER = 9;
+/** A bare asteroid: the flag's rock with nothing planted on it (the flag's program, built without the flag). */
+export const SD_ROCK = 10;
 
 interface KindSpec {
   /** seconds on screen */
@@ -54,12 +56,19 @@ const SPEC: Record<number, KindSpec> = {
   [SD_METEORS]: { dur: 34, near: 1, far: 1, rad: 0 },
   [SD_MUG]: { dur: 32, near: 0.62, far: 0.38, rad: 0.165 },
   [SD_TRANSFORMER]: { dur: 34, near: 0.74, far: 0.44, rad: 0.215 },
+  [SD_ROCK]: { dur: 40, near: 0.085, far: 0.05, rad: 1.2 },
 };
 
 /** What suits each scene. The meteor shower needs a planet and a night; the satellite needs something to orbit. */
 const SCENE_KINDS: Record<number, number[]> = {
   4: [SD_BOX, SD_MOLD, SD_SUITCASE, SD_POUCH, SD_FLAG, SD_SATELLITE, SD_METEORS, SD_MUG, SD_TRANSFORMER],
   8: [SD_BOX, SD_MOLD, SD_SUITCASE, SD_POUCH, SD_FLAG, SD_MUG, SD_TRANSFORMER],
+};
+
+/** v5 WO-0.6: what drifts past on a station that keeps the jokes out (Space Ambient): only neutral things. */
+const NEUTRAL_KINDS: Record<number, number[]> = {
+  4: [SD_SATELLITE, SD_METEORS, SD_ROCK],
+  8: [SD_ROCK],
 };
 
 // Orbital Horizon's planet (postcards.ts, renderOrbitalHorizon), for the meteors
@@ -146,6 +155,21 @@ export class SpaceDrift {
   private progs = new Map<number, SpaceDriftProgram>();
   private building: { kind: number; program: WebGLProgram } | null = null;
   private failed = false;
+  /** false: only NEUTRAL_KINDS are dealt (v5 WO-0.6). */
+  private jokes = true;
+
+  /**
+   * Let the joke strays drift past, or keep to neutral things. A change empties the bags, and an object
+   * dealt but not yet begun that no longer suits is put back; one already crossing finishes its pass.
+   */
+  setJokes(on: boolean): void {
+    if (on === this.jokes) return;
+    this.jokes = on;
+    for (const sc of Object.values(this.scenes)) {
+      sc.bag = [];
+      if (!on && sc.next && !NEUTRAL_KINDS[4].concat(NEUTRAL_KINDS[8]).includes(sc.next)) sc.next = 0;
+    }
+  }
 
   /**
    * Advance the scene's clock and work out this frame's object. The clock runs on real time (reduced motion
@@ -201,12 +225,12 @@ export class SpaceDrift {
     for (let pass = 0; pass < 2; pass++) {
       if (sc.bag.length === 0 || !sc.bag.some(ok)) {
         // a fresh bag; anything left unplayable in the old one (a shower by day) waits for the next round
-        const kinds = SCENE_KINDS[world].slice();
+        const kinds = (this.jokes ? SCENE_KINDS : NEUTRAL_KINDS)[world].slice();
         for (let i = kinds.length - 1; i > 0; i--) {
           const j = Math.floor(this.rnd() * (i + 1));
           [kinds[i], kinds[j]] = [kinds[j], kinds[i]];
         }
-        if (sc.dealt === 0) kinds.unshift(...kinds.splice(kinds.indexOf(SD_BOX), 1)); // the owner's favourite comes first
+        if (sc.dealt === 0 && kinds.includes(SD_BOX)) kinds.unshift(...kinds.splice(kinds.indexOf(SD_BOX), 1)); // the owner's favourite comes first
         sc.bag = kinds;
       }
       const i = sc.bag.findIndex(ok);
@@ -401,7 +425,7 @@ export class SpaceDrift {
       this.b[1] = ang;
       // the seal catches the sun when it turns to face it: strongest near the middle of the pass
       this.b[3] = smooth(0.7, 1, Math.cos(ang - e.rot[1] * 4)) * (reduced ? 0.5 : 1);
-    } else if (e.kind === SD_FLAG) {
+    } else if (e.kind === SD_FLAG || e.kind === SD_ROCK) {
       this.b[1] = e.rot[2] * 0.5 + e.spin[2] * 0.4 * tm;
     } else if (e.kind === SD_MUG) {
       this.b[1] = e.rot[2] * 0.8 + e.spin[2] * 0.9 * tm; // turning end over end, slowly

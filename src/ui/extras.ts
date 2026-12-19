@@ -8,6 +8,7 @@ import { Passport, rankFor, type EndorsementId } from '../passport';
 import type { Prefs, Store, WorldId } from '../state';
 import type { DipLoFiUI } from './components';
 import { MiniPlayer } from './miniPlayer';
+import { initPassportChip, type PassportChip } from './passportChip';
 import { PassportView } from './passportView';
 import '../styles/mini.css';
 import '../styles/passport.css';
@@ -27,7 +28,13 @@ const SCENE_STAMPS: Partial<Record<WorldId, EndorsementId>> = { visaWindow: 'con
 export function initPassport(store: Store, view: DipLoFiUI, app: HTMLElement, prefs: Prefs, opts: { fromLink: boolean }): Passport {
   const passport = new Passport({ stationsHeard: prefs.stationsHeard, lifetimeSprints: prefs.lifetimeSprints });
   const book = new PassportView(passport, app);
-  view.registerPassport((opener) => book.open(opener));
+  let chip: PassportChip | null = null;
+  const openBook = (opener: HTMLElement): void => {
+    book.open(opener);
+    chip?.markSeen();
+  };
+  view.registerPassport(openBook);
+  chip = initPassportChip(passport, store, () => book.isOpen, openBook);
 
   // ---- Listening time: counted only while music plays, not muted.
   let last: number | null = null;

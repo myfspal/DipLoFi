@@ -1,15 +1,17 @@
 {
   "name": "diplofi",
-  "version": "1.0.0",
+  "version": "5.2.0",
   "license": "SEE LICENSE IN LICENSE",
   "description": "Near-zero-bandwidth procedural choose-your-own-adventure focus music generator for diplomats, students, and deep work.",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "audit:check": "node scripts/audio-audit.cjs --check",
-    "build": "tsc --noEmit && vite build",
+    "build": "node scripts/build-changelog.cjs && tsc --noEmit && vite build",
     "preview": "vite preview",
-    "audit:audio": "node scripts/audio-audit.cjs"
+    "audit:audio": "node scripts/audio-audit.cjs",
+    "changelog": "node scripts/build-changelog.cjs",
+    "test:no-network": "node docs/v5/test-scripts/no-network.cjs"
   },
   "devDependencies": {
     "@fontsource-variable/fraunces": "^5.3.1",

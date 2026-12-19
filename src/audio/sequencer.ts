@@ -231,6 +231,8 @@ export class Sequencer {
   private style: StyleSpec;
   private mix: Mix;
   private chapter!: Chapter;
+  /** The key that is playing, as a pitch class (Far Station's shadow tunes to it). Read only. */
+  get keyPc(): number { return this.chapter ? (((this.chapter.key % 12) + 12) % 12) : 2; }
   private chapterIndex = 0;
   private palette!: Palette;
   private bar = 0;

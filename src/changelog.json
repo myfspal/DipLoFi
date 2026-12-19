@@ -1,0 +1,80 @@
+[
+  {
+    "version": "5.2.0",
+    "date": "2026-12-19",
+    "items": [
+      {
+        "kind": "added",
+        "text": "Space Ambient opens on Far Station: an embassy in orbit above a storm giant, with its own Passport stamp, endorsements, dispatches and a tasking."
+      },
+      {
+        "kind": "added",
+        "text": "Things happen at Far Station now and again. A few are very rare. Surprises await in outer space."
+      },
+      {
+        "kind": "changed",
+        "text": "Deep Field is still in the picker and still Dub Techno's opening scene. Links and saved mixes keep their own scene, and every cable code plays the same notes as before."
+      },
+      {
+        "kind": "changed",
+        "text": "\"Postcards from the Pouch\" also shows on Far Station, on any station: with it on, a moving box drifts past."
+      },
+      {
+        "kind": "changed",
+        "text": "\"Nothing further to report\" now also needs Far Station's encounters. If you already have it, you keep it."
+      }
+    ]
+  },
+  {
+    "version": "5.1.0",
+    "date": "2026-12-18",
+    "items": [
+      {
+        "kind": "added",
+        "text": "The Diplomatic Passport is on the player bar, and a small note at the bottom right says when you earn a stamp."
+      },
+      {
+        "kind": "added",
+        "text": "Space Ambient opens on Deep Field, with only stars and stone drifting past. \"Postcards from the Pouch\" in Backdrop brings back the strays from moving day."
+      },
+      {
+        "kind": "added",
+        "text": "\"Keep screen awake\" in Backdrop keeps the scene on screen while music plays, where your browser allows it."
+      },
+      {
+        "kind": "added",
+        "text": "The guide (?) has a \"Trouble?\" section with the usual fixes, a \"Copy diagnostics\" button and a way to report a problem."
+      },
+      {
+        "kind": "added",
+        "text": "The guide shows which version you are on, and after an update a short \"What's new\" card says what changed, once."
+      },
+      {
+        "kind": "changed",
+        "text": "Updates never interrupt the music: a new version waits until the next time you open DipLoFi, or applies straight away with \"Restart now\" while paused."
+      },
+      {
+        "kind": "fixed",
+        "text": "Following a share link while DipLoFi was already open no longer says the link could not be read."
+      }
+    ]
+  },
+  {
+    "version": "5.0.0",
+    "date": "2026-12-17",
+    "items": [
+      {
+        "kind": "added",
+        "text": "Sixteen stations, fifteen worlds, taskings, Lock & Mutate, the Drafting Sprint, the Diplomatic Passport, the Mini player and Audio only, as released on www.myfspal.com/diplofi. See docs/v3/RELEASE-NOTES.md for the full list."
+      },
+      {
+        "kind": "changed",
+        "text": "Bossa Nova: a drier nylon guitar, brushes and a shaker that build with the piece, melodies phrased like a singer's, and two chords in some bars."
+      },
+      {
+        "kind": "changed",
+        "text": "Tropical House: sunnier chords, a plucked hook that repeats through each section, and a breakdown before every drop."
+      }
+    ]
+  }
+]

@@ -65,12 +65,36 @@ jobs:
           for i in $(seq 1 60); do curl -sf -o /dev/null http://localhost:5173/ && break; sleep 1; done
           AUDIT_SEEDS=GENEVA-BRIEFING-042,LAGOS-ANNEX-317 npm run audit:check
 
+  # v5 WO-0.4: the standalone build plays for a minute, changes station and must not ask any other site for anything,
+  # nor carry the Google tag. Unlike the audio check, this one holds the deploy back.
+  no-network:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+      - name: Install dependencies
+        run: npm ci
+      - name: Install the headless browser
+        run: |
+          npm install --no-save playwright@1
+          npx playwright install --with-deps chromium
+      - name: Build the standalone app
+        run: npm run build
+      - name: Zero-request check
+        run: npm run test:no-network
+
   deploy:
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
-    needs: build
+    needs: [build, no-network]
     steps:
       - name: Deploy to GitHub Pages
         id: deployment

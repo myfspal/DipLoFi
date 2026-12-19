@@ -142,7 +142,7 @@ function landing(): string {
         </div>
       </div>
       <footer class="landing-footnote">
-        <p><span>Nothing streamed</span><span>·</span><span>No accounts, ads or trackers</span><span>·</span><span>Works offline</span></p>
+        <p><span>Nothing streamed</span><span>·</span><span>No accounts, ads or trackers</span><span>·</span><span>Works offline</span><span>·</span><span>A free side project from <a href="https://www.myfspal.com/" target="_blank" rel="noopener">myFSpal</a></span></p>
         <p class="landing-view" id="landing-view"></p>
       </footer>
     </main>`;
@@ -187,8 +187,10 @@ function bar(): string {
           <button type="button" class="bar-btn b-mix" id="btn-customize" title="Mix, backdrop and sprint settings (C)" aria-expanded="false" aria-controls="briefing-drawer">
             ${ICONS.sliders}<span>Mix</span>
           </button>
+          <!-- Hook: the Passport, on the bar so it can be found. Hidden until DipLoFiUI.registerPassport() is given a handler. -->
+          <button type="button" class="bar-btn b-passport" id="btn-bar-passport" title="Diplomatic Passport" hidden>${ICONS.passport}<span>Passport</span><i class="new-dot" aria-hidden="true"></i></button>
           <button type="button" class="bar-btn b-more" id="btn-more" aria-haspopup="menu" aria-expanded="false" aria-controls="more-menu">
-            ${ICONS.more}<span>More</span>
+            ${ICONS.more}<span>More</span><i class="new-dot" aria-hidden="true"></i>
           </button>
         </div>
       </div>
@@ -473,6 +475,10 @@ function drawer(): string {
             ${switchRow('toggle-oncall', 'Staffer on Duty', 'The work laptop and phone come to the beach. Shared links keep them.')}
           </section>
 
+          <section class="control-section" id="pouchstrays-section" hidden>
+            ${switchRow('toggle-pouchstrays', 'Postcards from the Pouch', 'Strays from moving day drift past out here too')}
+          </section>
+
           <section class="control-section" id="desktheme-section" hidden>
             <h2 class="section-heading" id="lbl-desktheme">Desk screen</h2>
             <div class="option-grid-3" role="group" aria-labelledby="lbl-desktheme">
@@ -500,6 +506,7 @@ function drawer(): string {
           <section class="control-section">
             <h2 class="section-heading">Display</h2>
             ${switchRow('toggle-crt', 'CRT scanlines', 'Subtle phosphor texture and vignette')}
+            <div id="wakelock-row" hidden>${switchRow('toggle-wakelock', 'Keep screen awake', 'The screen stays on while DipLoFi is in front and playing')}</div>
           </section>
         </div>
 
@@ -586,6 +593,34 @@ function helpSheet(): string {
           ${row('Replay the opening (on 8-Bit Quest)', '<kbd>Q</kbd>')}<!-- questIntro -->
           ${row('This guide', '<kbd>?</kbd>')}
         </div>
+
+        <h3 class="modal-sub" id="help-whatsnew-title">What’s new</h3>
+        <ul class="help-lines" id="help-whatsnew" aria-labelledby="help-whatsnew-title"></ul>
+
+        <h3 class="modal-sub" id="help-trouble">Trouble?</h3>
+        <ul class="help-lines">
+          <li><b>No sound on an iPhone:</b> turn the volume up and press Play again. If the music stops when the screen locks, unlock and press Play: iPhones sometimes pause web audio when locked.</li>
+          <li><b>Stutter or crackle:</b> turn on Laptop saver, or Audio only, in the Backdrop tab.</li>
+          <li><b>Stuck after an update:</b> close DipLoFi and open it again.</li>
+          <li><b>Blocked on a work network:</b> try the copy at myfspal.github.io/DipLoFi, or ask IT about the address.</li>
+          <li><b>The screen keeps going dark:</b> turn on Keep screen awake in the Backdrop tab, where your browser offers it.</li>
+        </ul>
+        <div class="diag">
+          <p class="diag-lead">Still stuck? Copy these details into your report. Nothing is sent until you send it yourself.</p>
+          <label class="diag-opt"><input type="checkbox" id="diag-code" checked> Include the cable code (random; it helps reproduce the music)</label>
+          <label class="diag-opt"><input type="checkbox" id="diag-gpu"> Include the graphics card’s full name</label>
+          <pre class="diag-preview" id="diag-preview" tabindex="0" aria-label="Details to copy"></pre>
+          <div class="diag-actions">
+            <button type="button" class="action-btn" id="btn-copy-diag">Copy diagnostics</button>
+            <a class="action-btn" id="link-report-github" href="https://github.com/myfspal/DipLoFi/issues/new?template=bug.yml" target="_blank" rel="noopener">Report on GitHub</a>
+            <a class="action-btn" id="link-report-email" href="mailto:" hidden>Report by email</a>
+          </div>
+        </div>
+
+        <h3 class="modal-sub">About</h3>
+        <p class="help-about">DipLoFi is a free side project from <a href="https://www.myfspal.com/" target="_blank" rel="noopener">myFSpal</a>, independent tools for the Foreign Service community. Not affiliated with or endorsed by the U.S. Government.</p>
+        <p class="help-links"><a href="https://www.myfspal.com/" target="_blank" rel="noopener">myFSpal</a><span aria-hidden="true">·</span><a href="https://github.com/myfspal/DipLoFi" target="_blank" rel="noopener">Source on GitHub</a><span aria-hidden="true">·</span><a href="https://github.com/myfspal/DipLoFi/blob/main/CHANGELOG.md" target="_blank" rel="noopener">Changelog</a><span aria-hidden="true">·</span><a href="#help-trouble" id="link-help-trouble">Report a problem</a></p>
+        <p class="help-version"><span id="help-version"></span><button type="button" class="text-btn" id="btn-update-restart" hidden>Update ready: restart now</button></p>
       </div>
     </div>`;
 }
@@ -608,12 +643,26 @@ export function skeleton(): string {
       </div>
       <div class="bar-scrim hud-hideable" aria-hidden="true"></div>
       ${bar()}
+      <!-- A stamp just earned: says so for a few seconds at the bottom right, then goes (src/ui/passportChip.ts). -->
+      <div class="stamp-chip-wrap hud-hideable" aria-live="polite">
+        <button type="button" class="stamp-chip" id="stamp-chip" hidden>
+          ${ICONS.passport}<span class="stamp-chip-text"><span class="stamp-chip-what" id="stamp-chip-what"></span><span class="stamp-chip-sub" id="stamp-chip-sub">Diplomatic Passport</span></span>
+        </button>
+      </div>
     </div>
 
     ${stationsSheet()}
     ${drawer()}
     ${menu()}
     ${helpSheet()}
+
+    <aside class="whatsnew-card" id="whatsnew-card" aria-labelledby="whatsnew-title" hidden>
+      <div class="whatsnew-head">
+        <h2 class="whatsnew-title" id="whatsnew-title">What’s new</h2>
+        <button type="button" class="icon-btn" id="btn-whatsnew-close" aria-label="Close what’s new">${ICONS.close}</button>
+      </div>
+      <ul class="whatsnew-list" id="whatsnew-list"></ul>
+    </aside>
 
     <div class="toast" id="toast">
       <span class="toast-text" id="toast-text" role="status" aria-live="polite"></span>

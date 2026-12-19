@@ -19,6 +19,7 @@ import {
   sanitizeSeed,
   STATION_MODES,
   SKYLESS_WORLDS,
+  DRIFT_WORLDS,
   StationStyleId,
   StationsView,
   Store,
@@ -31,7 +32,7 @@ import {
   type DeskTheme,
 } from '../state';
 import { ICONS } from './icons';
-import { setVia, track } from '../analytics'; // analytics
+import { setVia, track, trackError } from '../analytics'; // analytics
 import { renderFieldLog } from './fieldLogView'; // deepField
 import { ALL_SLIDERS, PctKey, skeleton } from './markup';
 import { initRest, RestController } from './rest';
@@ -182,6 +183,7 @@ export class DipLoFiUI {
     this.el('passport-label').textContent = label;
     this.el('passport-sub').textContent = sub;
     this.el('btn-passport').hidden = !handler;
+    this.el('btn-bar-passport').hidden = !handler;
   }
 
   /** A one-time note for a first. Shown once per browser, then never again. */
@@ -263,6 +265,7 @@ export class DipLoFiUI {
     };
     fromMenu('btn-share-code', () => void this.copyShareUrl());
     fromMenu('btn-passport', () => this.passportHandler?.($('btn-more')));
+    $('btn-bar-passport').addEventListener('click', () => this.passportHandler?.($('btn-bar-passport')));
     fromMenu('btn-dock-random', () => this.randomDispatch());
     fromMenu('btn-zen-mode', () => this.store.updateUI({ zenMode: true, drawerOpen: false, stationsOpen: false }));
     fromMenu('btn-shortcuts', () => this.store.updateUI({ shortcutsOpen: true }));
@@ -512,6 +515,16 @@ export class DipLoFiUI {
     });
     $('toggle-crt').addEventListener('click', () => this.store.updateConfig({ crt: !this.store.get().config.crt }));
     $('toggle-oncall').addEventListener('click', () => this.store.updateConfig({ onCall: !this.store.get().config.onCall }));
+    $('toggle-wakelock').addEventListener('click', () => {
+      const next = !this.store.get().keepAwake;
+      this.store.updateUI({ keepAwake: next });
+      this.showToast(next ? 'Keep screen awake: on while DipLoFi is in front and playing.' : 'The screen sleeps as usual again.');
+    });
+    $('toggle-pouchstrays').addEventListener('click', () => {
+      const next = !this.store.get().pouchStrays;
+      this.store.updateUI({ pouchStrays: next });
+      this.showToast(next ? 'Postcards from the Pouch: the strays from moving day may drift past.' : 'Only stars and stone out here now.');
+    });
     $('toggle-lowpower').addEventListener('click', () => this.toggleLowPower());
     $('toggle-audioonly').addEventListener('click', () => this.toggleAudioOnly());
     $('btn-audioonly-off').addEventListener('click', () => this.toggleAudioOnly());
@@ -599,6 +612,7 @@ export class DipLoFiUI {
       return;
     }
     this.store.updateUI({ isPlaying: false });
+    trackError('E_AUDIO_START', 'audio'); // v5 WO-0.4
     this.showToast(AUDIO_FAILED, 0, { persistent: true });
     this.toastIsAudioNotice = true;
     // The browser may yet answer (a permission prompt, a device waking up).
@@ -1109,6 +1123,7 @@ export class DipLoFiUI {
     document.body.classList.toggle('zen-mode', state.zenMode && state.hasEntered);
     document.body.classList.toggle('drawer-is-open', state.drawerOpen);
     document.body.classList.toggle('sheet-is-open', state.stationsOpen);
+    document.body.classList.toggle('world-far', config.world === 'farStation'); // the shuttle's sill and pouch show past the scrim
 
     // ---- Welcome screen
     $('landing-overlay').classList.toggle('is-hidden', state.hasEntered);
@@ -1118,7 +1133,7 @@ export class DipLoFiUI {
     $('tune-in-what').textContent = resuming ? `${tasking ? `${tasking.label} · ` : ''}${meta.postTitle} · where you left off` : meta.postTitle;
     const world = WORLDS[config.world];
     const when = config.timeOfDay === 'dawn' ? 'This morning’s' : config.timeOfDay === 'golden' ? 'This evening’s' : 'Tonight’s';
-    $('landing-view').textContent = `${when} view: ${world.name}, ${world.subtitle.charAt(0).toLowerCase()}${world.subtitle.slice(1)}`;
+    $('landing-view').textContent = `${when} view: ${world.view ?? `${world.name}, ${world.subtitle.charAt(0).toLowerCase()}${world.subtitle.slice(1)}`}`;
 
     // ---- Playing bar
     this.noteHeard();
@@ -1308,6 +1323,11 @@ export class DipLoFiUI {
     setSwitch('toggle-oncall', config.onCall);
     $('oncall-section').hidden = config.world !== 'tropicalCoast';
     $('desktheme-section').hidden = config.world !== 'deskInbox';
+    // v5 WO-0.6; Far Station on any station: the moving box drifts past there only with this on
+    $('pouchstrays-section').hidden = !(config.world === 'farStation' || (DRIFT_WORLDS.includes(config.world) && GENRES[config.genre].driftJokes === false));
+    setSwitch('toggle-pouchstrays', state.pouchStrays);
+    $('wakelock-row').hidden = !('wakeLock' in navigator); // v5 WO-0.5
+    setSwitch('toggle-wakelock', state.keepAwake);
     mark('[data-desktheme]', 'desktheme', state.deskTheme);
     $('weather-section').hidden = SKYLESS_WORLDS.includes(config.world);
     setSwitch('toggle-lowpower', config.lowPower);

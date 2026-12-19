@@ -12,6 +12,8 @@
  * listener typed.
  */
 import { GENRE_ORDER, TASKINGS, WORLD_ORDER, type AppState, type DipLoFiConfig, type Store } from './state';
+import { displayClass, platformClass, rendererClass } from './support/diagnostics';
+import { APP_VERSION, GIT_SHA } from './version';
 
 type Params = Record<string, string | number>;
 type GtagFn = (command: 'event' | 'set', name: string | Params, params?: Params) => void;
@@ -32,6 +34,13 @@ const SETTINGS = ['pianoVoice', 'stationStyle', 'lowPower', 'ambienceMode'] as c
 type SettingKey = (typeof SETTINGS)[number];
 
 const ALLOWED_VALUE = /^[A-Za-z0-9_-]{1,32}$/;
+/** v5 WO-0.4: the version is the one value with dots in it. */
+const VERSION_VALUE = /^\d{1,3}\.\d{1,3}\.\d{1,3}$/;
+
+/** v5 WO-0.4: every event says which build sent it and from what kind of device, so errors can be read by version. */
+function commonParams(): Params {
+  return { app_version: APP_VERSION, build: GIT_SHA, platform: platformClass(), display: displayClass() };
+}
 
 function gtagFn(): GtagFn | null {
   const g = (window as unknown as { gtag?: unknown }).gtag;
@@ -44,9 +53,9 @@ export function track(name: string, params: Params = {}, beacon = false): void {
   const gtag = gtagFn();
   if (!gtag || !/^diplofi_[a-z_]{1,32}$/.test(name)) return;
   const clean: Params = {};
-  for (const [k, v] of Object.entries(params)) {
+  for (const [k, v] of Object.entries({ ...commonParams(), ...params })) {
     // Only short ids and small numbers ever leave: anything else (free text, codes) is dropped here as a last guard.
-    if (typeof v === 'number' ? Number.isFinite(v) : ALLOWED_VALUE.test(v)) clean[k] = v;
+    if (typeof v === 'number' ? Number.isFinite(v) : ALLOWED_VALUE.test(v) || (k === 'app_version' && VERSION_VALUE.test(v))) clean[k] = v;
   }
   // The address bar carries the mix (#v=…); the page's address is sent without it.
   clean.page_location = `${window.location.origin}${window.location.pathname}`;
@@ -66,11 +75,79 @@ export function setVia(via: Via, tasking?: string): void {
   pendingVia = { via, tasking, at: Date.now() };
 }
 
+/* ---------------------------------------------------------------------------
+ * v5 WO-0.4: health telemetry. Codes from fixed lists and whole numbers only: never a message, stack or address.
+ * ------------------------------------------------------------------------- */
+
+/** Every error code that may be sent. Anything else is sent as E_OTHER. */
+export const ERROR_CODES = ['E_AUDIO_START', 'E_AUDIO_RESUME', 'E_WEBGL_LOST', 'E_SW_UPDATE', 'E_UNCAUGHT', 'E_PROMISE', 'E_OTHER'] as const;
+export type ErrorCode = (typeof ERROR_CODES)[number];
+const ERROR_WHERE = ['window', 'audio', 'renderer', 'sw', 'ui', 'other'] as const;
+export type ErrorWhere = (typeof ERROR_WHERE)[number];
+const MAX_ERRORS = 5;
+let errorsSent = 0;
+const errorCounts = new Map<string, number>();
+
+/** One error, by code: at most five a visit; a repeat of a code already sent goes out with its count. */
+export function trackError(code: ErrorCode, where: ErrorWhere = 'other'): void {
+  if (!__DIPLOFI_ANALYTICS__) return;
+  const c = ERROR_CODES.includes(code) ? code : 'E_OTHER';
+  const w = ERROR_WHERE.includes(where) ? where : 'other';
+  const key = `${c}:${w}`;
+  const n = (errorCounts.get(key) ?? 0) + 1;
+  errorCounts.set(key, n);
+  if (errorsSent >= MAX_ERRORS) return;
+  errorsSent++;
+  track('diplofi_error', { code: c, where: w, count: n });
+}
+
+/** Keep screen awake (wakeLock.ts): granted, refused or released. */
+export function trackWakeLock(result: 'granted' | 'refused' | 'released'): void {
+  if (!__DIPLOFI_ANALYTICS__) return;
+  track('diplofi_wake_lock', { result });
+}
+
+/** A new release was found waiting (applied 0), or this page is the first of a newer release here (applied 1). */
+export function trackUpdate(from: string, to: string, applied: boolean): void {
+  if (!__DIPLOFI_ANALYTICS__) return;
+  const v = (x: string) => (VERSION_VALUE.test(x) ? x.replace(/\./g, '_') : 'unknown');
+  track('diplofi_update', { from: v(from), to: v(to), applied: applied ? 1 : 0 });
+}
+
+type Hook = () => void;
+let firstNoteHook: Hook | null = null;
+let audioStateHook: ((state: string) => void) | null = null;
+let interruptedHook: Hook | null = null;
+
+/** The music has started a new chord (engine onChord): ends a play or station-switch timing. */
+export function noteFirstNote(): void {
+  if (__DIPLOFI_ANALYTICS__) firstNoteHook?.();
+}
+/** The AudioContext changed state (engine onAudioState). */
+export function noteAudioState(state: string): void {
+  if (__DIPLOFI_ANALYTICS__) audioStateHook?.(state);
+}
+/** The device stopped the audio and it could not be resumed (engine onInterrupted). */
+export function noteInterrupted(): void {
+  if (__DIPLOFI_ANALYTICS__) interruptedHook?.();
+}
+
 /**
  * Derives every other event from the store's change notifications. Call once, after the store exists.
  * `fromLink`: the page was opened from a shared link (#v=…). `audioRunning`: whether sound is actually coming out.
  */
-export function initAnalytics(store: Store, opts: { fromLink: boolean; audioRunning: () => boolean }): void {
+export function initAnalytics(
+  store: Store,
+  opts: {
+    fromLink: boolean;
+    audioRunning: () => boolean;
+    /** v5 WO-0.4: late scheduling since the last call (engine.takeLateStats) */
+    lateStats?: () => { count: number; maxMs: number };
+    /** v5 WO-0.4: the scene's canvas and the graphics card's name, for WebGL health */
+    canvas?: HTMLCanvasElement;
+    glRenderer?: () => string | null;
+  }
+): void {
   if (!__DIPLOFI_ANALYTICS__) return;
   const tag = (v: string, list: readonly string[]) => (list.includes(v) ? v : 'other');
   const station = (s: AppState = store.get()) => tag(s.config.genre, GENRE_ORDER);
@@ -157,6 +234,12 @@ export function initAnalytics(store: Store, opts: { fromLink: boolean; audioRunn
 
     if (changed.has('isPlaying')) {
       if (state.isPlaying && !before.isPlaying) {
+        startTiming(played ? 'resume' : 'play', station(state)); // v5 WO-0.4
+        playStartedAt = performance.now();
+        if (interruptedAt) {
+          track('diplofi_interrupted', { after_s: Math.round((playStartedAt - interruptedAt) / 1000), hidden: 0, recovered: 1 });
+          interruptedAt = 0;
+        }
         lastTick = Date.now(); // count from the moment the music starts
         if (!played) {
           played = true;
@@ -172,6 +255,7 @@ export function initAnalytics(store: Store, opts: { fromLink: boolean; audioRunn
       tick(before.isPlaying);
       if (listened >= 60) flushListening(false);
       listenStation = station(state);
+      if (state.isPlaying && before.isPlaying) startTiming('switch', station(state)); // v5 WO-0.4
       const how = pendingVia && Date.now() - pendingVia.at < 2000 ? pendingVia : null; // a stale note says nothing
       pendingVia = null;
       if (how?.via === 'tasking' && how.tasking) {
@@ -206,6 +290,65 @@ export function initAnalytics(store: Store, opts: { fromLink: boolean; audioRunn
       }
     }
   }
+
+  // ---- v5 WO-0.4: health -------------------------------------------------------------------------------
+  // Time from Play (or a station change while playing) to the first chord: one diplofi_timing event each.
+  let timing: { kind: 'play' | 'resume' | 'switch'; at: number; station: string } | null = null;
+  const TIMING_CAP_MS = 15000;
+  const startTiming = (kind: 'play' | 'resume' | 'switch', st: string) => {
+    timing = { kind, at: performance.now(), station: st };
+  };
+  firstNoteHook = () => {
+    if (!timing) return;
+    const ms = Math.min(TIMING_CAP_MS, Math.round(performance.now() - timing.at));
+    track('diplofi_timing', { kind: timing.kind, ms, station: timing.station });
+    timing = null;
+  };
+  window.setInterval(() => {
+    if (timing && performance.now() - timing.at > TIMING_CAP_MS) {
+      track('diplofi_timing', { kind: timing.kind, ms: TIMING_CAP_MS, station: timing.station });
+      timing = null;
+    }
+  }, 5000);
+
+  let playStartedAt = 0;
+  let interruptedAt = 0;
+  let lastStateSent = -Infinity;
+  audioStateHook = (state) => {
+    const now = performance.now();
+    if (now - lastStateSent < 30_000) return;
+    lastStateSent = now;
+    const s = ['running', 'suspended', 'interrupted', 'closed'].includes(state) ? state : 'other';
+    track('diplofi_audio_state', { state: s, reason: document.visibilityState === 'hidden' ? 'hidden' : 'unknown' });
+  };
+  interruptedHook = () => {
+    interruptedAt = performance.now();
+    track('diplofi_interrupted', { after_s: Math.round((interruptedAt - playStartedAt) / 1000), hidden: document.visibilityState === 'hidden' ? 1 : 0, recovered: 0 });
+  };
+
+  // Late scheduling, in five-minute blocks of listening
+  let lateHidden = false;
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') lateHidden = true; });
+  window.setInterval(() => {
+    const l = opts.lateStats?.();
+    if (l && l.count > 0) track('diplofi_late_notes', { count: l.count, max_ms: Math.min(60000, l.maxMs), hidden: lateHidden ? 1 : 0 });
+    lateHidden = document.visibilityState === 'hidden';
+  }, PING_SECONDS * 1000);
+
+  // Errors nobody caught: the code only
+  window.addEventListener('error', () => trackError('E_UNCAUGHT', 'window'));
+  window.addEventListener('unhandledrejection', () => trackError('E_PROMISE', 'window'));
+
+  // WebGL: a scene that never started, a lost context, a restored one
+  const gpu = () => rendererClass(opts.glRenderer?.() ?? null);
+  opts.canvas?.addEventListener('webglcontextlost', () => {
+    track('diplofi_webgl', { status: 'lost', renderer_class: gpu() });
+    trackError('E_WEBGL_LOST', 'renderer');
+  });
+  opts.canvas?.addEventListener('webglcontextrestored', () => track('diplofi_webgl', { status: 'restored', renderer_class: gpu() }));
+  window.setTimeout(() => {
+    if (!store.get().audioOnly && opts.glRenderer && !opts.glRenderer()) track('diplofi_webgl', { status: 'init_fail', renderer_class: 'none' });
+  }, 5000);
 
   // Leaving or hiding the page: send what is waiting (a background tab still counts on afterwards while music plays).
   const leave = () => {

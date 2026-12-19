@@ -7,7 +7,7 @@
 const { chromium } = require('playwright');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const URL = process.argv[2] || 'http://localhost:5193/';
-const WORLDS = ['studyWindow', 'tropicalCoast', 'cascadeValley', 'neonCity', 'orbitalHorizon', 'endlessRange', 'cloudSea', 'nightTrain', 'deepField', 'rainCorridor', 'pixelForest', 'visaWindow', 'deskInbox', 'residence', 'packout', 'poolside'];
+const WORLDS = ['studyWindow', 'tropicalCoast', 'cascadeValley', 'neonCity', 'orbitalHorizon', 'endlessRange', 'cloudSea', 'nightTrain', 'deepField', 'rainCorridor', 'pixelForest', 'visaWindow', 'deskInbox', 'residence', 'packout', 'poolside', 'farStation'];
 let pass = 0, fail = 0;
 const ok = (c, m, d) => { if (c) pass++; else { fail++; console.log('FAIL', m, d === undefined ? '' : JSON.stringify(d).slice(0, 600)); } };
 
