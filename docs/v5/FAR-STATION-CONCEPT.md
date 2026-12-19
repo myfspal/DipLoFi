@@ -144,3 +144,7 @@ Built: a modern satin frame with soft corners, the finer station (a bracing ring
 ## The planet (owner's choice, 19 Dec 2026)
 
 The owner picked the storm giant, made darker and grittier: rust and slate bands with eddies, a great storm in a soot collar with lightning on the night side, sooty rings, a worn and grimy window, sodium lights and film grain (design canvas board 9). Every line of copy for review is in `docs/v5/FAR-STATION-COPY.md`.
+
+## Step 4 built (19 Dec 2026)
+
+Encounters with the watch log and the board, the shadow with its audio, the dispatches, the landing line, the first-arrival toast and the Passport stamps, from the owner's copy review. Added at the owner's request: the diplomatic courier, lights on the primary, and the unidentified vessel (the rarest encounter, with a stamp in a made-up script). Every line and what is still draft: `docs/v5/FAR-STATION-COPY.md`. Build notes: `docs/v5/HANDOFF.md`.

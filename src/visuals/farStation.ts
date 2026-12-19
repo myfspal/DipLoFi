@@ -17,7 +17,7 @@ export class FarStationState {
   readonly b = new Float32Array(4);
   readonly c = new Float32Array(4);
   readonly d = new Float32Array(4);
-  /** (share of the screen's height the control bar covers, eased; 0 in Zen), the rest spare */
+  /** (share of the screen's height the control bar covers, eased; 0 in Zen; the shadow's phase or -1), the rest spare */
   readonly e = new Float32Array(4);
 
   private sun = SUN_AT[3];
@@ -32,6 +32,8 @@ export class FarStationState {
   private t = 0;
   private inset = 0;
   private insetTarget = 0;
+  private shadeLost = 0;
+  private shadePhase = -1;
 
   setSection(type: string | null): void { this.sectionLight = type && type in SECTION_LIGHT ? SECTION_LIGHT[type] : 0.6; }
   setQuiet(on: boolean): void { this.quietTarget = on ? 1 : 0; }
@@ -39,6 +41,8 @@ export class FarStationState {
   sprintDone(now = performance.now()): void { this.sprintDoneAt = now; }
   /** The share of the screen's height the control bar covers (0 when it is hidden): the sill rises above it. */
   setInset(frac: number): void { this.insetTarget = Math.max(0, Math.min(0.3, frac)); }
+  /** The shadow (fsEncounters.ts): how much light is lost 0..1, and where it is (0..1, or -1 for none). */
+  setShade(lost: number, phase: number): void { this.shadeLost = lost; this.shadePhase = phase; }
 
   /**
    * tod: 0..4 (dawn 0, golden 1, twilight 2, midnight 3), the same position the sky uses.
@@ -96,8 +100,8 @@ export class FarStationState {
     this.a[0] = this.sun; this.a[1] = this.t * 0.004; this.a[2] = this.t / 60; this.a[3] = lowPower ? 1 : 0;
     this.b[0] = this.win; this.b[1] = this.quiet; this.b[2] = this.post; this.b[3] = beacon;
     this.c[0] = cable; this.c[1] = progress ?? -1; this.c[2] = reducedMotion ? 0 : 1; this.c[3] = this.dock;
-    this.d[0] = 0; this.d[1] = pass; this.d[2] = glint; this.d[3] = shadow;
-    this.e[0] = this.inset;
+    this.d[0] = this.shadeLost; this.d[1] = pass; this.d[2] = glint; this.d[3] = shadow;
+    this.e[0] = this.inset; this.e[1] = this.shadePhase;
   }
 }
 

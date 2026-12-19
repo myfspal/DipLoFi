@@ -146,6 +146,50 @@ body.world-far .bar-scrim {
   }
 }
 
+/* Far Station: the watch log, in the glass's upper right corner under the board */
+.fs-log {
+  position: fixed;
+  z-index: 1;
+  max-width: min(40ch, 62vw);
+  padding: 0.6em 0.9em;
+  font-family: var(--font-mono);
+  font-size: clamp(11px, min(1.8vh, 3vw), 15px);
+  line-height: 1.45;
+  text-align: right;
+  color: #e9dcc3;
+  background: rgba(9, 10, 13, 0.62);
+  border-right: 2px solid rgba(242, 196, 107, 0.7);
+  border-radius: 0.4em 0 0 0.4em;
+  opacity: 0;
+  transform: translateY(-0.4em);
+  transition: opacity 1.2s ease, transform 1.2s ease;
+  pointer-events: none;
+  user-select: none;
+}
+
+.fs-log.is-on {
+  opacity: 1;
+  transform: none;
+}
+
+.fs-log.is-on.is-quiet {
+  opacity: 0.55;
+}
+
+.fs-log-head {
+  font-size: 0.78em;
+  letter-spacing: 0.14em;
+  color: rgba(242, 196, 107, 0.85);
+  margin-bottom: 0.25em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fs-log {
+    transform: none;
+    transition: opacity 0.6s linear;
+  }
+}
+
 .dock-wrapper {
   position: fixed;
   z-index: 2;

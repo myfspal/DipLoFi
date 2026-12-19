@@ -87,12 +87,12 @@ const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++
     const a = script(); const b = script();
     return { all, a, same: a.seen.join('|') === b.seen.join('|') };
   });
-  ok(bd.all.every((l) => l.length <= 44 && /^[A-Z0-9 ·:'\-]+$/.test(l) && !/\d{2}-[A-Z]+-\d{5}/.test(l)), `every board line is 44 characters or fewer, in capitals, with no cable code (${bd.all.filter((l) => l.length > 44).join(', ') || 'all fit'})`);
+  ok(bd.all.every((l) => l.length <= 44 && /^[A-Z0-9 ·:'.\-]+$/.test(l) && !/\d{2}-[A-Z]+-\d{5}/.test(l)), `every board line is 44 characters or fewer, in capitals, with no cable code (${bd.all.filter((l) => l.length > 44).join(', ') || 'all fit'})`);
   ok(bd.a.first === 'WELCOME ABOARD · NEXT STOP FAR STATION', `the board opens with the welcome (${bd.a.first})`);
   ok(bd.a.afterWelcome === 'NOW APPROACHING FAR STATION · BERTH 2', `then the rotation (${bd.a.afterWelcome})`);
   ok(bd.a.eta === 'ARRIVING IN 25 MIN', `a sprint shows the countdown at once (${bd.a.eta})`);
   ok(bd.a.fin === 'FINAL APPROACH · PLEASE STOW YOUR POUCH', `the last tenth is the final approach (${bd.a.fin})`);
-  ok(bd.a.done === 'CABLE RECEIVED FROM THE POST' && bd.a.hold === 'SHORT HOLD · STRETCH YOUR LEGS', `a finished sprint: the cable, then the hold (${bd.a.done} / ${bd.a.hold})`);
+  ok(bd.a.done === 'TRANSMISSION RECEIVED FROM POST' && bd.a.hold === 'SHORT HOLD · STRETCH YOUR LEGS', `a finished sprint: the cable, then the hold (${bd.a.done} / ${bd.a.hold})`);
   ok(bd.a.peak === 'THE RING IS LIT FOR THE NIGHT WATCH' && bd.a.seen.filter((l) => l === bd.a.peak).length === 1, `the arrangement's peak shows once (${bd.a.peak})`);
   ok(bd.a.cleared && bd.a.reset && bd.a.quiet, `break end, reset and Quiet hours have their lines (${bd.a.cleared}, ${bd.a.reset}, ${bd.a.quiet})`);
   ok(bd.same, 'the same inputs give the same lines');
@@ -121,6 +121,66 @@ const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++
   await page.evaluate(() => window.__store.updateConfig({ world: 'farStation' })); await sleep(1200);
   const back = await page.evaluate(() => !!document.querySelector('.fs-board'));
   ok(gone && back, `the board goes with the shuttle and comes back with it (${gone}, ${back})`);
+
+  // step 4: encounters, the watch log and the shadow
+  const ec = await page.evaluate(async () => {
+    const E = await import('/src/visuals/fsEncounters.ts');
+    const R = await import('/src/encounters.ts');
+    const P = await import('/src/passport.ts');
+    const kinds = Object.keys(E.FS_ENCOUNTERS);
+    const boards = kinds.map((k) => E.FS_ENCOUNTERS[k].board);
+    const ids = kinds.map((k) => E.feId(k));
+    // a fixed run of the clock: what is dealt, in order, over three hours
+    const run = () => { const f = new E.FsEncounters(); const seen = []; f.onSeen = (id) => seen.push(id); for (let i = 0; i < 3 * 3600 * 4; i++) f.update(0.25, false); return seen; };
+    const a = run();
+    // the shadow: dims, crosses, and gives the light back; never in Quiet hours
+    const f = new E.FsEncounters(); let shadowSec = -1; f.onShadow = (s) => { shadowSec = s; };
+    f.forceShadow(); for (let i = 0; i < 20; i++) f.update(0.25, false);
+    const mid = [f.shade[0], f.shade[1]];
+    for (let i = 0; i < 200; i++) f.update(0.25, false);
+    const after = [f.shade[0], f.shade[1], f.shadowing];
+    const q = new E.FsEncounters(); let qShadow = false; q.onShadow = () => { qShadow = true; }; q.setQuiet(true);
+    for (let i = 0; i < 1800 * 4; i++) q.update(0.25, false);
+    // reduced motion: an encounter rests at its pose
+    const rm = new E.FsEncounters(); rm.force('comet', 0.2); rm.update(0.25, true);
+    return {
+      boardsOk: boards.every((l) => l.length <= 44 && /^[A-Z0-9 ·:'.\-]+$/.test(l)), long: boards.filter((l) => l.length > 44),
+      idsKnown: ids.every((id) => R.ENCOUNTER_IDS.includes(id)), missing: ids.filter((id) => !R.ENCOUNTER_IDS.includes(id)),
+      firstPouch: a[0] === 'far:pouch', dealt: a.length, distinct: new Set(a).size, repeatsInARow: a.some((x, i) => i > 0 && x === a[i - 1]),
+      shadowSec, mid, after, qShadow, rmPhase: rm.f[1], rmPose: E.FS_ENCOUNTERS.comet.pose,
+      stamps: ['farstation', 'postclosed', 'alien'].every((k) => k in P.ENDORSEMENTS),
+      rareWorld: R.RARE.oldStation === 'farStation' && R.RARE.alien === 'farStation',
+      header: E.watchHeader(3, 0),
+    };
+  });
+  ok(ec.boardsOk, `every encounter's board line fits and is in capitals (${ec.long.join(', ') || 'all fit'})`);
+  ok(ec.idsKnown, `every Far Station encounter has a Passport id (${ec.missing.join(', ') || 'all known'})`);
+  ok(ec.firstPouch && ec.dealt >= 10 && ec.distinct >= 9 && !ec.repeatsInARow, `the clock deals the pouch run first, then the bag, never the same twice running (${ec.dealt} in 3 h, ${ec.distinct} kinds)`);
+  ok(ec.shadowSec === 44 && ec.mid[0] > 0.9 && ec.mid[1] > 0 && ec.after[0] === 0 && ec.after[1] === -1 && !ec.after[2], `the shadow dims, crosses and gives the light back (${ec.mid.map((x) => x.toFixed(2))}, then ${ec.after})`);
+  ok(!ec.qShadow, 'no shadow in Quiet hours');
+  ok(ec.rmPhase === ec.rmPose, `reduced motion: an encounter rests at its pose (${ec.rmPhase})`);
+  ok(ec.stamps && ec.rareWorld, 'the Passport has the Far Station stamps, and the two very rare encounters belong to it');
+  ok(ec.header === 'FAR STATION · WATCH LOG · 00:00', `the watch log's heading (${ec.header})`);
+  // in the app: an encounter writes the watch log and the board, and the shader takes it
+  await page.evaluate(() => window.__renderer.fsForce('aurora', 0.4)); await sleep(1500);
+  const live = await page.evaluate(() => ({ enc: window.__renderer.fsEncounter, log: window.__renderer.fsLogLine, el: !!document.querySelector('.fs-log') }));
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/far-wide-aurora.png` });
+  await page.waitForFunction(() => window.__renderer.fsBoardLine === 'AURORA ON THE PRIMARY', null, { timeout: 16000 }).catch(() => {}); // after the line before has had its 12 s
+  live.board = await page.evaluate(() => window.__renderer.fsBoardLine);
+  ok(live.enc === 'aurora' && live.el && live.log.startsWith('Aurora on the primary') && live.board === 'AURORA ON THE PRIMARY', `an encounter writes the watch log and the board (${live.log} / ${live.board})`);
+  await page.evaluate(() => window.__store.updateConfig({ world: 'deepField' })); await sleep(800);
+  const logGone = await page.evaluate(() => !document.querySelector('.fs-log'));
+  await page.evaluate(() => window.__store.updateConfig({ world: 'farStation' })); await sleep(800);
+  ok(logGone, 'the watch log goes with the shuttle');
+  // dispatches: Far Station's own lines come up there, and only there
+  const dsp = await page.evaluate(async () => {
+    const D = await import('/src/dispatches.ts');
+    const at = (world) => { const s = new Set(); for (let i = 0; i < 400; i++) s.add(D.pickDispatch({ genre: 'ambient', config: { drumsLevel: 0, rain: 0, ambienceMode: 'off', pianoVoice: 'felt', world } })); return [...s]; };
+    const far = at('farStation'), deep = at('deepField');
+    const mark = 'Hardship differential: high. Commute: unbeatable.';
+    return { onFar: far.includes(mark), onDeep: deep.includes(mark) };
+  });
+  ok(dsp.onFar && !dsp.onDeep, `Far Station's dispatches show there and nowhere else (${dsp.onFar}, ${dsp.onDeep})`);
   const real = errors.filter((e) => !e.includes('GL Driver Message'));
   ok(real.length === 0, 'no console errors ' + real.slice(0, 3).join(' | '));
   await browser.close();

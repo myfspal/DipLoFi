@@ -7,6 +7,7 @@ import { Sequencer } from './sequencer';
 import { grandRendering } from './grandPiano';
 import { pumpSlices, slicesPending } from './slices';
 import { packoutRendering } from './stations/packout'; // packout
+import { createShade, ShadowSwell } from './shadow'; // farStation
 
 /**
  * Live engine: owns the AudioContext, the lookahead clock and the mixer, and
@@ -121,6 +122,7 @@ export class DipLoFiAudioEngine {
   private sequencer: Sequencer | null = null;
   private bank: SampleBank | null = null;
   private chimeOut: GainNode | null = null;
+  private shadow: ShadowSwell | null = null; // farStation
 
   private worker: Worker | null = null;
   private fallbackTimer: number | null = null;
@@ -168,6 +170,7 @@ export class DipLoFiAudioEngine {
     this.sequencer.sprintEndsAt = this.sprintEndsAt;
     this.chimeOut = ctx.createGain();
     this.chimeOut.connect(ctx.destination);
+    this.shadow = new ShadowSwell(ctx, createShade(ctx, this.bus.analyser), this.bus.masterGain); // farStation
     ctx.addEventListener('statechange', () => this.handleStateChange());
     this.applyRealtimeParams();
   }
@@ -404,6 +407,18 @@ export class DipLoFiAudioEngine {
 
   getEffectiveBpm(): number {
     return this.sequencer ? this.sequencer.effectiveBpm : this.config.bpm;
+  }
+
+  /**
+   * Far Station's shadow (audio/shadow.ts): the music goes dark under a low swell for `sec` seconds, then
+   * comes back; 0 ends one early. Only while playing. Nothing in the composition changes.
+   */
+  fsShadow(sec: number): void {
+    const s = this.shadow;
+    if (!s || !this.ctx) return;
+    if (sec <= 0) { if (s.running) s.cut(); return; }
+    if (!this.isPlaying || this.ctx.state !== 'running') return;
+    s.start(sec, this.sequencer?.keyPc ?? 2);
   }
 
   setSprintEndTime(endsAt: number | null): void {

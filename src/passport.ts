@@ -62,11 +62,16 @@ export const ENDORSEMENTS = {
   motorcade: { lines: ['MOTORCADE', 'ROAD CLOSED'], ink: 'red', note: 'A motorcade went by in the rain.' },
   burnbag: { lines: ['CONTINGENCY', 'PLANNING'], ink: 'red', note: 'The courier offered to put your computer in a burn bag.' },
   bottle: { lines: ['DOWNSTREAM'], ink: 'red', note: 'A message in a bottle came down the brook.' },
+  // Far Station (v5 WO-1.4, the owner's copy, 19 Dec 2026)
+  farstation: { lines: ['FAR STATION'], ink: 'blue', note: 'Arrived at Far Station.' },
+  postclosed: { lines: ['POST CLOSED', 'RECORDS RETIRED'], ink: 'grey', note: 'The old chancery passed close.' },
+  // An unidentified vessel. The stamp is in a script nobody at post can read (passportView draws its glyphs).
+  alien: { lines: ['VAEL THURIN', 'OSK NAERA'], ink: 'violet', note: 'A vessel on no manifest. Nobody here stamped this.' },
 } as const;
 export type EndorsementId = keyof typeof ENDORSEMENTS;
 
 /** Each very rare encounter's own stamp. */
-const RARE_STAMP: Record<RareId, EndorsementId> = { pigeon: 'pigeon', visaCourier: 'visacourier', motorcade: 'motorcade', inboxBurnBag: 'burnbag', bottle: 'bottle' };
+const RARE_STAMP: Record<RareId, EndorsementId> = { pigeon: 'pigeon', visaCourier: 'visacourier', motorcade: 'motorcade', inboxBurnBag: 'burnbag', bottle: 'bottle', oldStation: 'postclosed', alien: 'alien' };
 /** Every encounter on every road, the very rare ones apart (they have stamps of their own). */
 const REGULAR_IDS = ENCOUNTER_IDS.filter((k) => !k.startsWith('rare:'));
 

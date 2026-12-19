@@ -20,6 +20,7 @@ import { NeonSky } from './neonSky'; // neonCity
 import { RangeSky } from './rangeSky';
 import { FarStationState } from './farStation'; // farStation
 import { FsBoard, type FsTimer } from './fsBoard'; // farStation: the notice board on the shuttle's window
+import { FsEncounters, FsLog, watchHeader, type FeKind } from './fsEncounters'; // farStation: step 4
 import type { SpaceDrift } from './spaceDrift'; // spaceDrift: its own chunk
 
 const WORLD_INDEX: Record<WorldId, number> = {
@@ -139,6 +140,7 @@ const UNIFORM_NAMES = [
   'u_fsC', // farStation
   'u_fsD', // farStation
   'u_fsE', // farStation
+  'u_fsF', // farStation: the encounter
   'u_poB', // packout
   'u_poT', // packout
   'u_poS', // packout
@@ -306,6 +308,9 @@ export class WorldRenderer {
   private fs = new FarStationState(); // farStation
   private fsBoardEl: FsBoard | null = null; // farStation: made on the first visit
   private fsQuiet = false; // farStation
+  private fsEnc = new FsEncounters(); // farStation: encounters, the watch log and the shadow
+  private fsLogEl: FsLog | null = null; // farStation: made on the first line
+  private fsShadowFn: ((sec: number) => void) | null = null; // farStation: the music darkens with the shadow
   private get fsBoard(): FsBoard { // farStation
     if (!this.fsBoardEl) { this.fsBoardEl = new FsBoard(); this.fsBoardEl.setQuiet(this.fsQuiet); } // farStation
     return this.fsBoardEl; // farStation
@@ -354,6 +359,7 @@ export class WorldRenderer {
     audioOnly = false
   ) {
     this.audioOnly = audioOnly;
+    this.fsWire(); // farStation
     this.worldCanvas = worldCanvas;
     this.overlayCanvas = overlayCanvas;
     this.overlayCtx = overlayCanvas.getContext('2d');
@@ -400,7 +406,7 @@ export class WorldRenderer {
     if (on === this.audioOnly) return;
     this.audioOnly = on;
     if (on) this.pfNote?.stop();
-    if (on) this.fsBoardEl?.stop(); // farStation
+    if (on) { this.fsBoardEl?.stop(); this.fsLogEl?.stop(); this.fsEnc.cancelShadow(); } // farStation
     this.wake();
     this.desk.setAudioOnly(on); // deskInbox
     this.desk.setActive(this.activeWorld === 12 && !on); // deskInbox
@@ -502,7 +508,7 @@ export class WorldRenderer {
     const profileChanged = HEAVY_WORLDS.has(world) !== HEAVY_WORLDS.has(this.activeWorld);
     this.activeWorld = world;
     if (world !== 10) this.pfNote?.stop(); // pfEncounter: the bottle's message goes with the woods
-    if (world !== 16) this.fsBoardEl?.stop(); // farStation: the board goes with the shuttle
+    if (world !== 16) { this.fsBoardEl?.stop(); this.fsLogEl?.stop(); this.fsEnc.cancelShadow(); } // farStation: the board goes with the shuttle
     this.governHoldUntil = performance.now() + 1500;
     this.desk.setActive(world === 12 && !this.audioOnly); // deskInbox
     if (world === 10) this.pfWalker?.enc.freshVisit(); // pfEncounter: arriving from another world starts the wait afresh (a hidden tab only pauses it)
@@ -548,9 +554,26 @@ export class WorldRenderer {
     this.fs.setInset(vh > 0 ? (vh - top) / vh : 0); // farStation
   } // farStation
   /** Far Station: a sprint ran to its end: the dish sends a cable home. */ // farStation
-  fsSprintDone(): void { this.fs.sprintDone(); } // farStation
+  fsSprintDone(): void { this.fs.sprintDone(); if (this.activeWorld === 16 && !this.audioOnly) this.fsEnc.sprintCable(); } // farStation: filed and logged as the cable home
   /** Far Station: Quiet hours put the chancery's windows out one by one; the night watch's stays on. */ // farStation
-  fsSetQuiet(on: boolean): void { this.fs.setQuiet(on); this.fsQuiet = on; this.fsBoardEl?.setQuiet(on); } // farStation
+  fsSetQuiet(on: boolean): void { this.fs.setQuiet(on); this.fsQuiet = on; this.fsBoardEl?.setQuiet(on); this.fsEnc.setQuiet(on); } // farStation
+  /** Far Station: the shadow begins (seconds it lasts; 0: it was cut short). main.ts darkens the music with it. */ // farStation
+  fsOnShadow(fn: (sec: number) => void): void { this.fsShadowFn = fn; } // farStation
+  /** Far Station, tests: start an encounter or the shadow now. */ // farStation
+  fsForce(kind: FeKind, at = 0): void { this.fsEnc.force(kind, at); } // farStation
+  fsForceShadow(): void { this.fsEnc.forceShadow(); } // farStation
+  /** Far Station: the encounter on now (tests), and the watch log's line. */ // farStation
+  get fsEncounter(): string | null { return this.fsEnc.active; } // farStation
+  get fsLogLine(): string { return this.fsLogEl?.line ?? ''; } // farStation
+  private fsWire(): void { // farStation
+    const e = this.fsEnc; // farStation
+    e.onLog = (_k, log, board) => { // farStation
+      (this.fsLogEl ??= new FsLog()).show(watchHeader(this.poTod(), this.config.skyDrift ? 0 : e.minutes), log, this.fsQuiet); // farStation
+      this.fsBoardEl?.say(board); // farStation
+    }; // farStation
+    e.onShadow = (sec) => this.fsShadowFn?.(sec); // farStation
+    e.onCable = () => this.fs.sprintDone(); // farStation
+  } // farStation
   /** Far Station: the arrangement's section lights or dims the window band. */ // farStation
   fsSetSection(type: string | null): void { this.fs.setSection(type); this.fsBoardEl?.setSection(type); } // farStation
   /** Far Station: a timer break is running: a shuttle idles at the consular dock. */ // farStation
@@ -575,6 +598,7 @@ export class WorldRenderer {
     this.seenFn = fn;
     if (this.pfWalker) this.pfWalker.enc.onSeen = (k) => fn(pfEncId(k));
     if (this.sd) this.sd.onSeen = fn;
+    this.fsEnc.onSeen = fn; // farStation
     this.rangeEv.onSeen = fn;
     this.vwDesk.onSeen = fn;
     this.rcMot.onSeen = fn;
@@ -589,6 +613,7 @@ export class WorldRenderer {
     if (id === 'visaCourier') this.vwDesk.courierArmed = true;
     if (id === 'motorcade') this.rcMot.arm();
     if (id === 'inboxBurnBag') this.desk.armCourier(); // deskInbox
+    if (id === 'oldStation' || id === 'alien') this.fsEnc.armRare(id); // farStation
   }
   /**
    * Optional: tie the sky to a focus sprint. Pass 0..1 as the sprint elapses and
@@ -619,7 +644,7 @@ export class WorldRenderer {
     return typeof r === 'string' ? r : null;
   }
   /** "Postcards from the Pouch": the joke strays drift through every station's space scenes, Space Ambient's too (v5 WO-0.6). */
-  setPouchStrays(on: boolean): void { this.pouchStrays = on; }
+  setPouchStrays(on: boolean): void { this.pouchStrays = on; this.fsEnc.setStrays(on); }
   private pouchStrays = false;
   deskSetQuiet(on: boolean): void { this.desk.setQuiet(on); } // deskInbox: no courier visit in Quiet hours
   deskDismissCourier(): boolean { return this.desk.dismissCourier(); } // deskInbox: Esc sends the courier off
@@ -780,6 +805,8 @@ export class WorldRenderer {
     this.motionQuery?.removeEventListener?.('change', this.handleMotionChange);
     this.vwDesk.detach(); // visaWindow
     this.fsBoardEl?.stop(); // farStation
+    this.fsLogEl?.stop(); // farStation
+    this.fsEnc.cancelShadow(); // farStation
     // release the GPU's copies too, rather than waiting for the context to be collected
     const gl = this.gl;
     if (gl && !this.contextLost) {
@@ -1319,6 +1346,7 @@ export class WorldRenderer {
     this.skySettled = Math.abs(this.sky.night - skyTo.night) < 0.002 && Math.abs(this.sky.ambient - skyTo.ambient) < 0.002 && Math.abs(this.sky.skyTop[2] - skyTo.skyTop[2]) < 0.002;
     if (this.activeWorld === 16) this.fsMeasure(dt); // farStation
     if (this.activeWorld === 16) { const b = this.fsBoard; if (!b.showing && this.fsLastTimer) b.setTimer(this.fsLastTimer); b.update(dt, this.poTod(), this.config.skyDrift, this.reducedMotion); } // farStation: the notice board (it catches up on the timer when it comes up)
+    if (this.activeWorld === 16) { this.fsEnc.update(dt, this.reducedMotion); this.fs.setShade(this.fsEnc.shade[0], this.fsEnc.shade[1]); } // farStation: encounters and the shadow
     if (this.activeWorld === 16) this.fs.update(dt, this.poTod(), this.sprintProgress, intensity, this.reducedMotion, this.config.lowPower); // farStation
     if (this.activeWorld === 15) this.pool.update(dt, this.poTod(), this.config.weather === 'rain', this.reducedMotion); // poolside
     if (this.activeWorld === 3) this.neon.update(dt, this.config.weather === 'rain', this.reducedMotion); // neonCity
@@ -1517,6 +1545,7 @@ export class WorldRenderer {
       gl.uniform4fv(u.u_fsC, this.fs.c); // farStation
       gl.uniform4fv(u.u_fsD, this.fs.d); // farStation
       gl.uniform4fv(u.u_fsE, this.fs.e); // farStation
+      gl.uniform4fv(u.u_fsF, this.fsEnc.f); // farStation
     } else if (world === 3) { // neonCity
       gl.uniform4fv(u.u_neonE, this.neon.uni); // neonCity
       gl.uniform4f(u.u_neonS, this.neon.wet, this.config.lowPower ? 1 : 0, this.reducedMotion ? 0 : 1, this.neonBeat()); // neonCity

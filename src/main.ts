@@ -131,6 +131,14 @@ function bootstrap(): void {
   if (rare) renderer.armRare(rare);
   renderer.deskSetQuiet(store.get().quietHours.active); // deskInbox: no courier visit in Quiet hours
   renderer.fsSetQuiet(store.get().quietHours.active); // farStation
+  renderer.fsOnShadow((sec) => audio.fsShadow(sec)); // farStation: the music darkens while the shadow passes
+  // farStation: the first arrival stamps the Passport and says where you are (once, ever)
+  const fsArrive = (): void => {
+    const s = store.get();
+    if (s.hasEntered && !s.audioOnly && s.config.world === 'farStation' && passport.endorse('farstation')) view.showToast('Embassy Far Station. Outer Rim. No POVs.', 6000);
+  };
+  fsArrive();
+  store.subscribe((_s, changed) => { if (changed.has('config.world') || changed.has('hasEntered') || changed.has('audioOnly')) fsArrive(); });
 
   // ---- Hardware media keys / lock-screen controls ---------------------------
   const anchor = createSilentAnchor();

@@ -338,14 +338,15 @@ export const STATION_GROUPS: Array<{ name: string; note: string; ids: GenreId[] 
   { name: 'Driving', note: 'fast and bright', ids: ['synthwave', 'stutter', 'liquid', 'chiptune'] },
 ];
 
-export const WORLDS: Record<WorldId, { name: string; subtitle: string; kind: WorldKind }> = {
+/** `view`, when set, is the welcome screen's "Tonight's view" phrase in place of the name and subtitle. */
+export const WORLDS: Record<WorldId, { name: string; subtitle: string; kind: WorldKind; view?: string }> = {
   rainCorridor: { name: 'Rain Corridor', subtitle: 'Endless megacity & sky traffic', kind: 'infinite' },
   pixelForest: { name: '8-Bit Woods', subtitle: 'Procedural pixel RPG forest', kind: 'infinite' },
   endlessRange: { name: 'Endless Range', subtitle: 'Infinite terrain flyover', kind: 'infinite' },
   cloudSea: { name: 'Above the Weather', subtitle: 'Cruising an endless cloud sea', kind: 'infinite' },
   nightTrain: { name: 'Night Train', subtitle: 'Countryside rolling past forever', kind: 'infinite' },
   deepField: { name: 'Deep Field', subtitle: 'Slow drift through nebulae', kind: 'infinite' },
-  farStation: { name: 'Far Station', subtitle: 'An embassy in orbit, from the shuttle window', kind: 'infinite' }, // farStation (v5 WO-1.4)
+  farStation: { name: 'Far Station', subtitle: 'An embassy in orbit, from the shuttle window', kind: 'infinite', view: 'Embassy Far Station, Hardship Post on the Outer Rim' }, // farStation (v5 WO-1.4)
   studyWindow: { name: 'Embassy Window', subtitle: 'Rainy capital skyline', kind: 'postcard' },
   tropicalCoast: { name: 'Tropical Coast', subtitle: 'Shimmering dusk ocean', kind: 'postcard' },
   cascadeValley: { name: 'Cascade Valley', subtitle: 'Misty alpine twilight', kind: 'postcard' },

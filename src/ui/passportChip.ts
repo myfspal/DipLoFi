@@ -71,7 +71,7 @@ export function chipLine(item: Item): string {
     case 'city':
       return `${(DIPLOMATIC_POSTS as readonly string[]).includes(item.id) ? title(item.id) : item.id} · city stamp`;
     case 'endorsement':
-      return `Endorsed · ${title(ENDORSEMENTS[item.id].lines.join(' '))}`;
+      return item.id === 'alien' ? 'Endorsed · in a script nobody here can read' : `Endorsed · ${title(ENDORSEMENTS[item.id].lines.join(' '))}`; // farStation
     case 'rank':
       return `Promoted · ${item.title}`;
   }

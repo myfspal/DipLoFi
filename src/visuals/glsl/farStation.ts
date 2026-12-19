@@ -19,6 +19,11 @@ uniform vec4 u_fsB;
 uniform vec4 u_fsC;
 uniform vec4 u_fsD;
 uniform vec4 u_fsE;
+uniform vec4 u_fsF;   // the encounter (fsEncounters.ts): kind, phase 0..1, seconds in, fade
+
+int fsKind() { return int(u_fsF.x + 0.5); }
+// how much of an encounter shows: its fade, only while that kind is on
+float fsOn(int k) { return fsKind() == k ? u_fsF.w : 0.0; }
 
 vec3 fsSunDir() {
   float a = u_fsA.x;
@@ -167,6 +172,14 @@ vec3 fsPlanet(vec2 p, float aspect, vec3 L, out float cover) {
     float lit = 0.08 + 0.75 * sqrt(abs(dot(N, L))) * (1.0 - 0.75 * behind) + 0.22 * behind * behind;
     ringCol = mix(vec3(0.62, 0.56, 0.48), vec3(0.75, 0.70, 0.62), noise(vec2(rr * 40.0, 1.0))) * vec3(0.70, 0.60, 0.50) * lit * shade;   // dust and soot
     ringA = clamp(dens * 0.85, 0.0, 0.92);
+    // encounter: the ring catches the sun in one slow travelling glint
+    float rg = fsOn(9);
+    if (rg > 0.0) {
+      float gx = mix(-2.4, 2.4, u_fsF.y);
+      float g = exp(-pow((d.x - gx) / 0.16, 2.0)) * (0.55 + 0.45 * noise(vec2(rr * 70.0, d.x * 9.0)));
+      ringCol += vec3(1.0, 0.88, 0.70) * g * 1.5 * rg * shade;
+      ringA = clamp(ringA + g * 0.25 * rg * dens, 0.0, 0.95);
+    }
   }
 
   float sz = sqrt(max(0.0, 1.0 - r2));
@@ -197,6 +210,31 @@ vec3 fsPlanet(vec2 p, float aspect, vec3 L, out float cover) {
     vec3 night = base * 0.025 + vec3(0.01, 0.015, 0.03);
     vec3 pc = lit + night * (1.0 - day);
     pc += storm * smoothstep(0.2, -0.1, ndl) * limb;   // the lightning, after dark
+    // encounter: an aurora round the pole, a slow green-violet curtain, brightest on the night side
+    float au = fsOn(8);
+    if (au > 0.0) {
+      float env = smoothstep(0.0, 0.25, u_fsF.y) * smoothstep(1.0, 0.7, u_fsF.y);
+      float lonA = lon - u_fsA.y;
+      float rays = 0.55 + 0.45 * sin(lonA * 38.0 + noise(vec2(lonA * 6.0, u_fsF.z * 0.08)) * 6.0);
+      float band = exp(-pow((lat - 1.10) / 0.07, 2.0)) * rays;
+      float top = exp(-pow((lat - 1.18) / 0.06, 2.0));
+      pc += (vec3(0.25, 1.0, 0.55) * band + vec3(0.55, 0.30, 1.0) * top * 0.6) * env * au * (0.25 + 0.9 * (1.0 - day)) * 0.6;
+    }
+    // encounter: lights on the primary, one after another along a belt, steady, then gone together
+    float pl = fsOn(11);
+    if (pl > 0.0) {
+      float lon0 = u_fsA.y - u_fsF.z * 0.004;   // where the belt faced when they came on
+      vec3 lc = vec3(0.0);
+      for (int k = 0; k < 7; k++) {
+        float on = smoothstep(0.08 + float(k) * 0.06, 0.12 + float(k) * 0.06, u_fsF.y) * smoothstep(0.92, 0.72, u_fsF.y);
+        float lk = lon0 + 0.30 + (float(k) - 3.0) * 0.12 + sin(float(k) * 2.3) * 0.02;
+        float latk = 0.30 + sin(float(k) * 1.7) * 0.035;
+        vec2 dd = vec2(fsWrap(lon - lk) * cos(latk), lat - latk);
+        float r2l = dot(dd, dd);
+        lc += vec3(0.85, 0.95, 1.0) * on * (exp(-r2l / 0.00006) * 1.4 + exp(-r2l / 0.0016) * 0.18);
+      }
+      pc += lc * pl * limb * (0.45 + 0.9 * (1.0 - day));
+    }
     // atmosphere: a thin bright rim on the lit side, a faint one all round
     float fres = pow(1.0 - sz, 3.0);
     float rimLit = smoothstep(-0.25, 0.4, dot(normalize(vec3(d, 0.0)), L) + L.z * 0.3);
@@ -211,6 +249,17 @@ vec3 fsPlanet(vec2 p, float aspect, vec3 L, out float cover) {
     float h = exp(-(sqrt(r2) - 1.0) * 26.0);
     float sideLit = smoothstep(-0.3, 0.6, dot(normalize(d), normalize(L.xy + 1e-4)) * length(L.xy) + max(-L.z, 0.0) * 0.8);
     col += vec3(0.30, 0.32, 0.28) * h * (0.08 + 0.4 * sideLit) * (1.0 - cover);
+    float au = fsOn(8);
+    if (au > 0.0) {
+      // the curtain stands above the limb by the north pole (the pole sits on the limb, up and to the right)
+      float env = smoothstep(0.0, 0.25, u_fsF.y) * smoothstep(1.0, 0.7, u_fsF.y);
+      vec2 pole = vec2(0.315, 0.949);
+      float near = smoothstep(0.80, 0.98, dot(normalize(d), pole));
+      float hgt = sqrt(r2) - 1.0;
+      float rays = 0.5 + 0.5 * sin(atan(d.y, d.x) * 140.0 + noise(vec2(atan(d.y, d.x) * 30.0, u_fsF.z * 0.1)) * 5.0);
+      vec3 ac = mix(vec3(0.25, 1.0, 0.55), vec3(0.55, 0.30, 1.0), smoothstep(0.02, 0.09, hgt));
+      col += ac * near * rays * exp(-hgt * 22.0) * smoothstep(0.0, 0.01, hgt) * env * au * 0.35 * (1.0 - cover);
+    }
   }
   // the front half of the ring over everything
   if (dens > 0.0 && ringFront) { col = mix(col, ringCol, ringA); cover = max(cover, ringA); }
@@ -239,6 +288,12 @@ vec3 fsStation(vec2 q, float aa, vec3 L, float sun, out float cover) {
   float motion = u_fsC.z;
   float win = u_fsB.x;
   float quietOut = u_fsB.y;
+  // encounter: CODEL inbound, and every module lights at once
+  float codel = fsOn(7) * smoothstep(0.64, 0.72, u_fsF.y);
+  win = mix(win, 1.2, codel);
+  quietOut *= 1.0 - codel;
+  // encounter: a reception at the Residence
+  float recep = fsOn(6) * smoothstep(0.03, 0.15, u_fsF.y) * smoothstep(1.0, 0.86, u_fsF.y);
 
   const float B = 0.26;     // the ring seen from a little above: ellipse y squash
   const float W = 0.11;     // radial width of the ring's deck
@@ -398,8 +453,12 @@ vec3 fsStation(vec2 q, float aa, vec3 L, float sun, out float cover) {
       vec3 sc = hullDark + hull * sun * max(dot(sn, L), 0.0) * 0.95;
       float band = aaFill(abs(sq.y + 0.05) - 0.12, 0.08) * step(0.5, fract(sq.x * 4.0 + 0.5));
       sc += warm * band * 0.5 * (0.35 + 0.65 * win) * (1.0 - quietOut * 0.8);
+      // the reception: every window lit, and a slow sweep of light running round them
+      float sweepX = mix(-1.1, 1.1, fract(u_fsF.y * 2.5));
+      sc += warm * band * recep * (1.1 + 1.8 * exp(-pow((sq.x - sweepX) / 0.2, 2.0)));
       col = mix(col, sc, sm); cover = max(cover, sm);
     }
+    col += warm * exp(-dot(q - rc, q - rc) / 0.04) * 0.3 * recep;
   }
 
   // --- near half: the bracing ring, then the deck and the outer wall, over the hub and spindle
@@ -517,6 +576,213 @@ vec3 fsPouch(vec2 b, float aa, float quiet, out float a) {
   return col * (1.0 - 0.3 * quiet);
 }
 
+// --- the encounters ------------------------------------------------------------------------------------------
+// a small craft along dir (half length len, half width wid): coverage
+float fsCraft(vec2 q, vec2 pos, vec2 dir, float len, float wid, float aa) {
+  vec2 r = q - pos;
+  vec2 l = vec2(dot(r, dir), dot(r, vec2(-dir.y, dir.x)));
+  float body = sdRBox2(l, vec2(len, wid), wid * 0.9);
+  float fin = sdSeg2(l, vec2(-len * 0.55, 0.0), vec2(-len * 0.95, wid * 1.9)) - wid * 0.35;
+  return aaFill(min(body, fin), aa);
+}
+// a point light: core and halo
+vec3 fsLamp(vec2 q, vec2 at, vec3 c, float aa, float halo) {
+  vec2 d = q - at;
+  float r2 = dot(d, d);
+  return c * (exp(-r2 / (aa * aa * 6.0 + 0.00002)) + exp(-r2 / halo) * 0.15);
+}
+vec2 fsEase(vec2 a, vec2 b, float t) { return mix(a, b, t * t * (3.0 - 2.0 * t)); }
+
+// in the station's own frame, over the station: the craft that come and go
+vec3 fsEncNear(vec3 col, vec2 q, float aa, float sun) {
+  int k = fsKind();
+  float fade = u_fsF.w;
+  if (k == 0 || fade <= 0.0) return col;
+  float ph = u_fsF.y;
+  float tt = u_fsF.z;
+  float motion = u_fsC.z;
+  vec3 hull = vec3(0.05, 0.06, 0.08) + vec3(0.50, 0.53, 0.58) * sun * 0.75;
+  vec3 red = vec3(1.0, 0.32, 0.25), green = vec3(0.35, 1.0, 0.5), white = vec3(0.95, 0.97, 1.0);
+  if (k == 1) {
+    // the pouch run: in from the lower left, docks under Post One's airlock; its lights go out
+    float t = smoothstep(0.0, 0.6, ph);
+    vec2 pos = fsEase(vec2(-2.5, -1.35), vec2(0.0, -0.90), t) + vec2(0.0, 0.18 * sin(t * PI));
+    vec2 dir = normalize(mix(vec2(1.0, 0.45), vec2(1.0, 0.0), t));
+    float m = fsCraft(q, pos, dir, 0.05, 0.015, aa) * fade;
+    col = mix(col, hull, m);
+    float lit = smoothstep(0.76, 0.68, ph) * fade;
+    vec2 side = vec2(-dir.y, dir.x);
+    col += fsLamp(q, pos - dir * 0.045 + side * 0.016, red, aa, 0.0012) * lit;
+    col += fsLamp(q, pos - dir * 0.045 - side * 0.016, green, aa, 0.0012) * lit;
+  } else if (k == 2) {
+    // the diplomatic courier: a dark, quick craft holds off the chancery; the courier crosses on a tether with the pouch
+    vec2 hold = vec2(0.34, 0.63);
+    vec2 pos = ph < 0.5 ? fsEase(vec2(3.2, 1.7), hold, smoothstep(0.0, 0.3, ph)) : mix(hold, vec2(3.6, 1.9), pow(smoothstep(0.74, 1.0, ph), 2.0));
+    vec2 dir = ph < 0.5 ? normalize(vec2(-1.0, -0.45)) : normalize(vec2(1.0, 0.4));
+    if (ph >= 0.5 && ph < 0.74) dir = vec2(-1.0, 0.0);
+    float m = fsCraft(q, pos, dir, 0.06, 0.011, aa) * fade;
+    col = mix(col, vec3(0.02, 0.022, 0.03) + vec3(0.4, 0.42, 0.48) * sun * 0.45, m);
+    col += fsLamp(q, pos + dir * 0.058, white, aa, 0.0008) * fade;
+    col += fsLamp(q, pos - dir * 0.04, vec3(0.4, 0.6, 1.0), aa, 0.0015) * step(0.85, fract(tt * 0.7 * motion + 0.3)) * fade;
+    // the tether and the courier on it, there and back
+    float out1 = smoothstep(0.34, 0.46, ph) * smoothstep(0.72, 0.6, ph);
+    if (out1 > 0.0) {
+      vec2 a = pos + vec2(-0.05, 0.0), b = vec2(0.085, 0.62);
+      float tm = aaFill(sdSeg2(q, a, b) - 0.0012, aa) * out1 * fade * 0.7;
+      col = mix(col, vec3(0.55, 0.56, 0.6) * (0.3 + 0.7 * sun), tm);
+      float w = ph < 0.53 ? smoothstep(0.36, 0.5, ph) : smoothstep(0.7, 0.56, ph);
+      vec2 who = mix(a, b, w);
+      float body = aaFill(length((q - who) / vec2(1.0, 1.4)) - 0.008, aa) * fade * out1;
+      col = mix(col, vec3(0.85, 0.85, 0.82) * (0.35 + 0.65 * sun), body);
+      col += fsLamp(q, who + vec2(0.0, 0.009), vec3(1.0, 0.9, 0.7), aa, 0.0004) * fade * out1;
+    }
+  } else if (k == 4) {
+    // wheels up: a long transport leaves the consular dock and recedes toward the planet until it is a star
+    float t = smoothstep(0.06, 1.0, ph);
+    float s = mix(1.0, 0.06, pow(t, 0.8));
+    vec2 pos = mix(vec2(1.62, -0.06), vec2(4.2, -2.6), t * t);
+    vec2 dir = normalize(vec2(1.0, -0.55));
+    float m = fsCraft(q, pos, dir, 0.17 * s, 0.024 * s, aa) * fade;
+    col = mix(col, hull, m);
+    float eng = smoothstep(0.03, 0.12, ph);
+    col += fsLamp(q, pos - dir * 0.17 * s, vec3(1.0, 0.72, 0.45), aa, 0.002 * s + 0.0004) * eng * fade * 1.3;
+    col += fsLamp(q, pos + dir * 0.15 * s, white, aa, 0.0003) * fade * 0.6;
+  } else if (k == 5) {
+    // the queue: seven small craft hold in a line off the consular dock; one moves up
+    float s = smoothstep(0.45, 0.6, ph);
+    float arrive = smoothstep(0.0, 0.15, ph);
+    for (int i = 0; i < 7; i++) {
+      float slot = float(i) - s;
+      vec2 pos = slot < 0.0 ? mix(vec2(1.48, -0.02), vec2(1.34, -0.035), -slot) : vec2(1.48 + slot * 0.11, -0.02 + slot * 0.014);
+      float a = fade * (i == 0 ? 1.0 - s : 1.0) * smoothstep(float(i) * 0.12, float(i) * 0.12 + 0.2, arrive);
+      float m = fsCraft(q, pos, vec2(-1.0, 0.0), 0.022, 0.009, aa) * a;
+      col = mix(col, hull, m);
+      col += fsLamp(q, pos + vec2(-0.022, 0.0), white, aa, 0.0003) * a * 0.35;
+    }
+  } else if (k == 7) {
+    // CODEL inbound: three craft in loose formation from the upper left, to hold by the Residence
+    float t = smoothstep(0.0, 0.66, ph);
+    vec2 lead = fsEase(vec2(-3.4, 1.5), vec2(-0.72, 0.62), t);
+    vec2 dir = normalize(vec2(1.0, -0.35));
+    for (int i = 0; i < 3; i++) {
+      vec2 off = i == 0 ? vec2(0.0) : i == 1 ? vec2(-0.13, 0.08) : vec2(-0.12, -0.1);
+      vec2 pos = lead + off * (1.0 + (1.0 - t) * 0.4);
+      float m = fsCraft(q, pos, dir, 0.045, 0.013, aa) * fade;
+      col = mix(col, hull, m);
+      vec2 side = vec2(-dir.y, dir.x);
+      col += fsLamp(q, pos - dir * 0.04 + side * 0.014, red, aa, 0.001) * fade;
+      col += fsLamp(q, pos - dir * 0.04 - side * 0.014, green, aa, 0.001) * fade;
+      col += fsLamp(q, pos + dir * 0.045, white, aa, 0.0006) * step(0.8, fract(tt * 0.9 * motion + float(i) * 0.31)) * fade;
+    }
+  }
+  return col;
+}
+
+// in screen units, behind the station and in front of the planet: things in the sky
+vec3 fsEncFar(vec3 col, vec2 p, float aspect, vec3 L, float wide) {
+  int k = fsKind();
+  float fade = u_fsF.w;
+  if (k == 0 || fade <= 0.0) return col;
+  float ph = u_fsF.y;
+  float tt = u_fsF.z;
+  float px = 1.0 / u_resolution.y;
+  float sunLit = 1.0 - u_fsD.w;
+  float hwid = aspect * 0.5;   // half the screen's width
+  if (k == 10) {
+    // a comet: a small head and a faint tail, pointed away from the sun, crossing the upper sky very slowly
+    vec2 h = mix(vec2(-1.1 * hwid, 0.37), vec2(1.1 * hwid, 0.29), ph);
+    vec2 td = -normalize(L.xy + vec2(0.0001, 0.0));
+    vec2 r = p - h;
+    float along = dot(r, td);
+    float across = dot(r, vec2(-td.y, td.x));
+    float al = max(along, 0.0);
+    float tail = step(0.0, along) * exp(-across * across / (0.000012 + al * 0.0012)) * exp(-al * 7.0);
+    float dust = step(0.0, along) * exp(-pow(across - al * al * 0.8, 2.0) / (0.00003 + al * 0.003)) * exp(-al * 9.0);
+    float head = exp(-dot(r, r) / (px * px * 4.0 + 0.000004));
+    float coma = exp(-dot(r, r) / 0.00008);
+    col += (vec3(0.65, 0.8, 1.0) * (tail * 0.5 + coma * 0.35) + vec3(1.0, 0.9, 0.7) * dust * 0.18 + vec3(1.0) * head) * fade;
+  } else if (k == 13) {
+    // the old chancery passes close: the dark, half-built ring slides across the sky; one light flickers on it
+    vec2 oc = mix(vec2(-1.7 * hwid, -0.04), vec2(1.7 * hwid, 0.06), ph);
+    vec2 oq = rot2(0.35) * ((p - oc) / 0.30);
+    float er = length(vec2(oq.x, oq.y / 0.38));
+    float aa = 2.0 * px / 0.30;
+    float ang = atan(oq.y, oq.x);
+    // a broad dark deck, open lattice on the far side, a section never built
+    float deck = aaFill(abs(er - 1.0) - 0.10, aa);
+    float lat1 = step(0.55, fract(ang * 36.0 / TAU)) + step(0.6, fract((er - 0.9) * 22.0));
+    float latt = clamp(lat1, 0.0, 1.0) * step(0.0, oq.y);
+    float edges = aaFill(abs(abs(er - 1.0) - 0.09) - 0.012, aa);
+    float rim = max(deck * (1.0 - latt * 0.8), edges);
+    rim *= 1.0 - step(2.0, ang + PI) * step(ang + PI, 3.1);
+    float spoke = 0.0;
+    for (int i = 0; i < 3; i++) {
+      float a = float(i) * 2.094 + 0.4;
+      spoke = max(spoke, aaFill(sdSeg2(vec2(oq.x, oq.y / 0.38), vec2(0.0), vec2(cos(a), sin(a)) * 0.92) - 0.025, aa) * step(float(i), 1.5));
+    }
+    float m = max(rim, spoke * 0.9) * fade;
+    vec3 sil = vec3(0.014, 0.016, 0.02) + vec3(0.32, 0.31, 0.29) * sunLit * 0.22 * smoothstep(-0.2, 0.6, dot(normalize(oq), normalize(L.xy + 0.0001)));
+    col = mix(col, sil, m * 0.96);
+    // one light comes on, flickers, and goes
+    float fl = smoothstep(0.42, 0.46, ph) * smoothstep(0.62, 0.56, ph) * step(0.35, noise(vec2(tt * 9.0 * u_fsC.z + 3.0, 1.0)));
+    if (u_fsC.z < 0.5) fl = smoothstep(0.3, 0.5, ph) * smoothstep(0.7, 0.5, ph);
+    vec2 lp = oc + rot2(-0.35) * (vec2(cos(2.3), sin(2.3) * 0.38) * 0.30);
+    col += fsLamp(p, lp, vec3(0.7, 1.0, 0.82), px, 0.00012) * fl * fade * 1.2;
+  } else if (k == 14) {
+    // an unidentified vessel, far off: a long slender seed with lights that run along it; it drifts, then folds away
+    vec2 c0 = vec2(mix(-0.5, -0.70, wide) * hwid, mix(-0.01, -0.24, wide));   // the empty sky: lower left, between the station and the planet on a phone
+    vec2 c = c0 + vec2(-0.05, 0.012) * ph;
+    float stretch = 1.0 + smoothstep(0.78, 0.86, ph) * 6.0;
+    float gone = smoothstep(0.86, 0.80, ph);
+    vec2 r = rot2(-0.28) * (p - c);
+    float len = 0.05, wid = 0.0065;
+    vec2 l = vec2(r.x / stretch, r.y * stretch * 0.6 + r.y * 0.4);
+    float x = clamp(l.x / len, -1.0, 1.0);
+    float hw = wid * sqrt(max(0.0, 1.0 - x * x)) * (1.0 + 0.4 * x);
+    float m = aaFill(abs(l.y) - hw, px * 1.5) * step(abs(l.x), len) * fade * gone;
+    vec3 sheen = mix(vec3(0.35, 0.85, 0.80), vec3(0.65, 0.40, 1.0), 0.5 + 0.5 * x) * (0.15 + 0.35 * smoothstep(0.6, 1.0, abs(l.y) / max(hw, 1e-4)));
+    col = mix(col, vec3(0.01, 0.012, 0.018) + sheen, m);
+    for (int i = 0; i < 3; i++) {
+      float xi = (float(i) - 1.0) * 0.6;
+      float pulse = 0.5 + 0.5 * sin(tt * 2.2 * u_fsC.z - float(i) * 1.7);
+      col += fsLamp(r, vec2(xi * len * stretch, 0.0), vec3(0.75, 0.6, 1.0), px, 0.00005) * pulse * fade * gone * 0.9;
+    }
+    // where it was: a fading thread of light
+    float thread = smoothstep(0.80, 0.86, ph) * smoothstep(0.98, 0.86, ph);
+    col += vec3(0.7, 0.6, 1.0) * exp(-r.y * r.y / (px * px * 2.0)) * smoothstep(0.35, 0.0, abs(r.x)) * thread * fade * 0.5;
+  } else if (k == 12) {
+    // a moving box, tumbling slowly across the upper right
+    vec2 bc = mix(vec2(1.15 * hwid, -0.08), vec2(0.2 * hwid, 0.30), ph);   // up across the planet's face, clear of the watch log
+    vec2 r = rot2(ph * 5.0) * (p - bc);
+    float s = 0.02;
+    float m = aaFill(sdBox2(r, vec2(s, s * 0.8)), px * 1.5) * fade;
+    vec3 kraft = vec3(0.55, 0.40, 0.24) * (0.25 + 0.75 * sunLit);
+    float tape = step(abs(r.x), s * 0.15);
+    float label = step(abs(r.x - s * 0.5), s * 0.3) * step(abs(r.y + s * 0.35), s * 0.18);
+    vec3 bcol = mix(kraft, kraft * 0.7, tape);
+    bcol = mix(bcol, vec3(0.85, 0.83, 0.78) * (0.3 + 0.7 * sunLit), label);
+    col = mix(col, bcol, m);
+  }
+  return col;
+}
+
+// the shadow: something vast passes between the station and the sun, and its ring-shaped shadow crosses the planet
+vec3 fsShadowPass(vec3 col, vec2 p, float aspect, float planetCover) {
+  float lost = u_fsD.x;
+  float ph = u_fsE.y;
+  if (lost <= 0.0 || ph < 0.0) return col;
+  vec2 c; float R;
+  fsPlanetFrame(aspect, c, R);
+  vec2 sc = c + vec2(mix(-1.7, 1.7, ph), mix(0.35, -0.25, ph)) * R;
+  vec2 r = rot2(0.35) * (p - sc) / R;
+  float e = length(vec2(r.x / 1.05, r.y / 0.4));
+  float ring = smoothstep(0.36, 0.14, abs(e - 0.78));
+  float hub = smoothstep(0.32, 0.12, e);
+  float spokes = smoothstep(0.08, 0.02, abs(sin(atan(r.y / 0.4, r.x / 1.05) * 1.5))) * step(e, 0.8);
+  float sh = clamp(max(max(ring, hub), spokes * 0.8), 0.0, 1.0) * planetCover * lost;
+  return mix(col, col * 0.1, sh * 0.9);
+}
+
 vec3 fsOutside(vec2 p0, float aspect, vec3 L, float low, float drift, float wide);
 
 vec3 renderFarStation(vec2 uv) {
@@ -574,7 +840,7 @@ vec3 renderFarStation(vec2 uv) {
     float ys = wc.y - wh.y - min(wb * 0.35, (wb - inset) * 0.45);
     float dy = p0.y - ys;
     float span = smoothstep(0.34 * aspect, 0.29 * aspect, abs(p0.x));
-    float cabin = (exp(-dy * dy / 0.00004) * 0.22 + aaFill(abs(dy) - px * 0.6, px) * 0.5) * span * (1.0 - 0.6 * u_fsB.y);
+    float cabin = (exp(-dy * dy / 0.00004) * 0.22 + aaFill(abs(dy) - px * 0.6, px) * 0.5) * span * (1.0 - 0.6 * u_fsB.y) * (1.0 - 0.45 * u_fsD.x);   // the shadow takes the cabin's light too
     fc += vec3(1.0, 0.55, 0.22) * 0.6 * cabin;   // a dim sodium light
     col = mix(col, fc, fm);
   }
@@ -624,6 +890,7 @@ vec3 fsOutside(vec2 p0, float aspect, vec3 L, float low, float drift, float wide
     float gap = step(0.5, fract(atan(oq.y, oq.x) * 3.0 / TAU + 0.15)) * step(0.0, oq.y);   // girders, no deck
     om *= 1.0 - gap * 0.85;
     om *= 1.0 - step(2.0, atan(oq.y, oq.x) + 3.1416) * step(atan(oq.y, oq.x) + 3.1416, 3.6);  // a section never built
+    om *= 1.0 - fsOn(13);   // it is the one passing close
     col = mix(col, vec3(0.03, 0.035, 0.045) + vec3(0.25, 0.26, 0.28) * (1.0 - u_fsD.w) * 0.25, om * 0.9);
   }
 
@@ -631,6 +898,7 @@ vec3 fsOutside(vec2 p0, float aspect, vec3 L, float low, float drift, float wide
   float pc;
   vec3 planet = fsPlanet(p, aspect, L, pc);
   col = col * (1.0 - pc) + planet;
+  col = fsShadowPass(col, p, aspect, pc);
 
   // --- dust in the light: two thin, drifting layers, only where the sun reaches
   float dustLit = clamp(L.z * 0.6 + 0.5, 0.15, 1.0) * (1.0 - u_fsD.w * 0.7);
@@ -639,6 +907,9 @@ vec3 fsOutside(vec2 p0, float aspect, vec3 L, float low, float drift, float wide
   if (low < 0.5) dust += smoothstep(0.55, 0.9, fbm(p * 5.0 - vec2(drift * 0.05, 0.0))) * 0.025;
   dust *= 1.0 - 0.6 * smoothstep(0.35, 0.1, u_intensity);       // the breakdown thins the dust
   col += vec3(0.55, 0.5, 0.42) * dust * dustLit;
+
+  // --- encounters in the sky, behind the station
+  col = fsEncFar(col, p, aspect, L, wide);
 
   // --- the station, upper left on wide screens, upper middle on phones
   float scale = mix(0.17, 0.24, wide) * min(1.0, aspect * 0.95 + 0.25);
@@ -654,6 +925,7 @@ vec3 fsOutside(vec2 p0, float aspect, vec3 L, float low, float drift, float wide
   float stc;
   vec3 st = fsStation(q, aa, L, sunAtStation, stc);
   col = col * (1.0 - stc) + st;
+  col = fsEncNear(col, q, aa, sunAtStation);
 
   // --- a finished sprint: the dish sends a cable home, a pulse along its beam, then two blinks
   float cs = u_fsC.x;
@@ -669,8 +941,8 @@ vec3 fsOutside(vec2 p0, float aspect, vec3 L, float low, float drift, float wide
     col += vec3(0.75, 0.9, 1.0) * (pulse * 1.4 + beam);
   }
 
-  // unease: the scene dims a little (driven by the music once WO-1.3 lands)
-  col *= 1.0 - 0.15 * u_fsD.x;
+  // the shadow: the light goes out of the whole scene while it passes
+  col *= 1.0 - 0.3 * u_fsD.x;
   return col;
 }
 `;

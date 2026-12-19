@@ -1133,7 +1133,7 @@ export class DipLoFiUI {
     $('tune-in-what').textContent = resuming ? `${tasking ? `${tasking.label} · ` : ''}${meta.postTitle} · where you left off` : meta.postTitle;
     const world = WORLDS[config.world];
     const when = config.timeOfDay === 'dawn' ? 'This morning’s' : config.timeOfDay === 'golden' ? 'This evening’s' : 'Tonight’s';
-    $('landing-view').textContent = `${when} view: ${world.name}, ${world.subtitle.charAt(0).toLowerCase()}${world.subtitle.slice(1)}`;
+    $('landing-view').textContent = `${when} view: ${world.view ?? `${world.name}, ${world.subtitle.charAt(0).toLowerCase()}${world.subtitle.slice(1)}`}`;
 
     // ---- Playing bar
     this.noteHeard();

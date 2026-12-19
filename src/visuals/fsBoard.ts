@@ -17,28 +17,29 @@
  * audio-only mode and when the scene stops.
  */
 
-/** Every line the board can show (drafts, pending the owner's review). Each fits in 44 characters. */
+/** Every line the board can show (the owner's copy, 19 Dec 2026). Each fits in 44 characters. */
 export const FS_BOARD = {
   rotation: [
     'NOW APPROACHING FAR STATION · BERTH 2',
-    'FAR STATION · THE FARTHEST POST THERE IS',
+    'DISTANCE FROM HOME · 4.2 LIGHT-YEARS',
     'STATION TIME {time}',
     'PLEASE KEEP YOUR POUCH WITH YOU',
     'COURIER SHUTTLE 7 · ON TIME',
     'CONSULAR ARRIVALS · BERTH 2',
     'NO DUTY-FREE ON THIS SERVICE',
     'CABIN PRESSURE: DIPLOMATIC',
+    'WE HOPE YOU ENJOYED CRYO',
   ],
   welcome: 'WELCOME ABOARD · NEXT STOP FAR STATION',
   section: {
-    build: 'APPROACH LANE CLEAR',
+    build: 'APPROACH LANE CLEAR · VAR APPROVED',
     peak: 'THE RING IS LIT FOR THE NIGHT WATCH',
     breakdown: 'HOLDING · TRAFFIC AT THE DOCK',
     outro: 'LIGHTS DIMMING ON DECK 2',
   } as Record<string, string>,
   eta: 'ARRIVING IN {n} MIN',
   final: 'FINAL APPROACH · PLEASE STOW YOUR POUCH',
-  done: 'CABLE RECEIVED FROM THE POST',
+  done: 'TRANSMISSION RECEIVED FROM POST',
   breakOn: 'SHORT HOLD · STRETCH YOUR LEGS',
   breakOff: 'CLEARED TO CONTINUE',
   reset: 'APPROACH ABORTED · GOING AROUND',

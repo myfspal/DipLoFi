@@ -1,5 +1,5 @@
 import { ShuffleBag } from './audio/prng';
-import type { DipLoFiConfig, GenreId } from './state';
+import type { DipLoFiConfig, GenreId, WorldId } from './state';
 
 /**
  * The whisper line above the dock. v1 had six static lines chosen once per
@@ -602,10 +602,33 @@ export const MILESTONE_LINES = {
 } as const;
 export type MilestoneId = keyof typeof MILESTONE_LINES;
 
+/**
+ * Far Station (v5 WO-1.4): lines from the farthest post, shown only while it is the scene, on any station.
+ * The owner's copy (19 Dec 2026).
+ */
+const FAR_STATION: readonly string[] = [
+  'Far Station reporting: all modules nominal, low bandwidth.',
+  'The pouch is due in eleven days. Nothing in it is urgent. Nothing ever is, out here.',
+  'Night watch. One light on in the chancery. Post Duty Officer.',
+  'Hardship differential: high. Commute: unbeatable.',
+  'Home Leave transport expected 1237 days.',
+  'The orbit is the only meeting today. It runs on time.',
+  'PAPA ONE PAPA ONE, is there anybody out there?',
+  'DISSENT CHANNEL: the coffee out here is bad.',
+  'Post One reports no visitors today. Post One always reports no visitors.',
+  'It’s a SCIF. But why?',
+  'Proposal to rename it from Country Team to Planet Team: approved.',
+  'Duty Officer received a distress call, from where?',
+  'CLO Field Trip: Space Walk. Suits limited. Space Unlimited.',
+  'The transport shuttle was Fly America Act compliant.',
+];
+/** How often Far Station's own lines come up there, of the lines not tied to the music or the hour. */
+const FAR_SHARE = 0.35;
+
 export interface DispatchContext {
   genre: GenreId;
   /** The mix the line is for. Without it, lines that depend on the mix (see WHEN) are skipped. */
-  config?: Pick<DipLoFiConfig, 'drumsLevel' | 'rain' | 'ambienceMode' | 'pianoVoice'>;
+  config?: Pick<DipLoFiConfig, 'drumsLevel' | 'rain' | 'ambienceMode' | 'pianoVoice'> & { world?: WorldId };
   /** A focus sprint is running. */
   sprint?: boolean;
   /** Arrangement section that just started, if the line should react to the music. */
@@ -682,12 +705,13 @@ export function pickDispatch(ctx: DispatchContext): string {
     if (day === 1 && hour >= 8 && hour < 12) return draw(MONDAY);
     if (hour === 12) return draw(LUNCH);
   }
+  if (ctx.config?.world === 'farStation' && Math.random() < FAR_SHARE) return draw(FAR_STATION);
   if (roll < 0.34) return drawFor(BY_GENRE[ctx.genre], ctx);
   return drawFor(GENERAL, ctx);
 }
 
 export const DISPATCH_COUNT =
-  GENERAL.length +
+  GENERAL.length + FAR_STATION.length +
   Object.values(BY_GENRE).reduce((n, a) => n + a.length, 0) +
   Object.values(BY_SECTION).reduce((n, a) => n + a.length, 0) +
   LATE.length + EARLY.length + FRIDAY.length + MONDAY.length + LUNCH.length + WEEKEND.length +

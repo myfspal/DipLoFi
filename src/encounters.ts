@@ -18,8 +18,10 @@ export const SPACE_KINDS = ['box', 'mold', 'suitcase', 'pouch', 'flag', 'satelli
 export const RANGE_KINDS = ['launch', 'fireworks'] as const;
 export const POOL_KINDS = ['sunbather', 'box', 'fireworks'] as const;
 export const NEON_KINDS = ['airship'] as const;
+/** Far Station (v5 WO-1.4, step 4): see visuals/fsEncounters.ts. */
+export const FAR_KINDS = ['pouch', 'courier', 'cable', 'relief', 'queue', 'reception', 'codel', 'aurora', 'ringglint', 'comet', 'lights'] as const;
 
-export type RareId = 'pigeon' | 'visaCourier' | 'motorcade' | 'inboxBurnBag' | 'bottle';
+export type RareId = 'pigeon' | 'visaCourier' | 'motorcade' | 'inboxBurnBag' | 'bottle' | 'oldStation' | 'alien';
 /** Each rare encounter and the world that shows it. */
 export const RARE: Record<RareId, WorldId> = {
   pigeon: 'pixelForest',
@@ -27,8 +29,12 @@ export const RARE: Record<RareId, WorldId> = {
   motorcade: 'rainCorridor',
   inboxBurnBag: 'deskInbox', // the courier offers to help with inbox zero (owner, 16 Dec 2026)
   bottle: 'pixelForest', // a message in a bottle comes down the brook (owner, 16 Dec 2026)
+  oldStation: 'farStation', // the old chancery passes close (v5 WO-1.4)
+  alien: 'farStation', // an unidentified vessel: the rarest of all (owner, 19 Dec 2026)
 };
 export const RARE_ODDS = 1 / 25;
+/** The unidentified vessel is rarer still: on a hit it is in the running only one time in four. */
+export const ALIEN_ODDS = 1 / 4;
 
 export const ENCOUNTER_IDS: readonly string[] = [
   ...WOODS_KINDS.map((k) => `woods:${k}`),
@@ -36,6 +42,7 @@ export const ENCOUNTER_IDS: readonly string[] = [
   ...RANGE_KINDS.map((k) => `range:${k}`),
   ...POOL_KINDS.map((k) => `pool:${k}`),
   ...NEON_KINDS.map((k) => `neon:${k}`),
+  ...FAR_KINDS.map((k) => `far:${k}`),
   ...(Object.keys(RARE) as RareId[]).map((k) => `rare:${k}`),
 ];
 
@@ -47,7 +54,8 @@ export function rollRare(seen: Readonly<Record<string, number>>, random: () => n
     if (forced && forced in RARE) return forced as RareId;
   }
   if (random() >= RARE_ODDS) return null;
-  const all = Object.keys(RARE) as RareId[];
+  const alienOk = random() < ALIEN_ODDS;
+  const all = (Object.keys(RARE) as RareId[]).filter((k) => k !== 'alien' || alienOk);
   const unseen = all.filter((k) => !(`rare:${k}` in seen));
   const pool = unseen.length ? unseen : all;
   return pool[Math.floor(random() * pool.length)] ?? null;
