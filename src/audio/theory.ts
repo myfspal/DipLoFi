@@ -14,7 +14,7 @@ export function midiToName(midi: number): string {
 
 export type ChordQuality =
   | 'maj' | 'maj7' | 'maj9' | 'six9' | 'add9' | 'lyd'
-  | 'sus2' | 'sus4' | 'sus7' | 'open5' | 'quartal'
+  | 'sus2' | 'sus4' | 'sus7' | 'open5' | 'quartal' | 'maj7no3'
   | 'dom7' | 'dom9' | 'dom13' | 'dom7b9'
   | 'min' | 'min7' | 'min9' | 'min11' | 'madd9' | 'min6' | 'm7b5' | 'dim7'
   | 'mMaj7'; // downtempo
@@ -30,6 +30,7 @@ const CHORD_INTERVALS: Record<ChordQuality, number[]> = {
   sus4: [0, 5, 7],
   sus7: [0, 5, 7, 10, 14],
   open5: [0, 7, 12],
+  maj7no3: [0, 7, 11], // v6 Space Ambient: a major seventh with no third, cold and open
   quartal: [0, 5, 10, 15],
   dom7: [0, 4, 7, 10],
   dom9: [0, 4, 7, 10, 14],
@@ -48,7 +49,7 @@ const CHORD_INTERVALS: Record<ChordQuality, number[]> = {
 
 const QUALITY_LABELS: Record<ChordQuality, string> = {
   maj: '', maj7: 'maj7', maj9: 'maj9', six9: '6/9', add9: 'add9', lyd: 'maj7♯11',
-  sus2: 'sus2', sus4: 'sus4', sus7: '9sus', open5: '5', quartal: 'sus4(7)',
+  sus2: 'sus2', sus4: 'sus4', sus7: '9sus', open5: '5', quartal: 'sus4(7)', maj7no3: 'maj7(no3)',
   dom7: '7', dom9: '9', dom13: '13', dom7b9: '7♭9',
   min: 'm', min7: 'm7', min9: 'm9', min11: 'm11', madd9: 'm(add9)', min6: 'm6', m7b5: 'm7♭5', dim7: '°7',
   mMaj7: 'm(maj7)', // downtempo
@@ -101,6 +102,8 @@ interface HarmonySpec {
   barsPerChord: number;
   A: Bank;
   B: Bank;
+  /** Extra bank-B progressions in their own scale (v6 Space Ambient's austere Phrygian set), drawn from with B. */
+  austereB?: { scale: ScaleId; patterns: Bank };
   /** Station-built chart that replaces the banks (see stations/jazzChart.ts). */ // jazz
   chart?: (rootKey: number, bank: 'A' | 'B', tune: { seed: string; index: number }) => Progression; // jazz
 }
@@ -222,6 +225,18 @@ const HARMONY: Record<GenreId, HarmonySpec> = {
       [[10, 'add9'], [3, 'lyd']],
       [[5, 'add9'], [3, 'maj9']],
     ],
+    // v6 (owner, Dec 2026): the runbook's austere, bittersweet palette joins bank B, in Phrygian: i(add9) to
+    // a thirdless bVI maj7, the Phrygian bII maj7#11 settling on a bare fifth, vsus4 to the bare fifth, and
+    // bVI to bII. This changes the chords of existing Space Ambient cable codes, by the owner's choice.
+    austereB: {
+      scale: 'phrygian',
+      patterns: [
+        [[0, 'madd9'], [8, 'maj7no3']],
+        [[1, 'lyd'], [0, 'open5']],
+        [[7, 'sus4'], [0, 'open5']],
+        [[8, 'maj7no3'], [1, 'lyd']],
+      ],
+    },
   },
   piano: {
     // Diatonic and unhurried: I, vi, IV and V coloured with added ninths and suspensions,
@@ -447,7 +462,9 @@ function voiceLead(pcRoot: number, quality: ChordQuality, prevCenter: number): n
 export function buildProgression(genre: GenreId, rootKey: number, bank: 'A' | 'B', rng: SeededRng, tune?: { seed: string; index: number }): Progression {
   const h = HARMONY[genre];
   if (h.chart && tune) return h.chart(rootKey, bank, tune); // jazz
-  const pattern = rng.pick(h[bank]);
+  const pool = bank === 'B' && h.austereB ? [...h.B, ...h.austereB.patterns] : h[bank];
+  const pattern = rng.pick(pool);
+  const scale = bank === 'B' && h.austereB && h.austereB.patterns.includes(pattern) ? h.austereB.scale : h.scale;
   let center = 62;
   const step = (semi: number, quality: ChordQuality): ChordStep => {
     const rootPc = (rootKey + semi) % 12;
@@ -474,7 +491,7 @@ export function buildProgression(genre: GenreId, rootKey: number, bank: 'A' | 'B
     if (d.length === 4) first.half = step(d[2], d[3]);
     return first;
   });
-  return { rootKey, scale: [...SCALES[h.scale]], chords, barsPerChord: h.barsPerChord };
+  return { rootKey, scale: [...SCALES[scale]], chords, barsPerChord: h.barsPerChord };
 }
 
 /** Related keys for chapter-to-chapter modulation: fourth, fifth, relative, whole step. */

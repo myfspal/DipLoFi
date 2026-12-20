@@ -9,6 +9,7 @@ The first three lines of the newest version are what the "What's new" card shows
 ### Added
 
 - A new station, Desert Acoustic (Courtyard at Dusk): a double-course oud or a desert guitar, a canyon echo and a soft frame drum at golden hour.
+- Space Ambient's second half of each chapter can now turn colder: four new Phrygian progressions with open fifths and thirdless chords join its warm Dorian and Lydian ones. A Space Ambient cable code from before may play different chords now.
 - Space Ambient has a sound lab in the Mix tab: switch its five layers (the nebula drone, the analog pulse, the signal motif, the open-fifth swells and the beacon) on and off while it plays. A link keeps your choice.
 - Rain Corridor turns corners now. Every five to nine minutes the flight banks into a crossroads and flies on down a new avenue, forever. A maglev line runs low along each side, and now and then a train glides past.
 - Embassy Window has more city to look at: newer towers with slow red aircraft lights, the chancery's floodlit dome and flag, rooms that light up and go dark through the evening, curtains, a television's glow, someone crossing a room, shopfronts and cafés under awnings, and a tram on its wires every few minutes. In the rain, the lights blur on the glass.

@@ -25,7 +25,7 @@ work builds on it rather than redoing it.
 
 Deliberate differences from the runbook:
 - Sub-bus level when on is unity, not the runbook's 0.42 / 0.24 / 0.36 / 0.34 / 0.30: the 5.3 voices already carry the approved balance, and those factors would have pulled the station 8-10 dB down.
-- The extra austere Bank B chords for Space Ambient were **not** added: adding entries to a bank changes which progression `rng.pick` lands on, so every existing Space Ambient cable code would have played different chords.
+- The runbook's austere Bank B chords for Space Ambient were first left out, because adding entries to a bank changes which progression `rng.pick` lands on. The owner then chose to add them for everyone (Dec 20), knowing existing Space Ambient cable codes change chords. They are `HARMONY.ambient.austereB` in `theory.ts`: i(add9) to bVI maj7(no3), bII maj7#11 to i5, vsus4 to i5, bVI to bII, each in Phrygian (so the lead follows the flat second), drawn from together with the four warm bank-B progressions.
 - The shimmer already rang in the long hall (5.3, `hallWet`), and the pulse already breathed at Drums 0 (5.3's "whisper"); both are unchanged.
 
 What a listener hears: in 5.3's balance the five layers are the ornaments around the station's pads, lead and choir.
