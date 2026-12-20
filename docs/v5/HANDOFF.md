@@ -209,3 +209,26 @@ Only a real iPhone can confirm the fix. Play, pause, lock the phone, wait three 
 ## Version 5.2.2 (20 Dec 2026)
 
 The owner's Far Station fixes (1a3bae3) and the Space Ambient sound rebalance (854574a) ship as 5.2.2. The `[Unreleased]` drafts became the 5.2.2 section, with Changed before Fixed as in earlier sections. A patch release keeps its feature release's news in front, so the What's new card shows 5.2.0's two Far Station lines, then the gliding-voice line. 5.3.0 is kept for the v5.3 polish runbook (`docs/v5/V5-3-POLISH-RUNBOOK.md`).
+
+## What's new: Highlights, and the close button (20 Dec 2026, still 5.2.2)
+
+- **Close button:** `#app` has `pointer-events: none` so the bare scene stays clickable, and the card never opted back in. Its X therefore did nothing, on desktop and on phones; on the welcome screen the click went to the landing overlay. The card now sets `pointer-events: auto`. update.cjs clicks the X for real (Playwright's click fails if anything lies over the button).
+- **Highlights:** a CHANGELOG section may start with `### Highlights`. The card then shows exactly those lines (up to four), and the guide shows them first and then the rest without repeats (`cardNews()`, `guideNews()` in `src/version.ts`). The owner's choice for 5.2.2: the two 5.2.0 Far Station lines, the 5.2.1 lock-screen fix, and "Far Station made a bit more ominous."
+
+## Version 5.3.0: the v5.3 polish runbook (20 Dec 2026)
+
+Built from `docs/v5/V5-3-POLISH-RUNBOOK.md`, with three changes the owner agreed after listening to rendered clips:
+
+- **Harmony:** no new chord palettes. Adding palettes to `theory.ts` changes `rng.pick` results, so existing cable codes would change chords. The colder sound comes from voicing instead: `openVoicing()` (root, fifth, ninth, the third an octave up) on Space Ambient's pads in the breakdown and groove B.
+- **"By section":** each part of a chapter has its own life, on the same chords. The arp plays as a whisper (×0.3 gain, ×0.45 brightness) below the Drums threshold in grooveA, build, peak and peak2. The lead rests through the breakdown, and in the grooves speaks in 2–4 bar statements with 2–6 bar rests (`signalRest()`, an FNV hash of the code and the section's start, with no RNG draws). In `stations/ambient.ts`: a sub sine an octave under the pedal at each phrase; the beacon (two tones through a dotted-eighth ping-pong delay) at intro bar 3 and breakdown bars 1 and 6; the signal motif answering into groove B's rests; a Phrygian sigh (the fifth leaning to the flat sixth) at breakdown bar 2; telemetry only in the outro. The port schedules exactly the same oscillator events as the "by section" experiment, and Downtempo's events are unchanged.
+- **Downtempo:** the post title is now "CODEL Inbound", the same as the tasking label, at the owner's request.
+
+Also in 5.3.0:
+
+- **Shadow leak (P0):** every node a Shadow makes is kept in a list and unplugged after it ends, or after a cut. Test: `node docs/v5/test-scripts/shadow-leak.cjs http://localhost:5173/` counts live connections through 3 full, 3 cut and 1 restarted Shadow (the old code left 124–164 behind).
+- **Far Station, Cool Cosmic:** slate-blue, silver-teal and charcoal-indigo bands; a sapphire storm; an electric-cyan limb; pale silver rings with a sharper main gap and a crisp planet shadow; navigation lights drawn by `fsPin()` (a white-hot core of a pixel or two in a halo about half the old radius); panel seams and a cool sunlit rim on the deck, wall and spokes; half the glass haze and film grain; scratches moved to the corners of the glass. The windows, the pouch and the cabin light stay warm. At 30 fps (`CALM_WORLDS`).
+- **Far Station behaviour:** the watch log re-places itself on resize. Under 480 px the notice board stays clear of the glass's rounded corners (`FS_FRAME.radius`), and lines break at " · " first (inline-block parts; `textContent` is unchanged). Item 6 (the dish flare during an encounter) was already right: `fsSprintDone` fires the dish before the encounter code runs.
+- **Dispatch line:** hidden under 760 px while the drawer is open.
+- **Scenes:** Cascade Valley's valley mist is a warped 2D field with a wandering top; Endless Range blends sky pixels that only just clear a far ridge toward it, and has a low-sun bloom; Tropical Coast's palm is a raked comb of tapering leaflets and its sun disc has a warmer core; Inbox Desk's Pings fade is 18 px; Night Train's ranges have less haze, and far village lights come on at dusk. orbitalHorizon (world 4) is untouched.
+- **What's new:** the 5.3.0 card keeps 5.2.2's four Highlights.
+- **Tests added to far-station.cjs:** the watch log moves on a resize, and Far Station's frame target is 33.3 ms.

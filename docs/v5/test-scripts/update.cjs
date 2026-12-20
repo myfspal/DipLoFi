@@ -57,7 +57,13 @@ const buildId = (page) => page.evaluate(() => document.getElementById('help-vers
       const card = await page.evaluate(() => { const c = document.getElementById('whatsnew-card'); return { shown: !!c && !c.hidden, title: document.getElementById('whatsnew-title')?.textContent, items: document.querySelectorAll('#whatsnew-list li').length }; });
       ok(card.shown, 'a returning browser on an older version sees What’s new', card);
       ok(card.title === `What’s new in v${VERSION}`, 'the card names this version', card.title);
-      ok(card.items >= 1 && card.items <= 3, 'the card lists one to three changes', card.items);
+      const log0 = require(path.join(ROOT, 'src/changelog.json'))[0];
+      const hl = log0.items.filter((i) => i.kind === 'highlights');
+      ok(card.items >= 1 && card.items <= (hl.length ? 4 : 3), 'the card lists one to three changes (up to four Highlights)', card.items);
+      if (hl.length) {
+        const lines = await page.$$eval('#whatsnew-list li', (l) => l.map((x) => x.textContent));
+        ok(JSON.stringify(lines) === JSON.stringify(hl.slice(0, 4).map((i) => i.text)), 'a release with Highlights shows exactly them', lines);
+      }
       // a patch release keeps its feature release's news in front (5.2.1 still introduces Far Station)
       if (!/\.0$/.test(VERSION)) {
         const log = require(path.join(ROOT, 'src/changelog.json'));
@@ -66,6 +72,10 @@ const buildId = (page) => page.evaluate(() => document.getElementById('help-vers
         const first = await page.evaluate(() => document.querySelector('#whatsnew-list li')?.textContent);
         ok(!lead || first === lead.text, 'a patch release leads with its feature release’s news', first);
       }
+      // a real click: it fails if anything lies over the button (the welcome screen did, through #app's pointer-events)
+      const clicked = await page.click('#btn-whatsnew-close', { timeout: 3000 }).then(() => true, () => false);
+      await sleep(200);
+      ok(clicked && (await page.evaluate(() => document.getElementById('whatsnew-card').hidden)), 'the close button closes the card');
       ok(await page.evaluate(() => localStorage.getItem('diplofi:version-seen')) === VERSION, 'the version is recorded as seen');
       await page.reload();
       await page.waitForSelector('#btn-tune-in');

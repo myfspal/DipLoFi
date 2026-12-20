@@ -2,7 +2,7 @@
 
 What changed in DipLoFi, newest first, in plain words. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version numbers follow the app's own "v5" numbering (major: a new station family or a change to the link format; minor: features; patch: fixes).
 
-The first three lines of the newest version are what the "What's new" card shows after an update, so put the most noticeable change first. A patch release (5.2.1) keeps its feature release's news in front: the card shows the x.y.0 "Added" lines first, then the patch's lines. `npm run changelog` (also run by `npm run build`) turns this file into `src/changelog.json`.
+The first three lines of the newest version are what the "What's new" card shows after an update, so put the most noticeable change first. A patch release (5.2.1) keeps its feature release's news in front: the card shows the x.y.0 "Added" lines first, then the patch's lines. A section may start with "### Highlights": then the card shows exactly those lines (up to four), and the guide shows them first. `npm run changelog` (also run by `npm run build`) turns this file into `src/changelog.json`.
 
 ## [Unreleased]
 
@@ -11,9 +11,41 @@ The first three lines of the newest version are what the "What's new" card shows
 - Rain Corridor turns corners now. Every five to nine minutes the flight banks into a crossroads and flies on down a new avenue, forever. A maglev line runs low along each side, and now and then a train glides past.
 - Embassy Window has more city to look at: newer towers with slow red aircraft lights, the chancery's floodlit dome and flag, rooms that light up and go dark through the evening, curtains, a television's glow, someone crossing a room, shopfronts and cafés under awnings, and a tram on its wires every few minutes. In the rain, the lights blur on the glass.
 - Neon Grid City glows in wireframe after dark. Rooftop billboards, neon trim on the towers, slow hover traffic between them, the odd meteor, and motes of light rising off the floor.
-- Space Ambient's sky is fuller. A small moon circles the giant every seventeen minutes and casts its shadow as it crosses, a far moon hangs as a crescent, bright stars glint, and dust lanes break up the galaxy. The terminator glows warm at dawn and dusk. On the station you can see the hull plating now, its shadowed side takes the planet's rusty light, and there are solar wings, a lift running the spindle, a work pod on the hull, the odd weld, a tug that docks every few minutes, and a convoy crossing far off.
+- Space Ambient's sky is fuller. A small moon circles the giant every seventeen minutes and casts its shadow as it crosses, a far moon hangs as a crescent, bright stars glint, and dust lanes break up the galaxy. The day side catches a soft glow along its edge at dawn and dusk. On the station you can see the hull plating now, its shadowed side takes the planet's cool light, and there are solar wings, a lift running the spindle, a work pod on the hull, the odd weld, a tug that docks every few minutes, and a convoy crossing far off.
+
+## [5.3.0] - 2026-12-20
+
+### Highlights
+
+- Space Ambient opens on Far Station: an embassy in orbit above a storm giant, with its own Passport stamp, endorsements, dispatches and a tasking.
+- Things happen at Far Station now and again. A few are very rare. Surprises await in outer space.
+- A paused DipLoFi no longer starts again on its own when earbuds or a car connect. After two minutes paused in the background, it gives the lock-screen controls back to your other apps.
+- Far Station made a bit more ominous.
+
+### Changed
+
+- Far Station has a colder look: a blue-grey storm giant with an icy rim of light, pale silver rings with a clean gap, and small, sharp navigation lights. The chancery windows and the pouch stay warm.
+- Each part of a Space Ambient chapter has its own life on the same chords: a quiet pulse in the grooves even with Drums down, a distant beacon in the intro and the breakdown, a colder, open breakdown where the lead rests, and a short signal that answers the lead in the second groove. Every cable code keeps its chords.
+- Downtempo's post is now "CODEL Inbound".
+- Cascade Valley's mist drifts in wisps. Endless Range's far ridges are smoother, with a soft glow round a low sun. Tropical Coast's palm is feathery and its sun warmer. Night Train's mountains stand out more, with a few far village lights after dark.
+
+### Fixed
+
+- The Shadow's echo no longer keeps running unheard after it passes, which slowed long sessions.
+- Far Station runs at 30 frames a second, like the other calm scenes, to save battery.
+- Far Station's watch log follows the window when a phone turns or the window changes size.
+- On a narrow phone, Far Station's notice board sits inside the window's rounded top.
+- On a phone, the dispatch line steps aside while the drawer is open, instead of squeezing to one word a line.
+- The top ping on Inbox Desk reads clearly.
 
 ## [5.2.2] - 2026-12-20
+
+### Highlights
+
+- Space Ambient opens on Far Station: an embassy in orbit above a storm giant, with its own Passport stamp, endorsements, dispatches and a tasking.
+- Things happen at Far Station now and again. A few are very rare. Surprises await in outer space.
+- A paused DipLoFi no longer starts again on its own when earbuds or a car connect. After two minutes paused in the background, it gives the lock-screen controls back to your other apps.
+- Far Station made a bit more ominous.
 
 ### Changed
 
@@ -28,6 +60,7 @@ The first three lines of the newest version are what the "What's new" card shows
 - The pouch run is easy to see: a small shuttle flies in, brakes, and docks under the airlock while its guide lights walk it in.
 - Everything on Far Station's ring turns the same way, and the dock and the Residence hang off the station's still centre.
 - The shadow only passes while the sun reaches the station, never at night.
+- The "What's new" card's close button works again.
 
 ## [5.2.1] - 2026-12-20
 

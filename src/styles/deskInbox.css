@@ -504,8 +504,9 @@
   flex: 1;
   min-height: 0;
   padding: 12px 12px 4px;
-  -webkit-mask-image: linear-gradient(to bottom, transparent 6px, #000 46px);
-  mask-image: linear-gradient(to bottom, transparent 6px, #000 46px);
+  /* v5.3: a short fade, so the top ping that fits reads cleanly and only the one cut off by the edge dissolves */
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 18px);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 18px);
   display: flex;
   flex-direction: column;
   justify-content: flex-end;

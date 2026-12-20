@@ -573,12 +573,20 @@ float palmFrond(vec2 p, float ang, float len, float droop) {
   s = clamp(s + dot(p - c, tang) / len, 0.0, 1.0);
   c = dir * (len * s) - vec2(0.0, droop * s * s);
   float d = length(p - c);
+  float px = 1.0 / u_resolution.y;
   float rib = mix(0.0045, 0.0012, s) * (len / 0.24);
-  float comb = 0.35 + 0.65 * abs(sin(s * 46.0 + ang * 3.0));
-  float leaf = len * 0.15 * sin(3.14159 * pow(s, 0.8)) * comb * smoothstep(1.0, 0.9, s);
-  // leaflets hang below the rib more than they stand above it
-  float side = (p.y - c.y) < 0.0 ? 1.0 : 0.55;
-  return smoothstep(rib + leaf * side + 0.0025, rib + leaf * side * 0.55, d) * step(s, 0.995);
+  // v5.3: wispy, like Poolside's palm: a dense comb of thin leaflets raked back along the rib, each tapering
+  // to a point, instead of a saw-toothed edge
+  float below = (tang.x * (p.y - c.y) - tang.y * (p.x - c.x)) * sign(tang.x + 1e-4) < 0.0 ? 1.0 : 0.0;
+  float W = len * 0.17 * sin(3.14159 * pow(s, 0.8)) * smoothstep(1.0, 0.9, s);
+  float wl = W * mix(0.55, 1.0, below) * (0.8 + 0.2 * hash11(floor(s * 28.0) + ang * 13.0));
+  float kf = 28.0;
+  float k = s * kf + d / max(W, 1e-4) * 1.6;
+  float duty = 0.96 - 0.7 * pow(clamp(d / max(wl, 1e-4), 0.0, 1.0), 0.8);
+  float ak = px * (kf / len + 2.2 / max(W, 1e-4)) * 0.6 + 0.01;
+  float lf = smoothstep(duty + ak, duty - ak, fract(k)) * smoothstep(0.0, ak, fract(k)) * smoothstep(wl + px, wl - px, d);
+  float ribC = smoothstep(rib + px, rib - px * 0.5, d);
+  return max(lf, ribC) * step(s, 0.995);
 }
 
 // ---- Staffer on Duty: a strip of beach with a towel, the work laptop and the phone -------------
@@ -790,7 +798,10 @@ vec3 renderTropicalCoast(vec2 uv) {
     float term = smoothstep(-0.55, 0.35, dot(mq, vec2(0.85, 0.3)) + 0.25);
     float limb = sqrt(max(0.0, 1.0 - dot(mq, mq)));
     float shade = mix(1.0, (0.35 + 0.65 * term) * (0.8 + 0.2 * limb) * (1.0 - seas), night);
-    col = mix(col, discCol * 1.15 * shade, smoothstep(sunRadius + 0.004, sunRadius - 0.004, sd));
+    // v5.3: by day a warmer, brighter golden core that falls off a little toward the rim
+    vec3 sunDisc = mix(sunCol, vec3(1.0, 0.76, 0.38), 0.55) * 1.3 + vec3(1.0, 0.86, 0.56) * 0.35 * pow(limb, 1.5);
+    vec3 disc = mix(sunDisc, discCol * 1.15, night);
+    col = mix(col, disc * shade, smoothstep(sunRadius + 0.004, sunRadius - 0.004, sd));
   }
 
   // Ocean below the horizon
@@ -898,7 +909,7 @@ vec3 renderTropicalCoast(vec2 uv) {
       float up = sin(a);
       float L = len * (0.82 + 0.18 * hash11(fi * 3.7 + 1.0)) * (0.8 + 0.2 * max(up, 0.0));
       fr = max(fr, palmFrond(cp, a, L, L * (0.40 - 0.16 * up)));
-      if (fr > 0.01) frO = max(frO, palmFrond(cp + toSun, a, L, L * (0.40 - 0.16 * up))); // the same frond, a step toward the sun
+      if (fr > 0.01) frO = max(frO, palmFrond(cp + toSun * 0.35, a, L, L * (0.40 - 0.16 * up))); // the same frond, a short step toward the sun (fine leaflets: a fine rim)
     }
     fr = max(fr, smoothstep(0.02, 0.012, length(cp)) * (len / 0.25));
   }
@@ -1025,10 +1036,19 @@ vec3 renderCascadeValley(vec2 uv) {
         float spray = exp(-pow((sax - fx) * 42.0, 2.0)) * exp(-pow((below - 0.19) * 26.0, 2.0));
         rock = mix(rock, hazeCol * 1.05, spray * 0.5);
       }
-      // aerial perspective, then mist pooled at the foot of each range and drifting sideways
+      // aerial perspective, then mist pooled at the foot of each range and drifting sideways. v5.3: the mist
+      // is a warped, two-octave field in x and height, and its top wanders, so it drifts in irregular wisps
+      // behind the peaks instead of an even row of pale blobs.
       vec3 layer = mix(hazeCol, rock, mix(0.44, 0.97, pow(f, 0.8)));
-      float drift = fbmr(vec2(x * 1.3 - t * 0.02 * (1.0 + fi * 0.4), fi * 3.0 + t * 0.006));
-      float mist = exp(-max(suv.y - (baseY - amp * 0.42), 0.0) * (15.0 + fi * 4.0)) * (0.3 + 0.75 * drift);
+      float lift = (fbmr(vec2(x * 0.32 + fi * 5.1, fi * 2.0 + t * 0.003)) - 0.5) * amp * 0.6;
+      float pool = exp(-max(suv.y - (baseY - amp * 0.42 + lift), 0.0) * (15.0 + fi * 4.0));
+      float drift = 0.5;
+      if (pool > 0.02) {
+        vec2 mq = vec2(x * 1.1 - t * 0.02 * (1.0 + fi * 0.4), suv.y * (9.0 + fi * 2.0) + fi * 3.0);
+        float wq = fbmr(mq * 0.45 + vec2(t * 0.004, fi * 1.7));
+        drift = fbmr(mq + vec2(wq * 1.8, wq * 0.7)) * 0.65 + fbmr(mq * 2.4 + vec2(-t * 0.015, wq * 2.0)) * 0.35;
+      }
+      float mist = pool * (0.12 + 1.05 * smoothstep(0.3, 0.72, drift));
       layer = mix(layer, hazeCol * (0.92 + 0.2 * drift), clamp(mist * (1.0 - 0.5 * f) * (0.75 + u_rain * 0.4), 0.0, 0.85));
       float edge = smoothstep(0.0, 0.0022, below);
       col = mix(col, layer, edge);

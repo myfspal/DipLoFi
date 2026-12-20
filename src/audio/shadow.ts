@@ -46,6 +46,9 @@ export class ShadowSwell {
   private stopAt = 0;
   private nodes: AudioScheduledSourceNode[] = [];
   private gains: GainNode[] = [];
+  /** Every node of the running shadow (sources, gains, filters, the echo loop): unplugged once it has faded. */
+  private all: AudioNode[] = [];
+  private cleanup: number | null = null;
 
   constructor(private readonly ctx: AudioContext, private readonly shade: ShadePath, private readonly out: AudioNode) {}
 
@@ -59,6 +62,10 @@ export class ShadowSwell {
     const t1 = t0 + Math.max(12, sec);
     const rel = t1 - 7;
     this.stopAt = t1 + 2;
+    const all = this.all;
+    const keep = <T extends AudioNode>(n: T): T => { all.push(n); return n; };
+    // the echo rings for a second or two after the last tone: unplug it all once that has faded
+    this.cleanup = window.setTimeout(() => this.unplug(all), Math.max(0, (t1 + 2.5 - ctx.currentTime) * 1000));
     const root = 36 + (((keyPc % 12) + 12) % 12); // C2..B2
 
     // the shade: in over about four seconds, back over about seven
@@ -76,7 +83,7 @@ export class ShadowSwell {
     wet.gain.setValueAtTime(0, t1 + 1.5);
 
     const env = (peak: number, inAt: number, inTau: number, outAt: number, outTau = 2): GainNode => {
-      const g = ctx.createGain();
+      const g = keep(ctx.createGain());
       g.gain.setValueAtTime(0, t0);
       g.gain.setTargetAtTime(peak * LEVEL, inAt, inTau);
       g.gain.setTargetAtTime(0, outAt, outTau);
@@ -84,7 +91,7 @@ export class ShadowSwell {
       return g;
     };
     const osc = (type: OscillatorType, f: number, detune: number, into: AudioNode): OscillatorNode => {
-      const o = ctx.createOscillator();
+      const o = keep(ctx.createOscillator());
       o.type = type;
       o.frequency.value = f;
       o.detune.value = detune;
@@ -96,12 +103,12 @@ export class ShadowSwell {
     };
 
     // the drone: two saws a little apart, under a filter that opens slowly toward the middle and closes again
-    const droneLp = ctx.createBiquadFilter();
+    const droneLp = keep(ctx.createBiquadFilter());
     droneLp.type = 'lowpass';
     droneLp.Q.value = 3.5;
     droneLp.frequency.setValueAtTime(180, t0);
     droneLp.frequency.setTargetAtTime(560, t0 + 4, (t1 - t0) * 0.18);
-    droneLp.frequency.setTargetAtTime(160, rel - 6, 4);
+    droneLp.frequency.setTargetAtTime(160, Math.max(t0, rel - 6), 4);
     const drone = env(0.09, t0, 2.2, rel, 2.4);
     droneLp.connect(drone).connect(this.out);
     osc('sawtooth', hz(root), -9, droneLp);
@@ -113,9 +120,9 @@ export class ShadowSwell {
     // the cluster: a semitone and a tritone above the key, slow to arrive, with a slow waver
     const cl = env(0.035, t0 + 6, 3.5, rel - 2, 3);
     cl.connect(this.out);
-    const wav = ctx.createOscillator();
+    const wav = keep(ctx.createOscillator());
     wav.frequency.value = 0.13;
-    const wavAmt = ctx.createGain();
+    const wavAmt = keep(ctx.createGain());
     wavAmt.gain.value = 9;
     wav.connect(wavAmt);
     wav.start(t0); wav.stop(t1 + 2);
@@ -126,11 +133,11 @@ export class ShadowSwell {
     }
 
     // the call: twice, a long tone falling a semitone, into a dark echo that rings on
-    const echo = ctx.createDelay(2);
+    const echo = keep(ctx.createDelay(2));
     echo.delayTime.value = 0.83;
-    const fb = ctx.createGain();
+    const fb = keep(ctx.createGain());
     fb.gain.value = 0.58;
-    const echoLp = ctx.createBiquadFilter();
+    const echoLp = keep(ctx.createBiquadFilter());
     echoLp.type = 'lowpass';
     echoLp.frequency.value = 900;
     echo.connect(echoLp).connect(fb).connect(echo);
@@ -138,11 +145,11 @@ export class ShadowSwell {
     echoLp.connect(echoOut).connect(this.out);
     for (const at of [0.25, 0.58]) {
       const s = t0 + (t1 - t0) * at;
-      const o = ctx.createOscillator();
+      const o = keep(ctx.createOscillator());
       o.type = 'sine';
       o.frequency.setValueAtTime(hz(root + 31), s);
       o.frequency.setTargetAtTime(hz(root + 30), s + 1.2, 2.2);
-      const g = ctx.createGain();
+      const g = keep(ctx.createGain());
       g.gain.setValueAtTime(0, s);
       g.gain.setTargetAtTime(0.045 * LEVEL, s, 0.9);
       g.gain.setTargetAtTime(0, s + 4.5, 1.1);
@@ -164,6 +171,12 @@ export class ShadowSwell {
     for (const n of this.nodes) { try { n.stop(t + fade + 0.2); } catch { /* already stopped */ } }
     this.nodes = [];
     this.gains = [];
+    // unplug the run once its fade is over (the echo loop included, which would otherwise ring on, wired up, forever)
+    const all = this.all;
+    this.all = [];
+    if (this.cleanup !== null) window.clearTimeout(this.cleanup);
+    this.cleanup = null;
+    if (all.length) window.setTimeout(() => this.unplug(all), (fade + 0.4) * 1000);
     const { dry, wet, lp } = this.shade;
     for (const [p, v] of [[dry.gain, 1], [wet.gain, 0], [lp.frequency, 1600]] as const) {
       p.cancelScheduledValues(t);
@@ -173,5 +186,13 @@ export class ShadowSwell {
     dry.gain.setValueAtTime(1, t + fade * 2);
     wet.gain.setValueAtTime(0, t + fade * 2);
     this.stopAt = 0;
+  }
+
+  /** How many nodes the running shadow holds (tests). */
+  get liveNodes(): number { return this.all.length; }
+
+  private unplug(nodes: AudioNode[]): void {
+    for (const n of nodes) { try { n.disconnect(); } catch { /* already unplugged */ } }
+    nodes.length = 0;
   }
 }
