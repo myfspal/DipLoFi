@@ -2,7 +2,7 @@
  * v5 WO-0.1: which DipLoFi this is, and the one-time "What's new" card after an update.
  *
  * The version, commit and build date are set at build time (vite.config.ts). The card shows the first
- * three lines of `releaseNews()` (from src/changelog.json, made by scripts/build-changelog.cjs) once, to
+ * lines of `cardNews()` (from src/changelog.json, made by scripts/build-changelog.cjs) once, to
  * a listener who used an older version in this browser: never on a first visit, never while the music
  * is starting or playing, and never again once it has been shown.
  */
@@ -22,6 +22,8 @@ export const CHANGELOG = changelog as ChangeVersion[];
  * section's "Added" lines lead, then the patches' lines (newest first), then the rest of x.y.0.
  */
 export function releaseNews(log: ChangeVersion[] = CHANGELOG): ChangeItem[] {
+  const strip = (v: ChangeVersion): ChangeVersion => ({ ...v, items: v.items.filter((i) => i.kind !== 'highlights') });
+  log = log.map(strip);
   const latest = log[0];
   if (!latest) return [];
   const series = (v: string) => v.split('.').slice(0, 2).join('.');
@@ -34,6 +36,24 @@ export function releaseNews(log: ChangeVersion[] = CHANGELOG): ChangeItem[] {
   if (same.length < 2 || !/\.0$/.test(base.version)) return latest.items;
   const patches = same.slice(0, -1).flatMap((v) => v.items);
   return [...base.items.filter((i) => i.kind === 'added'), ...patches, ...base.items.filter((i) => i.kind !== 'added')];
+}
+
+/** A release's own "Highlights" lines (CHANGELOG.md "### Highlights"), hand-picked for the card; empty if it has none. */
+export function highlights(log: ChangeVersion[] = CHANGELOG): ChangeItem[] {
+  return (log[0]?.items ?? []).filter((i) => i.kind === 'highlights');
+}
+
+/** The card's lines: the Highlights (up to four) when the release has them, else the first three of releaseNews(). */
+export function cardNews(log: ChangeVersion[] = CHANGELOG): ChangeItem[] {
+  const h = highlights(log);
+  return h.length ? h.slice(0, 4) : releaseNews(log).slice(0, 3);
+}
+
+/** The guide's What's new: the Highlights first, then everything else in releaseNews() not already said. */
+export function guideNews(log: ChangeVersion[] = CHANGELOG): ChangeItem[] {
+  const h = highlights(log);
+  const said = new Set(h.map((i) => i.text));
+  return [...h, ...releaseNews(log).filter((i) => !said.has(i.text))];
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -87,7 +107,7 @@ export function takeWhatsNew(storage: Pick<Storage, 'getItem' | 'setItem'> | nul
   if (older) previous = seen ?? 'unknown';
   const latest = CHANGELOG[0];
   if (!older || !latest || latest.version !== APP_VERSION) return null;
-  return releaseNews().slice(0, 3);
+  return cardNews();
 }
 
 function safeStorage(): Storage | null {

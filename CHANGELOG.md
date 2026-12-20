@@ -2,11 +2,18 @@
 
 What changed in DipLoFi, newest first, in plain words. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version numbers follow the app's own "v5" numbering (major: a new station family or a change to the link format; minor: features; patch: fixes).
 
-The first three lines of the newest version are what the "What's new" card shows after an update, so put the most noticeable change first. A patch release (5.2.1) keeps its feature release's news in front: the card shows the x.y.0 "Added" lines first, then the patch's lines. `npm run changelog` (also run by `npm run build`) turns this file into `src/changelog.json`.
+The first three lines of the newest version are what the "What's new" card shows after an update, so put the most noticeable change first. A patch release (5.2.1) keeps its feature release's news in front: the card shows the x.y.0 "Added" lines first, then the patch's lines. A section may start with "### Highlights": then the card shows exactly those lines (up to four), and the guide shows them first. `npm run changelog` (also run by `npm run build`) turns this file into `src/changelog.json`.
 
 ## [Unreleased]
 
 ## [5.2.2] - 2026-12-20
+
+### Highlights
+
+- Space Ambient opens on Far Station: an embassy in orbit above a storm giant, with its own Passport stamp, endorsements, dispatches and a tasking.
+- Things happen at Far Station now and again. A few are very rare. Surprises await in outer space.
+- A paused DipLoFi no longer starts again on its own when earbuds or a car connect. After two minutes paused in the background, it gives the lock-screen controls back to your other apps.
+- Far Station made a bit more ominous.
 
 ### Changed
 
@@ -21,6 +28,7 @@ The first three lines of the newest version are what the "What's new" card shows
 - The pouch run is easy to see: a small shuttle flies in, brakes, and docks under the airlock while its guide lights walk it in.
 - Everything on Far Station's ring turns the same way, and the dock and the Residence hang off the station's still centre.
 - The shadow only passes while the sun reaches the station, never at night.
+- The "What's new" card's close button works again.
 
 ## [5.2.1] - 2026-12-20
 

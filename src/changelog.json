@@ -4,6 +4,22 @@
     "date": "2026-12-20",
     "items": [
       {
+        "kind": "highlights",
+        "text": "Space Ambient opens on Far Station: an embassy in orbit above a storm giant, with its own Passport stamp, endorsements, dispatches and a tasking."
+      },
+      {
+        "kind": "highlights",
+        "text": "Things happen at Far Station now and again. A few are very rare. Surprises await in outer space."
+      },
+      {
+        "kind": "highlights",
+        "text": "A paused DipLoFi no longer starts again on its own when earbuds or a car connect. After two minutes paused in the background, it gives the lock-screen controls back to your other apps."
+      },
+      {
+        "kind": "highlights",
+        "text": "Far Station made a bit more ominous."
+      },
+      {
         "kind": "changed",
         "text": "Space Ambient's lead is mostly a gliding voice or soft brass now, sliding from note to note. Piano, glass and bell come in as colour, and in some breakdowns."
       },
@@ -34,6 +50,10 @@
       {
         "kind": "fixed",
         "text": "The shadow only passes while the sun reaches the station, never at night."
+      },
+      {
+        "kind": "fixed",
+        "text": "The \"What's new\" card's close button works again."
       }
     ]
   },
