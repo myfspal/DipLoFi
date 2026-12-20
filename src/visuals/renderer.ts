@@ -1549,6 +1549,8 @@ export class WorldRenderer {
     } else if (world === 3) { // neonCity
       gl.uniform4fv(u.u_neonE, this.neon.uni); // neonCity
       gl.uniform4f(u.u_neonS, this.neon.wet, this.config.lowPower ? 1 : 0, this.reducedMotion ? 0 : 1, this.neonBeat()); // neonCity
+    } else if (world === 0) { // studyWindow: x Low Power (the city's small extras stay off), y motion allowed
+      gl.uniform4f(u.u_pA, this.config.lowPower ? 1 : 0, this.reducedMotion ? 0 : 1, 0, 0);
     } else if (world === 14) { // packout
       this.po.upload(gl, u, this.config.lowPower, this.reducedMotion, this.sprintProgress, performance.now()); // packout
     }
