@@ -2,9 +2,9 @@
  * v5 WO-0.1: which DipLoFi this is, and the one-time "What's new" card after an update.
  *
  * The version, commit and build date are set at build time (vite.config.ts). The card shows the first
- * three lines of the newest CHANGELOG.md section (src/changelog.json, made by scripts/build-changelog.cjs)
- * once, to a listener who used an older version in this browser: never on a first visit, never while
- * the music is starting or playing, and never again once it has been shown.
+ * three lines of `releaseNews()` (from src/changelog.json, made by scripts/build-changelog.cjs) once, to
+ * a listener who used an older version in this browser: never on a first visit, never while the music
+ * is starting or playing, and never again once it has been shown.
  */
 import changelog from './changelog.json';
 
@@ -15,6 +15,26 @@ export const BUILD_DATE = __BUILD_DATE__;
 export interface ChangeItem { kind: string; text: string }
 export interface ChangeVersion { version: string; date: string; items: ChangeItem[] }
 export const CHANGELOG = changelog as ChangeVersion[];
+
+/**
+ * What this release brings, most noticeable first. A feature release (5.2.0) is its own section. A patch
+ * release (5.2.1) keeps its feature release's news in front, so a fix does not bury it: the x.y.0
+ * section's "Added" lines lead, then the patches' lines (newest first), then the rest of x.y.0.
+ */
+export function releaseNews(log: ChangeVersion[] = CHANGELOG): ChangeItem[] {
+  const latest = log[0];
+  if (!latest) return [];
+  const series = (v: string) => v.split('.').slice(0, 2).join('.');
+  const same: ChangeVersion[] = [];
+  for (const v of log) {
+    if (series(v.version) !== series(latest.version)) break;
+    same.push(v);
+  }
+  const base = same[same.length - 1];
+  if (same.length < 2 || !/\.0$/.test(base.version)) return latest.items;
+  const patches = same.slice(0, -1).flatMap((v) => v.items);
+  return [...base.items.filter((i) => i.kind === 'added'), ...patches, ...base.items.filter((i) => i.kind !== 'added')];
+}
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 /** 2026-12-18 → 18 Dec 2026 */
@@ -67,7 +87,7 @@ export function takeWhatsNew(storage: Pick<Storage, 'getItem' | 'setItem'> | nul
   if (older) previous = seen ?? 'unknown';
   const latest = CHANGELOG[0];
   if (!older || !latest || latest.version !== APP_VERSION) return null;
-  return latest.items.slice(0, 3);
+  return releaseNews().slice(0, 3);
 }
 
 function safeStorage(): Storage | null {
