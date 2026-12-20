@@ -391,7 +391,6 @@ function drawer(): string {
             <p class="section-note" id="space-layers-hint" hidden>All Space Ambient layers muted. The pads, lead and choir play on.</p>
           </section>
 
-          <p class="section-note headphone-hint" id="binaural-hint" hidden>Best with headphones for the binaural beat.</p>
 
           <button type="button" class="fold" id="btn-fine-tune" aria-expanded="false" aria-controls="fine-tune">
             <span class="fold-name">Fine-tune</span>
@@ -571,7 +570,7 @@ function helpSheet(): string {
         </div>
         <ul class="help-lines">
           <li>Press play. The music and the view are composed live in your browser; nothing is streamed.</li>
-          <li><b>Stations</b> are twenty kinds of music, each with a post title. Press the station name to change station.</li>
+          <li><b>Stations</b> are seventeen kinds of music, each with a post title. Press the station name to change station.</li>
           <li><b>Taskings</b> pick for you by what you are working on: a station, a mix and a view in one step.</li>
           <li><b>Mix</b> shapes the music: Energy, Journey and Atmosphere, with the rest under Fine-tune.</li>
           <li><b>Cable code</b> (like 26-DUBLIN-35921) is the number of this exact piece. The same code always composes the same music, so a code or a link shares a mix.</li>

@@ -201,7 +201,7 @@ const ok = (c, m, d) => { console.log((c ? 'PASS ' : 'FAIL ') + m + (d === undef
       // The same number of station changes on a station with no long-lived nodes is the baseline.
       const base2 = await cycle('lofi', 'lofi', 2), base5 = await cycle('lofi', 'lofi', 5);
       res.leak = {};
-      for (const g of ['ambient', 'desert', 'binaural', 'chamber', 'amapiano']) {
+      for (const g of ['ambient', 'desert']) {
         const two = await cycle(g, 'lofi', 2), five = await cycle(g, 'lofi', 5);
         res.leak[g] = { growthPerCycle: +(((five.left - two.left) - (base5.left - base2.left)) / 3).toFixed(1), ambient: five.ambient };
       }
@@ -231,36 +231,13 @@ const ok = (c, m, d) => { console.log((c ? 'PASS ' : 'FAIL ') + m + (d === undef
       const same = (a, b) => a.length === b.length && a.every((x, i) => x[0] === b[i][0] && Math.abs(x[1] - b[i][1]) <= 2);
       const ids = (a) => a.map((x) => x[0]).join('|');
       res.determinism = {};
-      for (const g of ['chamber', 'desert', 'amapiano', 'binaural', 'ambient']) {
+      for (const g of ['desert', 'ambient']) {
         const a = await notes(g, 'GENEVA-BRIEFING-042', lcg(1));
         const b = await notes(g, 'GENEVA-BRIEFING-042', lcg(987654));
         const c = await notes(g, 'OSLO-DEMARCHE-908', lcg(1));
         // stock voices draw from Math.random only for timing and touch, below a 16th: the notes must agree
-        res.determinism[g] = { same: same(a, b), events: a.length, differs: g === 'binaural' ? null : ids(a) !== ids(c) };
+        res.determinism[g] = { same: same(a, b), events: a.length, differs: ids(a) !== ids(c) };
       }
-    }
-
-    // ---- 5. Deep Focus: no melody, the binaural pair in each ear, a clean glide between the bands.
-    {
-      const cfg = S.createDefaultConfig('binaural', 'GENEVA-BRIEFING-042');
-      const solo = async (patch, layer) => {
-        const ctx = null; void ctx;
-        const r = await render({ ...cfg, ...patch }, 20, [], {});
-        return r;
-      };
-      const full = await solo({}, null);
-      res.binaural = {
-        leftAt140: tone(full.L, 140, 8, 18), leftAt147: tone(full.L, 147, 8, 18),
-        rightAt147: tone(full.R, 147, 8, 18), rightAt140: tone(full.R, 140, 8, 18),
-      };
-      const melodyMax = await render({ ...cfg, melody: 1, vocals: 1 }, 20, [], { start: (ctx) => void ctx });
-      // with melody and vocals at 100 % the station still plays no line: compare with them at zero
-      res.binaural.melodyAdds = +(rms(melodyMax, 4) - rms(full, 4)).toFixed(2);
-      const beta = await render(cfg, 30, [[10, (seq) => seq.setConfig({ ...seq['cfg'], stationStyle: 'alt' })]]);
-      res.binaural.rightAt154AfterBeta = tone(beta.R, 154, 20, 29);
-      res.binaural.rightAt147AfterBeta = tone(beta.R, 147, 20, 29);
-      res.binaural.jump = { steady: jump(full, 3, 19), glide: jump(beta, 9.5, 14) };
-      res.binaural.sections = beta.sections.length;
     }
 
     // ---- 6. Desert: the string cache stays bounded however long it plays.
@@ -272,7 +249,7 @@ const ok = (c, m, d) => { console.log((c ? 'PASS ' : 'FAIL ') + m + (d === undef
     // ---- 7. Sliders reach every new station's layers.
     {
       res.sliders = {};
-      for (const g of ['chamber', 'desert', 'amapiano', 'binaural']) {
+      for (const g of ['desert']) {
         const cfg = S.createDefaultConfig(g, 'GENEVA-BRIEFING-042');
         const row = {};
         for (const [key, lo, hi] of [['chords', 0, 1], ['bass', 0, 1], ['melody', 0, 1], ['drumsLevel', 0, 1], ['warmth', 0, 1], ['energy', 0.1, 1]]) {
@@ -282,9 +259,7 @@ const ok = (c, m, d) => { console.log((c ? 'PASS ' : 'FAIL ') + m + (d === undef
           row[key] = +(rms(b, 4) - rms(a, 4)).toFixed(1);
         }
         const slow = await render({ ...cfg, bpm: S.GENRES[g].bpmMin }, 30), fast = await render({ ...cfg, bpm: S.GENRES[g].bpmMax }, 30);
-        // Deep Focus has no beat: its tempo sets the noise bed's slow breath, so compare the level's movement.
-        const swing = (r) => { const w = []; for (let t = 4; t + 1 <= 29; t += 1) w.push(rms(r, t, t + 1)); return w.join(); };
-        row.tempoChanges = jump(slow, 1, 29) > 0 && (rms(slow, 4) !== rms(fast, 4) || swing(slow) !== swing(fast));
+        row.tempoChanges = jump(slow, 1, 29) > 0 && rms(slow, 4) !== rms(fast, 4);
         res.sliders[g] = row;
       }
     }
@@ -299,7 +274,7 @@ const ok = (c, m, d) => { console.log((c ? 'PASS ' : 'FAIL ') + m + (d === undef
   ok(R.hashLegacy, 'a link from before v6 (no `sl`) opens with all five layers on');
   ok(R.hashBad, 'a link with a broken `sl` opens with all five layers on');
   ok(R.oldLinksClean, "every older station's default link is unchanged");
-  ok(R.stationCount === 20 && R.grouped === 20, 'twenty stations, every one in a group', R.groups);
+  ok(R.stationCount === 17 && R.grouped === 17, 'seventeen stations, every one in a group', R.groups);
   // 2. lab
   ok(R.labSections, 'toggling layers mid-playback never restarts the chapter (sections unchanged)');
   ok(R.labJump.aroundToggles <= Math.max(R.labJump.plain * 1.1, 0.02), 'no click when a layer is switched', R.labJump);
@@ -310,18 +285,12 @@ const ok = (c, m, d) => { console.log((c ? 'PASS ' : 'FAIL ') + m + (d === undef
   // 3. leaks
   for (const [g, v] of Object.entries(R.leak)) ok(v.growthPerCycle <= 4 && v.ambient.halls === 0 && v.ambient.buses === 0, `${g}: switching away and back leaves nothing wired up`, v);
   // 4. determinism
-  for (const [g, v] of Object.entries(R.determinism)) ok(v.same && v.events > (g === 'binaural' ? 3 : 20) && v.differs !== false, `${g}: the same cable code plays the same notes${v.differs === null ? '' : ', another code others'}`, v);
-  // 5. binaural
-  const b = R.binaural;
-  ok(b.leftAt140 > b.leftAt147 + 20 && b.rightAt147 > b.rightAt140 + 20, 'Deep Focus: 140 Hz in the left ear, 147 Hz in the right (alpha)', b);
-  ok(b.rightAt154AfterBeta > b.rightAt147AfterBeta + 15, 'Deep Focus: Beta glides the right ear to 154 Hz');
-  ok(Math.abs(b.melodyAdds) < 0.3, 'Deep Focus: no melody or voice, even with both sliders at 100 %', b.melodyAdds);
-  ok(b.jump.glide <= Math.max(b.jump.steady * 1.2, 0.01), 'Deep Focus: no click in the band change', b.jump);
+  for (const [g, v] of Object.entries(R.determinism)) ok(v.same && v.events > 20 && v.differs !== false, `${g}: the same cable code plays the same notes${v.differs === null ? '' : ', another code others'}`, v);
   // 6. desert
   ok(R.desertCache.cached <= R.desertCache.cap, 'Desert: the string cache stays within its cap', R.desertCache);
   // 7. sliders
   for (const [g, row] of Object.entries(R.sliders)) {
-    const need = g === 'binaural' ? ['chords', 'bass'] : g === 'chamber' ? ['chords', 'bass', 'melody'] : ['chords', 'bass', 'melody', 'drumsLevel'];
+    const need = ['chords', 'bass', 'melody', 'drumsLevel'];
     // a station's percussion can be light (Desert's frame drum): Drums only has to move the mix by half a dB
     ok(need.every((k) => row[k] > (k === 'drumsLevel' ? 0.5 : 1)) && row.tempoChanges, `${g}: its layers answer the sliders and the tempo`, row);
   }

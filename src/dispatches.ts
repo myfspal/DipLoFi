@@ -66,7 +66,7 @@ const GENERAL: readonly string[] = [
   'Peace through superior chord voicings.',
   'Open skies. Closed tabs.',
   'Sanctions imposed on the “reply all” button.',
-  'Multilateral by design: twenty stations, one consensus.',
+  'Multilateral by design: seventeen stations, one consensus.',
   'Note verbale, delivered at a reasonable volume.',
   'Plenipotentiary powers delegated to the hi-hat.',
   'Reciprocity: you give it focus, it gives you flow.',
@@ -410,33 +410,12 @@ const BY_GENRE: Record<GenreId, readonly string[]> = {
     'myStuff has the inventory list. You have the one box that matters: the one with the kettle.', // packout
     'The PCS Planner has one task left for today: say goodbye to the house.', // packout
   ], // packout
-  chamber: [ // v6
-    'The reading room observes strict silence, except for the cello.',
-    'Forty pages of footnotes. Two bows. One steady thought.',
-    'No drums required. The margin notes keep their own tempo.',
-    'Drafting by lamp light while the strings hold the line.',
-    'Treaty text approved in principle. Strings reconvene at dusk.',
-  ],
   desert: [ // v6
     'Courtyard gates closed. Mint tea poured. Inbox ignored.',
     'One frame drum, one oud, zero emergency taskers.',
     'Sunlight off terracotta. Cables filed before maghrib.',
     'Distant canyon echo confirms your memo arrived intact.',
     'The generator is off. Tonight belongs to the wind.',
-  ],
-  amapiano: [ // v6
-    'Compound veranda, 112 BPM, steady breeze off the patio.',
-    'That log drum has better diplomatic timing than the committee.',
-    'No shouting required. Let the Rhodes settle the room.',
-    'Status check: hydrated, unbothered, on beat three.',
-    'Shaker at 16ths. Spreadsheets clearing at pace.',
-  ],
-  binaural: [ // v6
-    'No hooks. No melodies. Just the paragraph in front of you.',
-    'Deep reading protocol active. Notifications remain theoretical.',
-    'Headphones recommended. Interruptions declined.',
-    'Fourteen hertz of quiet resolve.',
-    'Nothing to hum along to. Everything to finish.',
   ],
 };
 
@@ -571,7 +550,7 @@ const WIRE_DECK: readonly string[] = [
   'Proximity talks between you and the deadline.',
   'Open skies. Closed tabs.',
   'Sanctions imposed on the “reply all” button.',
-  'Multilateral by design: twenty stations, one consensus.',
+  'Multilateral by design: seventeen stations, one consensus.',
   'Article 22: the premises of your concentration shall be inviolable.',
   'Dress code: headphones. Black tie optional.',
   'RSVP: regrets only, and only to meetings.',

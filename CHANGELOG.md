@@ -8,9 +8,8 @@ The first three lines of the newest version are what the "What's new" card shows
 
 ### Added
 
-- Four new stations, twenty in all. Neo-Classical (The Reading Room): bowed cello and viola with felt-piano arpeggios. Desert Acoustic (Courtyard at Dusk): a double-course oud, a canyon echo and a frame drum. Amapiano Chill (Compound Veranda): log drums, tremolo electric piano and a swung shaker. Deep Focus (Deep Reading Protocol): no melody at all, just soft modulated noise and a binaural tone, best with headphones.
+- A new station, Desert Acoustic (Courtyard at Dusk): a double-course oud or a desert guitar, a canyon echo and a soft frame drum at golden hour.
 - Space Ambient has a sound lab in the Mix tab: switch its five layers (the nebula drone, the analog pulse, the signal motif, the open-fifth swells and the beacon) on and off while it plays. A link keeps your choice.
-- Two new taskings: Treaty Markup (Neo-Classical) and Dense Memo Read (Deep Focus).
 - Rain Corridor turns corners now. Every five to nine minutes the flight banks into a crossroads and flies on down a new avenue, forever. A maglev line runs low along each side, and now and then a train glides past.
 - Embassy Window has more city to look at: newer towers with slow red aircraft lights, the chancery's floodlit dome and flag, rooms that light up and go dark through the evening, curtains, a television's glow, someone crossing a room, shopfronts and cafés under awnings, and a tram on its wires every few minutes. In the rain, the lights blur on the glass.
 - Neon Grid City glows in wireframe after dark. Rooftop billboards, neon trim on the towers, slow hover traffic between them, the odd meteor, and motes of light rising off the floor.
@@ -18,8 +17,8 @@ The first three lines of the newest version are what the "What's new" card shows
 
 ### Changed
 
-- The page loads faster on a slow connection: Café Jazz, PCS Packout and the new stations load the first time you tune in (and are kept for offline use), instead of with the page.
-- Levels are matched across all twenty stations, so changing station never jumps or drops in loudness.
+- The page loads faster on a slow connection: Café Jazz, PCS Packout and Desert Acoustic load the first time you tune in (and are kept for offline use), instead of with the page.
+- Levels are matched across all seventeen stations, so changing station never jumps or drops in loudness.
 
 ## [5.3.0] - 2026-12-20
 

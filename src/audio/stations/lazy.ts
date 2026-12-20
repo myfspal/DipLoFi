@@ -24,10 +24,7 @@ export interface StationModule {
 const LOADERS = {
   jazz: () => import('./jazz'),
   packout: () => import('./packout'),
-  chamber: () => import('./chamber'),
   desert: () => import('./desert'),
-  amapiano: () => import('./amapiano'),
-  binaural: () => import('./binaural'),
 };
 
 export type LazyStationId = keyof typeof LOADERS;
@@ -65,13 +62,13 @@ export function preloadStations(): Promise<void> {
 }
 
 /** A v6 station's module, typed as one. */
-const v6 = (g: 'chamber' | 'desert' | 'amapiano' | 'binaural'): StationModule | undefined => stationModule(g) as StationModule | undefined;
+const v6 = (g: 'desert'): StationModule | undefined => stationModule(g) as StationModule | undefined;
 
 /**
  * StationHooks that hand every call to a v6 station's module once it is in. Before that (it never
  * plays then: the sequencer holds) a layer is passed through and a tone is swallowed.
  */
-export function lazyHooks(g: 'chamber' | 'desert' | 'amapiano' | 'binaural', ownSectionFx = true): StationHooks {
+export function lazyHooks(g: 'desert', ownSectionFx = true): StationHooks {
   return {
     out: (ctx, layer, out) => v6(g)?.hooks.out?.(ctx, layer, out) ?? out,
     wet: (ctx, layer, out, wet) => v6(g)?.hooks.wet?.(ctx, layer, out, wet) ?? wet,
@@ -88,6 +85,6 @@ export function lazyHooks(g: 'chamber' | 'desert' | 'amapiano' | 'binaural', own
 }
 
 /** A v6 station's per-step voices, once its module is in. */
-export function lazyStep(g: 'chamber' | 'desert' | 'amapiano' | 'binaural'): (s: StationStep) => void {
+export function lazyStep(g: 'desert'): (s: StationStep) => void {
   return (s) => v6(g)?.step?.(s);
 }

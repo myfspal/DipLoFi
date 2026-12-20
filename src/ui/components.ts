@@ -107,7 +107,7 @@ function focusedControl(): HTMLElement | null {
 
 
 /** Stations whose band ignores the Chiptune slider; it is hidden there. */
-const NO_CHIPTUNE: GenreId[] = ['jazz', 'packout', 'binaural'];
+const NO_CHIPTUNE: GenreId[] = ['jazz', 'packout'];
 export class DipLoFiUI {
   private toastTimeout: number | null = null;
   private toastIsAudioNotice = false;
@@ -1327,7 +1327,7 @@ export class DipLoFiUI {
       mark('[data-station-mode]', 'stationMode', activeIdx);
     }
 
-    // v6: Space Ambient's lab and Deep Focus's headphone note, only on their stations
+    // v6: Space Ambient's lab, only on Space Ambient
     const lab = config.genre === 'ambient';
     $('space-layers-section').hidden = !lab;
     if (lab) {
@@ -1339,7 +1339,6 @@ export class DipLoFiUI {
       });
       $('space-layers-hint').hidden = SPACE_LAYER_ORDER.some((id) => sl[id] !== false);
     }
-    $('binaural-hint').hidden = config.genre !== 'binaural';
 
     mark('[data-world]', 'world', config.world);
     renderFieldLog(config.world, config.seed); // deepField

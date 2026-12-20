@@ -109,7 +109,7 @@ export const TONE_TRIM: Record<Tone, number> = {
   zenShaku: 0.78, zenKoto: 1.86, // zen
   chipPulse12: 1, chipPulse25: 1, chipPulse50: 1, // chiptune
   noirTwang: 1, // downtempo
-  viola: 1, cello: 1, oud: 1, desertGuitar: 1, // v6
+  oud: 1, desertGuitar: 1, // v6
 };
 
 /** Hammer tone and trim of the sequencer's grand piano (the 'grand' tone in chords and leads). */
@@ -468,7 +468,7 @@ export class Sequencer {
     const first = chapter.sections[0];
     const I0 = layerIntensities(first.type, cfg.journey, cfg.energy, 0, style.form);
     const chords0 = cfg.chords < 0.02 ? 0 : I0.chords;
-    const melody0 = cfg.melody < 0.02 || style.noLine ? 0 : Math.min(1, I0.melody * (0.6 + cfg.melody * 0.8));
+    const melody0 = cfg.melody < 0.02 ? 0 : Math.min(1, I0.melody * (0.6 + cfg.melody * 0.8));
 
     /** One chord's keys: every grand layer (`at0`: only the layers sounding at the first bar's intensity). */
     const chordKeys = (chord: ChordStep, at0: boolean): void => {
@@ -663,7 +663,6 @@ export class Sequencer {
     if (cfg.drumsLevel < 0.02) I.drums = 0;
     if (cfg.bass < 0.02) I.bass = 0;
     if (cfg.chords < 0.02) I.chords = 0;
-    if (style.noLine) { I.melody = 0; I.vocals = 0; } // v6: Deep Focus plays no line, whatever the sliders say
 
     const tier = I.drums < 0.08 ? 0 : I.drums < 0.34 ? 1 : I.drums < 0.62 ? 2 : I.drums < 0.9 ? 3 : 4;
     const isBuild = section.type === 'build' || section.type === 'build2';
@@ -1479,7 +1478,7 @@ export function playTone(
       case 'noirTwang': // downtempo
         playNoirLead(ctx, out, midi, time, dur, vel, pan); // downtempo
         break; // downtempo
-      case 'viola': case 'cello': case 'oud': case 'desertGuitar': // v6: played by their station (StationHooks.tone)
+      case 'oud': case 'desertGuitar': // v6: played by their station (StationHooks.tone)
         break;
       default:
         playLead(ctx, out, midi, time, dur, vel, tone, chiptune, pan);

@@ -377,7 +377,7 @@ const EXTRA = process.env.AUDIT_CONFIG ? JSON.parse(process.env.AUDIT_CONFIG) : 
           });
           // The chiptune effect is off in the default mix, so the solos never hear it. Render it at
           // half and at full on every station that offers the slider.
-          if (!['chiptune', 'jazz', 'packout', 'binaural'].includes(genre)) {
+          if (!['chiptune', 'jazz', 'packout'].includes(genre)) {
             out[genre].chipHalf = await render(genre, { chiptune: 0.5 }, null, SECONDS).then((r) => stats(r, 1));
             out[genre].chipMax = await render(genre, { ...MAX, energy: 1, rain: 1, vinyl: 0.5, chiptune: 1 }, null, SECONDS).then((r) => stats(r, 1));
           }

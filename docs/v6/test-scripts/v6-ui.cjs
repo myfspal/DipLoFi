@@ -1,4 +1,4 @@
-// v6 Part 4 (UI): the twenty stations, the Space Ambient lab, the new stations' controls and the Passport,
+// v6 Part 4 (UI): the seventeen stations, the Space Ambient lab, Desert Acoustic's controls and the Passport,
 // at 1280x720 and 390x844, with no console or page errors. Saves screenshots to SHOTS (default /tmp/v6-shots).
 //   npm run dev -- --port 5173      (or a preview of a build)
 //   node docs/v6/test-scripts/v6-ui.cjs [http://localhost:5173/]
@@ -38,7 +38,7 @@ async function run(browser, viewport, tag) {
   await page.click('#btn-tune-in');
   await sleep(1500);
 
-  // Stations panel: twenty stations in four groups
+  // Stations panel: seventeen stations in four groups
   await page.click('#btn-station-list');
   await sleep(500);
   const panel = await page.evaluate(() => ({
@@ -46,7 +46,7 @@ async function run(browser, viewport, tag) {
     visible: [...document.querySelectorAll('button.row[data-genre]')].filter((b) => b.getClientRects().length > 0).length,
   }));
   const ids = new Set(panel.rows);
-  ok(ids.size === 20 && ['chamber', 'desert', 'amapiano', 'binaural'].every((g) => ids.has(g)), `${tag}: the stations panel lists twenty stations, the four new ones among them`, [...ids]);
+  ok(ids.size === 17 && ids.has('desert'), `${tag}: the stations panel lists seventeen stations, Desert Acoustic among them`, [...ids]);
   await page.screenshot({ path: path.join(SHOTS, `${tag}-stations.jpg`), quality: 70 });
   await page.keyboard.press('Escape');
   await sleep(300);
@@ -85,7 +85,7 @@ async function run(browser, viewport, tag) {
   L = await lab();
   ok(L.pills.every(([, p]) => p === 'true') && !('sl' in decoded(L.hash)), `${tag}: Reset Mix turns every layer back on`, L);
 
-  // The new stations: their character choice, and Deep Focus's headphone note
+  // The new station: its character choice
   const close = async () => {
     await page.keyboard.press('Escape');
     await sleep(300);
@@ -94,7 +94,7 @@ async function run(browser, viewport, tag) {
     await sleep(300);
   };
   await close();
-  for (const [g, heading] of [['chamber', 'Ensemble'], ['desert', 'Lead voice'], ['amapiano', null], ['binaural', 'Focus band']]) {
+  for (const [g, heading] of [['desert', 'Lead voice']]) {
     await page.click('#btn-station-list');
     await sleep(300);
     await page.click(`button.row[data-genre="${g}"]`);
@@ -104,12 +104,11 @@ async function run(browser, viewport, tag) {
     await sleep(400);
     const st = await page.evaluate(() => ({
       lab: !document.getElementById('space-layers-section').hidden,
-      hint: !document.getElementById('binaural-hint').hidden,
       mode: document.getElementById('station-mode-section').hidden ? null : document.getElementById('lbl-station-mode').textContent,
       genre: JSON.parse(atob(location.hash.slice(3).replace(/-/g, '+').replace(/_/g, '/'))).g,
     }));
-    ok(st.genre === g && !st.lab && st.mode === heading && st.hint === (g === 'binaural'), `${tag}: ${g} plays, with its own controls`, st);
-    if (g === 'binaural' || g === 'desert') await page.screenshot({ path: path.join(SHOTS, `${tag}-${g}-mix.jpg`), quality: 70 });
+    ok(st.genre === g && !st.lab && st.mode === heading, `${tag}: ${g} plays, with its own controls`, st);
+    await page.screenshot({ path: path.join(SHOTS, `${tag}-${g}-mix.jpg`), quality: 70 });
     await close();
   }
   await sleep(1500);
@@ -123,8 +122,8 @@ async function run(browser, viewport, tag) {
     stamps: document.querySelectorAll('.stamps .stamp').length,
     text: document.querySelector('.stamps')?.textContent ?? '',
   }));
-  ok(pp.open && /of 20 stations/.test(pp.head || ''), `${tag}: the Passport counts twenty stations`, pp.head);
-  const want = ['THE CHANCERY DESK', 'NATIONAL DAY RECEPTION', 'ORBITAL ATTACHÉ', 'THE READING ROOM', 'DEEP READING PROTOCOL', 'COURTYARD AT DUSK', 'COMPOUND VERANDA'];
+  ok(pp.open && /of 17 stations/.test(pp.head || ''), `${tag}: the Passport counts seventeen stations`, pp.head);
+  const want = ['THE CHANCERY DESK', 'NATIONAL DAY RECEPTION', 'ORBITAL ATTACHÉ', 'COURTYARD AT DUSK'];
   const upper = pp.text.toUpperCase();
   ok(want.every((t) => upper.includes(t)), `${tag}: the old stamps are intact and the new stations are stamped`, { missing: want.filter((t) => !upper.includes(t)), stamps: pp.stamps });
   await page.screenshot({ path: path.join(SHOTS, `${tag}-passport.jpg`), quality: 70 });

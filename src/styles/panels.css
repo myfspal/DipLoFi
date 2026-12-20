@@ -620,7 +620,3 @@ body.has-entered .sheet {
 .space-layers .choice-btn:last-child {
   grid-column: 1 / -1;
 }
-
-.headphone-hint {
-  margin: 0 0 12px;
-}

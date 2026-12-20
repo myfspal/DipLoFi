@@ -1,5 +1,5 @@
 /**
- * Small helpers shared by the v6 stations (chamber, desert, amapiano, binaural).
+ * Small helpers shared by the v6 stations (Desert Acoustic; the backlog stations use it too).
  *
  * Every musical choice in those stations comes from `pick` below: a hash of the cable code and a
  * position (bar, step, voice), never from Math.random and never from the composition's own random
