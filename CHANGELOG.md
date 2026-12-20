@@ -6,6 +6,31 @@ The first three lines of the newest version are what the "What's new" card shows
 
 ## [Unreleased]
 
+## [5.3.0] - 2026-12-20
+
+### Highlights
+
+- Space Ambient opens on Far Station: an embassy in orbit above a storm giant, with its own Passport stamp, endorsements, dispatches and a tasking.
+- Things happen at Far Station now and again. A few are very rare. Surprises await in outer space.
+- A paused DipLoFi no longer starts again on its own when earbuds or a car connect. After two minutes paused in the background, it gives the lock-screen controls back to your other apps.
+- Far Station made a bit more ominous.
+
+### Changed
+
+- Far Station has a colder look: a blue-grey storm giant with an icy rim of light, pale silver rings with a clean gap, and small, sharp navigation lights. The chancery windows and the pouch stay warm.
+- Each part of a Space Ambient chapter has its own life on the same chords: a quiet pulse in the grooves even with Drums down, a distant beacon in the intro and the breakdown, a colder, open breakdown where the lead rests, and a short signal that answers the lead in the second groove. Every cable code keeps its chords.
+- Downtempo's post is now "CODEL Inbound".
+- Cascade Valley's mist drifts in wisps. Endless Range's far ridges are smoother, with a soft glow round a low sun. Tropical Coast's palm is feathery and its sun warmer. Night Train's mountains stand out more, with a few far village lights after dark.
+
+### Fixed
+
+- The Shadow's echo no longer keeps running unheard after it passes, which slowed long sessions.
+- Far Station runs at 30 frames a second, like the other calm scenes, to save battery.
+- Far Station's watch log follows the window when a phone turns or the window changes size.
+- On a narrow phone, Far Station's notice board sits inside the window's rounded top.
+- On a phone, the dispatch line steps aside while the drawer is open, instead of squeezing to one word a line.
+- The top ping on Inbox Desk reads clearly.
+
 ## [5.2.2] - 2026-12-20
 
 ### Highlights

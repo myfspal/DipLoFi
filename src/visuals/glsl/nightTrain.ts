@@ -187,7 +187,7 @@ vec3 renderNightTrain(vec2 uv) {
     float alt = (y - hz) / (relief * 0.24);
     float snow = smoothstep(0.42, 0.62, alt + winter * 0.2 + noiset(vec2(X0 * 9.0, y * 30.0), ivec2(C0 * 9, 31)) * 0.2);
     vec3 c = mix(vec3(0.3, 0.32, 0.4), vec3(0.95, 0.96, 1.0), snow) * light * (0.55 + 0.75 * lit);
-    col = mix(col, mix(c, haze, 0.66), m);
+    col = mix(col, mix(c, haze, 0.58), m);   // v5.3: a little less haze, so the massif stands off the sky
   }
 
   // --- 1: mid range --------------------------------------------------------
@@ -199,8 +199,8 @@ vec3 renderNightTrain(vec2 uv) {
     float sl = lowQ ? 0.0 : (tRidgeLo(X1 + 0.06, C1, 9) - tRidgeLo(X1 - 0.06, C1, 9)) / 0.12;
     float lit = mix(0.5, clamp(0.5 - sl * sunSide * 0.5, 0.0, 1.0), exp(-(h - y) * 9.0));
     float m = smoothstep(aa, -aa, y - h);
-    vec3 c = mix(vec3(0.2, 0.26, 0.24), vec3(0.34, 0.33, 0.33), smoothstep(0.3, 0.7, r)) * light * (0.5 + 0.8 * lit);
-    col = mix(col, mix(c, haze, 0.46), m);
+    vec3 c = mix(vec3(0.17, 0.22, 0.21), vec3(0.32, 0.31, 0.31), smoothstep(0.3, 0.7, r)) * light * (0.45 + 0.9 * lit);
+    col = mix(col, mix(c, haze, 0.38), m);   // v5.3: darker and crisper than the massif behind it
   }
 
   // --- valley floor: fields and still water --------------------------------
@@ -220,6 +220,23 @@ vec3 renderNightTrain(vec2 uv) {
     water += warm * smoothstep(0.16, 0.0, abs(fract(lx) - 0.5 + wob)) * step(0.82, lh) * smoothstep(0.4, 0.8, night) * (0.5 + 0.5 * sin(y * 2600.0 + lh * 9.0)) * 0.5;
     c = mix(c, snowC, winter * 0.45);
     c = mix(mix(c, haze, 0.36), water, lake);
+    // v5.3: distant villages: small clusters of warm lights across the valley floor after dusk
+    if (lamps > 0.0) {
+      float cl = smoothstep(0.58, 0.78, noiset(vec2(X1 * 2.0, 3.0), ivec2(C1 * 2, 61)));
+      if (cl > 0.0) {
+        for (int k = 0; k < 3; k++) {
+          float fk = float(k);
+          float yr = top - 0.011 - fk * 0.009;
+          float K = 60.0 + fk * 23.0;   // each row its own spacing, so they never line up like windows
+          float lx = X1 * K + fk * 0.37;
+          float h = hash11(floor(lx) + float(C1) * K + fk * 1000.0);
+          float dx = (fract(lx) - (0.1 + 0.8 * fract(h * 7.0))) / (K * ${F(1)});
+          float dy = y - yr - (fract(h * 13.0) - 0.5) * 0.008;
+          float glow = 0.5 + 0.7 * fract(h * 29.0);
+          c += warm * step(h, 0.32 * cl) * (1.0 - lake) * exp(-(dx * dx + dy * dy) / (aa * aa * 0.7)) * glow * lamps;
+        }
+      }
+    }
     col = mix(col, c, m);
     }
     // Now and then another train crosses the far valley: in ~6 of 10 five-minute

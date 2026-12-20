@@ -296,7 +296,7 @@ export const GENRES: Record<GenreId, GenreMeta> = {
     defaultMix: { vocals: 0.0, melody: 0.7, chords: 0.66, bass: 0.72, drumsLevel: 0.36, chiptune: 0, rain: 0.2, ambienceMode: 'cafe', vinyl: 0.06, warmth: 0.58, energy: 0.5, journey: 0.55, drumPattern: 'auto' },
   },
   downtempo: {
-    id: 'downtempo', name: 'Downtempo', shortName: 'Downtempo', postTitle: 'Surprise CODEL',
+    id: 'downtempo', name: 'Downtempo', shortName: 'Downtempo', postTitle: 'CODEL Inbound',
     tagline: 'Heavy slow breaks, a gliding sub and strings with something to hide.',
     defaultBpm: 90, bpmMin: 84, bpmMax: 98,
     defaultWorld: 'nightTrain', defaultTimeOfDay: 'midnight', defaultWeather: 'mist',

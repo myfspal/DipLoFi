@@ -56,7 +56,7 @@ import { playAcousticGuitar, playAcousticWind, playArchtopGuitar, playCrystalEp 
 import { grandForget, grandHard, grandReady, grandWant, playGrand, type GrandKey } from './grandPiano';
 import { SeededRng } from './prng';
 import { ChordLayer, DRUM_GRIDS, GridId, Lane, LaneKey, STYLES, StyleSpec, Tone } from './styles';
-import { ChordStep, foldInto, Progression } from './theory';
+import { ChordStep, foldInto, openVoicing, Progression, signalRest } from './theory';
 import { STATION_MIX_DB } from './engine';
 import { jazzForget, type ComboStep } from './stations/jazz'; // jazz
 import { lofiKeysStep } from './stations/lofi'; // lofi
@@ -988,8 +988,12 @@ export class Sequencer {
 
     style.chords.forEach((layer: ChordLayer, li: number) => {
       if (I < layer.min || (layer.max !== undefined && I >= layer.max)) return;
-      if (layer.drumsMin !== undefined && cfg.drumsLevel < layer.drumsMin) return; // ambient
-      const gain = (layer.gain ?? 1) * (0.66 + I * 0.34);
+      // Space Ambient: below the Drums threshold the arp stays on as a whisper, in the grooves, build and peaks only
+      const sec = b.section.type;
+      const whisper = cfg.genre === 'ambient' && layer.mode === 'pulseArp' && layer.drumsMin !== undefined && cfg.drumsLevel < layer.drumsMin;
+      if (whisper && sec !== 'grooveA' && sec !== 'build' && sec !== 'peak' && sec !== 'peak2') return;
+      if (!whisper && layer.drumsMin !== undefined && cfg.drumsLevel < layer.drumsMin) return; // ambient
+      const gain = (layer.gain ?? 1) * (0.66 + I * 0.34) * (whisper ? 0.3 : 1);
       const oct = layer.octave ?? 0;
       const tone = this.palette.chordTones[li];
       const ch = laneAt(layer.pattern, this.absBar + this.palette.chordVariant, step);
@@ -1003,7 +1007,9 @@ export class Sequencer {
             release: sustainedForm(style.form) ? 2.6 : 0.7,
           };
           if (step === 0 && b.isChordStart) {
-            playPad(ctx, out, this.bank, voicing.map((n) => n + oct), time, (hc ? barSec * 0.5 : chordSec) * 0.98, gain, padOpts);
+            // Space Ambient: in the breakdown and the second groove the same chord is voiced open and cold
+            const cold = cfg.genre === 'ambient' && (sec === 'breakdown' || sec === 'grooveB') ? openVoicing(b.chord) : voicing;
+            playPad(ctx, out, this.bank, cold.map((n) => n + oct), time, (hc ? barSec * 0.5 : chordSec) * 0.98, gain, padOpts);
           } else if (step === 8 && hc) {
             playPad(ctx, out, this.bank, hc.voicing.map((n) => n + oct), time, barSec * 0.5 * 0.98, gain, padOpts);
           }
@@ -1031,7 +1037,7 @@ export class Sequencer {
           this.arpPos++;
           const vel = (VELOCITY[ch] ?? 0.75) * gain * (0.65 + 0.35 * breath);
           const pan = Math.sin(this.arpPos * 0.65) * 0.42;
-          playPulseArp(ctx, out, n, time, (layer.dur ?? 2.0) * six, vel, 0.25 + bright * 0.55 + breath * 0.25, pan);
+          playPulseArp(ctx, out, n, time, (layer.dur ?? 2.0) * six, vel, (0.25 + bright * 0.55 + breath * 0.25) * (whisper ? 0.45 : 1), pan);
           break;
         }
         case 'roll': {
@@ -1176,7 +1182,13 @@ export class Sequencer {
     // Every other pass of the melody is thinned a little; an eight-bar theme over four-bar chords counts as one pass.
     const pass = motif.length > chapter.phraseBars ? Math.floor(b.barInSection / motif.length) : b.phraseIndex;
     let played = false;
+    // Space Ambient: the lead leaves the breakdown to the station, and in the grooves it speaks in
+    // statements of two to four bars with rests of two to six between (the station's signal answers in groove B)
+    const sec = b.section.type;
+    const rest = cfg.genre === 'ambient' && (sec === 'breakdown'
+      || ((sec === 'grooveA' || sec === 'grooveB') && signalRest(b.barInSection, this.absBar - b.barInSection, cfg.seed)));
     for (const note of notes) {
+      if (rest) break;
       if (note.step !== step) continue;
       const thin = pass % 2 === 1 && !peak ? 0.12 : 0;
       if (note.rank > I - thin) continue;

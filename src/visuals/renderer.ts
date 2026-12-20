@@ -59,7 +59,7 @@ const pfEncId = (k: string): string => (k === 'pigeon' || k === 'bottle' ? `rare
  * Calm indoor rooms with long shaders: 30 FPS is plenty for them. Only the frame rate is capped; unlike
  * HEAVY_WORLDS they keep full resolution (Visa Window's ticket text must stay sharp).
  */
-const CALM_WORLDS = new Set([2, 4, 11, 13, 14]); // cascadeValley, orbitalHorizon, visaWindow, residence, packout
+const CALM_WORLDS = new Set([2, 4, 11, 13, 14, 16]); // cascadeValley, orbitalHorizon, visaWindow, residence, packout, farStation
 
 const UNIFORM_NAMES = [
   'u_resolution',

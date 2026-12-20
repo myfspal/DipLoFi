@@ -512,3 +512,32 @@ export function foldInto(midi: number, lo: number, hi: number): number {
   while (m > hi) m -= 12;
   return m;
 }
+
+/** An open, cold voicing of a chord: root, fifth, ninth and the third an octave up, anchored at its lowest note. */
+export function openVoicing(chord: { rootMidi: number; voicing: number[]; pcs: number[] }): number[] {
+  const lo = Math.min(...chord.voicing);
+  const rpc = ((chord.rootMidi % 12) + 12) % 12;
+  const r = lo - ((((lo - rpc) % 12) + 12) % 12);
+  const has = (iv: number): boolean => chord.pcs.includes((rpc + iv) % 12);
+  const third = has(3) ? 3 : has(4) ? 4 : has(2) ? 2 : 5;
+  return [r, r + 7, r + 14, r + 12 + third];
+}
+
+/**
+ * Space Ambient's lead phrasing: is this bar of a section a rest? Statements of two to four bars, rests
+ * of two to six, from a hash of the code and the section's start. No RNG draws, so every code keeps its notes.
+ */
+export function signalRest(barInSection: number, sectionStart: number, seed: string): boolean {
+  let h = 2166136261;
+  for (let i = 0; i < seed.length; i++) h = Math.imul(h ^ seed.charCodeAt(i), 16777619) >>> 0;
+  const r = (k: number): number => { const x = Math.sin((h % 7919 + sectionStart * 31 + k * 17) * 12.9898) * 43758.5453; return x - Math.floor(x); };
+  let pos = 0;
+  for (let k = 0; k < 64; k++) {
+    const play = 2 + Math.floor(r(k * 2) * 3);
+    const rest = 2 + Math.floor(r(k * 2 + 1) * 5);
+    if (barInSection < pos + play) return false;
+    if (barInSection < pos + play + rest) return true;
+    pos += play + rest;
+  }
+  return false;
+}
