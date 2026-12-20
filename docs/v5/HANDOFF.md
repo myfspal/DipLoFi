@@ -160,3 +160,19 @@ The owner approved the answering light's board line and stamp, and asked for ste
 - Version 5.2.0: `package.json` and a new CHANGELOG section, whose first three lines are the "What's new" card (`src/changelog.json`, rebuilt by `npm run changelog`). README: seven endless scenes, Far Station first; the new tasking listed.
 - Tests: `drift.cjs` now expects Space Ambient on Far Station and the switch shown on Far Station.
 - Still open: the frame-time check on a real Iris Xe-class laptop (gate: at least 50 fps at the default resolution), and a listen to the shadow on real speakers.
+
+## Lock-screen controls given back when paused (20 Dec 2026, version 5.2.1)
+
+A listener reported that their phone kept starting DipLoFi on its own with no browser in view, and that only playing and pausing another app stopped it. The cause: after a pause, the page kept its silent `<audio>` anchor loaded and its media session handlers set, so it stayed the phone's "Now Playing" app. Connecting earbuds or a car, or pressing a headset button, sent it "play", and the `play` handler started the station.
+
+`src/nowPlaying.ts` now holds the anchor and the media session (moved out of `main.ts`):
+
+- Play takes the controls: it sets the anchor's source, the four action handlers and the metadata.
+- Paused in view, the controls stay, so media keys on a laptop still work.
+- Paused and hidden for `RELEASE_AFTER_MS` (two minutes), the page gives them back. It unloads the anchor (removes `src`, calls `load()`), sets the handlers to null, clears the metadata and sets `playbackState` to `'none'`. Lock-screen resume works within those two minutes.
+- `pagehide` gives them back at once, and a tab closed mid-play counts as stopped.
+- The next Play on the page takes them back.
+
+Test: `node docs/v5/test-scripts/now-playing.cjs http://localhost:5173/` (9 checks, using Playwright's clock). The dev-only hook `window.__nowPlaying` is tree-shaken out of the build.
+
+Only a real iPhone can confirm the fix. Play, pause, lock the phone, wait three minutes, then connect AirPods or a car: DipLoFi should not start, and Control Center should no longer show it.
