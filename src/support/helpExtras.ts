@@ -4,7 +4,7 @@
  * store and writes these few elements.
  */
 import type { AppState, Store } from '../state';
-import { CHANGELOG, takeWhatsNew, versionLabel, APP_VERSION } from '../version';
+import { CHANGELOG, releaseNews, takeWhatsNew, versionLabel, APP_VERSION } from '../version';
 import { buildDiagnostics, githubIssueUrl, mailtoUrl, REPORT_EMAIL, type DiagnosticsSources } from './diagnostics';
 
 export interface HelpExtrasDeps {
@@ -30,12 +30,12 @@ export function initHelpExtras(deps: HelpExtrasDeps): void {
   const version = $('help-version');
   if (version) version.textContent = versionLabel();
 
-  // What's new: the newest section of the changelog, in full, in the guide
+  // What's new: this release's news in full, in the guide (a patch release keeps its feature release's lines)
   const list = $('help-whatsnew');
   const latest = CHANGELOG[0];
   if (list && latest) {
     $('help-whatsnew-title')!.textContent = `What’s new in v${latest.version}`;
-    for (const item of latest.items) {
+    for (const item of releaseNews()) {
       const li = document.createElement('li');
       li.textContent = item.text;
       list.appendChild(li);
