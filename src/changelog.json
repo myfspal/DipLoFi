@@ -1,5 +1,15 @@
 [
   {
+    "version": "5.2.1",
+    "date": "2026-12-20",
+    "items": [
+      {
+        "kind": "fixed",
+        "text": "A paused DipLoFi no longer starts again on its own when earbuds or a car connect. After two minutes paused in the background, it gives the lock-screen controls back to your other apps."
+      }
+    ]
+  },
+  {
     "version": "5.2.0",
     "date": "2026-12-19",
     "items": [

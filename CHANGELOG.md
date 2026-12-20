@@ -10,7 +10,6 @@ Drafts for the owner, not yet a release.
 
 ### Fixed
 
-- A paused DipLoFi no longer starts again on its own when earbuds or a car connect. After two minutes paused in the background, it gives the lock-screen controls back to your other apps.
 - Far Station's lights pulse slowly now. Quick flashes are kept for when something happens.
 - The pouch run is easy to see: a small shuttle flies in, brakes, and docks under the airlock while its guide lights walk it in.
 - Everything on Far Station's ring turns the same way, and the dock and the Residence hang off the station's still centre.
@@ -22,6 +21,12 @@ Drafts for the owner, not yet a release.
 - Slow arcs of sound cross Space Ambient now and then, and once in a while the hull creaks or a distant signal answers. The sparkles are fewer and lower.
 - The station drifts a little nearer now and then, slowly, instead of rushing closer at the start.
 - Space Ambient's drone sits low in every key and ends with its chapter, so it no longer overlaps a new key. Its glass and bell sparkles ring in the same deep space as the lead.
+
+## [5.2.1] - 2026-12-20
+
+### Fixed
+
+- A paused DipLoFi no longer starts again on its own when earbuds or a car connect. After two minutes paused in the background, it gives the lock-screen controls back to your other apps.
 
 ## [5.2.0] - 2026-12-19
 

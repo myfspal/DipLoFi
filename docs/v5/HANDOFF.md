@@ -190,7 +190,7 @@ The owner: "not enough ethereal arcs or deep space sci-fi sounds; plenty of twan
 - Levels alone, before the mix (`AMBIENT_VOICES`, exported for scripts): the drone -24.3 dBFS RMS, an arc -32.4, the hull -36.8, telemetry -44.3 (peaks -35.8), a glide note -23.8. Whole mix over four minutes: the same as before within half a dB.
 - Listening clips were rendered for the owner (four and five minutes, two cable codes, before and after) from the same offline path the audit uses.
 
-## Lock-screen controls given back when paused (20 Dec 2026)
+## Lock-screen controls given back when paused (20 Dec 2026, version 5.2.1)
 
 A listener reported that their phone kept starting DipLoFi on its own with no browser in view, and that only playing and pausing another app stopped it. The cause: after a pause, the page kept its silent `<audio>` anchor loaded and its media session handlers set, so it stayed the phone's "Now Playing" app. Connecting earbuds or a car, or pressing a headset button, sent it "play", and the `play` handler started the station.
 

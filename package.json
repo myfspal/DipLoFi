@@ -1,6 +1,6 @@
 {
   "name": "diplofi",
-  "version": "5.2.0",
+  "version": "5.2.1",
   "license": "SEE LICENSE IN LICENSE",
   "description": "Near-zero-bandwidth procedural choose-your-own-adventure focus music generator for diplomats, students, and deep work.",
   "type": "module",
