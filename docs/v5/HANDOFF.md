@@ -205,3 +205,7 @@ A listener reported that their phone kept starting DipLoFi on its own with no br
 Test: `node docs/v5/test-scripts/now-playing.cjs http://localhost:5173/` (9 checks, using Playwright's clock). The dev-only hook `window.__nowPlaying` is tree-shaken out of the build.
 
 Only a real iPhone can confirm the fix. Play, pause, lock the phone, wait three minutes, then connect AirPods or a car: DipLoFi should not start, and Control Center should no longer show it.
+
+## Version 5.2.2 (20 Dec 2026)
+
+The owner's Far Station fixes (1a3bae3) and the Space Ambient sound rebalance (854574a) ship as 5.2.2. The `[Unreleased]` drafts became the 5.2.2 section, with Changed before Fixed as in earlier sections. A patch release keeps its feature release's news in front, so the What's new card shows 5.2.0's two Far Station lines, then the gliding-voice line. 5.3.0 is kept for the v5.3 polish runbook (`docs/v5/V5-3-POLISH-RUNBOOK.md`).
