@@ -402,7 +402,7 @@ vec3 renderStudyWindow(vec2 uv) {
   // Shiny pass: a tram every five minutes or so (and always after a finished sprint), its pole on the
   // wire and a blue spark where it touches; its light runs along the wet road beneath it.
   {
-    float cycT = mod(t, 310.0);
+    float cycT = mod(t, 300.0); // 300 divides the clock's 600 s wrap, so a pass is never cut
     float tramOn = sg > 0.001 ? sg : smoothstep(0.0, 3.0, cycT) * smoothstep(58.0, 55.0, cycT) * u_pA.y;
     float tramX = sg > 0.001 ? -0.25 + ss * 0.048 : 1.3 - cycT * 0.028;
     if (tramOn > 0.001) {
@@ -1213,8 +1213,34 @@ vec4 ngBuildings(vec2 uv, float hor, float aw, float asp, float t, vec3 skyTop, 
     glow += vec3(1.0, 0.1, 0.12) * (exp(-dd * dd / (core * core)) * 3.4 + halo) * blink;
     glow += vec3(1.0, 0.55, 0.5) * exp(-dd * dd / (core * core * 0.2)) * 1.4 * blink; // a hot centre, so it reads as a lamp
   }
+  // Shiny pass: a neon billboard on the roof of some towers, framed in light, with bars of colour
+  // sliding slowly across it; its glow spills onto the sky around it.
+  float bbK = hash11(bid * 8.13 + 2.0);
+  if (!spire0 && bbK > 0.55 && bH > hor + 0.04) {
+    float bw = 0.36;
+    float bx = (bWidthGap - 0.52) / bw;
+    float by = (uv.y - bH - 0.006) / 0.034;
+    vec3 neonA = bbK > 0.86 ? vec3(1.0, 0.22, 0.7) : vec3(0.2, 0.9, 1.0);
+    if (abs(bx) < 1.0 && by > 0.0 && by < 1.0) {
+      float frame = step(0.88, abs(bx)) + step(by, 0.1) + step(0.9, by);
+      float bars = step(0.5, fract(bx * 2.0 + by * 0.6 - t * 0.12 * u_neonS.z + bbK * 9.0));
+      vec3 face = mix(vec3(0.03, 0.02, 0.06), neonA * 0.55, bars * 0.7) + neonA * 1.6 * clamp(frame, 0.0, 1.0);
+      return vec4(face, 1.0);
+    }
+    if (abs(bx) < 0.08 && uv.y >= bH && by <= 0.0) return vec4(skyTop * 0.25, 1.0); // its post
+    float gd = length(vec2(max(abs(bx) - 1.0, 0.0) * bw / 26.0 / aw * asp, max(abs(by - 0.5) - 0.5, 0.0) * 0.034));
+    glow += neonA * exp(-gd * 140.0) * 0.12 * step(abs(bWidthGap - 0.52), 0.47);
+  }
   if (uv.y < bH && bWidthGap > 0.12 && bWidthGap < 0.92) {
     vec3 bCol = skyTop * 0.32;
+    // Shiny pass: neon trim down the edges of some towers, and a little sheen on the glass between
+    float trimK = hash11(bid * 3.77 + 5.0);
+    float edge = min(bWidthGap - 0.12, 0.92 - bWidthGap);
+    vec3 trimC = trimK > 0.75 ? vec3(1.0, 0.25, 0.72) : vec3(0.25, 0.9, 1.0);
+    if (trimK > 0.45) bCol += trimC * smoothstep(0.06, 0.0, edge) * (0.35 + 0.65 * smoothstep(hor, bH, uv.y)) * 1.3;
+    // and on others, bands of light wrapping the tower every few floors
+    if (trimK < 0.2) bCol += trimC * 0.7 * smoothstep(0.004, 0.0, abs(fract((uv.y - hor) * 22.0 + trimK * 5.0) - 0.5) - 0.06) * step(0.004, bH - uv.y);
+    bCol += mix(skyTop, accent, 0.3) * 0.06 * smoothstep(0.12, 0.92, bWidthGap);
     if (bH - uv.y < 0.004) {
       bCol += accent * 0.75;
     } else {
@@ -1222,13 +1248,49 @@ vec4 ngBuildings(vec2 uv, float hor, float aw, float asp, float t, vec3 skyTop, 
       vec2 wf = fract(winGrid);
       float wr = hash21(floor(winGrid));
       float lit = hash21(floor(winGrid) + floor(t / (5.0 + wr * 18.0) + wr * 13.0) * vec2(0.37, 1.91));
-      if (lit > 0.7 && wf.x > 0.25 && wf.x < 0.75 && wf.y > 0.3 && wf.y < 0.72) {
+      if (lit > 0.62 && wf.x > 0.25 && wf.x < 0.75 && wf.y > 0.3 && wf.y < 0.72) {
         bCol += mix(accent, sunCol, hash11(wr * 17.0)) * (0.55 + u_highs * 0.3);
       }
     }
     return vec4(bCol, 1.0);
   }
   return vec4(0.0);
+}
+// Shiny pass: a palm silhouette, rim-lit by the neon. Returns coverage in x, rim light in y.
+// p is relative to the foot of the trunk, in screen-height units; bend leans the trunk to one side.
+vec2 ngPalm(vec2 p, float H, float bend, float t) {
+  float h = clamp(p.y / H, 0.0, 1.0);
+  float cx = bend * h * h * H;
+  float tw = mix(0.016, 0.009, h) * H / 0.5;
+  float ring = 0.0015 * H / 0.5 * step(0.5, fract(h * 26.0)); // the trunk's rings, notched into its edge
+  float dT = abs(p.x - cx) - tw + ring;
+  dT = max(dT, max(-p.y, p.y - H));
+  float rimT = smoothstep(0.0035, 0.0, abs(dT + 0.0012)) * step(0.0, -sign(bend) * (p.x - cx));
+  vec2 crown = vec2(bend * H, H);
+  vec2 lp = p - crown;
+  float dF = length(lp) - 0.012 * H / 0.5;
+  float sway = sin(t * 0.6) * 0.035;
+  for (int i = 0; i < 8; i++) {
+    float fi = float(i);
+    float a = 0.15 + fi * 0.4 + sway * (1.0 + 0.3 * sin(fi)) + bend * 0.25;
+    vec2 dir = vec2(cos(a), sin(a));
+    float ln = H * (0.38 + 0.08 * sin(fi * 2.3));
+    // the frond rises, then arcs over and hangs: a parabola along its length
+    vec2 q = lp;
+    float sL = clamp(dot(q, dir) / ln, 0.0, 1.0);
+    vec2 c = dir * ln * sL - vec2(0.0, ln * 0.95 * sL * sL);
+    sL = clamp(dot(q + vec2(0.0, ln * 0.95 * sL * sL), dir) / ln, 0.0, 1.0); // re-project once onto the bent rib
+    c = dir * ln * sL - vec2(0.0, ln * 0.95 * sL * sL);
+    vec2 off = q - c;
+    // leaflets: a feathered edge that hangs below the rib
+    float feather = 0.034 * pow(sin(3.1416 * min(sL * 1.15, 1.0)), 0.7) * (0.45 + 0.55 * abs(sin(sL * 30.0 + fi))) * H / 0.5;
+    float th = off.y < 0.0 ? feather : feather * 0.3;
+    dF = min(dF, length(off) - th);
+  }
+  float d = min(dT, dF);
+  float aa = 1.5 / u_resolution.y;
+  float rimF = smoothstep(0.0035, 0.0, abs(dF + 0.0012)) * step(0.0, lp.y + 0.05);
+  return vec2(clamp(0.5 - d / aa, 0.0, 1.0), max(rimT, rimF));
 }
 vec3 renderNeonCity(vec2 uv) {
   float t = u_time;
@@ -1273,18 +1335,72 @@ vec3 renderNeonCity(vec2 uv) {
     // Classic synthwave horizontal slices on lower half of sun
     float slice = 1.0;
     if (grad < 0.55) {
-      float band = fract((uv.y - hor) * 28.0 - t * 0.15);
+      float shim = u_neonS.y < 0.5 ? sin(uv.y * 340.0 + t * 2.2) * 0.004 * (0.55 - grad) : 0.0; // shiny pass: heat shimmer
+      float band = fract((uv.y - hor) * 28.0 - t * 0.15 + shim * 40.0);
       slice = smoothstep(0.18 + (0.55 - grad) * 0.48, 0.24 + (0.55 - grad) * 0.48, band);
     }
     col = mix(col, discCol, slice * smoothstep(r, r - 0.004, sd));
   }
 
-  // Distant mountain range behind city
+  // Distant mountain range behind city. Shiny pass: drawn as glowing wireframe after dark, contour lines
+  // that follow each slope and ribs running up to the ridge, rising toward the sides to frame the sun.
   if (uv.y > hor) {
     float mx = ax * 7.5 + u_pointer.x * 0.04;
-    float mHeight = hor + 0.02 + abs(sin(mx) * 0.055) + fbm(vec2(mx * 1.4, 2.0)) * 0.065;
+    float side = smoothstep(0.1, 0.45, abs(ax - 0.5));
+    float mRaw = abs(sin(mx) * 0.055) + fbm(vec2(mx * 1.4, 2.0)) * 0.065;
+    float mHeight = hor + 0.02 + mRaw * (0.75 + 0.9 * side);
+    float mh = (uv.y - hor) / max(mHeight - hor, 0.001);
     if (uv.y < mHeight) {
       col = mix(skyTop * 0.6, horizon * 0.26, smoothstep(hor, mHeight, uv.y));
+      if (u_neonS.y < 0.5) {
+        float cl = mh * 7.0;
+        float rib = mx * 5.0 + (mh - 0.5) * 1.5 * sin(mx * 2.0);
+        float lc = abs(fract(cl) - 0.5) / max(fwidth(cl), 0.001);
+        float lr = abs(fract(rib) - 0.5) / max(fwidth(rib), 0.001);
+        float wire = 1.0 - min(min(lc, lr), 1.0);
+        vec3 wireC = mix(vec3(1.0, 0.25, 0.75), vec3(0.3, 0.9, 1.0), smoothstep(0.2, 1.0, mh));
+        col += mix(mix(horizon, accent, 0.5) * 0.25, wireC * 0.55, nn) * wire * (0.25 + 0.75 * smoothstep(0.0, 0.6, mh)) * (0.3 + 0.7 * smoothstep(0.0, 0.3, side + nn * 0.3));
+      }
+    }
+    // the ridge line itself, lit
+    float ridgeD = abs(uv.y - mHeight);
+    col += mix(mix(horizon, accent, 0.5), vec3(1.0, 0.35, 0.8), nn) * exp(-ridgeD * 900.0) * (0.25 + 0.5 * nn) * step(hor + 0.003, uv.y);
+  }
+
+  // Shiny pass: now and then a meteor scratches across the high sky (never under reduced motion or Low Power)
+  if (uv.y > hor + 0.25 && u_neonS.z > 0.5 && u_neonS.y < 0.5) {
+    float per = 17.0;
+    float k = floor(t / per);
+    float lt = t - k * per;
+    if (hash11(k * 3.1 + 0.4) > 0.45 && lt < 1.1) {
+      vec2 P0 = vec2((hash11(k * 7.7) - 0.5) * asp * 0.8, 0.8 + hash11(k * 5.3) * 0.15);
+      vec2 dir = normalize(vec2(hash11(k * 1.9) > 0.5 ? 1.0 : -1.0, -0.45));
+      vec2 head = P0 + dir * lt * 0.55;
+      vec2 P = vec2((uv.x - 0.5) * asp, uv.y);
+      vec2 rel = P - head;
+      float al = -dot(rel, dir);
+      float acr = length(rel + dir * al);
+      float tail = step(0.0, al) * exp(-al * 14.0) * smoothstep(0.0012, 0.0, acr);
+      float fadeM = smoothstep(0.0, 0.15, lt) * smoothstep(1.1, 0.7, lt);
+      col += mix(vec3(1.0), accent, 0.3) * (tail * 0.9 + exp(-length(rel) * 600.0)) * fadeM * starK;
+    }
+  }
+
+  // Shiny pass: hover traffic in three slow lanes between the towers, white lamps one way, red the other
+  if (uv.y > hor && uv.y < hor + 0.2) {
+    for (int l = 0; l < 3; l++) {
+      float fl = float(l);
+      float ly = hor + 0.06 + fl * 0.045 + sin(ax * 6.0 + fl) * 0.006;
+      float dir = mod(fl, 2.0) < 0.5 ? 1.0 : -1.0;
+      float lane = ax * (5.0 - fl) - t * (0.012 + 0.006 * fl) * dir * u_neonS.z + fl * 3.7;
+      float lid = floor(lane);
+      float lf = fract(lane) - 0.5;
+      if (hash11(lid * 9.1 + fl) > 0.45) {
+        float d = length(vec2(lf * (1.0 / (5.0 - fl)) * asp / aw, uv.y - ly));
+        vec3 lc = dir > 0.0 ? vec3(1.0, 0.9, 0.8) : vec3(1.0, 0.18, 0.2);
+        col += lc * (exp(-d * d * 5.0e4) * 1.6 + exp(-d * 150.0) * 0.16) * (0.4 + 0.6 * nn);
+        col += lc * exp(-pow(lf * 3.0 * dir + 0.35, 2.0) * 60.0) * exp(-abs(uv.y - ly) * 2500.0) * 0.25 * (0.4 + 0.6 * nn) * step(0.0, -lf * dir); // its short glow trail
+      }
     }
   }
 
@@ -1330,6 +1446,21 @@ vec3 renderNeonCity(vec2 uv) {
     float zs = mix(28.0, 0.6, clamp(ss / 30.0, 0.0, 1.0));
     float run = 1.0 + 1.8 * exp(-abs(z - zs) * 0.9) * sg;
     col = ground + gridCol * grid * fade * (0.72 + u_bass * 0.35) * run;
+    if (u_neonS.y < 0.5) {
+      // Shiny pass: a faint finer grid close up, and motes of light lifting off the floor
+      float lx2 = abs(fract(gx * 4.0 - 0.5) - 0.5) / max(fwx * 4.0, 0.001);
+      float lz2 = abs(fract(gz * 4.0 - 0.5) - 0.5) / max(fwz * 4.0, 0.001);
+      float fine = 1.0 - min(min(lx2, lz2), 1.0);
+      col += gridCol * fine * 0.12 * smoothstep(0.12, 0.3, dy);
+      vec2 mg = vec2((uv.x - 0.5) * asp * 26.0, uv.y * 26.0 - t * 0.35 * u_neonS.z);
+      vec2 mi = floor(mg);
+      float mk = hash21(mi + 17.0);
+      if (mk > 0.94) {
+        vec2 mo = fract(mg) - 0.5 - (vec2(hash21(mi + 3.0), hash21(mi + 9.0)) - 0.5) * 0.6;
+        float md = length(mo);
+        col += mix(vec3(0.3, 0.9, 1.0), vec3(1.0, 0.3, 0.8), hash21(mi)) * exp(-md * md * 260.0) * 0.35 * smoothstep(0.03, 0.2, dy) * (0.3 + 0.7 * nn) * (0.6 + 0.4 * sin(t * 2.0 + mk * 50.0));
+      }
+    }
     float wetS = u_neonS.x;
     if (wetS > 0.001) {
       // rain: the wet grid mirrors the city, broken up by ripples
@@ -1393,6 +1524,18 @@ vec3 renderNeonCity(vec2 uv) {
 
   // Horizon bloom line
   col += mix(horizon, accent, 0.4) * exp(-abs(uv.y - hor) * 46.0) * 0.48;
+
+  // Shiny pass: two palms frame the grid on a wide screen (left out on a phone, where they would cover it)
+  if (asp > 1.25) {
+    vec2 P = vec2((uv.x - 0.5) * asp, uv.y);
+    float sway = t * u_neonS.z;
+    vec3 rimC = mix(vec3(1.0, 0.3, 0.75), sunCol, 0.3) * (0.35 + 0.65 * nn) + horizon * 0.2;
+    vec2 pl = ngPalm(P - vec2(-asp * 0.5 + 0.17, -0.02), 0.62, 0.32, sway);
+    vec2 pr = ngPalm(P - vec2(asp * 0.5 - 0.12, -0.02), 0.5, -0.36, sway + 2.0);
+    float cov = max(pl.x, pr.x);
+    col = mix(col, vec3(0.012, 0.006, 0.02), cov);
+    col += rimC * max(pl.y, pr.y) * 0.5;
+  }
   return col;
 }
 `,
