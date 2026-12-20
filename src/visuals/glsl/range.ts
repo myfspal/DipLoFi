@@ -506,12 +506,17 @@ vec3 renderRange(vec2 uv) {
   float pt = t;
   float pd = 1.0;
   bool escaped = false;
+  // v5.3: how near the ray came to clipping a ridge, in pixels at that distance (for a soft silhouette)
+  float pxA = 1.0 / (focal * u_resolution.y);
+  float graze = 1e3, gT = 0.0;
   int steps = lowP ? 44 : 64;
   for (int i = 0; i < 64; i++) {
     if (i >= steps) break;
     vec3 p = ro + rd * t;
     if (rd.y > 0.0 && p.y > maxH) { escaped = true; break; }
     float d = p.y - hM(p.xz);
+    float gr = d / (t * pxA);
+    if (gr < graze) { graze = gr; gT = t; }
     if (d < 0.0012 * t) {
       // secant refinement between the last two samples
       hit = mix(pt, t, clamp(pd / max(pd - d, 1e-4), 0.0, 1.0));
@@ -532,6 +537,8 @@ vec3 renderRange(vec2 uv) {
       vec3 p = ro + rd * t;
       if (rd.y > 0.0 && p.y > maxH) { escaped = true; break; }
       float d = p.y - hM(p.xz);
+      float gr = d / (t * pxA);
+      if (gr < graze) { graze = gr; gT = t; }
       if (d < 0.004 * t) { hit = t; break; }
       t += max(d * 0.9, 0.025 * t);
       if (t > R_TMAX) { escaped = true; break; }
@@ -679,6 +686,19 @@ vec3 renderRange(vec2 uv) {
     col = rEvent(col, rd, focal);
     // horizon haze so distant ridges dissolve into the sky rather than cut out
     col = mix(col, rangeHaze(), exp(-max(rd.y, 0.0) * 26.0) * 0.45);
+    // v5.3: a sky pixel the ray only just cleared takes a little of the fogged ridge it skimmed, so far
+    // silhouettes come out smooth rather than stair-stepped
+    if (graze < 1.6 && gT > 0.0) {
+      vec3 sil = mix(u_c0, u_c1, 0.4) * (u_skyMid * 0.9 + u_horizon * 0.25) * (0.35 + u_sky.z * 0.5);
+      sil = rangeFog(sil, rd, gT, ro.y + rd.y * gT);
+      col = mix(col, sil, (1.0 - smoothstep(0.0, 1.6, graze)) * 0.5 * smoothstep(0.06, 0.3, gT / R_TMAX));
+    }
+  }
+  // v5.3: a soft bloom round the sun as it nears the horizon, spilling a little over the ridges
+  {
+    float sd = max(dot(rd, u_sun), 0.0);
+    float low = smoothstep(0.32, 0.03, u_sun.y) * smoothstep(-0.1, 0.0, u_sun.y) * (1.0 - 0.7 * u_sky.w) * (1.0 - 0.75 * ov) * (1.0 - 0.6 * u_rain);
+    col += u_sunCol * (pow(sd, 14.0) * 0.10 + pow(sd, 90.0) * 0.12) * low;
   }
   col = rDiscover(col, ro, rd, tw > 0.0 ? tw : (hit > 0.0 ? hit : 1e9), focal);
   // exposure + a touch of saturation: the shared filmic curve is tuned for the flat postcards

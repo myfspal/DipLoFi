@@ -5,7 +5,7 @@ import type { ChordLayer, DrumGrid, Lane, LaneKey, StationBarInfo, StationDrumSt
 import { midiToFreq } from '../theory';
 
 /**
- * Downtempo ("Surprise CODEL"): slow, heavy trip-hop for keeping your cool while the delegation
+ * Downtempo ("CODEL Inbound"): slow, heavy trip-hop for keeping your cool while the delegation
  * is in the air.
  *
  *  - Drums: an almost straight break (53 % swing) on a big round long-decay kick and a fat snare

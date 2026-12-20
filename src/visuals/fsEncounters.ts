@@ -129,7 +129,7 @@ export class FsEncounters {
 
   /** A sprint ran to its end on Far Station: the cable home is the payoff (filed and logged like the others). */
   sprintCable(): void {
-    if (this.cur) { this.tell('cable'); return; } // the dish sends it over whatever is passing
+    if (this.cur) { this.tell('cable'); return; } // the dish sends it over whatever is passing (the renderer's fsSprintDone has already fired the dish)
     this.begin('cable');
   }
 
@@ -273,16 +273,10 @@ export class FsLog {
     l.className = 'fs-log-line';
     l.textContent = line;
     el.append(h, l);
-    // inside the glass, upper right, below the board
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-    const fw = Math.max(0, Math.min(1, (vw / Math.max(1, vh) - 0.7) / 0.5));
-    const side = (FS_FRAME.side[0] + (FS_FRAME.side[1] - FS_FRAME.side[0]) * fw) * vh;
-    const top = (FS_FRAME.top[0] + (FS_FRAME.top[1] - FS_FRAME.top[0]) * fw) * vh;
-    el.style.top = `${Math.round(top + Math.max(34, vh * 0.05))}px`;
-    el.style.right = `${Math.round(side + Math.max(16, vh * 0.03))}px`;
-    document.body.insertBefore(el, document.getElementById('crt-overlay') ?? document.getElementById('app'));
     this.el = el;
+    this.place();
+    window.addEventListener('resize', this.place);
+    document.body.insertBefore(el, document.getElementById('crt-overlay') ?? document.getElementById('app'));
     this.live.textContent = `${header}. ${line}`;
     requestAnimationFrame(() => el.classList.add('is-on'));
     this.timer = window.setTimeout(() => {
@@ -293,7 +287,21 @@ export class FsLog {
 
   stop(): void {
     window.clearTimeout(this.timer);
+    window.removeEventListener('resize', this.place);
     this.el?.remove();
     this.el = null;
   }
+
+  /** Inside the glass, upper right, below the board; again on a resize or a phone turning, as the board does. */
+  private readonly place = (): void => {
+    const el = this.el;
+    if (!el) return;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const fw = Math.max(0, Math.min(1, (vw / Math.max(1, vh) - 0.7) / 0.5));
+    const side = (FS_FRAME.side[0] + (FS_FRAME.side[1] - FS_FRAME.side[0]) * fw) * vh;
+    const top = (FS_FRAME.top[0] + (FS_FRAME.top[1] - FS_FRAME.top[0]) * fw) * vh;
+    el.style.top = `${Math.round(top + Math.max(34, vh * 0.05))}px`;
+    el.style.right = `${Math.round(side + Math.max(16, vh * 0.03))}px`;
+  };
 }

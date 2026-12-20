@@ -1,5 +1,5 @@
 import type { StationBarInfo, StationHooks, Tone } from '../styles';
-import { midiToFreq } from '../theory';
+import { midiToFreq, signalRest } from '../theory';
 import { voiceGainNow } from '../instruments';
 import { effectiveSeeds } from '../../state';
 
@@ -21,7 +21,12 @@ import { effectiveSeeds } from '../../state';
  *  - arcs: now and then, inside a section, a slow tone sweeps from one chord tone to another in the
  *    middle register and fades;
  *  - two rare, quiet textures: the hull (a low metallic resonance, as if the ring creaked) and
- *    telemetry (a few soft, distant tones).
+ *    telemetry (a few soft, distant tones, now only in the outro, as the station signs off);
+ *  - (v5.3) each part of the chapter has its own life, all on the same chords: a soft sub under the
+ *    pedal; a beacon call through a ping-pong delay in the intro and the breakdown; in the breakdown,
+ *    a Phrygian sigh (the fifth leaning to the flat sixth) while the lead falls silent and the pads open
+ *    up; and in the second groove a short signal motif that answers into the lead's rests. The lead's
+ *    rests and the open voicing live in the sequencer; see signalRest and openVoicing in theory.ts.
  * Everything new is placed by the deterministic hash below, never by the composition's random streams,
  * so a cable code plays the same notes as before.
  * Every sound goes into its layer's normal input, so the mixer sliders still govern it.
@@ -596,6 +601,7 @@ function onBar(b: StationBarInfo): void {
   if (b.barInPhrase === 0) {
     const phase = (b.absBar * 0.618) % 1;
     playNebula(ctx, chords, pedal, b.time, phraseSec, 0.13 + I.chords * 0.16, phase, chapterEnd + 8);
+    playSub(ctx, chords, pedal - 12, b.time, Math.min(phraseSec * 1.55, chapterEnd + 8 - b.time), 0.07 + I.chords * 0.05);
     const windDur = Math.min(phraseSec * 0.7, chapterEnd + 4 - (b.time + b.barSec));
     if (I.chords > 0.5 && windDur > 8) playSolarWind(ctx, chords, b.buffers.pink, b.time + b.barSec, windDur, 0.1 * I.chords, phase > 0.5);
   }
@@ -641,12 +647,144 @@ function onBar(b: StationBarInfo): void {
   if (b.barInPhrase === 7 && b.section !== 'intro' && left > 3 && hash(n * 11 + 3) < 0.2) {
     playHull(ctx, chords, b.buffers.pink, pedal, b.time, b.barSec * 3, 0.05 + 0.03 * I.chords);
   }
-  // Telemetry: about one phrase in six, in the grooves and the breakdown, with the lead layer up.
-  if (b.barInPhrase === 11 && I.melody > 0.05 && (b.section === 'grooveA' || b.section === 'grooveB' || b.section === 'breakdown') && hash(n * 19 + 5) < 0.17) {
+  // Each part of the chapter has its own life. Telemetry: the station signing off, in the outro, every other phrase.
+  if (b.barInPhrase === 11 && I.melody > 0.05 && b.section === 'outro' && hash(n * 19 + 5) < 0.5) {
     const melody = hall(ctx, 'melody', mix.melody);
     const m = placeIn(pcs[Math.floor(hash(n * 23 + 1) * pcs.length)], 76);
     playTelemetry(ctx, melody, m, b.time + b.barSec * (0.25 + 0.5 * hash(n * 29)), 3 + Math.floor(hash(n * 31) * 3), 0.05 + 0.03 * I.melody, hash(n * 37) < 0.5 ? -0.75 : 0.75);
   }
+  // The beacon: a call through a ping-pong delay, once as the intro settles and twice in the breakdown.
+  const beaconHere = (b.section === 'intro' && b.barInSection === 3) || (b.section === 'breakdown' && (b.barInSection === 1 || b.barInSection === 6));
+  if (beaconHere && I.melody > 0.05 && left > 3) {
+    const melody = hall(ctx, 'melody', mix.melody);
+    const m = placeIn(pcs[Math.floor(hash(n * 43 + 2) * pcs.length)], 67);
+    const fifth = hash(n * 47 + 3) < 0.5;
+    playBeacon(ctx, melody, m, fifth ? m - 7 : m - 1, b.time + b.barSec * 0.4, (b.barSec / 4) * 0.75, 0.05 + 0.025 * I.melody);
+  }
+  // The signal: in the second groove the station answers into the lead's rests with a short, fragile motif.
+  if (I.melody > 0.05 && b.section === 'grooveB' && left > 3) {
+    const start = b.absBar - b.barInSection;
+    const seed = b.cfg.seed;
+    if (signalRest(b.barInSection, start, seed) && (b.barInSection === 0 || !signalRest(b.barInSection - 1, start, seed))) {
+      let len = 1;
+      while (len < 6 && signalRest(b.barInSection + len, start, seed)) len++;
+      const shape = SIGNALS[Math.floor(hash(seedOffset(effectiveSeeds(b.cfg).melody) + b.key * 7) * SIGNALS.length)];
+      const root = placeIn(((b.key % 12) + 12) % 12, 60);
+      const each = (Math.min(len, 3) * b.barSec) / shape.length;
+      const melody = hall(ctx, 'melody', mix.melody);
+      shape.forEach((iv, i) => playSignal(ctx, melody, root + iv, b.time + b.barSec * 0.25 + i * each, each * 1.15, 0.07 + 0.03 * I.melody));
+    }
+  }
+  // The breakdown's sigh: the fifth leans to the flat sixth (Phrygian), the same chord made colder.
+  if (b.section === 'breakdown' && b.barInSection === 2 && left > 5) {
+    const r = placeIn(((b.chord.rootMidi % 12) + 12) % 12, 55);
+    playArc(ctx, chords, r + 7, r + 8, b.time, b.barSec * 4, 0.04 + 0.03 * I.chords, -0.3);
+  }
+}
+
+/** The signal's shapes, in semitones over the key: one per code, chosen by its melody seed. */
+const SIGNALS: readonly number[][] = [[0, 7, 8, 7], [0, 14, 5, 0], [0, 3, 7, 5, 3], [7, 5, 3, 0]];
+
+/** A very soft sine an octave under the pedal, for weight under the phrase. */
+function playSub(ctx: Ctx, out: AudioNode, midi: number, time: number, dur: number, level: number): void {
+  const o = ctx.createOscillator();
+  o.frequency.value = midiToFreq(midi);
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.0001, time);
+  g.gain.linearRampToValueAtTime(level, time + dur * 0.35);
+  g.gain.setValueAtTime(level, time + dur * 0.8);
+  g.gain.linearRampToValueAtTime(0.0001, time + dur);
+  o.connect(g).connect(out);
+  o.onended = () => { o.disconnect(); g.disconnect(); };
+  o.start(time);
+  o.stop(time + dur + 0.05);
+}
+
+/** The signal voice: a slow-attack, drifting sine and triangle with a soft filtered saw. */
+function playSignal(ctx: Ctx, out: AudioNode, midi: number, time: number, dur: number, level: number): void {
+  const sinks: AudioNode[] = [];
+  const track = lifetime(sinks);
+  const amp = ctx.createGain();
+  amp.gain.setValueAtTime(0.0001, time);
+  amp.gain.linearRampToValueAtTime(level, time + Math.min(1.2, dur * 0.4));
+  amp.gain.setTargetAtTime(0.0001, time + dur * 0.75, dur * 0.18);
+  const lp = ctx.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.frequency.value = 1400;
+  lp.connect(amp).connect(out);
+  sinks.push(amp, lp);
+  const drift = ctx.createOscillator();
+  drift.frequency.value = 0.21;
+  const dg = ctx.createGain();
+  dg.gain.value = 6;
+  drift.connect(dg);
+  sinks.push(dg);
+  const stop = time + dur * 1.6;
+  for (const [wave, cents, g] of [['sine', 0, 0.6], ['triangle', 6, 0.25], ['sawtooth', -5, 0.12]] as const) {
+    const o = ctx.createOscillator();
+    o.type = wave;
+    o.frequency.value = midiToFreq(midi);
+    o.detune.value = cents;
+    dg.connect(o.detune);
+    const gn = ctx.createGain();
+    gn.gain.value = g;
+    o.connect(gn).connect(lp);
+    sinks.push(gn);
+    track(o);
+    o.start(time);
+    o.stop(stop);
+  }
+  track(drift);
+  drift.start(time);
+  drift.stop(stop);
+}
+
+/** The beacon: two long tones (a falling semitone or an open fifth) through a dotted-eighth ping-pong delay. */
+function playBeacon(ctx: Ctx, out: AudioNode, a: number, bMidi: number, time: number, dly: number, level: number): void {
+  const sinks: AudioNode[] = [];
+  const track = lifetime(sinks);
+  const merge = ctx.createChannelMerger(2);
+  merge.connect(out);
+  const dl = ctx.createDelay(2);
+  const dr = ctx.createDelay(2);
+  dl.delayTime.value = dly;
+  dr.delayTime.value = dly;
+  const fl = ctx.createGain();
+  const fr = ctx.createGain();
+  fl.gain.value = 0.5;
+  fr.gain.value = 0.5;
+  const tone = ctx.createGain();
+  tone.connect(dl);
+  dl.connect(merge, 0, 0);
+  dl.connect(fl).connect(dr);
+  dr.connect(merge, 0, 1);
+  dr.connect(fr).connect(dl);
+  tone.connect(out);
+  sinks.push(merge, dl, dr, fl, fr, tone);
+  for (const [m, t] of [[a, time], [bMidi, time + 1.6]] as const) {
+    const o = ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.value = midiToFreq(m);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(level, t + 0.25);
+    g.gain.setTargetAtTime(0.0001, t + 0.9, 0.35);
+    o.connect(g).connect(tone);
+    sinks.push(g);
+    track(o);
+    o.start(t);
+    o.stop(t + 3);
+  }
+  // the echoes ring on after the tones: a silent source keeps the loop until they have died away
+  const keep = ctx.createConstantSource();
+  keep.offset.value = 0;
+  const kg = ctx.createGain();
+  kg.gain.value = 0;
+  keep.connect(kg).connect(out);
+  sinks.push(kg);
+  track(keep);
+  keep.start(time);
+  keep.stop(time + 10);
 }
 
 export const AMBIENT_HOOKS: StationHooks = {

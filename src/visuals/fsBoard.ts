@@ -47,8 +47,25 @@ export const FS_BOARD = {
   quietOff: 'CABIN LIGHTS UP · GOOD MORNING',
 };
 
+/**
+ * Set a board line so that, when it has to wrap, it breaks at a ' · ' first: each part is an inline block
+ * (it still wraps inside if it must). The text itself, textContent included, is unchanged.
+ */
+function setBoardText(el: HTMLElement, line: string): void {
+  const parts = line.split(' · ');
+  if (parts.length < 2) { el.textContent = line; return; }
+  el.textContent = '';
+  parts.forEach((p, i) => {
+    const span = document.createElement('span');
+    span.className = 'fs-board-part';
+    span.textContent = i < parts.length - 1 ? `${p} ·` : p;
+    el.append(span);
+    if (i < parts.length - 1) el.append(' ');
+  });
+}
+
 /** The window's metrics, in screen heights: the same numbers as fsWindow in glsl/farStation.ts. */
-export const FS_FRAME = { side: [0.018, 0.044], top: [0.055, 0.049] } as const;
+export const FS_FRAME = { side: [0.018, 0.044], top: [0.055, 0.049], radius: [0.08, 0.167] } as const;
 
 const ROTATE_S = 40;
 const MIN_HOLD_S = 12;
@@ -231,13 +248,13 @@ export class FsBoard {
     window.clearTimeout(this.swapTimer);
     if (inPlace || this.reducedMotion || !text.textContent) {
       text.style.opacity = '1';
-      text.textContent = l.text;
+      setBoardText(text, l.text);
       return;
     }
     text.style.opacity = '0';
     this.swapTimer = window.setTimeout(() => {
       if (this.textEl !== text || this.cur !== l) return;
-      text.textContent = l.text;
+      setBoardText(text, l.text);
       text.style.opacity = '1';
     }, FADE_MS);
   }
@@ -255,6 +272,8 @@ export class FsBoard {
     const side = (FS_FRAME.side[0] + (FS_FRAME.side[1] - FS_FRAME.side[0]) * fw) * vh;
     const top = (FS_FRAME.top[0] + (FS_FRAME.top[1] - FS_FRAME.top[0]) * fw) * vh;
     el.style.top = `${Math.round(top)}px`;
-    el.style.maxWidth = `${Math.round(Math.min(820, vw - 2 * side - 24))}px`;
+    // on a narrow phone, keep the board's ends clear of the glass's rounded top corners (v5.3)
+    const corner = vw < 480 ? (FS_FRAME.radius[0] + (FS_FRAME.radius[1] - FS_FRAME.radius[0]) * fw) * vh * 0.6 : 0;
+    el.style.maxWidth = `${Math.round(Math.min(820, vw - 2 * (side + corner) - 24))}px`;
   }
 }

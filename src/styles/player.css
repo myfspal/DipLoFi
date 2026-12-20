@@ -139,6 +139,19 @@ body.world-far .bar-scrim {
   text-wrap: balance;
 }
 
+.fs-board-part {
+  display: inline-block;
+}
+
+/* a narrow phone: a little less padding, so the board sits inside the top bezel's curve */
+@media (max-width: 479px) {
+  .fs-board {
+    gap: 0.7em;
+    padding: 0.45em 1.1em 0.45em 0.85em;
+    letter-spacing: 0.09em;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .fs-board,
   .fs-board-text {
@@ -235,6 +248,13 @@ body.sheet-is-open .dispatch-whisper {
 
 body.drawer-is-open .dispatch-whisper {
   max-width: min(46ch, calc(100vw - var(--drawer-w) - 64px));
+}
+
+/* On a phone the drawer leaves no room beside it: the line waits instead of wrapping a word a line. */
+@media (max-width: 760px) {
+  body.drawer-is-open .dispatch-whisper {
+    visibility: hidden;
+  }
 }
 
 /* ---------------------------------------------------------------- the bar */

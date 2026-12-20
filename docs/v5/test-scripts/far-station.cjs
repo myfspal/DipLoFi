@@ -183,6 +183,17 @@ const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++
   await page.waitForFunction(() => window.__renderer.fsBoardLine === 'AURORA ON THE PRIMARY', null, { timeout: 16000 }).catch(() => {}); // after the line before has had its 12 s
   live.board = await page.evaluate(() => window.__renderer.fsBoardLine);
   ok(live.enc === 'aurora' && live.el && live.log.startsWith('Aurora on the primary') && live.board === 'AURORA ON THE PRIMARY', `an encounter writes the watch log and the board (${live.log} / ${live.board})`);
+  // v5.3: the log follows the glass when the window changes size (a phone turning), as the board does
+  await page.evaluate(() => window.__renderer.fsForce('aurora', 0.4)); await sleep(600);
+  const before = await page.evaluate(() => { const e = document.querySelector('.fs-log'); return e && [e.style.top, e.style.right]; });
+  const size0 = page.viewportSize();
+  await page.setViewportSize(size0.width < 700 ? { width: 1600, height: 900 } : { width: 390, height: 844 }); await sleep(500);
+  const after = await page.evaluate(() => { const e = document.querySelector('.fs-log'); return e && [e.style.top, e.style.right]; });
+  const fits = await page.evaluate(() => { const r = document.querySelector('.fs-log')?.getBoundingClientRect(); return !!r && r.right <= innerWidth && r.left >= 0; });
+  await page.setViewportSize(size0); await sleep(500);
+  ok(!!before && !!after && before.join() !== after.join() && fits, `the watch log moves with the glass on a resize (${before} -> ${after})`);
+  // v5.3: Far Station runs at 30 frames a second, like the other calm scenes
+  ok(await page.evaluate(() => window.__renderer.targetMs()) === 33.3, 'Far Station is capped at 30 fps');
   await page.evaluate(() => window.__store.updateConfig({ world: 'deepField' })); await sleep(800);
   const logGone = await page.evaluate(() => !document.querySelector('.fs-log'));
   await page.evaluate(() => window.__store.updateConfig({ world: 'farStation' })); await sleep(800);
