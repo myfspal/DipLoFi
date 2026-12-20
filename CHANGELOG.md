@@ -10,7 +10,7 @@ The first three lines of the newest version are what the "What's new" card shows
 
 - Rain Corridor turns corners now. Every five to nine minutes the flight banks into a crossroads and flies on down a new avenue, forever. A maglev line runs low along each side, and now and then a train glides past.
 - Embassy Window has more city to look at: newer towers with slow red aircraft lights, the chancery's floodlit dome and flag, rooms that light up and go dark through the evening, curtains, a television's glow, someone crossing a room, shopfronts and cafés under awnings, and a tram on its wires every few minutes. In the rain, the lights blur on the glass.
-- Neon Grid City glows in wireframe after dark. Rooftop billboards, neon trim on the towers, slow hover traffic between them, two palms framing the grid, the odd meteor, and motes of light rising off the floor.
+- Neon Grid City glows in wireframe after dark. Rooftop billboards, neon trim on the towers, slow hover traffic between them, the odd meteor, and motes of light rising off the floor.
 
 ## [5.2.2] - 2026-12-20
 

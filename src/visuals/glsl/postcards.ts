@@ -1256,43 +1256,6 @@ vec4 ngBuildings(vec2 uv, float hor, float aw, float asp, float t, vec3 skyTop, 
   }
   return vec4(0.0);
 }
-// Shiny pass: a palm silhouette, rim-lit by the neon. Returns coverage in x, rim light in y.
-// p is relative to the foot of the trunk, in screen-height units; bend leans the trunk to one side.
-vec2 ngPalm(vec2 p, float H, float bend, float t) {
-  float h = clamp(p.y / H, 0.0, 1.0);
-  float cx = bend * h * h * H;
-  float tw = mix(0.016, 0.009, h) * H / 0.5;
-  float ring = 0.0015 * H / 0.5 * step(0.5, fract(h * 26.0)); // the trunk's rings, notched into its edge
-  float dT = abs(p.x - cx) - tw + ring;
-  dT = max(dT, max(-p.y, p.y - H));
-  float rimT = smoothstep(0.0035, 0.0, abs(dT + 0.0012)) * step(0.0, -sign(bend) * (p.x - cx));
-  vec2 crown = vec2(bend * H, H);
-  vec2 lp = p - crown;
-  float dF = length(lp) - 0.012 * H / 0.5;
-  float sway = sin(t * 0.6) * 0.035;
-  // only pixels near the crown can touch a frond
-  if (length(lp) < 0.5 * H) for (int i = 0; i < 8; i++) {
-    float fi = float(i);
-    float a = 0.15 + fi * 0.4 + sway * (1.0 + 0.3 * sin(fi)) + bend * 0.25;
-    vec2 dir = vec2(cos(a), sin(a));
-    float ln = H * (0.38 + 0.08 * sin(fi * 2.3));
-    // the frond rises, then arcs over and hangs: a parabola along its length
-    vec2 q = lp;
-    float sL = clamp(dot(q, dir) / ln, 0.0, 1.0);
-    vec2 c = dir * ln * sL - vec2(0.0, ln * 0.95 * sL * sL);
-    sL = clamp(dot(q + vec2(0.0, ln * 0.95 * sL * sL), dir) / ln, 0.0, 1.0); // re-project once onto the bent rib
-    c = dir * ln * sL - vec2(0.0, ln * 0.95 * sL * sL);
-    vec2 off = q - c;
-    // leaflets: a feathered edge that hangs below the rib
-    float feather = 0.034 * pow(sin(3.1416 * min(sL * 1.15, 1.0)), 0.7) * (0.45 + 0.55 * abs(sin(sL * 30.0 + fi))) * H / 0.5;
-    float th = off.y < 0.0 ? feather : feather * 0.3;
-    dF = min(dF, length(off) - th);
-  }
-  float d = min(dT, dF);
-  float aa = 1.5 / u_resolution.y;
-  float rimF = smoothstep(0.0035, 0.0, abs(dF + 0.0012)) * step(0.0, lp.y + 0.05);
-  return vec2(clamp(0.5 - d / aa, 0.0, 1.0), max(rimT, rimF));
-}
 vec3 renderNeonCity(vec2 uv) {
   float t = u_time;
   vec3 skyTop = u_skyTop, skyMid = u_skyMid, horizon = u_horizon, accent = u_accent, sunCol = u_sunCol;
@@ -1526,20 +1489,6 @@ vec3 renderNeonCity(vec2 uv) {
   // Horizon bloom line
   col += mix(horizon, accent, 0.4) * exp(-abs(uv.y - hor) * 46.0) * 0.48;
 
-  // Shiny pass: two palms frame the grid on a wide screen (left out on a phone, where they would cover it)
-  if (asp > 1.25) {
-    vec2 P = vec2((uv.x - 0.5) * asp, uv.y);
-    float sway = t * u_neonS.z;
-    vec3 rimC = mix(vec3(1.0, 0.3, 0.75), sunCol, 0.3) * (0.35 + 0.65 * nn) + horizon * 0.2;
-    // each palm only where it can be: a box round its trunk and crown
-    vec2 qa = P - vec2(-asp * 0.5 + 0.17, -0.02);
-    vec2 qb = P - vec2(asp * 0.5 - 0.12, -0.02);
-    vec2 pl = qa.y < 0.95 && qa.x > -0.32 && qa.x < 0.55 && (qa.y > 0.3 || abs(qa.x - 0.32 * qa.y * qa.y / 0.62) < 0.04) ? ngPalm(qa, 0.62, 0.32, sway) : vec2(0.0);
-    vec2 pr = qb.y < 0.8 && qb.x > -0.5 && qb.x < 0.3 && (qb.y > 0.22 || abs(qb.x + 0.36 * qb.y * qb.y / 0.5) < 0.04) ? ngPalm(qb, 0.5, -0.36, sway + 2.0) : vec2(0.0);
-    float cov = max(pl.x, pr.x);
-    col = mix(col, vec3(0.012, 0.006, 0.02), cov);
-    col += rimC * max(pl.y, pr.y) * 0.5;
-  }
   return col;
 }
 `,
