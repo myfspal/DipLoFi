@@ -209,3 +209,8 @@ Only a real iPhone can confirm the fix. Play, pause, lock the phone, wait three 
 ## Version 5.2.2 (20 Dec 2026)
 
 The owner's Far Station fixes (1a3bae3) and the Space Ambient sound rebalance (854574a) ship as 5.2.2. The `[Unreleased]` drafts became the 5.2.2 section, with Changed before Fixed as in earlier sections. A patch release keeps its feature release's news in front, so the What's new card shows 5.2.0's two Far Station lines, then the gliding-voice line. 5.3.0 is kept for the v5.3 polish runbook (`docs/v5/V5-3-POLISH-RUNBOOK.md`).
+
+## What's new: Highlights, and the close button (20 Dec 2026, still 5.2.2)
+
+- **Close button:** `#app` has `pointer-events: none` so the bare scene stays clickable, and the card never opted back in. Its X therefore did nothing, on desktop and on phones; on the welcome screen the click went to the landing overlay. The card now sets `pointer-events: auto`. update.cjs clicks the X for real (Playwright's click fails if anything lies over the button).
+- **Highlights:** a CHANGELOG section may start with `### Highlights`. The card then shows exactly those lines (up to four), and the guide shows them first and then the rest without repeats (`cardNews()`, `guideNews()` in `src/version.ts`). The owner's choice for 5.2.2: the two 5.2.0 Far Station lines, the 5.2.1 lock-screen fix, and "Far Station made a bit more ominous."

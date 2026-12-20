@@ -963,6 +963,7 @@ html.audio-only #crt-overlay {
 .whatsnew-card {
   position: fixed;
   z-index: 25;
+  pointer-events: auto;   /* #app lets the pointer through to the scene; the card takes it back, or its close button does nothing */
   right: 20px;
   bottom: 20px;
   width: min(360px, calc(100vw - 24px));
