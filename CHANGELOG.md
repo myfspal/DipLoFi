@@ -6,6 +6,12 @@ The first three lines of the newest version are what the "What's new" card shows
 
 ## [Unreleased]
 
+## [5.2.1] - 2026-12-20
+
+### Fixed
+
+- A paused DipLoFi no longer starts again on its own when earbuds or a car connect. After two minutes paused in the background, it gives the lock-screen controls back to your other apps.
+
 ## [5.2.0] - 2026-12-19
 
 ### Added
