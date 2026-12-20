@@ -58,6 +58,14 @@ const buildId = (page) => page.evaluate(() => document.getElementById('help-vers
       ok(card.shown, 'a returning browser on an older version sees What’s new', card);
       ok(card.title === `What’s new in v${VERSION}`, 'the card names this version', card.title);
       ok(card.items >= 1 && card.items <= 3, 'the card lists one to three changes', card.items);
+      // a patch release keeps its feature release's news in front (5.2.1 still introduces Far Station)
+      if (!/\.0$/.test(VERSION)) {
+        const log = require(path.join(ROOT, 'src/changelog.json'));
+        const base = log.find((v) => v.version === VERSION.replace(/\.\d+$/, '.0'));
+        const lead = base && base.items.find((i) => i.kind === 'added');
+        const first = await page.evaluate(() => document.querySelector('#whatsnew-list li')?.textContent);
+        ok(!lead || first === lead.text, 'a patch release leads with its feature release’s news', first);
+      }
       ok(await page.evaluate(() => localStorage.getItem('diplofi:version-seen')) === VERSION, 'the version is recorded as seen');
       await page.reload();
       await page.waitForSelector('#btn-tune-in');
