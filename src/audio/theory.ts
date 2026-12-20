@@ -88,6 +88,7 @@ export const SCALES = {
   minPent: [0, 3, 5, 7, 10],
   hirajoshi: [0, 2, 3, 7, 8],
   yo: [0, 2, 5, 7, 9],
+  phrygian: [0, 1, 3, 5, 7, 8, 10], // v6: Desert Acoustic
 } as const;
 
 export type ScaleId = keyof typeof SCALES;
@@ -408,6 +409,58 @@ const HARMONY: Record<GenreId, HarmonySpec> = {
       [[4, 'min7'], [9, 'min7'], [5, 'add9'], [0, 'add9'], [2, 'min7'], [7, 'sus4'], [5, 'add9'], [5, 'min6']], // packout
     ], // packout
   }, // packout
+  chamber: { // v6
+    // Neo-classical minimalism in D minor and its neighbours: i-bVI-iv-Vsus, the static i-iv-i-Vsus pedal,
+    // the falling i-bVII-bVI-bVII, and a relative-major lift in bank B for the peaks. Two bars a chord.
+    scale: 'minor', melodyScale: 'minor', keys: [2, 9, 0, 5, 7, 4], barsPerChord: 2,
+    A: [
+      [[0, 'min'], [8, 'maj'], [5, 'min'], [7, 'sus4']],
+      [[0, 'min'], [8, 'maj7'], [3, 'maj'], [10, 'maj']],
+      [[0, 'min'], [5, 'min'], [0, 'min'], [7, 'sus4']],
+      [[0, 'madd9'], [10, 'maj'], [8, 'maj7'], [10, 'sus2']],
+    ],
+    B: [
+      [[3, 'maj7'], [8, 'maj9'], [5, 'min7'], [7, 'sus4']],
+      [[8, 'maj7'], [3, 'add9'], [10, 'maj'], [7, 'sus4']],
+      [[5, 'min7'], [10, 'add9'], [3, 'maj7'], [7, 'sus4']],
+    ],
+  },
+  desert: { // v6
+    // Phrygian on a pedal: i to the flat two and back, the flat seven as the way home; bank B leans on the
+    // flat two and the flat three (the flat-two major seventh gives it a Phrygian-dominant shade), and its
+    // last chord is a sus for the turn back to the drone.
+    scale: 'phrygian', melodyScale: 'phrygian', keys: [2, 4, 7, 9, 0], barsPerChord: 2,
+    A: [
+      [[0, 'min'], [1, 'maj'], [0, 'min'], [10, 'maj']],
+      [[0, 'min'], [0, 'min'], [1, 'maj'], [0, 'min']],
+      [[0, 'min'], [10, 'maj'], [8, 'maj'], [1, 'maj']],
+      [[0, 'sus4'], [0, 'min'], [1, 'maj7'], [0, 'min']],
+    ],
+    B: [
+      [[1, 'maj7'], [3, 'maj'], [1, 'maj'], [0, 'sus4']],
+      [[8, 'maj'], [1, 'maj'], [10, 'maj'], [0, 'sus4']],
+      [[1, 'maj'], [0, 'min'], [3, 'maj'], [0, 'sus4']],
+    ],
+  },
+  amapiano: { // v6
+    // Private-school amapiano harmony: minor ninths, major ninths and an altered dominant, one or two bars a chord.
+    scale: 'dorian', melodyScale: 'minPent', keys: [5, 0, 3, 7, 10], barsPerChord: 2,
+    A: [
+      [[0, 'min9'], [8, 'maj9'], [5, 'min9'], [7, 'dom7b9']],
+      [[0, 'min9'], [5, 'min9'], [8, 'maj9'], [10, 'add9']],
+      [[0, 'min11'], [8, 'maj9'], [3, 'maj9'], [7, 'dom7b9']],
+    ],
+    B: [
+      [[8, 'maj9'], [10, 'min9'], [5, 'min9'], [7, 'sus4']],
+      [[3, 'maj9'], [8, 'maj9'], [5, 'min9'], [7, 'sus7']],
+    ],
+  },
+  binaural: { // v6
+    // One open fifth, held: Deep Focus has no harmony to follow, only a bed. The chord readout reads it.
+    scale: 'minor', keys: [1], barsPerChord: 8, // C♯: the left ear's 140 Hz is near C♯3
+    A: [[[0, 'open5'], [0, 'open5']]],
+    B: [[[0, 'open5'], [0, 'open5']]],
+  },
 };
 
 export function harmonyFor(genre: GenreId): HarmonySpec {

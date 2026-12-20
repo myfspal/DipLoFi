@@ -47,6 +47,15 @@ export interface StationStep {
   section: SectionType;
   barInSection: number;
   tone: (tone: Tone, out: AudioNode, midi: number, time: number, dur: number, vel: number, pan?: number, damp?: boolean) => void;
+  /** v6 (the new stations read these): where the bar sits against its chord and phrase, and the codes it is composed from. */
+  isChordStart?: boolean;
+  chordBarsLeft?: number;
+  barInPhrase?: number;
+  phraseBars?: number;
+  sectionBars?: number;
+  seeds?: { chords: string; drums: string; melody: string };
+  key?: number;
+  scale?: number[];
 }
 
 /* ---------------------------------------------------------------------------

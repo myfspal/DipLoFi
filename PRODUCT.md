@@ -32,7 +32,7 @@ Nothing is streamed: every note is synthesized with Web Audio and every scene is
 
 ## Capabilities and Constraints
 
-- 16 stations, each with a post title; 13 taskings that pick a station, a mix and a world in one step.
+- 20 stations, each with a post title; 17 taskings that pick a station, a mix and a world in one step.
 - Mixer: Energy, Journey, Tone, Tempo; per-layer levels (Voices, Lead, Chords, Bass, Drums, Chiptune blend); a per-station sound choice; six focus atmospheres; vinyl; drum pattern.
 - Lock & Mutate: freeze chords, beat or melody and reroll the rest.
 - 15 worlds: six endless WebGL2 scenes and nine postcards; time of day, weather, living sky, CRT, Laptop saver.

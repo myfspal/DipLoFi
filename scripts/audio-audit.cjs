@@ -85,6 +85,8 @@ const EXTRA = process.env.AUDIT_CONFIG ? JSON.parse(process.env.AUDIT_CONFIG) : 
     const I = await import('/src/audio/instruments.ts');
     const Q = await import('/src/audio/sequencer.ts');
     const G = await import('/src/audio/engine.ts');
+    // v6: station engines that load on first use (src/audio/stations/lazy.ts): all of them in before any render
+    await (await import('/src/audio/stations/lazy.ts')).preloadStations();
     const jazzLineup = TRACE ? (await import('/src/audio/stations/jazz.ts')).jazzLineup : null;
     const sr = 44100;
     const LAYERS = ['drums', 'bass', 'chords', 'melody', 'vocals'];
@@ -375,7 +377,7 @@ const EXTRA = process.env.AUDIT_CONFIG ? JSON.parse(process.env.AUDIT_CONFIG) : 
           });
           // The chiptune effect is off in the default mix, so the solos never hear it. Render it at
           // half and at full on every station that offers the slider.
-          if (!['chiptune', 'jazz', 'packout'].includes(genre)) {
+          if (!['chiptune', 'jazz', 'packout', 'binaural'].includes(genre)) {
             out[genre].chipHalf = await render(genre, { chiptune: 0.5 }, null, SECONDS).then((r) => stats(r, 1));
             out[genre].chipMax = await render(genre, { ...MAX, energy: 1, rain: 1, vinyl: 0.5, chiptune: 1 }, null, SECONDS).then((r) => stats(r, 1));
           }

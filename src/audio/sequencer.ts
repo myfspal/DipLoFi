@@ -58,7 +58,8 @@ import { SeededRng } from './prng';
 import { ChordLayer, DRUM_GRIDS, GridId, Lane, LaneKey, STYLES, StyleSpec, Tone } from './styles';
 import { ChordStep, foldInto, openVoicing, Progression, signalRest } from './theory';
 import { STATION_MIX_DB } from './engine';
-import { jazzForget, type ComboStep } from './stations/jazz'; // jazz
+import type { ComboStep } from './stations/jazz'; // jazz
+import { loadStation, stationModule, stationReady } from './stations/lazy'; // v6
 import { lofiKeysStep } from './stations/lofi'; // lofi
 import { feltLeftHand, feltRubato, pianoBar, pianoVoice, playFeltBass, playFeltTone } from './stations/piano'; // piano
 import { playIslandSax, playPanFlute, playTropicalSub } from './stations/tropical'; // tropical
@@ -108,6 +109,7 @@ export const TONE_TRIM: Record<Tone, number> = {
   zenShaku: 0.78, zenKoto: 1.86, // zen
   chipPulse12: 1, chipPulse25: 1, chipPulse50: 1, // chiptune
   noirTwang: 1, // downtempo
+  viola: 1, cello: 1, oud: 1, desertGuitar: 1, // v6
 };
 
 /** Hammer tone and trim of the sequencer's grand piano (the 'grand' tone in chords and leads). */
@@ -115,6 +117,8 @@ const GRAND_BRIGHT = 0.48;
 const GRAND_GAIN = 1.05;
 /** Longest a piece that opens on the grand waits for its first keys to be rendered (ms); see `Sequencer.holding`. */
 const GRAND_HOLD_MS = 1500;
+/** v6: longest a piece waits for its station's own chunk (a slow connection at a far post); it is precached offline. */
+const STATION_HOLD_MS = 20000;
 /** How many bars of a new piece a combo station is shown before it starts (StyleSpec.comboOpening). */ // jazz
 const COMBO_OPENING_BARS = 4; // jazz
 /** A new piece's first intro longer than this (and longer than 24 s) starts partway in; later chapters keep theirs whole. */
@@ -249,6 +253,8 @@ export class Sequencer {
   /** A combo station's own first-bar sounds: true once they are made (StyleSpec.comboOpening); null: nothing to wait for. */ // jazz
   private comboReady: (() => boolean) | null = null; // jazz
   private openingUntil = 0;
+  /** v6: until when (performance.now ms) a piece waits for its station's chunk. */
+  private stationUntil = 0;
   private gaveUp = false;
   private comboMem: Record<string, unknown> = {}; // jazz
   /** The first bar of a new piece counts as a section start even when it is not the intro's first bar. */
@@ -281,6 +287,7 @@ export class Sequencer {
     const bpmChanged = next.bpm !== prev.bpm;
     this.cfg = { ...next };
     if (structural) {
+      this.style.station?.teardown?.(this.ctx); // v6: the old piece's long-lived nodes (halls, echo loops, beds) let go
       this.style = STYLES[next.genre];
       this.mix = this.bus.newEpoch(0.45);
       this.restart();
@@ -289,6 +296,7 @@ export class Sequencer {
       this.bus.setDelayTimeForBpm(next.bpm * this.tempoScale, this.style.delayFeel);
     }
     if (!structural && next.genre === 'piano' && next.pianoVoice !== prev.pianoVoice) pianoVoice(this.ctx, next.pianoVoice, null); // piano
+    if (!structural) this.style.station?.layers?.(this.ctx, this.cfg); // v6: Space Ambient's layers, a station's style, its sliders
     // The Chiptune blend swaps an acoustic lead for a synth one above 0.5: back below it, a grand lead needs its keys.
     if (!structural && (prev.chiptune > 0.5) !== (next.chiptune > 0.5)) this.wantGrand(this.chapter, this.palette, false);
   }
@@ -301,6 +309,8 @@ export class Sequencer {
    * starting late. Gives up after `GRAND_HOLD_MS`.
    */
   holding(): boolean {
+    // v6: a station whose engine is its own chunk (stations/lazy.ts) waits for it, up to STATION_HOLD_MS.
+    if (!stationReady(this.cfg.genre) && performance.now() < this.stationUntil) return true;
     if (!this.opening.length && !this.comboReady) return false;
     const ready = (!this.opening.length || grandReady(this.ctx, this.opening)) && (!this.comboReady || this.comboReady());
     if (ready || performance.now() > this.openingUntil) {
@@ -336,9 +346,15 @@ export class Sequencer {
     this.comboMem = {}; // jazz
     // Grand piano keys another station was still waiting for are dropped; this one asks for its own.
     grandForget(this.ctx);
-    jazzForget(this.ctx); // jazz: so are the sounds Café Jazz was still making for its own band
+    stationModule('jazz')?.jazzForget(this.ctx); // jazz: so are the sounds Café Jazz was still making for its own band
     this.opening = [];
     this.comboReady = null;
+    // v6: a station whose engine is its own chunk: fetch it now; the first bar waits for it (holding).
+    if (!stationReady(this.cfg.genre)) {
+      void loadStation(this.cfg.genre).catch(() => undefined);
+      this.stationUntil = performance.now() + STATION_HOLD_MS;
+    }
+    this.style.station?.layers?.(this.ctx, this.cfg); // v6
     this.loadChapter(true);
     this.bar = this.firstIntroSkip();
     this.freshStart = true;
@@ -452,7 +468,7 @@ export class Sequencer {
     const first = chapter.sections[0];
     const I0 = layerIntensities(first.type, cfg.journey, cfg.energy, 0, style.form);
     const chords0 = cfg.chords < 0.02 ? 0 : I0.chords;
-    const melody0 = cfg.melody < 0.02 ? 0 : Math.min(1, I0.melody * (0.6 + cfg.melody * 0.8));
+    const melody0 = cfg.melody < 0.02 || style.noLine ? 0 : Math.min(1, I0.melody * (0.6 + cfg.melody * 0.8));
 
     /** One chord's keys: every grand layer (`at0`: only the layers sounding at the first bar's intensity). */
     const chordKeys = (chord: ChordStep, at0: boolean): void => {
@@ -647,6 +663,7 @@ export class Sequencer {
     if (cfg.drumsLevel < 0.02) I.drums = 0;
     if (cfg.bass < 0.02) I.bass = 0;
     if (cfg.chords < 0.02) I.chords = 0;
+    if (style.noLine) { I.melody = 0; I.vocals = 0; } // v6: Deep Focus plays no line, whatever the sliders say
 
     const tier = I.drums < 0.08 ? 0 : I.drums < 0.34 ? 1 : I.drums < 0.62 ? 2 : I.drums < 0.9 ? 3 : 4;
     const isBuild = section.type === 'build' || section.type === 'build2';
@@ -784,6 +801,8 @@ export class Sequencer {
       absBar: this.absBar, chapterIndex: this.chapterIndex, variant: this.palette.variant, chordVariant: this.palette.chordVariant, I: b.I, tier: b.tier,
       chord: b.chord, nextChord: b.nextChord, section: b.section.type, barInSection: b.barInSection,
       tone: (tone, out, midi, t, dur, vel, pan = 0, damp = false) => this.tone(tone, out, midi, t, dur, vel, pan, damp),
+      isChordStart: b.isChordStart, chordBarsLeft: b.chordBarsLeft, barInPhrase: b.barInPhrase, phraseBars: this.chapter.phraseBars, // v6
+      sectionBars: b.section.bars, seeds: effectiveSeeds(this.cfg), key: this.chapter.key, scale: b.prog.scale, // v6
     });
   }
 
@@ -915,7 +934,7 @@ export class Sequencer {
     }
     // MUS-05.2: inside a long peak, a soft turnaround on the last beat of every fourth bar (a little more on the
     // eighth) so the groove does not repeat itself sixteen times over. Ghost notes only, well under the backbeat.
-    if (b.turn && step >= 13) {
+    if (b.turn && step >= 13 && style.grid !== 'station') {
       const ghost: Record<number, number> = b.turn === 2 ? { 13: 0.2, 14: 0.26, 15: 0.34 } : { 13: 0.18, 15: 0.26 };
       const v = ghost[step];
       if (v && vd) vd(ctx, out, 's', time + jitter, v * dyn); // chiptune
@@ -1037,7 +1056,9 @@ export class Sequencer {
           this.arpPos++;
           const vel = (VELOCITY[ch] ?? 0.75) * gain * (0.65 + 0.35 * breath);
           const pan = Math.sin(this.arpPos * 0.65) * 0.42;
-          playPulseArp(ctx, out, n, time, (layer.dur ?? 2.0) * six, vel, (0.25 + bright * 0.55 + breath * 0.25) * (whisper ? 0.45 : 1), pan);
+          // v6: through the station's 'pulse' sub-bus (Space Ambient's lab fades it in and out)
+          const dest = style.station?.bus?.(ctx, 'pulse', out) ?? out;
+          playPulseArp(ctx, dest, n, time, (layer.dur ?? 2.0) * six, vel, (0.25 + bright * 0.55 + breath * 0.25) * (whisper ? 0.45 : 1), pan);
           break;
         }
         case 'roll': {
@@ -1458,6 +1479,8 @@ export function playTone(
       case 'noirTwang': // downtempo
         playNoirLead(ctx, out, midi, time, dur, vel, pan); // downtempo
         break; // downtempo
+      case 'viola': case 'cello': case 'oud': case 'desertGuitar': // v6: played by their station (StationHooks.tone)
+        break;
       default:
         playLead(ctx, out, midi, time, dur, vel, tone, chiptune, pan);
     }

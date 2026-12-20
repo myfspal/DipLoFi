@@ -17,7 +17,11 @@ export type GenreId =
   | 'zen'
   | 'chiptune'
   | 'jazz'
-  | 'downtempo';
+  | 'downtempo'
+  | 'chamber' // v6
+  | 'desert' // v6
+  | 'amapiano' // v6
+  | 'binaural'; // v6
 
 export type DrumPatternId =
   | 'auto'
@@ -69,6 +73,30 @@ export type PianoVoiceId = 'felt' | 'grand';
 /** Contextual per-station timbre/ensemble character toggle (e.g. Brushes vs Ride in Jazz, Nylon vs electric piano in Bossa). */
 export type StationStyleId = 'classic' | 'alt';
 
+/** v6: Space Ambient's five layers, each switched on or off by the listener while it plays (the Sound tab's lab). */
+export type SpaceLayerId = 'nebula' | 'pulse' | 'motif' | 'swells' | 'beacon';
+export type SpaceLayers = Record<SpaceLayerId, boolean>;
+export const SPACE_LAYER_ORDER: readonly SpaceLayerId[] = ['nebula', 'pulse', 'motif', 'swells', 'beacon'];
+export const DEFAULT_SPACE_LAYERS: SpaceLayers = { nebula: true, pulse: true, motif: true, swells: true, beacon: true };
+export const SPACE_LAYER_META: Record<SpaceLayerId, { label: string; sub: string }> = {
+  nebula: { label: 'Deep C2 Nebula', sub: 'Low drone & sub' },
+  pulse: { label: 'Analog Pulse', sub: 'Whispered dark arp' },
+  motif: { label: 'CS-80 Motif', sub: 'Fragile signal line' },
+  swells: { label: 'Austere Fifths', sub: 'Open 5ths & Phrygian' },
+  beacon: { label: 'Beacon Call', sub: 'Semitone ping-pong' },
+};
+
+/** `sl` in a link: one bit a layer (nebula 1, pulse 2, motif 4, swells 8, beacon 16). All on (31) is left out of the link. */
+export function spaceLayersMask(l: SpaceLayers): number {
+  return SPACE_LAYER_ORDER.reduce((m, id, i) => (l[id] ? m | (1 << i) : m), 0);
+}
+export function spaceLayersFromMask(mask: unknown): SpaceLayers {
+  if (typeof mask !== 'number' || !Number.isInteger(mask) || mask < 0 || mask > 31) return { ...DEFAULT_SPACE_LAYERS };
+  const out = {} as SpaceLayers;
+  SPACE_LAYER_ORDER.forEach((id, i) => { out[id] = (mask & (1 << i)) !== 0; });
+  return out;
+}
+
 export interface StationModeSpec {
   heading: string;
   key: 'pianoVoice' | 'stationStyle';
@@ -101,6 +129,30 @@ export const STATION_MODES: Partial<Record<GenreId, StationModeSpec>> = {
     options: [
       { value: 'classic', label: 'Neon Synth', sub: 'Analog saw & polysynth brass', toast: 'Synthwave: Neon Synth. Analog saw & brass.' },
       { value: 'alt', label: 'Midnight Sax', sub: 'Lush 80s hall tenor sax', toast: 'Synthwave: Midnight Sax. Lush 80s hall tenor sax.' },
+    ],
+  },
+  chamber: { // v6
+    heading: 'Ensemble',
+    key: 'stationStyle',
+    options: [
+      { value: 'classic', label: 'Chamber Quartet', sub: 'Cello, viola & felt piano', toast: 'Neo-Classical: Chamber Quartet. Cello, viola and felt piano.' },
+      { value: 'alt', label: 'Solo Cello & Piano', sub: 'Intimate duo, quieter highs', toast: 'Neo-Classical: Solo Cello & Piano. Just the two of them.' },
+    ],
+  },
+  desert: { // v6
+    heading: 'Lead voice',
+    key: 'stationStyle',
+    options: [
+      { value: 'classic', label: 'Double-Course Oud', sub: 'Warm acoustic pluck', toast: 'Desert: Double-Course Oud. Warm paired strings.' },
+      { value: 'alt', label: 'Desert Guitar', sub: 'Clean spring-echo twang', toast: 'Desert: Desert Guitar. Clean twang and a spring echo.' },
+    ],
+  },
+  binaural: { // v6
+    heading: 'Focus band',
+    key: 'stationStyle',
+    options: [
+      { value: 'classic', label: 'Alpha 7 Hz', sub: 'Calm reading · 140 / 147 Hz', toast: 'Deep Focus: Alpha, 7 Hz. Calm reading and policy review.' },
+      { value: 'alt', label: 'Beta 14 Hz', sub: 'Alert focus · 140 / 154 Hz', toast: 'Deep Focus: Beta, 14 Hz. Deep work and alert focus.' },
     ],
   },
   lofi: {
@@ -309,6 +361,35 @@ export const GENRES: Record<GenreId, GenreMeta> = {
     defaultWorld: 'packout', defaultTimeOfDay: 'golden', defaultWeather: 'clear', // packout
     defaultMix: { vocals: 0.0, melody: 0.66, chords: 0.74, bass: 0.62, drumsLevel: 0.56, chiptune: 0, rain: 0, ambienceMode: 'rain', vinyl: 0.05, warmth: 0.6, energy: 0.5, journey: 0.6, drumPattern: 'auto' }, // packout
   }, // packout
+  chamber: { // v6
+    id: 'chamber', name: 'Neo-Classical', shortName: 'Chamber', postTitle: 'The Reading Room',
+    tagline: 'Bowed cello, viola swells and soft felt-piano arpeggios for long reading.',
+    defaultBpm: 68, bpmMin: 56, bpmMax: 82,
+    defaultWorld: 'studyWindow', defaultTimeOfDay: 'twilight', defaultWeather: 'rain',
+    defaultMix: { vocals: 0.0, melody: 0.62, chords: 0.78, bass: 0.56, drumsLevel: 0.0, chiptune: 0, rain: 0.14, ambienceMode: 'rain', vinyl: 0.08, warmth: 0.56, energy: 0.44, journey: 0.65, drumPattern: 'auto' },
+  },
+  desert: { // v6
+    id: 'desert', name: 'Desert Acoustic', shortName: 'Desert', postTitle: 'Courtyard at Dusk',
+    tagline: 'Double-course oud, canyon slapback and a soft frame drum at golden hour.',
+    defaultBpm: 86, bpmMin: 72, bpmMax: 100,
+    defaultWorld: 'endlessRange', defaultTimeOfDay: 'golden', defaultWeather: 'clear',
+    defaultMix: { vocals: 0.0, melody: 0.68, chords: 0.72, bass: 0.6, drumsLevel: 0.52, chiptune: 0, rain: 0.08, ambienceMode: 'brown', vinyl: 0.06, warmth: 0.66, energy: 0.48, journey: 0.58, drumPattern: 'auto' },
+  },
+  amapiano: { // v6
+    id: 'amapiano', name: 'Amapiano Chill', shortName: 'Amapiano', postTitle: 'Compound Veranda',
+    tagline: 'Pitched log drums, tremolo Rhodes 9ths and a swung shaker for easy momentum.',
+    defaultBpm: 112, bpmMin: 104, bpmMax: 118,
+    defaultWorld: 'poolside', defaultTimeOfDay: 'twilight', defaultWeather: 'clear',
+    defaultMix: { vocals: 0.25, melody: 0.56, chords: 0.76, bass: 0.78, drumsLevel: 0.72, chiptune: 0, rain: 0.08, ambienceMode: 'surf', vinyl: 0.05, warmth: 0.72, energy: 0.62, journey: 0.55, drumPattern: 'auto' },
+  },
+  binaural: { // v6
+    id: 'binaural', name: 'Deep Focus', shortName: 'Focus', postTitle: 'Deep Reading Protocol',
+    tagline: 'Zero melody for dense reading. Soft modulated noise and gentle binaural tone — best with headphones.',
+    defaultBpm: 60, bpmMin: 48, bpmMax: 72,
+    defaultWorld: 'deepField', defaultTimeOfDay: 'midnight', defaultWeather: 'starlight',
+    driftJokes: false,
+    defaultMix: { vocals: 0.0, melody: 0.0, chords: 0.8, bass: 0.6, drumsLevel: 0.0, chiptune: 0, rain: 0.0, ambienceMode: 'brown', vinyl: 0.0, warmth: 0.6, energy: 0.5, journey: 0.15, drumPattern: 'none' },
+  },
 };
 
 export const GENRE_ORDER: GenreId[] = [
@@ -328,13 +409,17 @@ export const GENRE_ORDER: GenreId[] = [
   'jazz',
   'downtempo',
   'packout', // packout
+  'chamber', // v6: new stations go last, so number keys and older orders stay put
+  'desert',
+  'amapiano',
+  'binaural',
 ];
 
-/** The stations panel lists the sixteen in four groups of four, named from the music itself. */
+/** The stations panel lists the twenty in four groups, named from the music itself. */
 export const STATION_GROUPS: Array<{ name: string; note: string; ids: GenreId[] }> = [
-  { name: 'Unhurried', note: 'little or no drums', ids: ['piano', 'zen', 'ambient', 'packout'] },
-  { name: 'Steady', note: 'an easy backbeat', ids: ['lofi', 'bossa', 'jazz', 'downtempo'] },
-  { name: 'Moving', note: 'a pulse you can lean on', ids: ['tropical', 'indie', 'dub', 'garage'] },
+  { name: 'Unhurried', note: 'little or no drums', ids: ['piano', 'zen', 'ambient', 'packout', 'chamber', 'binaural'] },
+  { name: 'Steady', note: 'an easy backbeat', ids: ['lofi', 'bossa', 'jazz', 'downtempo', 'desert'] },
+  { name: 'Moving', note: 'a pulse you can lean on', ids: ['tropical', 'indie', 'dub', 'garage', 'amapiano'] },
   { name: 'Driving', note: 'fast and bright', ids: ['synthwave', 'stutter', 'liquid', 'chiptune'] },
 ];
 
@@ -422,6 +507,8 @@ export interface DipLoFiConfig {
   stationStyle: StationStyleId;
   /** Staffer on Duty: the work laptop and phone are out (on the beach, and lit up elsewhere). Visual only. */
   onCall: boolean;
+  /** v6: Space Ambient's five layers (the Sound tab's lab). A listener preference, kept across stations. */
+  spaceLayers: SpaceLayers;
 }
 
 export const BPM_MIN = 48;
@@ -458,6 +545,7 @@ export function createDefaultConfig(genre: GenreId = 'lofi', seed = generateDipl
     pianoVoice: 'felt',
     stationStyle: 'classic',
     onCall: false,
+    spaceLayers: { ...DEFAULT_SPACE_LAYERS },
   };
 }
 
@@ -515,6 +603,8 @@ export const TASKINGS: Tasking[] = [
   { id: 'reception', label: 'National Day Reception', blurb: 'Canapés, small talk, a quartet in the corner.', genre: 'jazz', patch: { energy: 0.45, world: 'residence', timeOfDay: 'twilight', weather: 'clear', ambienceMode: 'cafe', rain: 0.24 }, cadence: [45, 15] }, // residence
   { id: 'codel', label: 'CODEL Inbound', blurb: 'Wheels down in ninety minutes. Nobody panic.', genre: 'downtempo', patch: { energy: 0.58, journey: 0.5, world: 'studyWindow', timeOfDay: 'twilight', weather: 'rain', ambienceMode: 'rain', rain: 0.22 }, cadence: [15, 3] },
   { id: 'packout', label: 'PCS Packout', blurb: 'The movers arrive at eight. The coffee maker is already in a crate.', genre: 'packout', patch: { energy: 0.5, journey: 0.6, world: 'packout', timeOfDay: 'dawn', weather: 'clear', ambienceMode: 'rain', rain: 0.08 }, cadence: [50, 10] }, // packout
+  { id: 'treaty', label: 'Treaty Markup', blurb: 'Long text, quiet strings, sharp margins.', genre: 'chamber', patch: { energy: 0.42 }, cadence: [50, 10] }, // v6
+  { id: 'dense', label: 'Dense Memo Read', blurb: 'Zero melody. Pure comprehension.', genre: 'binaural', patch: {}, cadence: [50, 10] }, // v6
   { id: 'quest', label: 'Side-Quest Sprint', blurb: 'Small tasks, one at a time. Each one is a quest.', genre: 'chiptune', patch: { energy: 0.6 }, cadence: [25, 5] }, // v4: the 8-Bit Quest tasking (draft copy, 17 Dec 2026)
 ];
 
@@ -524,7 +614,7 @@ export const FEATURED_TASKINGS = ['urgent', 'inbox', 'quest', 'nightshift']; // 
 /** The stations panel lists taskings by the kind of day it is. */
 export const TASKING_GROUPS: Array<{ name: string; ids: string[] }> = [
   { name: 'Against the clock', ids: ['urgent', 'talkers', 'inbox', 'codel', 'quest'] },
-  { name: 'One long thought', ids: ['analysis', 'language', 'nightshift', 'longhaul', 'farpost'] },
+  { name: 'One long thought', ids: ['analysis', 'language', 'nightshift', 'longhaul', 'farpost', 'treaty', 'dense'] },
   { name: 'Holding the line', ids: ['visaline', 'weekend', 'packout'] },
   { name: 'Standing down', ids: ['decompress', 'reception'] },
 ];
@@ -573,6 +663,9 @@ export function encodeConfigToHash(cfg: DipLoFiConfig): string {
   if (cfg.pianoVoice === 'grand') compact.pv = 'grand';
   if (cfg.stationStyle === 'alt') compact.sv = 'alt';
   if (cfg.onCall) compact.oc = 1;
+  // v6: only when a Space Ambient layer is off, so every older (and every default) link stays as it was.
+  const sl = spaceLayersMask(cfg.spaceLayers ?? DEFAULT_SPACE_LAYERS);
+  if (sl !== 31) compact.sl = sl;
   if (cfg.layerSeeds.chords || cfg.layerSeeds.drums || cfg.layerSeeds.melody) {
     compact.ls = cfg.layerSeeds;
   }
@@ -655,6 +748,8 @@ export function decodeConfigFromHash(hash: string): DipLoFiConfig | null {
       stationStyle: f.sv === 'alt' && STATION_MODES[genre]?.key === 'stationStyle' ? 'alt' : 'classic',
       // Links from before Staffer on Duty could be shared carry no `oc`: off.
       onCall: f.oc === 1 || f.oc === true,
+      // Links from before v6 carry no `sl`: every layer on.
+      spaceLayers: spaceLayersFromMask(f.sl ?? 31),
     };
   } catch {
     return null;
@@ -1064,6 +1159,7 @@ export class Store {
     next.lowPower = cur.lowPower;
     next.skyDrift = cur.skyDrift;
     next.pianoVoice = cur.pianoVoice;
+    next.spaceLayers = cur.spaceLayers;
     if (!this.state.followStation) {
       next.world = cur.world;
       next.timeOfDay = cur.timeOfDay;
@@ -1093,6 +1189,7 @@ export class Store {
     const next = { ...createDefaultConfig(tasking.genre), ...tasking.patch };
     next.lowPower = cur.lowPower;
     next.pianoVoice = cur.pianoVoice;
+    next.spaceLayers = cur.spaceLayers;
     if (!this.state.followStation) {
       next.world = cur.world;
       next.timeOfDay = cur.timeOfDay;
@@ -1124,6 +1221,7 @@ export class Store {
     const { config, label } = buildDailyCableConfig();
     config.lowPower = cur.lowPower;
     config.pianoVoice = cur.pianoVoice;
+    config.spaceLayers = cur.spaceLayers;
     config.skyDrift = cur.skyDrift;
     // A pinned backdrop stays, as it does for a station change.
     if (!this.state.followStation) {

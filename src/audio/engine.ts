@@ -6,7 +6,8 @@ import { AmbienceBed, createNoiseBuffers, NoiseBuffers, playMallet, SampleBank }
 import { Sequencer } from './sequencer';
 import { grandRendering } from './grandPiano';
 import { pumpSlices, slicesPending } from './slices';
-import { packoutRendering } from './stations/packout'; // packout
+import { loadStation, stationModule } from './stations/lazy'; // v6: station engines that load on first use
+const packoutRendering = (ctx: BaseAudioContext): boolean => stationModule('packout')?.packoutRendering(ctx) ?? false; // packout
 import { createShade, ShadowSwell } from './shadow'; // farStation
 
 /**
@@ -61,22 +62,26 @@ type MixLayer = 'drums' | 'bass' | 'chords' | 'melody' | 'vocals';
  * at 100 % and reports how far it lands from the target loudness.
  */
 export const STATION_MIX_DB: Record<GenreId, Record<MixLayer, number>> = {
-  lofi: { drums: 0.2, bass: -12.3, chords: 4.1, melody: -0.2, vocals: -16.9 },
-  piano: { drums: -7.2, bass: 3.0, chords: 2.4, melody: 7.0, vocals: -10.1 },
-  bossa: { drums: 1.2, bass: -10.0, chords: 4.9, melody: 7.1, vocals: -12.5 },
-  tropical: { drums: -10.3, bass: -7.3, chords: -2.8, melody: 6.3, vocals: -9.2 },
-  indie: { drums: -5.0, bass: -8.3, chords: -1.2, melody: 13.5, vocals: -12.1 },
-  stutter: { drums: 1.3, bass: -13.3, chords: -6.1, melody: 13.2, vocals: -6.6 },
-  synthwave: { drums: -7.3, bass: -10.5, chords: -7.2, melody: 7.7, vocals: -9.0 },
-  liquid: { drums: -2.2, bass: -10.5, chords: -6.6, melody: 5.6, vocals: -12.0 },
-  garage: { drums: -5.5, bass: -14.3, chords: -12.1, melody: 5.8, vocals: -14.2 },
-  dub: { drums: -7.6, bass: -7.6, chords: 11.3, melody: 22.7, vocals: -3.7 },
-  ambient: { drums: -1.1, bass: -10.2, chords: -9.1, melody: 5.2, vocals: -11.5 },
-  zen: { drums: -0.2, bass: -5.6, chords: 12.4, melody: 13.7, vocals: -10.2 },
-  chiptune: { drums: -10.5, bass: -10.8, chords: 7.4, melody: 8.4, vocals: 1.0 },
-  jazz: { drums: 7.4, bass: -3.5, chords: 0.4, melody: -3.2, vocals: -8.4 },
-  downtempo: { drums: -14.7, bass: -8.4, chords: -9.8, melody: 12.2, vocals: -3.8 },
-  packout: { drums: -4.2, bass: -5.6, chords: 1.9, melody: 5.6, vocals: -9 }, // packout
+  lofi: { drums: 0.6, bass: -12.5, chords: 4, melody: -0.4, vocals: -17.4 },
+  piano: { drums: -7.4, bass: 5.1, chords: 2.4, melody: 5.4, vocals: -10.4 },
+  bossa: { drums: 1.3, bass: -10, chords: 4.7, melody: 5.3, vocals: -12.3 },
+  tropical: { drums: -10.8, bass: -6.8, chords: -3.7, melody: 4.7, vocals: -9.3 },
+  indie: { drums: -5.3, bass: -8.7, chords: -1.4, melody: 14.1, vocals: -12.2 },
+  stutter: { drums: 1.5, bass: -13.3, chords: -6.2, melody: 13, vocals: -7.3 },
+  synthwave: { drums: -7.5, bass: -10.6, chords: -7.3, melody: 7.3, vocals: -9.2 },
+  liquid: { drums: -2.3, bass: -10.5, chords: -6.3, melody: 5.9, vocals: -12.5 },
+  garage: { drums: -5.6, bass: -14.2, chords: -12.4, melody: 5.7, vocals: -15 },
+  dub: { drums: -7.7, bass: -8.3, chords: 10.8, melody: 22.5, vocals: -2.7 },
+  ambient: { drums: -1.2, bass: -10.3, chords: -9.8, melody: 4.3, vocals: -11.9 },
+  zen: { drums: -0.5, bass: -5.8, chords: 12.9, melody: 12.2, vocals: -11.2 },
+  chiptune: { drums: -10.6, bass: -10.7, chords: 7.4, melody: 8.1, vocals: 0.6 },
+  jazz: { drums: 7.5, bass: -4.1, chords: -1.1, melody: -4, vocals: -9.8 },
+  downtempo: { drums: -15, bass: -8.7, chords: -10.4, melody: 12.1, vocals: -4.2 },
+  packout: { drums: -4.7, bass: -6.2, chords: 1.5, melody: 4.4, vocals: -10.6 }, // packout
+  chamber: { drums: -7, bass: 6.9, chords: 4, melody: 7, vocals: -8.3 }, // v6
+  desert: { drums: -4, bass: 10.8, chords: 9.3, melody: 13.7, vocals: -8.3 }, // v6
+  amapiano: { drums: -4.5, bass: -8.6, chords: 6.6, melody: 5.3, vocals: -6.9 }, // v6
+  binaural: { drums: 0, bass: 3.6, chords: -0.1, melody: 0, vocals: 0 }, // v6: plays no line (noLine)
 };
 
 const SLIDER_OF: Record<MixLayer, 'drumsLevel' | 'bass' | 'chords' | 'melody' | 'vocals'> = {
@@ -151,6 +156,7 @@ export class DipLoFiAudioEngine {
 
   constructor(initialConfig: DipLoFiConfig, private readonly events: EngineEvents = {}) {
     this.config = { ...initialConfig };
+    void loadStation(initialConfig.genre).catch(() => undefined); // v6: the opening station's chunk, before Play is pressed
   }
 
   private ensureContext(): void {

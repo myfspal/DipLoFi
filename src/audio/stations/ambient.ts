@@ -1,7 +1,7 @@
 import type { StationBarInfo, StationHooks, Tone } from '../styles';
 import { midiToFreq, signalRest } from '../theory';
 import { voiceGainNow } from '../instruments';
-import { effectiveSeeds } from '../../state';
+import { DEFAULT_SPACE_LAYERS, effectiveSeeds, type DipLoFiConfig, type SpaceLayerId, type SpaceLayers } from '../../state';
 
 /**
  * Space Ambient station voices.
@@ -175,6 +175,98 @@ function hallWet(ctx: Ctx, layer: 'melody', out: AudioNode, wet: AudioNode): Aud
     h.nodes.push(tap);
   }
   return tap;
+}
+
+/* ---------------------------------------------------------------------------
+ * v6: the five layers of the Sound tab's lab
+ * ------------------------------------------------------------------------- */
+
+/**
+ * Each of the station's own voices sounds through one of five sub-buses, one per layer the listener can
+ * switch: the nebula (drone, sub and solar wind), the pulse (the arpeggio, played by the sequencer), the
+ * motif (the signal and the telemetry), the swells (open fifths, the orbit, the arcs, the Phrygian sigh and
+ * the hull) and the beacon. A bus is a plain gain in front of the long hall's input: on it is unity, so the
+ * station's calibrated balance is untouched; off it glides to silence in about half a second. Voices are
+ * still scheduled while their layer is off, so a long drone turned back on mid-phrase is heard at once,
+ * and the composition (every note of a cable code) never depends on the switches.
+ */
+const BUS_TC = 0.18;
+const busesByDest = new WeakMap<AudioNode, Map<SpaceLayerId, GainNode>>();
+const liveBuses = new WeakMap<Ctx, Set<{ id: SpaceLayerId; g: GainNode }>>();
+const layerState = new WeakMap<Ctx, SpaceLayers>();
+
+const isOn = (ctx: Ctx, id: SpaceLayerId): boolean => (layerState.get(ctx) ?? DEFAULT_SPACE_LAYERS)[id] !== false;
+
+function spaceBus(ctx: Ctx, id: SpaceLayerId, dest: AudioNode): AudioNode {
+  let byId = busesByDest.get(dest);
+  if (!byId) {
+    byId = new Map();
+    busesByDest.set(dest, byId);
+  }
+  let g = byId.get(id);
+  if (!g) {
+    g = ctx.createGain();
+    g.gain.value = isOn(ctx, id) ? 1 : 0.0001;
+    g.connect(dest);
+    byId.set(id, g);
+    let set = liveBuses.get(ctx);
+    if (!set) {
+      set = new Set();
+      liveBuses.set(ctx, set);
+    }
+    set.add({ id, g });
+  }
+  return g;
+}
+
+/** The listener switched a layer: each of its buses glides there (no click, no restart). */
+function setLayers(ctx: Ctx, cfg: DipLoFiConfig): void {
+  const next = { ...DEFAULT_SPACE_LAYERS, ...(cfg.spaceLayers ?? {}) };
+  const prev = layerState.get(ctx);
+  layerState.set(ctx, next);
+  if (prev && (Object.keys(next) as SpaceLayerId[]).every((k) => prev[k] === next[k])) return;
+  const now = ctx.currentTime;
+  for (const { id, g } of liveBuses.get(ctx) ?? []) {
+    g.gain.cancelScheduledValues(now);
+    g.gain.setValueAtTime(Math.max(0.0001, g.gain.value), now);
+    g.gain.setTargetAtTime(next[id] ? 1 : 0.0001, now, BUS_TC);
+  }
+}
+
+/** The piece ends (another station or cable code): the halls' loops die away and every bus and hall is unplugged. */
+function teardown(ctx: Ctx): void {
+  const byLayer = liveHalls.get(ctx);
+  if (byLayer) {
+    for (const h of byLayer.values()) retireHall(ctx, h);
+    byLayer.clear();
+  }
+  const buses = liveBuses.get(ctx);
+  if (buses && buses.size) {
+    const old = [...buses];
+    buses.clear();
+    const timer = ctx.createConstantSource();
+    timer.offset.value = 0;
+    const sink = ctx.createGain();
+    sink.gain.value = 0;
+    timer.connect(sink).connect(ctx.destination);
+    timer.onended = () => {
+      timer.disconnect();
+      sink.disconnect();
+      for (const { g } of old) g.disconnect();
+    };
+    timer.start(ctx.currentTime);
+    timer.stop(ctx.currentTime + 8);
+  }
+}
+
+/** Live and dead node counts the lab's leak test reads (scripts and test pages only). */
+export function ambientLiveCounts(ctx: Ctx): { halls: number; buses: number } {
+  return { halls: liveHalls.get(ctx)?.size ?? 0, buses: liveBuses.get(ctx)?.size ?? 0 };
+}
+
+/** Development and tests: each lab bus's current gain, by layer (1 on, 0.0001 off). */
+export function ambientBusLevels(ctx: Ctx): Array<{ id: SpaceLayerId; gain: number; node: GainNode }> {
+  return [...(liveBuses.get(ctx) ?? [])].map(({ id, g }) => ({ id, gain: g.gain.value, node: g }));
 }
 
 /* ---------------------------------------------------------------------------
@@ -590,7 +682,9 @@ const hash = (n: number): number => {
 function onBar(b: StationBarInfo): void {
   const { ctx, mix, I } = b;
   if (I.chords <= 0.05) return;
-  const chords = hall(ctx, 'chords', mix.chords);
+  const chordsHall = hall(ctx, 'chords', mix.chords);
+  const nebula = spaceBus(ctx, 'nebula', chordsHall);
+  const swells = spaceBus(ctx, 'swells', chordsHall);
   const phraseSec = b.phraseBars * b.barSec;
   // C2..B2: the station's own keys (D to A) sit where they always did, and C sits at the bottom, not an
   // octave up at C3, where the drone and its halo went thin and bright
@@ -600,10 +694,10 @@ function onBar(b: StationBarInfo): void {
 
   if (b.barInPhrase === 0) {
     const phase = (b.absBar * 0.618) % 1;
-    playNebula(ctx, chords, pedal, b.time, phraseSec, 0.13 + I.chords * 0.16, phase, chapterEnd + 8);
-    playSub(ctx, chords, pedal - 12, b.time, Math.min(phraseSec * 1.55, chapterEnd + 8 - b.time), 0.07 + I.chords * 0.05);
+    playNebula(ctx, nebula, pedal, b.time, phraseSec, 0.13 + I.chords * 0.16, phase, chapterEnd + 8);
+    playSub(ctx, nebula, pedal - 12, b.time, Math.min(phraseSec * 1.55, chapterEnd + 8 - b.time), 0.07 + I.chords * 0.05);
     const windDur = Math.min(phraseSec * 0.7, chapterEnd + 4 - (b.time + b.barSec));
-    if (I.chords > 0.5 && windDur > 8) playSolarWind(ctx, chords, b.buffers.pink, b.time + b.barSec, windDur, 0.1 * I.chords, phase > 0.5);
+    if (I.chords > 0.5 && windDur > 8) playSolarWind(ctx, nebula, b.buffers.pink, b.time + b.barSec, windDur, 0.1 * I.chords, phase > 0.5);
   }
 
   // A few glints per bar, more as the lead layer opens up; chord tones up in the 2-4 kHz octave.
@@ -620,9 +714,9 @@ function onBar(b: StationBarInfo): void {
 
   if (b.barInSection === 0 && b.contrast > 0.3) {
     if (b.section === 'peak' || b.section === 'peak2') {
-      playSwell(ctx, chords, pedal, b.time, b.barSec * 3, 0.05 * b.contrast);
+      playSwell(ctx, swells, pedal, b.time, b.barSec * 3, 0.05 * b.contrast);
     } else if (b.section === 'breakdown') {
-      playOrbit(ctx, chords, pedal, b.time, b.barSec * 2.5, 0.05 * b.contrast);
+      playOrbit(ctx, swells, pedal, b.time, b.barSec * 2.5, 0.05 * b.contrast);
     }
   }
 
@@ -640,23 +734,23 @@ function onBar(b: StationBarInfo): void {
       const span = [5, 7, 12][Math.floor(hash(n * 13 + 6) * 3)];
       const up = b.section !== 'breakdown' && hash(n * 17 + 8) < 0.7;
       const [from, to] = up ? [a, a + span] : [a + span, a];
-      playArc(ctx, chords, from, to, b.time + b.barSec * 0.5, b.barSec * arcBars, (0.05 + 0.04 * I.chords) * (0.6 + 0.4 * b.contrast), r < odds / 2 ? -0.6 : 0.6);
+      playArc(ctx, swells, from, to, b.time + b.barSec * 0.5, b.barSec * arcBars, (0.05 + 0.04 * I.chords) * (0.6 + 0.4 * b.contrast), r < odds / 2 ? -0.6 : 0.6);
     }
   }
   // The hull: about one phrase in five, mid-phrase, never in the intro.
   if (b.barInPhrase === 7 && b.section !== 'intro' && left > 3 && hash(n * 11 + 3) < 0.2) {
-    playHull(ctx, chords, b.buffers.pink, pedal, b.time, b.barSec * 3, 0.05 + 0.03 * I.chords);
+    playHull(ctx, swells, b.buffers.pink, pedal, b.time, b.barSec * 3, 0.05 + 0.03 * I.chords);
   }
   // Each part of the chapter has its own life. Telemetry: the station signing off, in the outro, every other phrase.
   if (b.barInPhrase === 11 && I.melody > 0.05 && b.section === 'outro' && hash(n * 19 + 5) < 0.5) {
-    const melody = hall(ctx, 'melody', mix.melody);
+    const melody = spaceBus(ctx, 'motif', hall(ctx, 'melody', mix.melody));
     const m = placeIn(pcs[Math.floor(hash(n * 23 + 1) * pcs.length)], 76);
     playTelemetry(ctx, melody, m, b.time + b.barSec * (0.25 + 0.5 * hash(n * 29)), 3 + Math.floor(hash(n * 31) * 3), 0.05 + 0.03 * I.melody, hash(n * 37) < 0.5 ? -0.75 : 0.75);
   }
   // The beacon: a call through a ping-pong delay, once as the intro settles and twice in the breakdown.
   const beaconHere = (b.section === 'intro' && b.barInSection === 3) || (b.section === 'breakdown' && (b.barInSection === 1 || b.barInSection === 6));
   if (beaconHere && I.melody > 0.05 && left > 3) {
-    const melody = hall(ctx, 'melody', mix.melody);
+    const melody = spaceBus(ctx, 'beacon', hall(ctx, 'melody', mix.melody));
     const m = placeIn(pcs[Math.floor(hash(n * 43 + 2) * pcs.length)], 67);
     const fifth = hash(n * 47 + 3) < 0.5;
     playBeacon(ctx, melody, m, fifth ? m - 7 : m - 1, b.time + b.barSec * 0.4, (b.barSec / 4) * 0.75, 0.05 + 0.025 * I.melody);
@@ -671,14 +765,14 @@ function onBar(b: StationBarInfo): void {
       const shape = SIGNALS[Math.floor(hash(seedOffset(effectiveSeeds(b.cfg).melody) + b.key * 7) * SIGNALS.length)];
       const root = placeIn(((b.key % 12) + 12) % 12, 60);
       const each = (Math.min(len, 3) * b.barSec) / shape.length;
-      const melody = hall(ctx, 'melody', mix.melody);
+      const melody = spaceBus(ctx, 'motif', hall(ctx, 'melody', mix.melody));
       shape.forEach((iv, i) => playSignal(ctx, melody, root + iv, b.time + b.barSec * 0.25 + i * each, each * 1.15, 0.07 + 0.03 * I.melody));
     }
   }
   // The breakdown's sigh: the fifth leans to the flat sixth (Phrygian), the same chord made colder.
   if (b.section === 'breakdown' && b.barInSection === 2 && left > 5) {
     const r = placeIn(((b.chord.rootMidi % 12) + 12) % 12, 55);
-    playArc(ctx, chords, r + 7, r + 8, b.time, b.barSec * 4, 0.04 + 0.03 * I.chords, -0.3);
+    playArc(ctx, swells, r + 7, r + 8, b.time, b.barSec * 4, 0.04 + 0.03 * I.chords, -0.3);
   }
 }
 
@@ -794,6 +888,10 @@ export const AMBIENT_HOOKS: StationHooks = {
   tone,
   bar: onBar,
   ownSectionFx: true,
+  // v6: the lab. The sequencer's pulse arpeggio asks for its bus here; the switches arrive through `layers`.
+  bus: (ctx, id, out) => (id === 'pulse' ? spaceBus(ctx, 'pulse', out) : out),
+  layers: setLayers,
+  teardown,
 };
 
 /** Development and tests: the station's voices on their own (scripts and test pages only). */

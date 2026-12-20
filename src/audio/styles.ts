@@ -14,9 +14,10 @@ import type { NoiseBuffers, SampleBank } from './instruments'; // ambient
 import type { ChordStep } from './theory'; // ambient
 import { AMBIENT_HOOKS } from './stations/ambient'; // ambient
 import { CHIP_GRID, CHIP_VOICES } from './stations/chiptune'; // chiptune
-import { jazzChapterTempo, jazzOpening, jazzStep, type ComboStep } from './stations/jazz'; // jazz
+import type { ComboStep } from './stations/jazz'; // jazz
+import { jazzChapterTempo } from './stations/jazzChart'; // jazz
+import { lazyHooks, lazyStep, stationModule } from './stations/lazy'; // v6: station engines that load on first use
 import { DOWNTEMPO_HOOKS, DOWNTEMPO_VOICES, NOIR_GRID, playNoirVoice } from './stations/downtempo'; // downtempo
-import { packoutStep } from './stations/packout'; // packout
 
 /**
  * Station definitions. Each station is data: its own drum grid and kit, bass
@@ -36,7 +37,9 @@ export type Tone =
   | 'neonSaw' | 'neonBrass' // synthwave
   | 'zenShaku' | 'zenKoto' // zen
   | 'chipPulse12' | 'chipPulse25' | 'chipPulse50' // chiptune
-  | 'noirTwang'; // downtempo
+  | 'noirTwang' // downtempo
+  | 'viola' | 'cello' // v6 chamber
+  | 'oud' | 'desertGuitar'; // v6 desert
 
 /** A 16-step lane, or two alternating bars. X=accent x=normal o=soft -=ghost r=roll .=rest */
 export type Lane = string | [string, string];
@@ -55,7 +58,8 @@ export type GridId =
   | 'neon' // synthwave
   | 'liquid' // liquid
   | 'chipQuest' // chiptune
-  | 'noirBreak'; // downtempo
+  | 'noirBreak' // downtempo
+  | 'station'; // v6: the station plays its own percussion (stepHook); Auto never swaps in a stock grid
 
 export const DRUM_GRIDS: Record<GridId, DrumGrid> = {
   boombap: [
@@ -172,6 +176,7 @@ export const DRUM_GRIDS: Record<GridId, DrumGrid> = {
   liquid: LIQUID_GRID, // liquid
   chipQuest: CHIP_GRID, // chiptune
   noirBreak: NOIR_GRID, // downtempo
+  station: [{}, {}, {}, {}], // v6
 };
 
 export interface DrumKitSpec {
@@ -307,6 +312,8 @@ export interface StyleSpec {
   buildRoll?: boolean; // indie
   /** Outside the peaks the lead plays only its strongest notes (intensity is reduced by this much). */
   leadFocus?: number; // indie
+  /** v6 Deep Focus: no melody and no voice at all, whatever the Melody and Vocals sliders say. */
+  noLine?: boolean;
   /** Extra 16th-note top hat over the melodicHouse grid (see stations/indie.ts). */
   topHat?: boolean; // indie
   /** Station-owned per-16th extras; returning true silences the grid drums for that step. */
@@ -355,6 +362,12 @@ export interface StationHooks { // ambient
   ownSectionFx?: boolean;
   /** Plays a tone itself (true) instead of the stock voice, e.g. Bossa Nova's nylon lead through its guitar body. */
   tone?: (ctx: BaseAudioContext, tone: Tone, out: AudioNode, midi: number, time: number, dur: number, vel: number, pan: number, damp: boolean) => boolean;
+  /** v6: a named sub-bus in front of `out` for a stock voice the station can fade (Space Ambient's pulse). */
+  bus?: (ctx: BaseAudioContext, id: string, out: AudioNode) => AudioNode;
+  /** v6: the listener changed something that is not a new composition (Space Ambient's layers, a station's style). */
+  layers?: (ctx: BaseAudioContext, cfg: import('../state').DipLoFiConfig) => void;
+  /** v6: the station's piece ends (another station, another cable code): let go of its long-lived nodes. */
+  teardown?: (ctx: BaseAudioContext) => void;
 }
 
 /** One 16th of a station-owned drum lane set (used only with the Auto drum pattern). */ // garage
@@ -775,8 +788,19 @@ export const STYLES: Record<GenreId, StyleSpec> = {
     lead: { tones: ['vibes'], profile: { lo: 62, hi: 84, slots: [0, 8], count: [0, 0], durs: [4] } },
     vocal: { profile: { lo: 55, hi: 72, slots: [0, 8], count: [0, 0], durs: [4], chordOnly: true }, stutter: 0, oohs: 2, vowels: [['oo', 'oh']] },
     station: { ownSectionFx: true },
-    combo: jazzStep,
-    comboOpening: jazzOpening,
+    // v6: the combo's engine is its own chunk (stations/lazy.ts); the sequencer waits for it before a piece starts.
+    combo: (s) => stationModule('jazz')?.jazzStep(s),
+    comboOpening: (bars) => {
+      const now = stationModule('jazz');
+      if (now) return now.jazzOpening(bars);
+      let inner: (() => boolean) | null | undefined;
+      return () => {
+        const m = stationModule('jazz');
+        if (!m) return false;
+        if (inner === undefined) inner = m.jazzOpening(bars);
+        return inner ? inner() : true;
+      };
+    },
     chapterTempo: jazzChapterTempo,
   },
 
@@ -818,6 +842,90 @@ export const STYLES: Record<GenreId, StyleSpec> = {
     lead: { tones: ['steelGuitar'], profile: { lo: 64, hi: 79, slots: [0, 8], count: [0, 0], durs: [4] } }, // packout
     vocal: { profile: { lo: 55, hi: 67, slots: [0, 8], count: [0, 0], durs: [4], chordOnly: true }, stutter: 0, oohs: 2, vowels: [['oo', 'oo']] }, // packout
     station: { ownSectionFx: true }, // packout
-    combo: packoutStep, // packout
+    combo: (s) => stationModule('packout')?.packoutStep(s), // packout (v6: its own chunk, stations/lazy.ts)
   }, // packout
+
+  chamber: { // v6
+    // Neo-classical chamber music for long reading (stations/chamber.ts): bowed cello and viola swells on each
+    // chord, felt-piano eighth-note arpeggios, a bowed bass on the roots, the viola (or, in the duo, the
+    // cello) carrying the line. No drums; raise them and soft brushes come in, as on Felt Piano.
+    grid: 'none',
+    kit: { kick: 'soft', snare: 'brush', hat: 'shaker', open: 'ride', p: 'rim', q: 'wood', clapTail: 0.2 },
+    swing: 0, humanize: 0.012, lateSnare: 0, form: 'intimate', fill: 'none', riser: false, duck: 0, delayFeel: 'quarter',
+    routing: route([0.1, 0, 0], [0.3, 0, 0], [0.5, 0.02, 0], [0.52, 0.04, 0], [0.6, 0.12, 0]),
+    bass: { tones: ['sub'], lo: '................', hi: '................', legato: 1 },
+    chords: [],
+    lead: {
+      tones: ['viola'], noPeak2Lift: true,
+      profile: { lo: 62, hi: 79, slots: [0, 4, 8, 12, 6, 10, 2, 14], weights: [5, 3, 4, 3, 1, 1, 1, 1], count: [1, 3], durs: [4, 6, 8, 12], leap: 0.22, space: 0.45 },
+    },
+    vocal: {
+      profile: { lo: 57, hi: 72, slots: [0, 8], count: [0, 0], durs: [8], chordOnly: true },
+      stutter: 0, oohs: 2, vowels: [['oo', 'oo']], chopGain: 0.5,
+    },
+    station: lazyHooks('chamber'),
+    stepHook: lazyStep('chamber'),
+  },
+
+  desert: { // v6
+    // Desert acoustic (stations/desert.ts): a double-course oud (or a clean desert guitar) plucked from
+    // Karplus-Strong strings, a soft drone, a short canyon slapback, the bendir's dum and tek with Drums,
+    // and a quiet breeze. Phrygian, with a Phrygian-dominant turn in some chapters.
+    grid: 'station',
+    kit: { kick: 'soft', snare: 'brush', hat: 'shaker', open: 'ride', p: 'rim', q: 'wood', clapTail: 0.1 },
+    swing: 0.04, humanize: 0.006, lateSnare: 0, form: 'song', fill: 'none', riser: false, duck: 0, delayFeel: 'dotted',
+    routing: route([0.14, 0, 0], [0.06, 0, 0], [0.36, 0.04, 0], [0.42, 0.08, 0], [0.5, 0.14, 0]),
+    bass: { tones: ['upright'], lo: '................', hi: '................', legato: 1 },
+    chords: [],
+    lead: {
+      tones: ['oud'],
+      profile: { lo: 62, hi: 81, slots: [0, 2, 3, 4, 6, 8, 10, 11, 12, 14], weights: [4, 2, 2, 2, 3, 4, 2, 2, 3, 2], count: [3, 6], durs: [1, 2, 2, 3, 4, 6], leap: 0.18, space: 0.35 },
+    },
+    vocal: {
+      profile: { lo: 57, hi: 69, slots: [0, 8], count: [0, 0], durs: [8], chordOnly: true },
+      stutter: 0, oohs: 2, vowels: [['oo', 'oo']], chopGain: 0.5,
+    },
+    station: lazyHooks('desert'),
+    stepHook: lazyStep('desert'),
+  },
+
+  amapiano: { // v6
+    // Amapiano chill (stations/amapiano.ts): the pitched log drum is the bass, a feathered four-on-the-floor
+    // kick and a swung shaker carry the drums, tremolo electric-piano ninths roll into each chord, and a
+    // flute, vibes or electric piano line floats on top. The voices are the stock choir and chops.
+    grid: 'station',
+    kit: { kick: 'soft', snare: 'tight', hat: 'shaker', open: 'open', p: 'shaker', q: 'rim', clapTail: 0.2 },
+    swing: 0.08, humanize: 0.004, lateSnare: 0, form: 'house', fill: 'none', riser: false, duck: 0.2, delayFeel: 'dotted',
+    routing: route([0.08, 0, 0], [0.04, 0, 0.2], [0.3, 0.1, 0.25], [0.36, 0.26, 0.1], [0.5, 0.3, 0.15]),
+    bass: { tones: ['sub'], lo: '................', hi: '................', legato: 1 },
+    chords: [],
+    lead: {
+      tones: ['flute', 'vibes', 'rhodes'], weights: [3, 3, 2],
+      trim: { flute: -0.5, vibes: 0.5, rhodes: 0 },
+      profile: { lo: 67, hi: 84, slots: [0, 3, 6, 8, 10, 11, 14], weights: [3, 2, 3, 3, 2, 1, 2], count: [2, 4], durs: [2, 3, 4, 6], leap: 0.2, space: 0.55 },
+    },
+    vocal: {
+      profile: { lo: 60, hi: 74, slots: [2, 6, 10, 14], count: [1, 2], durs: [2, 3, 4], chordOnly: true, space: 0.5 },
+      stutter: 0.15, oohs: 0.8, vowels: [['oo', 'ah'], ['ah', 'oh'], ['oh', 'oo']], chopGain: 0.7,
+    },
+    station: lazyHooks('amapiano'),
+    stepHook: lazyStep('amapiano'),
+  },
+
+  binaural: { // v6
+    // Deep Focus (stations/binaural.ts): no melody, no rhythm, no section impacts. An amplitude-modulated
+    // noise bed (on the Bass slider) and a binaural pair (on Chords): 140 Hz left, 147 Hz (alpha) or 154 Hz
+    // (beta) right. Every change is a ramp of two seconds or more.
+    grid: 'station',
+    kit: { kick: 'soft', snare: 'brush', hat: 'shaker', open: 'ride', p: 'rim', q: 'wood', clapTail: 0.1 },
+    swing: 0, humanize: 0, lateSnare: 0, form: 'drift', fill: 'none', riser: false, duck: 0, delayFeel: 'quarter',
+    routing: route([0, 0, 0], [0, 0, 0], [0.04, 0, 0], [0, 0, 0], [0, 0, 0]),
+    bass: { tones: ['sub'], lo: '................', hi: '................', legato: 1 },
+    chords: [],
+    lead: { tones: ['sine'], profile: { lo: 60, hi: 72, slots: [0, 8], count: [0, 0], durs: [4] } },
+    vocal: { profile: { lo: 55, hi: 67, slots: [0, 8], count: [0, 0], durs: [4], chordOnly: true }, stutter: 0, oohs: 2, vowels: [['oo', 'oo']] },
+    noLine: true,
+    station: lazyHooks('binaural'),
+    stepHook: lazyStep('binaural'),
+  },
 };
