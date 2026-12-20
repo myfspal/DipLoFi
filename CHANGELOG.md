@@ -11,6 +11,7 @@ The first three lines of the newest version are what the "What's new" card shows
 - Rain Corridor turns corners now. Every five to nine minutes the flight banks into a crossroads and flies on down a new avenue, forever. A maglev line runs low along each side, and now and then a train glides past.
 - Embassy Window has more city to look at: newer towers with slow red aircraft lights, the chancery's floodlit dome and flag, rooms that light up and go dark through the evening, curtains, a television's glow, someone crossing a room, shopfronts and cafés under awnings, and a tram on its wires every few minutes. In the rain, the lights blur on the glass.
 - Neon Grid City glows in wireframe after dark. Rooftop billboards, neon trim on the towers, slow hover traffic between them, the odd meteor, and motes of light rising off the floor.
+- Space Ambient's sky is fuller. A small moon circles the giant every seventeen minutes and casts its shadow as it crosses, a far moon hangs as a crescent, bright stars glint, and dust lanes break up the galaxy. The terminator glows warm at dawn and dusk. On the station you can see the hull plating now, its shadowed side takes the planet's rusty light, and there are solar wings, a lift running the spindle, a work pod on the hull, the odd weld, a tug that docks every few minutes, and a convoy crossing far off.
 
 ## [5.2.2] - 2026-12-20
 
