@@ -10,6 +10,7 @@ Drafts for the owner, not yet a release.
 
 ### Fixed
 
+- A paused DipLoFi no longer starts again on its own when earbuds or a car connect. After two minutes paused in the background, it gives the lock-screen controls back to your other apps.
 - Far Station's lights pulse slowly now. Quick flashes are kept for when something happens.
 - The pouch run is easy to see: a small shuttle flies in, brakes, and docks under the airlock while its guide lights walk it in.
 - Everything on Far Station's ring turns the same way, and the dock and the Residence hang off the station's still centre.

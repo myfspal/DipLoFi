@@ -15,44 +15,8 @@ import { applySiteFootnote, initAnalytics, noteAudioState, noteFirstNote, noteIn
 import { initMiniPlayer, initPassport } from './ui/extras';
 import { initHelpExtras, setUpdateReady } from './support/helpExtras'; // v5 WO-0.1 to 0.3
 import { initWakeLock } from './wakeLock'; // v5 WO-0.5
+import { initNowPlaying } from './nowPlaying';
 import { APP_VERSION, previousVersion } from './version';
-
-/**
- * A silent, looping <audio> element played alongside the Web Audio graph.
- * Browsers only route hardware media keys, headset buttons and lock-screen
- * controls to pages with a playing media element, and iOS only lets Web Audio
- * through the ring/silent switch when one is active.
- */
-function createSilentAnchor(): HTMLAudioElement | null {
-  try {
-    const sampleRate = 8000;
-    const samples = sampleRate / 2;
-    const bytes = new Uint8Array(44 + samples);
-    const view = new DataView(bytes.buffer);
-    const ascii = (offset: number, text: string) => {
-      for (let i = 0; i < text.length; i++) bytes[offset + i] = text.charCodeAt(i);
-    };
-    ascii(0, 'RIFF');
-    view.setUint32(4, 36 + samples, true);
-    ascii(8, 'WAVEfmt ');
-    view.setUint32(16, 16, true);
-    view.setUint16(20, 1, true);
-    view.setUint16(22, 1, true);
-    view.setUint32(24, sampleRate, true);
-    view.setUint32(28, sampleRate, true);
-    view.setUint16(32, 1, true);
-    view.setUint16(34, 8, true);
-    ascii(36, 'data');
-    view.setUint32(40, samples, true);
-    bytes.fill(128, 44);
-    const el = new Audio(URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' })));
-    el.loop = true;
-    el.preload = 'auto';
-    return el;
-  } catch {
-    return null;
-  }
-}
 
 function bootstrap(): void {
   const prefs = loadPrefs();
@@ -141,27 +105,18 @@ function bootstrap(): void {
   store.subscribe((_s, changed) => { if (changed.has('config.world') || changed.has('hasEntered') || changed.has('audioOnly')) fsArrive(); });
 
   // ---- Hardware media keys / lock-screen controls ---------------------------
-  const anchor = createSilentAnchor();
-  const media = 'mediaSession' in navigator ? navigator.mediaSession : null;
+  const nowPlaying = initNowPlaying({
+    play: () => { if (!store.get().isPlaying) void view.togglePlayback(); },
+    pause: () => { if (store.get().isPlaying) void view.togglePlayback(); },
+    next: () => view.stepStation(1),
+    previous: () => view.stepStation(-1),
+  });
   const describeStation = (): void => {
-    if (!media || typeof MediaMetadata === 'undefined') return;
     const g = GENRES[store.get().config.genre];
-    media.metadata = new MediaMetadata({ title: g.name, artist: `DipLoFi · ${g.postTitle}`, album: store.get().config.seed });
+    nowPlaying.describe(g.name, `DipLoFi · ${g.postTitle}`, store.get().config.seed);
   };
-  if (media) {
-    const on = (action: MediaSessionAction, handler: () => void): void => {
-      try {
-        media.setActionHandler(action, handler);
-      } catch {
-        /* action not supported by this browser */
-      }
-    };
-    on('play', () => { if (!store.get().isPlaying) void view.togglePlayback(); });
-    on('pause', () => { if (store.get().isPlaying) void view.togglePlayback(); });
-    on('nexttrack', () => view.stepStation(1));
-    on('previoustrack', () => view.stepStation(-1));
-    describeStation();
-  }
+  describeStation();
+  if (import.meta.env.DEV) (window as unknown as { __nowPlaying?: unknown }).__nowPlaying = nowPlaying;
 
   // ---- Store → engines -----------------------------------------------------
   let rcSprints = store.get().timer.completedSprints; // rainCorridor
@@ -203,9 +158,7 @@ function bootstrap(): void {
     // A duck eases down and back up (about 0.6 s); every other change is immediate.
     if (changed.has('volume') || changed.has('muted') || changed.has('ducked')) audio.setVolume(level(state), state.muted, changed.has('ducked') ? 0.2 : undefined);
     if (changed.has('isPlaying')) {
-      if (state.isPlaying) anchor?.play().catch(() => undefined);
-      else anchor?.pause();
-      if (media) media.playbackState = state.isPlaying ? 'playing' : 'paused';
+      nowPlaying.setPlaying(state.isPlaying);
     }
     if (changed.has('timer')) {
       const t = state.timer;

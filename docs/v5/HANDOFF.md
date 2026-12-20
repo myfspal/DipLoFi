@@ -189,3 +189,19 @@ The owner: "not enough ethereal arcs or deep space sci-fi sounds; plenty of twan
 - Fewer, lower sparkles: the stardust glints are C6 to B6 (were C7 to B7) and about half as many; the stock shimmer's register is D5 to E6 on this station (`StyleSpec.shimmerRange`, default C6 to D7 as before) and its tap is 3 dB down.
 - Levels alone, before the mix (`AMBIENT_VOICES`, exported for scripts): the drone -24.3 dBFS RMS, an arc -32.4, the hull -36.8, telemetry -44.3 (peaks -35.8), a glide note -23.8. Whole mix over four minutes: the same as before within half a dB.
 - Listening clips were rendered for the owner (four and five minutes, two cable codes, before and after) from the same offline path the audit uses.
+
+## Lock-screen controls given back when paused (20 Dec 2026)
+
+A listener reported that their phone kept starting DipLoFi on its own with no browser in view, and that only playing and pausing another app stopped it. The cause: after a pause, the page kept its silent `<audio>` anchor loaded and its media session handlers set, so it stayed the phone's "Now Playing" app. Connecting earbuds or a car, or pressing a headset button, sent it "play", and the `play` handler started the station.
+
+`src/nowPlaying.ts` now holds the anchor and the media session (moved out of `main.ts`):
+
+- Play takes the controls: it sets the anchor's source, the four action handlers and the metadata.
+- Paused in view, the controls stay, so media keys on a laptop still work.
+- Paused and hidden for `RELEASE_AFTER_MS` (two minutes), the page gives them back. It unloads the anchor (removes `src`, calls `load()`), sets the handlers to null, clears the metadata and sets `playbackState` to `'none'`. Lock-screen resume works within those two minutes.
+- `pagehide` gives them back at once, and a tab closed mid-play counts as stopped.
+- The next Play on the page takes them back.
+
+Test: `node docs/v5/test-scripts/now-playing.cjs http://localhost:5173/` (9 checks, using Playwright's clock). The dev-only hook `window.__nowPlaying` is tree-shaken out of the build.
+
+Only a real iPhone can confirm the fix. Play, pause, lock the phone, wait three minutes, then connect AirPods or a car: DipLoFi should not start, and Control Center should no longer show it.
