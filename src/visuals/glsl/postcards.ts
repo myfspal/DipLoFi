@@ -363,7 +363,7 @@ vec3 renderStudyWindow(vec2 uv) {
     float rxc = (fract(nearX) - 0.08) / 0.84 * 3.0;
     float rcol = floor(rxc);
     float colLit = 0.0;
-    for (int k = 0; k < 4; k++) colLit += step(0.68, hash21(vec2(bxNear * 5.0 + rcol, float(k) + 4.0)));
+    if (lowP < 0.5) for (int k = 0; k < 4; k++) colLit += step(0.68, hash21(vec2(bxNear * 5.0 + rcol, float(k) + 4.0)));
     float rw = 0.06 * sin(uv.y * 210.0 + t * 1.1 + bxNear);
     float streakR = exp(-pow((fract(rxc) - 0.5 + rw) * 4.0, 2.0)) * step(0.0, rcol) * step(rcol, 2.0) * step(0.1, fract(nearX)) * step(fract(nearX), 0.9);
     float broken = 0.55 + 0.45 * noise(vec2(ax * 30.0, uv.y * 140.0 - t * 0.6));
@@ -465,7 +465,7 @@ vec3 renderStudyWindow(vec2 uv) {
         col += bc * (disc * 0.55 + rim * 0.6) * 0.06 * smoothstep(0.1, 0.6, damp) * (0.25 + 0.75 * night) * smoothstep(0.52, 0.2, uv.y) * drift;
       }
     }
-    float mist = smoothstep(0.24, 0.055, uv.y) * (0.6 + 0.4 * fbm(vec2(uv.x * asp * 4.0, uv.y * 9.0 + t * 0.01)));
+    float mist = uv.y > 0.24 ? 0.0 : smoothstep(0.24, 0.055, uv.y) * (lowP > 0.5 ? 0.8 : 0.6 + 0.4 * fbm(vec2(uv.x * asp * 4.0, uv.y * 9.0 + t * 0.01)));
     col = mix(col, mix(horizon, vec3(0.5, 0.55, 0.62), 0.5) * 0.3, mist * 0.16 * smoothstep(0.1, 0.6, damp));
   }
 
@@ -1270,7 +1270,8 @@ vec2 ngPalm(vec2 p, float H, float bend, float t) {
   vec2 lp = p - crown;
   float dF = length(lp) - 0.012 * H / 0.5;
   float sway = sin(t * 0.6) * 0.035;
-  for (int i = 0; i < 8; i++) {
+  // only pixels near the crown can touch a frond
+  if (length(lp) < 0.5 * H) for (int i = 0; i < 8; i++) {
     float fi = float(i);
     float a = 0.15 + fi * 0.4 + sway * (1.0 + 0.3 * sin(fi)) + bend * 0.25;
     vec2 dir = vec2(cos(a), sin(a));
@@ -1530,8 +1531,11 @@ vec3 renderNeonCity(vec2 uv) {
     vec2 P = vec2((uv.x - 0.5) * asp, uv.y);
     float sway = t * u_neonS.z;
     vec3 rimC = mix(vec3(1.0, 0.3, 0.75), sunCol, 0.3) * (0.35 + 0.65 * nn) + horizon * 0.2;
-    vec2 pl = ngPalm(P - vec2(-asp * 0.5 + 0.17, -0.02), 0.62, 0.32, sway);
-    vec2 pr = ngPalm(P - vec2(asp * 0.5 - 0.12, -0.02), 0.5, -0.36, sway + 2.0);
+    // each palm only where it can be: a box round its trunk and crown
+    vec2 qa = P - vec2(-asp * 0.5 + 0.17, -0.02);
+    vec2 qb = P - vec2(asp * 0.5 - 0.12, -0.02);
+    vec2 pl = qa.y < 0.95 && qa.x > -0.32 && qa.x < 0.55 && (qa.y > 0.3 || abs(qa.x - 0.32 * qa.y * qa.y / 0.62) < 0.04) ? ngPalm(qa, 0.62, 0.32, sway) : vec2(0.0);
+    vec2 pr = qb.y < 0.8 && qb.x > -0.5 && qb.x < 0.3 && (qb.y > 0.22 || abs(qb.x + 0.36 * qb.y * qb.y / 0.5) < 0.04) ? ngPalm(qb, 0.5, -0.36, sway + 2.0) : vec2(0.0);
     float cov = max(pl.x, pr.x);
     col = mix(col, vec3(0.012, 0.006, 0.02), cov);
     col += rimC * max(pl.y, pr.y) * 0.5;

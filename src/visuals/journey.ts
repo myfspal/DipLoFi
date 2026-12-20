@@ -1,6 +1,7 @@
 import { TRAIN_LAYERS } from './glsl/layers';
 import { FOREST_LAYERS } from './glsl/layers';
 import { mulberry } from './math';
+import { RcTurns } from './rcTurns'; // rainCorridor: the flight turns corners
 
 /**
  * Journey state for the four infinite worlds.
@@ -122,6 +123,8 @@ export class Journey {
   private morph = 0;
   ntSpeed = 1; // nightTrain: travel-speed factor, eased to 0 while the train stands at a halt
   resT = 0; // residence: seconds of (unhurried) camera drift in the reception room
+  readonly rcTurns = new RcTurns(); // rainCorridor
+  rcHold = false; // rainCorridor: no turn is laid while the motorcade is passing
 
   setSeed(seed: string): void {
     const rnd = mulberryJ(hashSeed(`${seed}:world`));
@@ -129,6 +132,7 @@ export class Journey {
     this.off = [];
     for (let i = 0; i < 12; i++) this.off.push(Math.floor(rnd() * (CELL_MASK + 1)));
     this.biome = BIOMES[Math.min(BIOMES.length - 1, Math.floor(this.seedF[0] * BIOMES.length))];
+    this.rcTurns.reset(this.off[0], this.off[1] & 0xffff, mulberryJ(hashSeed(`${seed}:turns`)), this.cityZ); // rainCorridor
   }
 
   /** Advance travel. `motion` is 0 under prefers-reduced-motion. */
@@ -256,20 +260,30 @@ export class Journey {
 
   // -- Rain Corridor (endless megacity canyon) --------------------------
   rainCorridor(pointerX: number, pointerY: number, sunAlt: number) {
-    const [zc, zf] = split(this.cityZ + this.off[0]);
-    const swayX = Math.sin(this.cityZ * 0.14 + this.seedF[1] * 6.28) * 0.46;
+    // rainCorridor: the camera's place in the corridor's own frame, which a turn swaps (rcTurns.ts)
+    const pose = this.rcTurns.pose(this.cityZ, this.rcHold);
+    const [zc, zf] = split(pose.z);
+    const swayX = Math.sin(this.cityZ * 0.14 + this.seedF[1] * 6.28) * 0.46 * pose.swayK;
     const altY = 4.6 + Math.sin(this.cityZ * 0.09 + this.seedF[2] * 6.28) * 0.68;
-    const az = (this.seedF[3] - 0.5) * 0.9;
+    // the sun and moon keep their place in the sky whichever way the avenue runs
+    const az = (this.seedF[3] - 0.5) * 0.9 - this.rcTurns.heading;
+    // looking ahead along the arc during a turn (yaw), with the sway's own small lean
+    const fx = -swayX * 0.18 + pointerX * 0.16;
+    const cy = Math.cos(pose.yaw), sy = Math.sin(pose.yaw);
+    const T = this.rcTurns.T;
     return {
-      cell: [this.off[1] & 0xffff, zc, 0, 0],
-      frac: [0, zf, 0, 0],
-      ro: [swayX, altY, 0],
-      fw: [-swayX * 0.18 + pointerX * 0.16, 0.06 + pointerY * 0.08, 1.0],
+      cell: [this.off[1] & 0xffff, zc, T[0], T[1]],
+      frac: [0, zf, this.rcTurns.nextC, this.rcTurns.turnDir],
+      ro: [swayX + pose.x, altY, 0],
+      fw: [fx * cy + sy, 0.06 + pointerY * 0.08, -fx * sy + cy],
       sun: [Math.sin(az) * Math.cos(sunAlt), Math.sin(sunAlt), Math.cos(az) * Math.cos(sunAlt)],
       // neon hue bias, fog density, sky traffic density, sign brightness
       pA: [this.seedF[0], 0.85 + this.seedF[1] * 0.4, 0.68 + this.seedF[2] * 0.24, 0.95 + this.seedF[3] * 0.25],
     };
   }
+
+  /** rainCorridor: the turn is done; swap to the boulevard's frame (after the frame that finished it is drawn). */
+  rcTurnCommit(): void { this.rcTurns.commit(this.cityZ); }
 
   // -- 8-Bit Woods (Procedural Pixel-Art RPG Forest) -----------------------
   pfRef(): [number, number] { return [this.forestX, this.off[4] + 4 * 3571]; } // pixelForest: travel + waystone-layer offset

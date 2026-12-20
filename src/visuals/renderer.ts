@@ -102,6 +102,8 @@ const UNIFORM_NAMES = [
   'u_rcDist', // rainCorridor
   'u_rcDistB', // rainCorridor
   'u_rcMot', // rcMotorcade
+  'u_rcTurn', // rcTurns
+  'u_rcFA', // rcTurns
   'u_pfState', // pixelForest
   'u_pfLift', // pixelForest
   'u_pfTrav', // pixelForest
@@ -270,6 +272,7 @@ export class WorldRenderer {
   private rcQuiet = 0; // rainCorridor
   private rcQuietTarget = 0; // rainCorridor
   private rcMonth = new Date().getMonth() + 1; // rainCorridor: December brings string lights
+  private rcTurnU = new Float32Array(4); // rcTurns: u_rcTurn
   private rcMot = new RcMotorcade(); // rcMotorcade: the very rare motorcade down the avenue
   private rcState = new RainCorridorState(); // rainCorridor: lens drops, wet streets, districts from the music
   private rcLowOf = new WeakMap<WebGLProgram, boolean>(); // rainCorridor: which variant (Laptop saver or not) each corridor program was built as
@@ -327,6 +330,7 @@ export class WorldRenderer {
   // Transitions
   private activeWorld: number;
   private fadeAlpha = 0;
+  private fadeSec = TRANSITION_SEC; // rcTurns: a turn's frame swap dissolves more slowly
 
   // Dynamic resolution
   private scale = 1;
@@ -1387,6 +1391,13 @@ export class WorldRenderer {
     } else if (prog && this.gl) {
       this.renderWebGL(prog, metrics, intensity);
       if (this.fadeAlpha > 0) this.drawTransition(dt);
+      if (this.activeWorld === 9 && this.journey.rcTurns.due) {
+        // rcTurns: the turn into the boulevard is done. Swap the corridor's frame and dissolve from this
+        // frame, so the few things laid along the old avenue (a sign's colour, a window) change softly.
+        if (this.fadeAlpha <= 0) { this.captureSnapshot(); this.fadeSec = 2.2; }
+        this.journey.rcTurnCommit();
+        this.rcState.rebase();
+      }
       if (pendingReady && this.pendingWorld !== null) {
         // dissolve from this very frame into the new world, from the next frame on
         this.captureSnapshot();
@@ -1518,6 +1529,10 @@ export class WorldRenderer {
       this.rainCorridorUniforms(u); // rainCorridor
       this.rcState.upload(gl, u, { zc: j.cell[1], zf: j.frac[1], pA: j.pA, lowPower: this.config.lowPower }); // rainCorridor
       gl.uniform4fv(u.u_rcMot, this.rcMot.uni); // rcMotorcade
+      this.journey.rcHold = this.rcMot.uni[0] > 0; // rcTurns: no corner is laid while the motorcade is passing
+      this.journey.rcTurns.uniform(j.cell[1], this.rcTurnU); // rcTurns
+      gl.uniform4fv(u.u_rcTurn, this.rcTurnU); // rcTurns
+      gl.uniform4iv(u.u_rcFA, this.journey.rcTurns.A); // rcTurns
     } else if (world === 10) {
       const j = this.journey.pixelForest();
       gl.uniform1iv(u.u_layerCell, j.layerCell);
@@ -1638,7 +1653,8 @@ export class WorldRenderer {
       this.fadeAlpha = 0;
       return;
     }
-    this.fadeAlpha = Math.max(0, this.fadeAlpha - dt / TRANSITION_SEC);
+    this.fadeAlpha = Math.max(0, this.fadeAlpha - dt / this.fadeSec);
+    if (this.fadeAlpha <= 0) this.fadeSec = TRANSITION_SEC;
     if (this.fadeAlpha <= 0) {
       // the dissolve is over: give the full-screen snapshot's memory back (6-14 MB of VRAM) until the next one
       gl.activeTexture(gl.TEXTURE1);
