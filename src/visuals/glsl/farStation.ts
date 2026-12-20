@@ -666,7 +666,7 @@ vec3 fsStation(vec2 q, float aa, vec3 L, float sun, out float cover) {
     col = mix(col, hullDark + hull * (0.2 + 0.6 * sun), pod); cover = max(cover, pod);
     float dirP = cos(t * (TAU / 300.0) * motion + 0.8) >= 0.0 ? 1.0 : -1.0;
     vec2 lq = q - vec2(px + dirP * 0.017, py - 0.022);
-    col += vec3(0.95, 0.97, 1.0) * exp(-dot(lq, lq) / (aa * aa * 3.0 + 0.000002)) * 1.2;
+    col += fsPin(vec3(0.95, 0.97, 1.0), dot(lq, lq), aa) * 0.7;   // the pod's lamp, a pinpoint like the nav lights
     float wash = exp(-pow((q.x - px - dirP * 0.05) / 0.05, 2.0)) * exp(-pow((q.y - py + 0.01) / 0.04, 2.0)) * step(0.0, (q.x - px) * dirP);
     col += vec3(0.6, 0.65, 0.7) * wash * 0.12;
   }
@@ -679,7 +679,7 @@ vec3 fsStation(vec2 q, float aa, vec3 L, float sun, out float cover) {
       vec2 wp = vec2(cos(ph), sin(ph) * B) * (1.0 - W * 0.4);
       float fl = step(0.45, hashI(int(floor(t * 18.0)) + 13));
       float wd = dot(q - wp, q - wp);
-      col += vec3(0.7, 0.85, 1.0) * (exp(-wd / (aa * aa * 2.5 + 0.000001)) * 2.0 + exp(-wd / 0.0009) * 0.12) * fl * burst * step(0.0, sin(ph));
+      col += (fsPin(vec3(0.7, 0.85, 1.0), wd, aa) * 1.1 + vec3(0.7, 0.85, 1.0) * exp(-wd / 0.0009) * 0.08) * fl * burst * step(0.0, sin(ph));
     }
   }
 
@@ -699,8 +699,8 @@ vec3 fsStation(vec2 q, float aa, vec3 L, float sun, out float cover) {
       float body = aaFill(sdRBox2(tq, vec2(0.034, 0.014), 0.008), aa / tsz) * tf;
       col = mix(col, hullDark + hull * (0.15 + 0.7 * sun), body); cover = max(cover, body);
       col += warm * body * 0.35 * step(abs(tq.y), 0.004) * step(tq.x, 0.0);
-      col += vec3(0.95, 0.97, 1.0) * exp(-dot(tq - vec2(0.036, 0.0), tq - vec2(0.036, 0.0)) / (aa * aa * 3.0 + 0.000003)) * tf;
-      col += vec3(1.0, 0.3, 0.25) * exp(-dot(tq - vec2(-0.036, 0.012), tq - vec2(-0.036, 0.012)) / (aa * aa * 3.0 + 0.000003)) * tf * (0.3 + 0.7 * pow(0.5 + 0.5 * sin(t * (TAU / 5.0)), 2.0));
+      col += fsPin(vec3(0.95, 0.97, 1.0), dot(tq - vec2(0.036, 0.0), tq - vec2(0.036, 0.0)) * tsz * tsz, aa) * 0.7 * tf;
+      col += fsPin(vec3(1.0, 0.3, 0.25), dot(tq - vec2(-0.036, 0.012), tq - vec2(-0.036, 0.012)) * tsz * tsz, aa) * 0.7 * tf * (0.3 + 0.7 * pow(0.5 + 0.5 * sin(t * (TAU / 5.0)), 2.0));
       // a short blue push from the thrusters while it moves
       float mv = (tc < 38.0 || tc > 72.0) ? 1.0 : 0.0;
       vec2 back = tc < 72.0 ? normalize(dk - a0) : normalize(a2 - dk);
@@ -1209,7 +1209,7 @@ vec3 fsOutside(vec2 p0, float aspect, vec3 L, float low, float drift, float wide
         vec2 lp = vec2(cx, 0.43 - cx * 0.12) - dir * float(k) * 0.016;
         vec2 dq = (p - lp) * u_resolution.y;
         float f = smoothstep(0.0, 8.0, cv) * smoothstep(80.0, 72.0, cv);
-        col += vec3(0.85, 0.9, 1.0) * exp(-dot(dq, dq) / 1.6) * 0.55 * f;
+        col += vec3(0.85, 0.9, 1.0) * exp(-dot(dq, dq) / 0.9) * 0.6 * f;   // pinpoints, like the station's lights
         col += vec3(0.4, 0.6, 1.0) * exp(-dot(dq + dir * 3.0, dq + dir * 3.0) / 6.0) * 0.08 * f;   // drive glow
       }
     }
