@@ -717,6 +717,7 @@ export class Sequencer {
     style.station?.bar?.({ // ambient
       ctx: this.ctx, mix: this.mix, buffers: this.buffers, bank: this.bank, cfg: this.cfg, time, barSec, key: chapter.key, chord,
       barInPhrase, phraseBars: chapter.phraseBars, barInSection, section: section.type, absBar: this.absBar, I, contrast,
+      chapterBarsLeft: chapter.totalBars - this.bar,
     });
   }
 
@@ -1313,8 +1314,10 @@ export class Sequencer {
     if (style.extra === 'shimmer') {
       if (this.rng.chance(0.035 + b.I.melody * 0.05)) {
         const pcs = b.chord.voicing;
-        const n = foldInto(this.rng.pick(pcs), 84, 98);
-        playMallet(this.ctx, mix.wet.melody, this.bank, this.rng.chance(0.5) ? 'glass' : 'bell', n, time + Math.random() * six, 0.5 + b.I.melody * 0.4, this.rng.range(-0.7, 0.7));
+        const [slo, shi] = style.shimmerRange ?? [84, 98];
+        const n = foldInto(this.rng.pick(pcs), slo, shi);
+        const out = this.style.station?.wet?.(this.ctx, 'melody', mix.melody, mix.wet.melody) ?? mix.wet.melody; // ambient: into its long hall too
+        playMallet(this.ctx, out, this.bank, this.rng.chance(0.5) ? 'glass' : 'bell', n, time + Math.random() * six, 0.5 + b.I.melody * 0.4, this.rng.range(-0.7, 0.7));
       }
     } else if (style.extra === 'chimes') {
       if (this.rng.chance(0.02 + b.I.melody * 0.03)) {

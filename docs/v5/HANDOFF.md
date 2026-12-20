@@ -161,6 +161,35 @@ The owner approved the answering light's board line and stamp, and asked for ste
 - Tests: `drift.cjs` now expects Space Ambient on Far Station and the switch shown on Far Station.
 - Still open: the frame-time check on a real Iris Xe-class laptop (gate: at least 50 fps at the default resolution), and a listen to the shadow on real speakers.
 
+## Far Station and Space Ambient: the owner's fixes (19 Dec 2026)
+
+The owner listened and watched, and asked for these. Nothing here changes a cable code's notes; the drone in C sits an octave lower than before (see below).
+
+- The shadow needs the sun. `FsEncounters.setSunlit` (the renderer passes `1 - u_fsD.w` each frame): one only starts while at least 85% of the sun reaches the station (otherwise it looks again in two minutes), and if night comes while one passes (a picked time of day) the light comes back over the last seven seconds at once and the music is told with `onShadow(-7)` (`engine.fsShadow(-n)` ends the shade over n seconds). `shadeSkip` carries the jump (moving `shadeT0` could make it negative, which means "none").
+- Lights: the six rim lights breathe slowly (about nine seconds each, never in step), the mast beacon pulses about every six and a half seconds, the green consular light about every seven. Quick flashes are kept for events (the courier, CODEL, the pouch run's strobe and guide lights, the answering light, the cable home).
+- The ring turns one way. Before, the hull's panels and windows moved one way and the spokes, their lights and the running lights the other. Now all sit at `angle - spin`. The near spokes are drawn after the spindle and hub (in front of them). The Residence's tether runs from the upper collar, and the consular dock sits on a boom slung under the ring from the spindle (`FS_DOCK_Y`, -0.30 in the station's frame): the ring turns over it, and nothing fixed hangs off the ring. The break shuttle, the queue and the relief ship moved down with the dock.
+- The close pass was the station "rushing closer and fading back": its clock started at zero, so every visit opened with the station growing 35% in twelve seconds. Now it is first at 12 minutes, then every 25, over four minutes (90 s in, 60 held, 90 out), and 12% nearer.
+- The pouch run (kind 1), the first encounter of a visit, was two coloured dots. Now a shuttle about three times the size, with a lit hull, a brass stripe and a lit cockpit, its engine on the way in, braking jets, steady navigation lights and a tail strobe, and three amber guide lights a side under Post One running toward the airlock, green on contact; then its lights go out and it stays docked dark.
+- Space Ambient's drone: the pedal is C2 to B2 (`36 + key`), so the station's keys D to A sit where they did and C is at C2, not C3 (where the drone and its halo went thin and bright). `StationBarInfo.chapterBarsLeft` (new): a drone (and its solar wind) ends with its chapter plus an eight-second crossfade, its whole shape drawn in proportion. Before, the drone that starts the outro (always half a phrase) held at full level about 30 s into the next chapter, which may be in a new key.
+- The stock shimmer (glass and bell) now also rings in the 7 s hall: `StationHooks.wet` (new) gives a wet-only input, the stock wet send as before plus the long hall's send, no dry.
+- Tests: `far-station.cjs` adds no shadow at night, night mid-pass, and the close pass's timing.
+- CHANGELOG: drafts under `[Unreleased]`, not a release (the version stays 5.2.0) until the owner approves the copy.
+- Not done: the larger Space Ambient sound rebalance (sustained and gliding leads, arcs, no peak octave lift); it waits for these to be heard.
+
+## Space Ambient: the sound rebalance (19 Dec 2026)
+
+The owner: "not enough ethereal arcs or deep space sci-fi sounds; plenty of twangy high-pitched keyboards, which is good for some parts but cannot take the lead all the time." Nothing here draws from the composition's random streams, so a cable code plays the same notes; what changes is which instrument plays them, the peaks' register, and the station's own layers.
+
+- Lead (`styles.ts`, `ambient.lead`): `weights: [3, 1, 1, 4, 1]` over spaceBrass, grand, glass, sine, bell (one draw picks the lead whatever the weights, so the melody's stream is unchanged); `dropTones: ['spaceBrass', 'sine']` (the peaks always have a sustained voice); `breakdownTones: ['sine', 'glass', 'grand', 'spaceBrass']` (its own seeded stream, per chapter: the struck keys get half the breakdowns); `peakOctave` gone and `noPeak2Lift: true` (the line stays under A5 in the peaks).
+- The gliding voice (`stations/ambient.ts`, `playGlide`, through `StationHooks.tone` for the 'sine' tone on this station only): a sine with a detuned twin, a soft triangle and a quiet octave, low-passed; it slides from the previous note when that ended under three seconds ago (slower for wider leaps), or scoops up a whole tone into a fresh phrase; late, slow vibrato; long soft tail. A note that starts with another (the peak's harmony) does not slide. Trim `sine: -2.4` dB, matched with `--leads`: spaceBrass -18.8, grand -22.4, glass -18.8, sine -18.2, bell -19.0 dBFS (spread 4.2 dB; it was 4.4).
+- Arcs (`playArc`): at bars 3 and 13 of a phrase, six times in ten (five in the breakdown), outside the intro and outro and not in a chapter's last four bars: a slow tone from one chord tone (C4 to B4) to another a fourth, fifth or octave away, rising (falling in the breakdown, and three times in ten elsewhere), over four bars, panned across, in the chords' long hall. About one every 80 seconds.
+- The hull (`playHull`): pink noise through three narrow inharmonic resonances on the key (an octave over the drone's pedal), drifting a little, three bars; bar 7 of a phrase, one phrase in five, never in the intro. About once a chapter.
+- Telemetry (`playTelemetry`): three to five soft tones a fourth apart (E5 to D#6), 0.34 s apart, in the lead's long hall, panned wide; bar 11 of a phrase in the grooves and the breakdown, one phrase in six. About once in two chapters.
+- Placement: a hash of the bar plus a small number from the melody's seed (`seedOffset`), so each cable code places its arcs, hull and telemetry its own way, and always the same way.
+- Fewer, lower sparkles: the stardust glints are C6 to B6 (were C7 to B7) and about half as many; the stock shimmer's register is D5 to E6 on this station (`StyleSpec.shimmerRange`, default C6 to D7 as before) and its tap is 3 dB down.
+- Levels alone, before the mix (`AMBIENT_VOICES`, exported for scripts): the drone -24.3 dBFS RMS, an arc -32.4, the hull -36.8, telemetry -44.3 (peaks -35.8), a glide note -23.8. Whole mix over four minutes: the same as before within half a dB.
+- Listening clips were rendered for the owner (four and five minutes, two cable codes, before and after) from the same offline path the audit uses.
+
 ## Lock-screen controls given back when paused (20 Dec 2026, version 5.2.1)
 
 A listener reported that their phone kept starting DipLoFi on its own with no browser in view, and that only playing and pausing another app stopped it. The cause: after a pause, the page kept its silent `<audio>` anchor loaded and its media session handlers set, so it stayed the phone's "Now Playing" app. Connecting earbuds or a car, or pressing a headset button, sent it "play", and the `play` handler started the station.
@@ -176,3 +205,7 @@ A listener reported that their phone kept starting DipLoFi on its own with no br
 Test: `node docs/v5/test-scripts/now-playing.cjs http://localhost:5173/` (9 checks, using Playwright's clock). The dev-only hook `window.__nowPlaying` is tree-shaken out of the build.
 
 Only a real iPhone can confirm the fix. Play, pause, lock the phone, wait three minutes, then connect AirPods or a car: DipLoFi should not start, and Control Center should no longer show it.
+
+## Version 5.2.2 (20 Dec 2026)
+
+The owner's Far Station fixes (1a3bae3) and the Space Ambient sound rebalance (854574a) ship as 5.2.2. The `[Unreleased]` drafts became the 5.2.2 section, with Changed before Fixed as in earlier sections. A patch release keeps its feature release's news in front, so the What's new card shows 5.2.0's two Far Station lines, then the gliding-voice line. 5.3.0 is kept for the v5.3 polish runbook (`docs/v5/V5-3-POLISH-RUNBOOK.md`).

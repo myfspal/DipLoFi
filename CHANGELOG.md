@@ -6,6 +6,22 @@ The first three lines of the newest version are what the "What's new" card shows
 
 ## [Unreleased]
 
+## [5.2.2] - 2026-12-20
+
+### Changed
+
+- Space Ambient's lead is mostly a gliding voice or soft brass now, sliding from note to note. Piano, glass and bell come in as colour, and in some breakdowns.
+- Slow arcs of sound cross Space Ambient now and then, and once in a while the hull creaks or a distant signal answers. The sparkles are fewer and lower.
+- The station drifts a little nearer now and then, slowly, instead of rushing closer at the start.
+- Space Ambient's drone sits low in every key and ends with its chapter, so it no longer overlaps a new key. Its glass and bell sparkles ring in the same deep space as the lead.
+
+### Fixed
+
+- Far Station's lights pulse slowly now. Quick flashes are kept for when something happens.
+- The pouch run is easy to see: a small shuttle flies in, brakes, and docks under the airlock while its guide lights walk it in.
+- Everything on Far Station's ring turns the same way, and the dock and the Residence hang off the station's still centre.
+- The shadow only passes while the sun reaches the station, never at night.
+
 ## [5.2.1] - 2026-12-20
 
 ### Fixed

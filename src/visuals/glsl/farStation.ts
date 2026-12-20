@@ -40,6 +40,9 @@ void fsPlanetFrame(float aspect, out vec2 c, out float r) {
 // the ring plane's normal (planet frame): seen at a shallow angle, tilted a little
 const vec3 FS_RN = vec3(-0.16, 0.94, 0.30);
 const float FS_RIN = 1.32;
+// the consular dock's height in the station's frame: on a boom slung under the ring from the spindle (the
+// ring turns; the spindle and the dock do not)
+const float FS_DOCK_Y = -0.30;
 const float FS_ROUT = 2.25;
 
 // The ring: a faint inner ring, a bright middle ring, the main gap, a thin outer gap and fine ringlets,
@@ -302,6 +305,10 @@ vec3 fsStation(vec2 q, float aa, vec3 L, float sun, out float cover) {
   vec3 hullDark = vec3(0.05, 0.06, 0.08);
   vec3 warm = vec3(1.0, 0.58, 0.26);   // sodium
 
+  // The ring turns once in about nine minutes. Every part on it turns the same way: a feature drawn at
+  // angle a around the ring sits at a - spin (the hull's panels and windows read th + spin; the spokes,
+  // their lights and the running lights sit at a - spin). The spindle, hub, chancery, mast, dock and
+  // Residence do not turn: the dock and the Residence hang off the spindle, never the ring.
   float spin = t * 0.012 * motion;
   // lighting for the parts of the station
   float topLit = sun * (0.25 + 0.75 * clamp(L.y * 1.6 + 0.35, 0.0, 1.0));
@@ -347,9 +354,10 @@ vec3 fsStation(vec2 q, float aa, vec3 L, float sun, out float cover) {
   float brace = aaFill(abs(rr - BR) - 0.011, aa / B);
   if (far && brace > 0.0) { col = mix(col, hullDark + hull * topLit * 0.75, brace); cover = max(cover, brace); }
 
-  // --- spokes (six, slim), the hub and the spindle, inside the ring
+  // --- spokes (six, slim), the hub and the spindle, inside the ring: the far spokes here, behind the spindle
   for (int k = 0; k < 6; k++) {
-    float ph = spin + float(k) * 1.0471976;
+    float ph = float(k) * 1.0471976 - spin;
+    if (sin(ph) < 0.0) continue;
     vec2 tip = vec2(cos(ph), sin(ph) * B) * (1.0 - W);
     float d = sdSeg2(q, vec2(0.0), tip) - 0.0075;
     float m = aaFill(d, aa);
@@ -418,10 +426,11 @@ vec3 fsStation(vec2 q, float aa, vec3 L, float sun, out float cover) {
     col = mix(col, hullDark + hull * sun * 0.9, dm); cover = max(cover, dm);
   }
 
-  // --- consular dock: a short arm off the ring, a green approach light
+  // --- consular dock: a module beside the ring on a boom slung under it from the spindle (the ring turns
+  // over the boom; the spindle and the dock do not), a green approach light
   {
-    float d = sdBox2(q - vec2(1.12, -0.03), vec2(0.12, 0.016));
-    float box = sdRBox2(q - vec2(1.26, -0.035), vec2(0.04, 0.03), 0.01);
+    float d = sdBox2(q - vec2(0.63, FS_DOCK_Y), vec2(0.6, 0.009));
+    float box = sdRBox2(q - vec2(1.26, FS_DOCK_Y), vec2(0.04, 0.03), 0.01);
     float m = aaFill(min(d, box), aa);
     col = mix(col, hullDark + hull * sun * 0.7, m); cover = max(cover, m);
   }
@@ -429,7 +438,7 @@ vec3 fsStation(vec2 q, float aa, vec3 L, float sun, out float cover) {
   // --- a break: the shuttle comes in and idles at the consular dock
   float dock = u_fsC.w;
   if (dock > 0.01) {
-    vec2 sp0 = vec2(1.38 + (1.0 - dock) * 0.9, -0.035 + (1.0 - dock) * 0.25);
+    vec2 sp0 = vec2(1.38 + (1.0 - dock) * 0.9, FS_DOCK_Y + (1.0 - dock) * 0.25);
     vec2 sq = q - sp0;
     float body = sdRBox2(sq, vec2(0.075, 0.022), 0.018);
     float fin = sdSeg2(sq, vec2(0.04, 0.0), vec2(0.075, 0.035)) - 0.006;
@@ -442,7 +451,7 @@ vec3 fsStation(vec2 q, float aa, vec3 L, float sun, out float cover) {
   // --- the Residence: a small sphere on a tether, amber windows
   vec2 rc = vec2(-1.30, 0.30);
   {
-    float tether = sdSeg2(q, vec2(-1.0, 0.0), rc + vec2(0.06, -0.06)) - 0.0035;
+    float tether = sdSeg2(q, vec2(-0.07, 0.63), rc + vec2(0.07, 0.02)) - 0.0035;   // off the upper collar, over the ring
     float tm = aaFill(tether, aa);
     col = mix(col, hullDark + hull * sun * 0.5, tm); cover = max(cover, tm);
     vec2 sq = (q - rc) / 0.095;
@@ -459,6 +468,18 @@ vec3 fsStation(vec2 q, float aa, vec3 L, float sun, out float cover) {
       col = mix(col, sc, sm); cover = max(cover, sm);
     }
     col += warm * exp(-dot(q - rc, q - rc) / 0.04) * 0.3 * recep;
+  }
+
+  // --- the near spokes, in front of the spindle and hub
+  for (int k = 0; k < 6; k++) {
+    float ph = float(k) * 1.0471976 - spin;
+    if (sin(ph) >= 0.0) continue;
+    vec2 tip = vec2(cos(ph), sin(ph) * B) * (1.0 - W);
+    float d = sdSeg2(q, vec2(0.0), tip) - 0.0075;
+    float m = aaFill(d, aa) * smoothstep(-aa, aa, sdRBox2(q, vec2(0.095, 0.05), 0.02));   // they meet the hub, not cross it
+    if (m > 0.0) { col = mix(col, hullDark + hull * topLit * 0.8, m); cover = max(cover, m); }
+    vec2 lp = tip * 0.55;
+    col += warm * exp(-dot(q - lp, q - lp) / (aa * aa * 4.0 + 0.00001)) * 0.45 * (0.4 + 0.6 * win) * (1.0 - quietOut * 0.8);
   }
 
   // --- near half: the bracing ring, then the deck and the outer wall, over the hub and spindle
@@ -496,17 +517,19 @@ vec3 fsStation(vec2 q, float aa, vec3 L, float sun, out float cover) {
   }
 
   // --- lights (added on top, never covering)
-  // running lights on the rim, slow blink
+  // running lights on the rim: a slow breath each, about nine seconds, never in step (no blinking: quick
+  // flashes belong to events)
   for (int k = 0; k < 6; k++) {
-    float ph = float(k) * 1.0471976 + spin;
+    float ph = float(k) * 1.0471976 - spin;
     vec2 lp = vec2(cos(ph), sin(ph) * B) * 1.0 + vec2(0.0, -H * 0.5 * step(sin(ph), 0.0));
-    float blink = step(0.86, fract(t * 0.5 * motion + float(k) * 0.37)) + (1.0 - motion) * 0.5;
+    float br = 0.5 + 0.5 * sin(t * (TAU / 9.0) * motion + float(k) * 2.4);
+    float blink = mix(0.5, 0.15 + 0.85 * br * br, motion);
     float behind = step(0.0, sin(ph)) * step(abs(cos(ph)), 0.9); // far side hidden behind the hub at the centre
     vec3 lc = (k % 2 == 0) ? vec3(1.0, 0.32, 0.25) : vec3(0.35, 1.0, 0.5);
     col += lc * exp(-dot(q - lp, q - lp) / (aa * aa * 9.0 + 0.00002)) * blink * 0.9 * (1.0 - behind * 0.6);
   }
   // consular approach light: green, steady breathing
-  col += vec3(0.35, 1.0, 0.55) * exp(-dot(q - vec2(1.31, -0.035), q - vec2(1.31, -0.035)) / (aa * aa * 10.0 + 0.00003)) * (0.6 + 0.4 * sin(t * 1.3 * motion));
+  col += vec3(0.35, 1.0, 0.55) * exp(-dot(q - vec2(1.31, FS_DOCK_Y), q - vec2(1.31, FS_DOCK_Y)) / (aa * aa * 10.0 + 0.00003)) * (0.6 + 0.4 * sin(t * (TAU / 7.0) * motion));
   // Post One: one steady white light at the main airlock. It never goes out.
   vec2 po = vec2(0.0, -0.79);
   float poD = dot(q - po, q - po);
@@ -514,10 +537,11 @@ vec3 fsStation(vec2 q, float aa, vec3 L, float sun, out float cover) {
   float pw = (u_fsF.y - 0.80) / 0.06;
   float po3 = fsOn(15) * step(0.0, pw) * step(pw, 1.0) * step(fract(pw * 3.0), 0.45) * u_fsC.z;
   col += vec3(0.95, 0.97, 1.0) * (exp(-poD / (aa * aa * 8.0 + 0.00002)) * (1.3 + po3) + exp(-poD / 0.0035) * 0.18 * (0.5 + u_fsB.z) + exp(-poD / 0.008) * 0.35 * po3);
-  // mast beacon: a short blink every few seconds, swelling with u_fsB.w
+  // mast beacon: a slow pulse, about every six seconds, swelling with u_fsB.w
   vec2 bp = m1 + vec2(0.012, 0.015);
   float bD = dot(q - bp, q - bp);
-  float bl = step(0.9, fract(t * 0.42 * motion + 0.2)) + (1.0 - motion) * 0.3;
+  float bb = 0.5 + 0.5 * sin(t * (TAU / 6.5) * motion + 0.2);
+  float bl = mix(0.3, 0.12 + 0.6 * bb * bb * bb, motion);
   // the answering light (kind 15): the beacon swells with Post One's reply
   float reply = fsOn(15) * smoothstep(0.80, 0.83, u_fsF.y) * smoothstep(0.90, 0.86, u_fsF.y);
   float sw = u_fsB.w + reply;
@@ -610,16 +634,43 @@ vec3 fsEncNear(vec3 col, vec2 q, float aa, float sun) {
   vec3 hull = vec3(0.05, 0.06, 0.08) + vec3(0.50, 0.53, 0.58) * sun * 0.75;
   vec3 red = vec3(1.0, 0.32, 0.25), green = vec3(0.35, 1.0, 0.5), white = vec3(0.95, 0.97, 1.0);
   if (k == 1) {
-    // the pouch run: in from the lower left, docks under Post One's airlock; its lights go out
+    // the pouch run: a small courier shuttle in from the lower left, its engine lit, then braking under Post
+    // One's airlock while the airlock's guide lights walk it in; green on contact, and its lights go out
     float t = smoothstep(0.0, 0.6, ph);
-    vec2 pos = fsEase(vec2(-2.5, -1.35), vec2(0.0, -0.90), t) + vec2(0.0, 0.18 * sin(t * PI));
-    vec2 dir = normalize(mix(vec2(1.0, 0.45), vec2(1.0, 0.0), t));
-    float m = fsCraft(q, pos, dir, 0.05, 0.015, aa) * fade;
-    col = mix(col, hull, m);
-    float lit = smoothstep(0.76, 0.68, ph) * fade;
+    vec2 pos = fsEase(vec2(-2.6, -1.45), vec2(0.0, -0.895), t) + vec2(0.0, 0.16 * sin(t * PI));
+    vec2 dir = normalize(mix(vec2(1.0, 0.42), vec2(1.0, 0.0), smoothstep(0.2, 0.9, t)));
     vec2 side = vec2(-dir.y, dir.x);
-    col += fsLamp(q, pos - dir * 0.045 + side * 0.016, red, aa, 0.0012) * lit;
-    col += fsLamp(q, pos - dir * 0.045 - side * 0.016, green, aa, 0.0012) * lit;
+    const float len = 0.14, wid = 0.036;
+    float m = fsCraft(q, pos, dir, len, wid, aa) * fade;
+    vec2 r = q - pos;
+    float along = dot(r, dir), across = dot(r, side);
+    vec3 amber = vec3(1.0, 0.66, 0.28);
+    // the hull, lit from above, with a brass stripe and the cockpit glass lit from inside
+    float upper = clamp(across / wid * 0.5 + 0.5, 0.0, 1.0);
+    col = mix(col, vec3(0.07, 0.075, 0.09) + vec3(0.55, 0.57, 0.6) * sun * (0.35 + 0.65 * upper), m);
+    float stripe = aaFill(max(abs(across + wid * 0.2) - wid * 0.13, abs(along + len * 0.05) - len * 0.62), aa) * m;
+    col = mix(col, vec3(0.62, 0.47, 0.25) * (0.35 + 0.65 * sun), stripe * 0.85);
+    float lit = smoothstep(0.76, 0.68, ph) * fade;
+    float cab = aaFill(max(abs(across - wid * 0.3) - wid * 0.22, abs(along - len * 0.6) - len * 0.18), aa) * m;
+    col += amber * cab * (0.2 + 0.8 * lit);
+    // the engine while it flies in, then short braking jets at the nose
+    float burn = smoothstep(0.02, 0.08, ph) * smoothstep(0.38, 0.3, ph);
+    col += fsLamp(q, pos - dir * len * 1.05, vec3(1.0, 0.72, 0.45), aa, 0.0035) * burn * fade * 1.3;
+    float brake = smoothstep(0.38, 0.42, ph) * smoothstep(0.58, 0.53, ph) * (0.55 + 0.45 * step(0.5, fract(tt * 1.4 * motion + 0.1)));
+    col += fsLamp(q, pos + dir * len * 1.08, white, aa, 0.0016) * brake * fade * 0.8;
+    // navigation lights, steady, and a white strobe on the tail while it is under way
+    col += fsLamp(q, pos - dir * len * 0.55 + side * wid * 1.15, red, aa, 0.0005) * lit * 0.7;
+    col += fsLamp(q, pos - dir * len * 0.55 - side * wid * 1.15, green, aa, 0.0005) * lit * 0.7;
+    col += fsLamp(q, pos - dir * len * 0.98, white, aa, 0.0006) * step(0.88, fract(tt * 0.8 * motion)) * smoothstep(0.6, 0.56, ph) * fade;
+    // the airlock's guide lights: three a side, amber, running in toward Post One; green on contact
+    float guide = smoothstep(0.3, 0.36, ph) * smoothstep(0.62, 0.6, ph);
+    float docked = smoothstep(0.6, 0.62, ph) * smoothstep(0.82, 0.74, ph);
+    for (int i = 0; i < 3; i++) {
+      float x = 0.26 - float(i) * 0.055;
+      float on = guide * mix(0.6, step(0.55, fract(tt * 0.9 * motion - float(i) * 0.3)), motion);
+      col += (fsLamp(q, vec2(-x, -0.80), amber, aa, 0.0005) + fsLamp(q, vec2(x, -0.80), amber, aa, 0.0005)) * on * fade;
+    }
+    col += (fsLamp(q, vec2(-0.15, -0.80), green, aa, 0.0008) + fsLamp(q, vec2(0.15, -0.80), green, aa, 0.0008)) * docked * fade;
   } else if (k == 2) {
     // the diplomatic courier: a dark, quick craft holds off the chancery; the courier crosses on a tether with the pouch
     vec2 hold = vec2(0.34, 0.63);
@@ -646,7 +697,7 @@ vec3 fsEncNear(vec3 col, vec2 q, float aa, float sun) {
     // wheels up: a long transport leaves the consular dock and recedes toward the planet until it is a star
     float t = smoothstep(0.06, 1.0, ph);
     float s = mix(1.0, 0.06, pow(t, 0.8));
-    vec2 pos = mix(vec2(1.62, -0.06), vec2(4.2, -2.6), t * t);
+    vec2 pos = mix(vec2(1.62, FS_DOCK_Y - 0.025), vec2(4.2, FS_DOCK_Y - 2.57), t * t);
     vec2 dir = normalize(vec2(1.0, -0.55));
     float m = fsCraft(q, pos, dir, 0.17 * s, 0.024 * s, aa) * fade;
     col = mix(col, hull, m);
@@ -659,7 +710,7 @@ vec3 fsEncNear(vec3 col, vec2 q, float aa, float sun) {
     float arrive = smoothstep(0.0, 0.15, ph);
     for (int i = 0; i < 7; i++) {
       float slot = float(i) - s;
-      vec2 pos = slot < 0.0 ? mix(vec2(1.48, -0.02), vec2(1.34, -0.035), -slot) : vec2(1.48 + slot * 0.11, -0.02 + slot * 0.014);
+      vec2 pos = slot < 0.0 ? mix(vec2(1.48, FS_DOCK_Y + 0.015), vec2(1.34, FS_DOCK_Y), -slot) : vec2(1.48 + slot * 0.11, FS_DOCK_Y + 0.015 + slot * 0.014);
       float a = fade * (i == 0 ? 1.0 - s : 1.0) * smoothstep(float(i) * 0.12, float(i) * 0.12 + 0.2, arrive);
       float m = fsCraft(q, pos, vec2(-1.0, 0.0), 0.022, 0.009, aa) * a;
       col = mix(col, hull, m);
@@ -936,8 +987,8 @@ vec3 fsOutside(vec2 p0, float aspect, vec3 L, float low, float drift, float wide
   vec2 sc = vec2(mix(0.0, -0.26, wide) * min(aspect, 1.8), mix(0.17, 0.14, wide));
   // the close pass: once in a while the orbit swings near the chancery ring
   float near = u_fsD.y;
-  scale *= 1.0 + near * 0.35;
-  sc += vec2(0.05, -0.02) * near;
+  scale *= 1.0 + near * 0.12;
+  sc += vec2(0.02, -0.008) * near;
   vec2 q = (p - sc) / scale;
   q = rot2(-0.10 + sin(drift * 0.13) * 0.025) * q;
   float aa = 1.6 / (u_resolution.y * scale);

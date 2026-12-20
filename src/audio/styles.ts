@@ -289,6 +289,8 @@ export interface StyleSpec {
     reverse?: number; // garage
   };
   extra?: 'shimmer' | 'chimes';
+  /** The shimmer's register (MIDI, default C6..D7): Space Ambient keeps its sparkles lower. */
+  shimmerRange?: [number, number];
   drone?: boolean;
   /**
    * The 'grand' tone (chords and leads through the sequencer) plays the piano's dry keys on this
@@ -335,11 +337,18 @@ export interface StationBarInfo { // ambient
   time: number; barSec: number; key: number; chord: ChordStep;
   barInPhrase: number; phraseBars: number; barInSection: number; section: SectionType;
   absBar: number; I: Intensities; contrast: number;
+  /** Bars left in this chapter, this one included: a long tail can end with the chapter (the next may change key). */
+  chapterBarsLeft: number;
 }
 
 export interface StationHooks { // ambient
   /** Wraps a layer's input node (e.g. through a station-only reverb); must return a stable node per `out`. */
   out?: (ctx: BaseAudioContext, layer: 'chords' | 'melody' | 'vocals', out: AudioNode) => AudioNode;
+  /**
+   * A wet-only input for a layer (no dry signal): what reaches `wet` as before, plus the station's own processing,
+   * e.g. its long hall's send. Must return a stable node per `wet`. Stock extras such as the shimmer use it.
+   */
+  wet?: (ctx: BaseAudioContext, layer: 'melody', out: AudioNode, wet: AudioNode) => AudioNode;
   /** Called once at the start of every bar, after the stock bar logic. */
   bar?: (info: StationBarInfo) => void;
   /** The station draws its own section-boundary effects (no stock impact / crash / downlifter). */
@@ -558,16 +567,22 @@ export const STYLES: Record<GenreId, StyleSpec> = {
       { mode: 'pad', min: 0.8, pad: 'glass', attack: 3, octave: 12, bright: 0.55, gain: 0.32 },
     ],
     lead: {
-      tones: ['spaceBrass', 'grand', 'glass', 'sine', 'bell'], peakOctave: true,
+      // Sustained voices carry most chapters and every peak (the owner, 19 Dec 2026: the struck keys are
+      // good for some parts but cannot lead all the time). 'sine' is the station's gliding voice
+      // (stations/ambient.ts): it slides from note to note. The grand, glass and bell lead three chapters
+      // in ten, and take half the breakdowns. No octave lift in the peaks: the line stays under A5.
+      // One draw picks the lead whatever the weights, so the notes are unchanged; only the instrument moves.
+      tones: ['spaceBrass', 'grand', 'glass', 'sine', 'bell'], weights: [3, 1, 1, 4, 1],
+      dropTones: ['spaceBrass', 'sine'], breakdownTones: ['sine', 'glass', 'grand', 'spaceBrass'], noPeak2Lift: true,
       // Retrimmed for the sparser lines over ten-bar chords (V4-24).
-      trim: { spaceBrass: -8.5, grand: 4.6, sine: 1.6, glass: 5.3, bell: 5 },
+      trim: { spaceBrass: -8.5, grand: 4.6, sine: -2.4, glass: 5.3, bell: 5 },   // sine: the gliding voice, matched 19 Dec 2026
       profile: { lo: 67, hi: 86, slots: [0, 4, 8, 12, 6, 10], weights: [4, 2, 3, 2, 1, 1], count: [1, 2], durs: [8, 10, 12], space: 0.7, leap: 0.3 },
     },
     vocal: {
       profile: { lo: 60, hi: 74, slots: [0, 8], count: [1, 1], durs: [12], chordOnly: true, space: 0.6 },
       stutter: 0, oohs: 0.35, vowels: [['oo', 'oh'], ['oh', 'oo'], ['ah', 'oo']], chopGain: 0.65, choirGain: 0.9,
     },
-    extra: 'shimmer',
+    extra: 'shimmer', shimmerRange: [74, 88],
     station: AMBIENT_HOOKS,
   },
 
