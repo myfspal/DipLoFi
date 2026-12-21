@@ -235,12 +235,44 @@ async function run(browser, viewport, tag) {
     await sleep(500);
     const r = await page.evaluate(() => {
       const box = (el) => { if (!el) return null; const b = el.getBoundingClientRect(); return b.width && b.height ? { l: b.left, t: b.top, r: b.right, b: b.bottom } : null; };
-      return { toast: box(document.querySelector('.toast.is-visible')), board: box(document.querySelector('.fs-board')), chip: box(document.querySelector('.stamp-chip.is-shown')), whisper: box(document.getElementById('dispatch-whisper')) };
+      const t = document.querySelector('.toast.is-visible');
+      const cs = t ? getComputedStyle(t) : null;
+      return { toast: box(t), seen: cs ? { opacity: cs.opacity, visibility: cs.visibility } : null, board: box(document.querySelector('.fs-board')), chip: box(document.querySelector('.stamp-chip.is-shown')), whisper: box(document.getElementById('dispatch-whisper')) };
     });
     await page.screenshot({ path: path.join(SHOTS, `${tag}-far-toast.jpg`), quality: 70 });
-    await page.keyboard.press('m');
     const hit = (a, b) => !!a && !!b && a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b;
     ok(!!r.toast && !hit(r.toast, r.board) && !hit(r.toast, r.chip), `${tag}: on Far Station the toast is clear of the notice board and the stamp chip`, { fsShown, ...r });
+    // a box is laid out even while hidden: the toast must really show, and the whisper come back after it
+    ok(r.seen.opacity === '1' && r.seen.visibility === 'visible', `${tag}: a shown toast is really visible (opacity 1, visibility visible)`, r.seen);
+    await page.evaluate(() => document.getElementById('toast-close')?.click());
+    await page.waitForFunction(() => !document.querySelector('.toast.is-visible'), null, { timeout: 8000 }).catch(() => {});
+    await sleep(400);
+    const after = await page.evaluate(() => ({ up: document.body.classList.contains('toast-up'), whisper: getComputedStyle(document.getElementById('dispatch-whisper')).opacity }));
+    ok(!after.up && after.whisper !== '0', `${tag}: once the toast goes, the dispatch whisper comes back`, after);
+  }
+
+  // v6.0: a toast on an ordinary world shows too (every toast was hidden once by a lost rule)
+  {
+    await page.evaluate(() => document.querySelector('#panel-backdrop [data-world="studyWindow"]')?.click());
+    await sleep(400);
+    await page.keyboard.press('m');
+    await sleep(500);
+    const seen = await page.evaluate(() => { const el = document.querySelector('.toast.is-visible'); if (!el) return null; const cs = getComputedStyle(el); return { opacity: cs.opacity, visibility: cs.visibility, pe: cs.pointerEvents }; });
+    ok(!!seen && seen.opacity === '1' && seen.visibility === 'visible' && seen.pe === 'auto', `${tag}: a toast on an ordinary world is visible and clickable`, seen);
+    await page.keyboard.press('m');
+    await sleep(300);
+  }
+
+  // v6.0: in the More menu, the arrow keys skip a button CSS hides (Passport on desktop)
+  if (!tag.startsWith('phone')) {
+    await page.evaluate(() => { document.getElementById('btn-passport').hidden = false; document.getElementById('btn-more').click(); });
+    await sleep(400);
+    await page.evaluate(() => document.getElementById('btn-share-code').focus());
+    await page.keyboard.press('ArrowDown');
+    const r = await page.evaluate(() => ({ focus: document.activeElement?.id, passportShown: document.getElementById('btn-passport').getClientRects().length > 0 }));
+    ok(!r.passportShown && r.focus && r.focus !== 'btn-passport' && r.focus !== 'btn-share-code', `${tag}: ArrowDown in the More menu skips the hidden Passport item`, r);
+    await page.keyboard.press('Escape');
+    await sleep(300);
   }
 
   ok(errs.length === 0, `${tag}: no console or page errors`, errs);

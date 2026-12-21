@@ -1096,6 +1096,7 @@ export class DipLoFiUI {
     const el = this.el('toast');
     if (el.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
     el.classList.remove('is-visible', 'is-persistent');
+    document.body.classList.remove('toast-up');
     this.el('toast-action').hidden = true;
     this.el('toast-close').hidden = true;
     this.toastIsAudioNotice = false;
