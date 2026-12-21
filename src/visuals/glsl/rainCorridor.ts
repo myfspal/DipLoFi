@@ -69,6 +69,12 @@ uniform vec4 u_rcEnv;
 uniform vec4 u_rcDist;
 uniform vec4 u_rcDistB;
 uniform vec4 u_rcMot; // the rare motorcade (rcMotorcade.ts): active, front vehicle's distance ahead, height off the camera, seed
+// Turning corners (rcTurns.ts), in rows from the camera block: x the crossroads' boulevard centre (open for
+// |row - x| < 2, side avenues closed within y of it), z the end of the settling stretch at the start of a new
+// avenue (no bridges, embassy or blade signs before it), w the end of its closed side avenues.
+uniform vec4 u_rcTurn;
+uniform ivec4 u_rcFA; // local -> global block rotation (with u_cell.zw): towers keep their hash through a turn
+ivec2 rcG(ivec2 l) { return ivec2(u_rcFA.x * l.x + u_rcFA.y * l.y, u_rcFA.z * l.x + u_rcFA.w * l.y) + u_cell.zw; }
 
 const float BR_TMAX = 46.0;
 
@@ -186,8 +192,9 @@ bool rcBlade(int wz, float side, out vec4 b, out float h) {
   h = hashI2(ivec2(wz * 3 + (side < 0.0 ? 1 : 2), 517));
   b = vec4(0.0);
   if (h < 0.42 || wz - (wz / 6) * 6 == 0 || wz - (wz / 17) * 17 == 8) return false;
-  float rnd = hashI2(ivec2((side < 0.0 ? -3 : 2) + u_cell.x, wz));
-  if (rnd < 0.215) return false;
+  float rnd = hashI2(rcG(ivec2((side < 0.0 ? -3 : 2) + u_cell.x, wz)));
+  float wr = float(wz - u_cell.y);
+  if (rnd < 0.215 || abs(wr + 0.5 - u_rcTurn.x) < 3.0 || wr < u_rcTurn.z) return false;
   float hr = fract(rnd * 7919.3);
   float lim = (4.6 + hr * (0.25 + 0.75 * hr) * 18.0) * 0.43;   // the tower's base wall, even in the lowest district
   vec2 yy = fract(h * 7.7) > 0.35 && lim > 6.0 ? vec2(4.75, min(6.4 + 0.95 * fract(h * 3.1), lim)) : vec2(2.45, 3.65);
@@ -395,7 +402,9 @@ vec4 rcVehicle(vec3 o, vec3 d, float typ, float h, float pixA, vec3 headC, out f
 // Sky traffic. Each lane is a line; a branch-free test over all lanes finds the few a pixel can
 // see at all, then the nearest vehicle on each is lit and, close enough, drawn as a hull.
 // Returns the additive light; body = the nearest hull (colour, coverage), bodyT = its distance.
-vec3 evalFlyers(vec3 ro, vec3 rd, float maxT, float pixA, float thin, out vec4 body, out float bodyT) {
+// cy / fy: the camera block and fraction along the corridor the traffic flies in (cy / fy, or a
+// turn's boulevard); side: false leaves out the cross traffic and the motorcade (the boulevard has neither).
+vec3 evalFlyers(vec3 ro, vec3 rd, float maxT, float pixA, float thin, int cy, float fy, bool side, out vec4 body, out float bodyT) {
   vec3 acc = vec3(0.0);
   body = vec4(0.0);
   bodyT = 1e4;
@@ -443,9 +452,9 @@ vec3 evalFlyers(vec3 ro, vec3 rd, float maxT, float pixA, float thin, out vec4 b
       int n = 330 - i * 30;                   // spacing = 1024 / n: integer slots stay exact
       float spacing = 1024.0 / float(n);
       float speed = left ? -(0.44 + fi * 0.14) : 0.7 + fi * 0.22;
-      int A = u_cell.y * n;
+      int A = cy * n;
       int key = i * 31 + (left ? 5 : 12);
-      float q0 = float(A & 1023) / 1024.0 + (ro.z + u_frac.y - u_time * speed) / spacing;   // the camera's own slot coordinate
+      float q0 = float(A & 1023) / 1024.0 + (ro.z + fy - u_time * speed) / spacing;   // the camera's own slot coordinate
       float kz = rd.z / spacing;
       float q = q0 + kz * tl;
       float fq = floor(q);
@@ -519,12 +528,12 @@ vec3 evalFlyers(vec3 ro, vec3 rd, float maxT, float pixA, float thin, out vec4 b
   }
 
   // 2. Cross traffic on the side avenues (every 6th block), plus the rare courier
-  int m = u_cell.y % 6;
-  float aveB = float((u_cell.y - m) / 6);
+  int m = cy % 6;
+  float aveB = float((cy - m) / 6);
   float invZ = 1.0 / max(rd.z, 1e-3);
   vec4 k0 = vec4(0.0, 1.0, 2.0, 3.0);
   float cth = u_rc.w > 90.0 ? 0.07 : 0.035;   // ~3.5% of avenues carry the courier (doubled after 90 min)
-  vec4 zA1 = 6.0 * k0 + (0.5 - float(m) - u_frac.y);
+  vec4 zA1 = 6.0 * k0 + (0.5 - float(m) - fy);
   vec4 zA2 = zA1 + 24.0;
   vec4 a1 = fract((aveB + k0) * 0.618034);
   vec4 a2 = fract((aveB + 4.0 + k0) * 0.618034);
@@ -537,7 +546,7 @@ vec3 evalFlyers(vec3 ro, vec3 rd, float maxT, float pixA, float thin, out vec4 b
   vec4 tz2 = (zA2 - ro.z) * invZ;
   vec4 mA1 = step(abs(ro.y + rd.y * tz1 - alt1), max(0.3 + 0.45 * c1, 4.0 * pixA * tz1) * 1.3) * step(vec4(1.5), zA1) * step(tz1, vec4(maxT + 4.0));
   vec4 mA2 = step(abs(ro.y + rd.y * tz2 - alt2), max(0.3 + 0.45 * c2, 4.0 * pixA * tz2) * 1.3) * step(tz2, vec4(maxT + 4.0)) * (lowP ? vec4(0.0) : vec4(1.0, 1.0, 1.0, 0.0));
-  if (dot(mA1 + mA2, vec4(1.0)) > 0.0) {
+  if (side && dot(mA1 + mA2, vec4(1.0)) > 0.0) {
     for (int k = 0; k < 7; k++) {
       int kk = k & 3;
       bool nearHalf = k < 4;
@@ -545,7 +554,8 @@ vec3 evalFlyers(vec3 ro, vec3 rd, float maxT, float pixA, float thin, out vec4 b
       float zA = nearHalf ? zA1[kk] : zA2[kk];
       float alt = nearHalf ? alt1[kk] : alt2[kk];
       bool courier = (nearHalf ? c1[kk] : c2[kk]) > 0.5;
-      int ave = (u_cell.y - m) / 6 + k;
+      if (abs(zA - u_rcTurn.x) < u_rcTurn.y + 0.5 || zA < u_rcTurn.w) continue; // its side avenue is closed round a turn
+      int ave = (cy - m) / 6 + k;
       vec2 o = ro.yz - vec2(alt, zA);
       float tl = -dot(o, rd.yz) * invYZ;
       if (tl < 0.6 || tl > maxT + 4.0) continue;
@@ -611,7 +621,7 @@ vec3 evalFlyers(vec3 ro, vec3 rd, float maxT, float pixA, float thin, out vec4 b
   const float MS = 1.5;
   const float MGAP = 2.1;
   float candMot = 0.0;
-  if (u_rcMot.x > 0.5) {
+  if (side && u_rcMot.x > 0.5) {
     float my = ro.y + u_rcMot.z;
     float oyM = ro.y - my;
     float tl = -(ro.x * rd.x + oyM * rd.y) * invXY;
@@ -837,6 +847,63 @@ vec3 rcSkyline(vec3 col, vec3 rd, vec3 haze, vec3 neonHaze, float night, float p
   return col;
 }
 
+// Shiny pass: an elevated maglev line low down each side of the avenue, a concrete beam with a neon strip
+// under it and a lamp every block, and now and then a train gliding along it (oncoming on the right,
+// departing on the left). Lines parallel to the avenue, found by closest approach like the traffic.
+// zr = the camera's fraction along its block; returns colour and coverage, tR the distance.
+vec4 rcRail(vec3 ro, vec3 rd, float maxT, float pixA, float zr, float night, float neonK, out float tR) {
+  tR = 1e4;
+  vec4 res = vec4(0.0);
+  vec2 d = rd.xy;
+  float dd = max(dot(d, d), 1e-6);
+  for (int k = 0; k < 2; k++) {
+    float side = k == 0 ? -1.0 : 1.0;
+    vec2 o = ro.xy - vec2(side * 1.74, 1.3);
+    float tl = -dot(o, d) / dd;
+    if (tl < 0.4 || tl > maxT || tl > tR) continue;
+    vec2 c = o + d * tl;
+    float fw = max(pixA * tl, 1e-4);
+    float zAt = ro.z + rd.z * tl;
+    // the train: one every 150 s on each side (150 divides the clock's wrap), six cars long
+    float tau = mod(u_time + (side > 0.0 ? 0.0 : 75.0), 150.0);
+    float head = side > 0.0 ? 52.0 - 4.2 * tau : -8.0 + 3.6 * tau;   // camera-relative
+    float rel = side > 0.0 ? zAt - head : head - zAt;                // 0 at the nose, growing toward the tail
+    bool inTrain = rel > 0.0 && rel < 7.2 && tau < 40.0;
+    float rad = inTrain ? 0.2 : 0.085;
+    float dist = length(c * vec2(1.0, inTrain ? 1.0 : 1.6));
+    float cov = clamp((rad + fw * 0.7 - dist) / (fw * 1.4), 0.0, 1.0);
+    if (cov <= 0.0) {
+      // the beam's lamps and its strip glow a little beyond it, in the rain haze
+      float g = exp(-dist * dist * 260.0) * 0.06 * neonK;
+      res.rgb += mix(vec3(0.2, 0.85, 1.0), vec3(1.0, 0.3, 0.75), step(0.0, side)) * g;
+      continue;
+    }
+    vec3 colR;
+    if (inTrain) {
+      float car = fract(rel / 1.2);
+      float gap = smoothstep(0.0, 0.03, car) * smoothstep(1.0, 0.97, car);
+      float zfw = fw / max(length(rd.xy), 0.05) * 6.0 / 1.2;       // windows per pixel along the car
+      float wq = fract(car * 6.0);
+      float winP = mix(smoothstep(0.2, 0.3, wq) * smoothstep(0.9, 0.8, wq), 0.6, smoothstep(0.25, 0.6, zfw));
+      float win = smoothstep(0.075, 0.05, abs(c.y - 0.04)) * winP * gap;
+      vec3 shell = mix(vec3(0.05, 0.06, 0.08), vec3(0.32, 0.36, 0.42), smoothstep(-0.15, 0.2, c.y)) * (0.6 + 0.4 * night);
+      colR = shell * gap + vec3(1.0, 0.88, 0.7) * win * (0.9 + 0.3 * night);
+      colR += mix(vec3(0.2, 0.85, 1.0), vec3(1.0, 0.3, 0.75), step(0.0, side)) * 1.4 * step(c.y, -0.15) * gap; // its underglow
+      float nose = smoothstep(0.35, 0.0, rel);
+      colR += (side > 0.0 ? vec3(1.0, 0.95, 0.85) : vec3(1.0, 0.15, 0.2)) * nose * 2.2;
+    } else {
+      float lamp = smoothstep(0.08, 0.0, abs(fract(zAt + zr) - 0.5)) * step(c.y, -0.03);
+      colR = mix(vec3(0.03, 0.035, 0.045), vec3(0.09, 0.1, 0.12), smoothstep(-0.05, 0.06, c.y)) * (0.6 + 0.6 * u_sky.z);
+      colR += mix(vec3(0.2, 0.85, 1.0), vec3(1.0, 0.3, 0.75), step(0.0, side)) * 1.6 * neonK * smoothstep(-0.01, -0.035, c.y);
+      colR += vec3(1.0, 0.8, 0.5) * lamp * 1.2;
+      colR += (u_rcEnv.w * 0.12) * smoothstep(0.02, 0.07, c.y) * vec3(0.6, 0.7, 0.9); // the wet top
+    }
+    res = vec4(colR, cov);
+    tR = tl;
+  }
+  return res;
+}
+
 vec3 renderRainCorridor(vec2 uv) {
   float asp = u_resolution.x / u_resolution.y;
   vec2 sp = (uv - 0.5) * vec2(asp, 1.0);
@@ -880,6 +947,7 @@ vec3 renderRainCorridor(vec2 uv) {
   bool hit = false;
   vec3 hitNormal = vec3(0.0, 1.0, 0.0);
   ivec2 hitCell = ivec2(0);
+  ivec2 hitG = ivec2(0);   // the same block in the city's own (global) numbering, for everything hashed from it
   float hitH = 0.0;       // top of the wall (or the level of the roof) that was hit
   float hitRnd = 0.0;
   int sideAxis = 0;
@@ -915,15 +983,19 @@ vec3 renderRainCorridor(vec2 uv) {
 
       // the open central avenue, and the side avenue on every 6th block
       float ax = abs(cellF.x + 0.5);
-      if (ax < 2.0 + 4.0 * step(fract((cellF.y + cz6) * (1.0 / 6.0) + 0.02), 0.1)) continue;
+      // and a turn's boulevard, right across the city; side avenues stay closed round it and at the start of a new avenue
+      float bzd = abs(cellF.y + 0.5 - u_rcTurn.x);
+      float sideOpen = step(fract((cellF.y + cz6) * (1.0 / 6.0) + 0.02), 0.1) * step(u_rcTurn.y, bzd) * step(u_rcTurn.w, cellF.y);
+      if (ax < 2.0 + 4.0 * sideOpen || bzd < 2.0) continue;
 
       int worldZ = int(cellF.y) + u_cell.y;
       ivec2 id = ivec2(int(cellF.x) + u_cell.x, worldZ);
-      float rnd = hashI2(id);
-      float frontF = step(ax, 3.0);
+      ivec2 gid = rcG(id);
+      float rnd = hashI2(gid);
+      float frontF = max(step(ax, 3.0), step(bzd, 3.0));   // the rows that line a turn's boulevard are front rows too
       float embF = 0.0;
       float brY = -1.0;
-      if (ax < 3.0) {
+      if (ax < 3.0 && cellF.y >= u_rcTurn.z) {
         int er = worldZ - (worldZ / 211) * 211 - embLo;   // cheap window test before any hashing
         if (uint(er) <= 61u) {
           if (worldZ == embassyZ(worldZ / 211)) embF = (hashI(worldZ / 211) > 0.5) == (cellF.x > 0.0) ? 1.0 : 0.0;
@@ -960,7 +1032,7 @@ vec3 renderRainCorridor(vec2 uv) {
         hitH = bHeight;
         sideAxis = int(adv.y);
         hitLow = lowF;
-        hitCell = id;
+        hitCell = id; hitG = gid;
         hitRnd = rnd;
         hitB = bHeight;
         emb = embF > 0.5;
@@ -1040,7 +1112,7 @@ vec3 renderRainCorridor(vec2 uv) {
           hit = true;
           hitT = tH;
           hitMul = hm;
-          hitCell = id;
+          hitCell = id; hitG = gid;
           hitRnd = rnd;
           hitB = bHeight;
           emb = embF > 0.5;
@@ -1066,7 +1138,7 @@ vec3 renderRainCorridor(vec2 uv) {
     float fpV = hitT * pixA;          // and up it
 
     // Wall material, from the block's hash: blue-grey concrete, now and then pale stone or dark brick
-    float matH = hashI2(hitCell + ivec2(7, 11));
+    float matH = hashI2(hitG + ivec2(7, 11));
     float matK = fract(matH * 9.7);
     vec3 baseConcrete = mix(vec3(0.026, 0.034, 0.05), vec3(0.05, 0.058, 0.08), matH);
     baseConcrete = matK > 0.8 ? vec3(0.066, 0.046, 0.04) : matK < 0.14 ? vec3(0.07, 0.072, 0.08) : baseConcrete;
@@ -1095,7 +1167,7 @@ vec3 renderRainCorridor(vec2 uv) {
       vec2 ed = min(ruv, 1.0 - ruv) - hitIns;
       bCol *= 1.25 + 0.9 * lineAA(min(ed.x, ed.y), 0.035, fr);
       vec2 g = ruv * 4.0;
-      float unit = step(0.6, hashI2(ivec2(floor(g)) + hitCell * 7));
+      float unit = step(0.6, hashI2(ivec2(floor(g)) + hitG * 7));
       vec2 gf = fract(g);
       bCol *= 1.0 - 0.45 * unit * boxAA(gf.x, 0.2, 0.8, fr * 4.0) * boxAA(gf.y, 0.25, 0.75, fr * 4.0) * (1.0 - smoothstep(0.15, 0.5, fr * 4.0)) * step(hitLow, 1.5);
       if (hitLow > 1.5) {
@@ -1120,7 +1192,7 @@ vec3 renderRainCorridor(vec2 uv) {
         vec2 ef = fract(wu);
         float ew = boxAA(ef.x, 0.3, 0.7, max(fpU * 4.0, 1e-3)) * boxAA(ef.y, 0.2, 0.75, max(fpV * 1.4, 1e-3));
         ivec2 eid = ivec2(floor(wu));
-        float lit = step(0.35 - 0.3 * step(u_rcB.z, 10.0), hashI2(eid + hitCell * 3));
+        float lit = step(0.35 - 0.3 * step(u_rcB.z, 10.0), hashI2(eid + hitG * 3));
         vec3 ecol = vec3(1.0, 0.8, 0.52) * (0.62 + 0.25 * step(u_rcB.z, 10.0));
         // The night desk: a green banker's lamp while a sprint is running
         bool desk = eid.x == 2 && eid.y == 8;
@@ -1175,14 +1247,14 @@ vec3 renderRainCorridor(vec2 uv) {
 
       // Windows, box-filtered and faded to their average when sub-pixel
       vec2 winUv = vec2(faceU * cols, faceV * rows);
-      ivec2 winId = ivec2(floor(winUv)) + hitCell * 13;
+      ivec2 winId = ivec2(floor(winUv)) + hitG * 13;
       vec2 wf = fract(winUv);
       float wfu = max(fpU * cols, 1e-3);
       float wfv = max(fpV * rows, 1e-3);
       float inWin = boxAA(wf.x, wr.x, wr.y, wfu) * boxAA(wf.y, wr.z, wr.w, wfv);
       float wArea = (wr.y - wr.x) * (wr.w - wr.z);
       float wRnd = hashI2(winId);
-      float floorBand = hashI2(ivec2(int(floor(winUv.y)), hitCell.y * 7 + hitCell.x));
+      float floorBand = hashI2(ivec2(int(floor(winUv.y)), hitG.y * 7 + hitG.x));
       float sleep = night * smoothstep(40.0, 200.0, mins) * 0.14 + quiet * 0.06;
       float thr = mix(0.54, 0.75, floorBand) + (1.0 - night) * 0.12 + sleep + thrB;
       // now and then a floor lit from end to end, or a dark plant floor
@@ -1235,8 +1307,11 @@ vec3 renderRainCorridor(vec2 uv) {
       }
 
       // Holographic signs mounted on avenue facades
-      float signChance = hashI2(hitCell + ivec2(43, 89));
-      if (hitKind < 0.5 && signChance > 0.32 - dShift && abs(hitCell.x - u_cell.x) <= 4) {
+      float signChance = hashI2(hitG + ivec2(43, 89));
+      // the boulevard's own front rows carry signs too, facing it, as they will once it is the avenue
+      float bRow = abs(float(hitCell.y - u_cell.y) + 0.5 - u_rcTurn.x);
+      bool bFront = sideAxis == 1 && bRow < 4.5;
+      if (hitKind < 0.5 && signChance > 0.32 - dShift && (abs(hitCell.x - u_cell.x) <= 4 || bFront)) {
         float signTop = hitB * 0.58 + 2.0;   // always below any setback
         float signMinV = 2.2 + fract(signChance * 5.7) * min(6.5, max(0.5, signTop - 6.5));
         float signH = min(2.0 + fract(signChance * 11.3) * 3.0, max(1.2, signTop - 3.0 - signMinV));
@@ -1306,7 +1381,7 @@ vec3 renderRainCorridor(vec2 uv) {
       // Rain-wet facades: water running down in streaks breaks up the sheen, and the far side of
       // the street smears down them as rippled columns of its own neon
       float fres = 1.0 - cosI;
-      float streak = noiset(vec2(faceU * 14.0, faceV * 1.8 + u_time * 0.25), ivec2(hitCell.x * 7, hitCell.y * 3));
+      float streak = noiset(vec2(faceU * 14.0, faceV * 1.8 + u_time * 0.25), ivec2(hitG.x * 7, hitG.y * 3));
       streak *= 0.9 + 0.2 * u_highs * sin(faceV * 3.0 + u_time * 0.8);
       float col2 = 0.5 + 0.5 * sin(faceU * 9.0 + faceV * 0.35 + streak * 3.0);
       vec3 opp = neonSide(hashI(hitCell.y * 5 + int(floor(faceV * 0.4))) , -float(hitCell.x - u_cell.x < 0 ? -1.0 : 1.0));
@@ -1339,6 +1414,7 @@ vec3 renderRainCorridor(vec2 uv) {
     for (int j = 0; j < 3; j++) {
       int w = w0 + j;
       float zr = float(w * 17 + 8 - u_cell.y) + 0.5 - u_frac.y;
+      if (zr < u_rcTurn.z || abs(zr - u_rcTurn.x) < 3.0) continue;
       float tzN = (zr - 0.2 - ro.z) * invZ;
       float tzF = (zr + 0.2 - ro.z) * invZ;
       if (tzF < 0.5 || tzN > hitT) continue;
@@ -1434,7 +1510,7 @@ vec3 renderRainCorridor(vec2 uv) {
     int mz = ez - u_cell.y;
     float fx = hashI(ez / 211) > 0.5 ? 1.0 : -1.0;
     float zc = float(mz) + 0.5 - u_frac.y;
-    if (ez >= 0 && rd.z > 1e-3 && zc > 0.6 && zc < BR_TMAX) {
+    if (ez >= 0 && rd.z > 1e-3 && zc > 0.6 && zc < BR_TMAX && zc > u_rcTurn.z && abs(zc - u_rcTurn.x) > 2.5) {
       float tf = (zc - ro.z) / rd.z;
       if (tf < hitT + 0.01 && tf < BR_TMAX) {
         vec3 q = ro + rd * tf;
@@ -1469,12 +1545,40 @@ vec3 renderRainCorridor(vec2 uv) {
     }
   }
 
+#ifndef RC_LOW
+  {
+    // the maglev line, and the boulevard's own while a turn is near
+    float tR;
+    vec4 rl = rcRail(ro, rd, hitT, pixA, u_frac.y, night, neonK, tR);
+    col = mix(col, mix(rl.rgb, haze, 1.0 - exp(-tR * fogK)), rl.w) + rl.rgb * (1.0 - rl.w);
+    if (u_rcTurn.x < 60.0) {
+      float dT = u_frac.w;
+      vec3 roB = vec3(-dT * (u_frac.y - u_rcTurn.x), ro.y, 0.0);
+      vec3 rdB = vec3(-dT * rd.z, rd.y, dT * rd.x);
+      vec4 rb = rcRail(roB, rdB, hitT, pixA, fract(dT * ro.x), night, neonK, tR);
+      col = mix(col, mix(rb.rgb, haze, 1.0 - exp(-tR * fogK)), rb.w) + rb.rgb * (1.0 - rb.w);
+    }
+  }
+#endif
   float thin = 1.0 - 0.45 * quiet;
   vec4 carB;
   float carT;
-  vec3 carL = evalFlyers(ro, rd, hitT, pixA, thin, carB, carT);
+  vec3 carL = evalFlyers(ro, rd, hitT, pixA, thin, u_cell.y, u_frac.y, true, carB, carT);
   if (carB.w > 0.0) col = mix(col, mix(carB.rgb, haze, 1.0 - exp(-carT * fogK)), carB.w);
   col += carL * (mix(0.75, 1.0, night) * (1.0 - 0.6 * carB.w));
+  // A turn's boulevard has its own traffic: the very traffic of the avenue it becomes (u_frac.z its first
+  // row, u_frac.w the way the turn goes), so nothing changes when the corridor's frame is swapped.
+  if (u_rcTurn.x < 60.0 && rd.x * u_frac.w > -0.2) {
+    float dT = u_frac.w;
+    vec3 roB = vec3(-dT * (u_frac.y - u_rcTurn.x), ro.y, 0.0);
+    vec3 rdB = vec3(-dT * rd.z, rd.y, dT * rd.x);
+    float zB = dT * ro.x;
+    vec4 bB;
+    float bT;
+    vec3 bL = evalFlyers(roB, rdB, hitT, pixA, thin, int(u_frac.z) + int(floor(zB)), fract(zB), false, bB, bT);
+    if (bB.w > 0.0) col = mix(col, mix(bB.rgb, haze, 1.0 - exp(-bT * fogK)), bB.w);
+    col += bL * (mix(0.75, 1.0, night) * (1.0 - 0.6 * bB.w));
+  }
   if (!lowP) col += evalSearchlights(sp, hitT) * (0.5 + 0.5 * night) * (1.0 - 0.5 * starl) * u_rcEnv.z;
 
   return col * 1.12;

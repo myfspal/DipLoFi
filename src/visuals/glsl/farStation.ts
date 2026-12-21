@@ -45,6 +45,34 @@ const float FS_RIN = 1.32;
 const float FS_DOCK_Y = -0.30;
 const float FS_ROUT = 2.25;
 
+// Shiny pass: the inner moon, a small grey-ochre world on a slightly inclined orbit just inside the rings,
+// once round in about seventeen minutes. Planet frame (units of the planet's radius, +z toward us).
+const float FS_MOON_R = 0.052;
+vec3 fsMoonPos() {
+  vec3 N = normalize(FS_RN + vec3(0.0, 0.0, 0.10));            // a few degrees off the ring plane
+  vec3 e1 = normalize(vec3(N.y, -N.x, 0.0));
+  vec3 e2 = cross(N, e1);
+  float ph = u_fsA.z * (TAU / 17.0) + 3.3;
+  return 1.17 * (cos(ph) * e1 + sin(ph) * e2);
+}
+// the moon's disc at d (planet frame, screen plane): colour (premultiplied) and coverage
+vec3 fsMoonDisc(vec2 d, vec3 M, vec3 L, float aa, out float a) {
+  vec2 m = (d - M.xy) / FS_MOON_R;
+  float m2 = dot(m, m);
+  a = clamp((1.0 - sqrt(m2)) * FS_MOON_R / aa, 0.0, 1.0);
+  if (a <= 0.0) return vec3(0.0);
+  vec3 n = vec3(m, sqrt(max(0.0, 1.0 - m2)));
+  float k = noise(m * 3.1 + 7.0) * 0.6 + noise(m * 7.3 - 3.0) * 0.4;
+  float crater = smoothstep(0.62, 0.7, noise(m * 5.2 + 1.7)) * 0.35;
+  vec3 alb = mix(vec3(0.38, 0.38, 0.38), vec3(0.56, 0.55, 0.53), k) * (1.0 - crater);
+  float ndl = dot(n, L);
+  vec3 c = alb * smoothstep(-0.04, 0.25, ndl) * (0.25 + 0.85 * max(ndl, 0.0));
+  // the night side takes the storm giant's light (it lies toward the planet's centre)
+  c += alb * vec3(0.10, 0.18, 0.28) * max(dot(n, normalize(vec3(-M.xy, -M.z * 0.5))), 0.0) * 0.35;
+  c *= 0.75 + 0.25 * pow(n.z, 0.5);
+  return c * a;
+}
+
 // The ring: a faint inner ring, a bright middle ring, the main gap, a thin outer gap and fine ringlets,
 // patchy and clumped (the grittier storm giant, 19 Dec 2026); v5.3 cuts the main gap sharp and clean.
 float fsRingDensity(float rr) {
@@ -189,8 +217,14 @@ vec3 fsPlanet(vec2 p, float aspect, vec3 L, out float cover) {
   float sz = sqrt(max(0.0, 1.0 - r2));
   bool ringFront = r2 >= 1.0 || rz > sz;
 
+  // the inner moon: behind the planet it goes first, in front it goes over the disc but under the near ring
+  vec3 M = fsMoonPos();
+  float moonA;
+  vec3 moonC = fsMoonDisc(d, M, L, aa, moonA);
+  if (M.z < 0.0) { col = moonC; cover = moonA; }
+
   // the back half of the ring first (only where the planet does not hide it)
-  if (dens > 0.0 && !ringFront && r2 >= 1.0) { col = ringCol * ringA; cover = ringA; }
+  if (dens > 0.0 && !ringFront && r2 >= 1.0) { col = col * (1.0 - ringA) + ringCol * ringA; cover = cover + ringA * (1.0 - cover); }
 
   float edge = clamp((1.0 - sqrt(r2)) / aa, 0.0, 1.0);
   if (edge > 0.0) {
@@ -210,7 +244,13 @@ vec3 fsPlanet(vec2 p, float aspect, vec3 L, out float cover) {
     float t = -dot(n, N) / dot(L, N);
     float rs = 0.0;
     if (t > 0.0) { vec3 Q = n + L * t; rs = fsRingDensity(length(Q)) * 0.75; }
-    vec3 lit = base * day * limb * (1.0 - rs) * 1.05;
+    // shiny pass: the moon's shadow, a small dark spot with a soft edge, when it is sunward of the face
+    float tm = dot(M - n, L);
+    float ms = 0.0;
+    if (tm > 0.0) ms = smoothstep(FS_MOON_R * 1.15, FS_MOON_R * 0.7, length(M - n - L * tm));
+    vec3 lit = base * day * limb * (1.0 - rs) * (1.0 - 0.85 * ms) * 1.05;
+    // and a warm band along the terminator, where the light comes in low through the haze
+    lit += base * vec3(0.85, 0.62, 0.45) * exp(-pow((ndl - 0.03) / 0.09, 2.0)) * 0.24 * limb * (1.0 - rs);
     vec3 night = base * 0.025 + vec3(0.01, 0.015, 0.03);
     vec3 pc = lit + night * (1.0 - day);
     pc += storm * smoothstep(0.2, -0.1, ndl) * limb;   // the lightning, after dark
@@ -250,6 +290,7 @@ vec3 fsPlanet(vec2 p, float aspect, vec3 L, out float cover) {
     col = mix(col, pc, edge);
     cover = max(cover, edge);
   }
+  if (M.z >= 0.0 && moonA > 0.0) { col = col * (1.0 - moonA) + moonC; cover = max(cover, moonA); }
   // halo just outside the disc
   if (r2 > 0.98) {
     float h = exp(-(sqrt(r2) - 1.0) * 42.0);   // fading smoothly into the black
@@ -285,6 +326,23 @@ float fsWin(float theta, float rows, float level, float quietOut, float seed) {
   if (abs(cell - 17.0) < 0.5 && seed < 1.5) on = 1.0;
   float f = fract(theta * rows);
   return on * smoothstep(0.12, 0.25, f) * smoothstep(0.88, 0.75, f);
+}
+
+// Shiny pass: the deck's plating. Plates of slightly different tone in rows round the ring, a few dark
+// service hatches and vents, and the outer lip catching the light; it all settles to its average where a
+// plate would be smaller than a pixel. a = angle round the ring (turning with it), rr = ellipse radius.
+float fsDeck(float a, float rr, float W, float aaR) {
+  float u = a * 96.0 / TAU;
+  float v = (rr - (1.0 - W)) / W * 2.0;
+  ivec2 pc = ivec2(floor(u), floor(v));
+  float h = hashI2(pc + ivec2(311, 17));
+  float tone = 0.82 + 0.26 * h;
+  vec2 f = vec2(fract(u), fract(v));
+  float seam = 1.0 - 0.22 * (smoothstep(0.08, 0.0, min(f.x, 1.0 - f.x)) + smoothstep(0.1, 0.0, min(f.y, 1.0 - f.y)));
+  float hatch = step(0.9, h) * step(abs(f.x - 0.5), 0.28) * step(abs(f.y - 0.5), 0.26);   // a dark hatch or vent
+  float lip = smoothstep(0.82, 1.0, (rr - (1.0 - W)) / W);                                // the outer lip, lit
+  float detail = 1.0 - smoothstep(0.3, 0.75, aaR * 96.0 / TAU);                           // gone where plates are sub-pixel
+  return mix(0.92, tone * seam * (1.0 - 0.55 * hatch), detail) + 0.22 * lip;
 }
 
 // The deck's panel seams (v5.3): thin dark lines between the 40 plates and one along the middle of the deck.
@@ -335,7 +393,9 @@ vec3 fsStation(vec2 q, float aa, vec3 L, float sun, out float cover) {
   const float W = 0.11;     // radial width of the ring's deck
   const float H = 0.085;    // height of the walls
   vec3 hull = vec3(0.47, 0.52, 0.60);
-  vec3 hullDark = vec3(0.04, 0.05, 0.075);
+  // shiny pass: the shadowed side is not black but takes the storm giant's cool light, strongest on the
+  // side that faces it (down and to the right), less while the station is in its shadow
+  vec3 hullDark = vec3(0.04, 0.05, 0.075) + vec3(0.025, 0.05, 0.085) * clamp(0.45 + 0.42 * q.x - 0.5 * q.y, 0.0, 1.0) * (1.0 - 0.55 * u_fsD.w);
   vec3 rimCol = vec3(0.62, 0.80, 1.0);   // the cool blue-silver of sunlight on an edge
   vec3 warm = vec3(1.0, 0.58, 0.26);   // sodium
 
@@ -376,8 +436,7 @@ vec3 fsStation(vec2 q, float aa, vec3 L, float sun, out float cover) {
   if (far) {
     float m = aaFill(abs(rr - (1.0 - W * 0.5)) - W * 0.5, aa / B);
     if (m > 0.0) {
-      float panel = 0.9 + 0.1 * step(0.5, fract((th + spin) * 40.0 / TAU));
-      vec3 dc = hullDark + hull * topLit * panel * fsSeams(th + spin, rr, aa);
+      vec3 dc = hullDark + hull * topLit * fsDeck(th + spin, rr, W, aa) * fsSeams(th + spin, rr, aa);
       dc += rimCol * fsRim(th, rr, aa, L) * sun;
       col = mix(col, dc, m);
       cover = max(cover, m);
@@ -407,6 +466,13 @@ vec3 fsStation(vec2 q, float aa, vec3 L, float sun, out float cover) {
     float m = aaFill(d, aa);
     float side = 0.5 + 0.5 * clamp(q.x / 0.032, -1.0, 1.0);
     vec3 sc = hullDark + hull * sun * mix(0.25, 0.85, side * clamp(L.x * 0.5 + 0.5, 0.0, 1.0) + (1.0 - side) * clamp(-L.x * 0.5 + 0.5, 0.0, 1.0)) * 0.8;
+    // shiny pass: the spindle is a cylinder, so a highlight runs down its lit side; it is built in sections,
+    // each with a darker joint, and a few small ports
+    float cx = clamp(q.x / 0.032, -1.0, 1.0);
+    sc += hull * sun * 0.35 * exp(-pow((cx - clamp(L.x, -0.8, 0.8) * 0.7) / 0.28, 2.0));
+    float seg = fract((q.y + 0.06) / 0.105);
+    sc *= 1.0 - 0.35 * smoothstep(0.06, 0.0, min(seg, 1.0 - seg));
+    sc += warm * 0.4 * step(0.6, hashI(int(floor((q.y + 0.06) / 0.105)) + 50)) * aaFill(length(vec2(q.x, (seg - 0.5) * 0.105)) - 0.006, aa) * (1.0 - quietOut * 0.7);
     col = mix(col, sc, m); cover = max(cover, m);
     // collars
     float c1 = aaFill(sdRBox2(q - vec2(0.0, 0.62), vec2(0.075, 0.035), 0.01), aa);
@@ -417,6 +483,13 @@ vec3 fsStation(vec2 q, float aa, vec3 L, float sun, out float cover) {
     // collar windows
     float cw = step(0.5, fract(q.x * 40.0 + 0.25)) * aaFill(abs(q.y - 0.62) - 0.008, aa) * step(abs(q.x), 0.06);
     col += warm * cw * 0.5 * (0.4 + 0.6 * win) * (1.0 - quietOut);
+    // shiny pass: the spindle's lift, a lit car running slowly between the hub and the docks, waiting at each
+    float lp = 0.5 + 0.5 * clamp(sin(t * (TAU / 120.0) * motion + 1.3) * 1.6, -1.0, 1.0);
+    vec2 lc = vec2(0.0, mix(-0.68, 0.56, lp));
+    float car = aaFill(sdRBox2(q - lc, vec2(0.026, 0.02), 0.006), aa) * step(0.06, abs(lc.y));
+    col = mix(col, hullDark + hull * sun * 0.6 + warm * 0.55 * step(abs(q.y - lc.y), 0.008) * (1.0 - quietOut * 0.7), car);
+    col += warm * exp(-dot(q - lc, q - lc) / 0.0012) * 0.06 * (1.0 - quietOut * 0.7);
+    cover = max(cover, car);
   }
 
   // --- the chancery under its dome, at the top of the spindle; a band of warm windows round it
@@ -445,6 +518,28 @@ vec3 fsStation(vec2 q, float aa, vec3 L, float sun, out float cover) {
       float y = q.y - y0 - x * 0.28;
       float fm = aaFill(max(abs(y) - 0.011, abs(x - 0.075) - 0.075), aa) * 0.75;
       col = mix(col, vec3(0.62, 0.65, 0.70) * (0.25 + 0.75 * sun) * 0.75, fm); cover = max(cover, fm);
+    }
+  }
+
+  // --- shiny pass: two solar wings off the lower spindle, dark cells in a fine frame; when the sun's angle
+  // is right a soft glint slides across the cells
+  {
+    float g0 = 0.5 + 0.5 * sin(u_fsA.x * 2.0 + 0.6);
+    for (int sgn = -1; sgn <= 1; sgn += 2) {
+      vec2 aq = vec2(float(sgn) * q.x - 0.05, q.y + 0.63 - (float(sgn) * q.x) * 0.06);
+      if (aq.x > -0.01 && aq.x < 0.62 && abs(aq.y) < 0.05) {
+        float wing = aaFill(max(abs(aq.y) - 0.038, abs(aq.x - 0.33) - 0.27), aa);
+        float strut = aaFill(max(abs(aq.y) - 0.004, abs(aq.x - 0.14) - 0.14), aa);
+        vec2 cg = vec2((aq.x - 0.06) / 0.54 * 12.0, (aq.y + 0.038) / 0.076 * 2.0);
+        vec2 cf = fract(cg);
+        float frame = max(smoothstep(0.1, 0.0, min(cf.x, 1.0 - cf.x)), smoothstep(0.08, 0.0, min(cf.y, 1.0 - cf.y)));
+        frame = mix(frame, 0.25, smoothstep(0.3, 0.65, aa * 12.0 / 0.54));
+        vec3 cell = (vec3(0.035, 0.05, 0.11) + vec3(0.12, 0.16, 0.3) * sun * 0.35) * (0.8 + 0.4 * hashI2(ivec2(floor(cg)) + ivec2(sgn * 31, 5)));
+        cell += vec3(0.75, 0.82, 1.0) * exp(-pow((aq.x / 0.62 - g0) / 0.12, 2.0)) * sun * 0.35;   // the glint
+        vec3 wcol = mix(cell, hullDark + hull * sun * 0.7, frame * 0.8);
+        col = mix(col, hullDark + hull * sun * 0.6, strut); cover = max(cover, strut);
+        col = mix(col, wcol, wing * step(0.06, aq.x)); cover = max(cover, wing * step(0.06, aq.x));
+      }
     }
   }
 
@@ -522,8 +617,7 @@ vec3 fsStation(vec2 q, float aa, vec3 L, float sun, out float cover) {
   if (!far) {
     float m = aaFill(abs(rr - (1.0 - W * 0.5)) - W * 0.5, aa / B);
     if (m > 0.0) {
-      float panel = 0.9 + 0.1 * step(0.5, fract((th + spin) * 40.0 / TAU));
-      vec3 dc = hullDark + hull * topLit * panel * fsSeams(th + spin, rr, aa);
+      vec3 dc = hullDark + hull * topLit * fsDeck(th + spin, rr, W, aa) * fsSeams(th + spin, rr, aa);
       dc += rimCol * fsRim(th, rr, aa, L) * sun;
       col = mix(col, dc, m); cover = max(cover, m);
     }
@@ -541,6 +635,14 @@ vec3 fsStation(vec2 q, float aa, vec3 L, float sun, out float cover) {
         vec3 wc = hullDark + hull * lit * 0.85;
         wc *= 0.86 + 0.14 * step(0.5, fract(thw * 72.0 / TAU));          // panels
         wc *= mix(0.5, 1.0, 1.0 - smoothstep(0.88, 0.97, abs(fract(thw * 72.0 / TAU) - 0.5) * 2.0));   // and the seams between them
+        // shiny pass: each plate its own tone, a few vents, sunlight sliding along the curve of the wall,
+        // and the storm giant's cool light thrown up on the side that faces it
+        float plH = hashI2(ivec2(int(floor(thw * 72.0 / TAU)) + 700, int(floor(a * 3.0))));
+        wc *= 0.84 + 0.3 * plH;
+        wc *= 1.0 - 0.5 * step(0.93, plH) * step(abs(fract(thw * 72.0 / TAU) - 0.5), 0.3);
+        vec3 hv = normalize(L + vec3(0.0, 0.0, 1.0));
+        wc += vec3(0.85, 0.88, 0.95) * pow(max(dot(nrm, hv), 0.0), 36.0) * sun * 0.45;
+        wc += vec3(0.14, 0.26, 0.40) * max(dot(nrm, normalize(vec3(0.75, -0.45, 0.45))), 0.0) * 0.16 * (1.0 - 0.6 * u_fsD.w);
         float faceSun = clamp(dot(nrm, L), 0.0, 1.0);
         wc += rimCol * sun * (0.15 + 0.85 * faceSun) * aaFill(a * H - aa * 1.2, aa * 0.6) * 0.75;   // the sharp sunlit top edge
         float band = smoothstep(0.18, 0.26, a) * smoothstep(0.46, 0.38, a);
@@ -552,6 +654,58 @@ vec3 fsStation(vec2 q, float aa, vec3 L, float sun, out float cover) {
         wc += vec3(1.0, 0.82, 0.5) * g * u_fsD.z * 0.9;
         col = mix(col, wc, m); cover = max(cover, m);
       }
+    }
+  }
+
+  // --- shiny pass: a work pod creeping along the near wall, its lamp washing the plates in front of it
+  {
+    float px = sin(t * (TAU / 300.0) * motion + 0.8) * 0.72;
+    float py = -B * sqrt(1.0 - px * px) - H * 0.35;
+    vec2 pq = q - vec2(px, py - 0.022);
+    float pod = aaFill(sdRBox2(pq, vec2(0.016, 0.01), 0.006), aa);
+    col = mix(col, hullDark + hull * (0.2 + 0.6 * sun), pod); cover = max(cover, pod);
+    float dirP = cos(t * (TAU / 300.0) * motion + 0.8) >= 0.0 ? 1.0 : -1.0;
+    vec2 lq = q - vec2(px + dirP * 0.017, py - 0.022);
+    col += fsPin(vec3(0.95, 0.97, 1.0), dot(lq, lq), aa) * 0.7;   // the pod's lamp, a pinpoint like the nav lights
+    float wash = exp(-pow((q.x - px - dirP * 0.05) / 0.05, 2.0)) * exp(-pow((q.y - py + 0.01) / 0.04, 2.0)) * step(0.0, (q.x - px) * dirP);
+    col += vec3(0.6, 0.65, 0.7) * wash * 0.12;
+  }
+  // welding on the far deck now and then: short bursts of a blue-white spark (it turns with the ring)
+  {
+    float k = floor(t / 12.0);
+    float burst = step(0.55, hashI(int(k) + 77)) * step(t - k * 12.0, 2.6) * motion;
+    if (burst > 0.0) {
+      float ph = 2.1 + hashI(int(k) + 5) * 0.9 - spin;
+      vec2 wp = vec2(cos(ph), sin(ph) * B) * (1.0 - W * 0.4);
+      float fl = step(0.45, hashI(int(floor(t * 18.0)) + 13));
+      float wd = dot(q - wp, q - wp);
+      col += (fsPin(vec3(0.7, 0.85, 1.0), wd, aa) * 1.1 + vec3(0.7, 0.85, 1.0) * exp(-wd / 0.0009) * 0.08) * fl * burst * step(0.0, sin(ph));
+    }
+  }
+
+  // --- shiny pass: a tug works the consular dock, once in every 150 s: in from the planet side, a minute at
+  // the dock, away up and out. A white lamp and a slow red one; never while the shuttle is in.
+  {
+    float tc = mod(t, 150.0);
+    if (tc < 110.0 && dock < 0.01 && motion > 0.5) {
+      vec2 dk = vec2(1.40, FS_DOCK_Y - 0.01);
+      vec2 a0 = vec2(3.4, -1.25), a2 = vec2(2.6, 1.6);
+      float inT = smoothstep(0.0, 38.0, tc), outT = smoothstep(72.0, 110.0, tc);
+      vec2 tp = tc < 72.0 ? mix(a0, dk, inT * inT * (3.0 - 2.0 * inT)) : mix(dk, a2, outT * outT);
+      // it comes in from far off, so it grows as it nears and fades in and out at the ends of its run
+      float tsz = tc < 72.0 ? mix(0.4, 1.0, inT) : mix(1.0, 0.55, outT);
+      float tf = smoothstep(0.0, 6.0, tc) * smoothstep(110.0, 102.0, tc);
+      vec2 tq = (q - tp) / tsz;
+      float body = aaFill(sdRBox2(tq, vec2(0.034, 0.014), 0.008), aa / tsz) * tf;
+      col = mix(col, hullDark + hull * (0.15 + 0.7 * sun), body); cover = max(cover, body);
+      col += warm * body * 0.35 * step(abs(tq.y), 0.004) * step(tq.x, 0.0);
+      col += fsPin(vec3(0.95, 0.97, 1.0), dot(tq - vec2(0.036, 0.0), tq - vec2(0.036, 0.0)) * tsz * tsz, aa) * 0.7 * tf;
+      col += fsPin(vec3(1.0, 0.3, 0.25), dot(tq - vec2(-0.036, 0.012), tq - vec2(-0.036, 0.012)) * tsz * tsz, aa) * 0.7 * tf * (0.3 + 0.7 * pow(0.5 + 0.5 * sin(t * (TAU / 5.0)), 2.0));
+      // a short blue push from the thrusters while it moves
+      float mv = (tc < 38.0 || tc > 72.0) ? 1.0 : 0.0;
+      vec2 back = tc < 72.0 ? normalize(dk - a0) : normalize(a2 - dk);
+      vec2 eq = tq + back * 0.05;
+      col += vec3(0.45, 0.65, 1.0) * exp(-dot(eq, eq) / (aa * aa * 6.0 + 0.00008)) * 0.35 * mv * tf;
     }
   }
 
@@ -989,9 +1143,35 @@ vec3 fsOutside(vec2 p0, float aspect, vec3 L, float low, float drift, float wide
   vec3 col = vec3(0.004, 0.005, 0.012);   // velvet black
   vec2 sp = p + vec2(drift * 0.004, 0.0);
   float band = fbm(sp * 1.6 + vec2(3.0, 7.0)) * smoothstep(0.55, 0.0, abs(sp.y * 0.8 + sp.x * 0.35 - 0.05));
+  // shiny pass: dark lanes of dust through the band, and a dim violet glow where it is thickest
+  float lane = low < 0.5 ? smoothstep(0.48, 0.66, fbm(sp * 4.3 + vec2(11.0, -2.0))) : 0.0;
+  band *= 1.0 - 0.75 * lane;
   col += vec3(0.07, 0.07, 0.15) * band * 0.35;   // faint, distant blue-violet dust
-  col += vec3(0.85, 0.9, 1.0) * starField(sp, 90.0, u_time) * 0.5;
-  if (low < 0.5) col += vec3(1.0, 0.92, 0.82) * starField(sp + 3.1, 240.0, u_time) * 0.45;
+  col += vec3(0.05, 0.04, 0.10) * smoothstep(0.45, 0.8, band) * 0.25;
+  // stars: each layer takes its own colour, cool to warm; fewer show through the lanes
+  float hue = noise(sp * 9.0 + 4.0);
+  vec3 sc1 = mix(vec3(0.70, 0.80, 1.0), vec3(1.0, 0.86, 0.68), hue);
+  col += sc1 * starField(sp, 90.0, u_time) * 0.5 * (1.0 - 0.5 * lane);
+  if (low < 0.5) {
+    col += mix(vec3(1.0, 0.92, 0.82), vec3(0.75, 0.82, 1.0), noise(sp * 13.0)) * starField(sp + 3.1, 240.0, u_time) * 0.45 * (1.0 - 0.6 * lane);
+    col += vec3(0.8, 0.82, 0.9) * starField(sp + 7.7, 520.0, u_time) * 0.22 * (0.3 + band);   // dust of faint ones in the band
+  }
+  // a handful of bright stars, each with a soft four-point glint
+  {
+    vec2 g = sp * 3.2;
+    vec2 gi = floor(g);
+    float h = hashI2(ivec2(gi) + ivec2(61, 23));
+    if (h < 0.16) {
+      vec2 o = vec2(hashI2(ivec2(gi) + ivec2(5, 9)), hashI2(ivec2(gi) + ivec2(17, 3))) * 0.6 + 0.2;
+      vec2 dq = (g - gi - o) / 3.2 * u_resolution.y;            // in pixels
+      float br = 0.5 + 0.5 * hashI2(ivec2(gi) + ivec2(41, 1));
+      vec3 tint = mix(vec3(0.75, 0.85, 1.0), vec3(1.0, 0.85, 0.65), hashI2(ivec2(gi) + ivec2(2, 77)));
+      float core = exp(-dot(dq, dq) / 2.2);
+      float cross = (exp(-abs(dq.y) * 1.4) * exp(-abs(dq.x) / 9.0) + exp(-abs(dq.x) * 1.4) * exp(-abs(dq.y) / 9.0)) * 0.25;
+      float tw = 0.85 + 0.15 * sin(u_time * (TAU / 20.0) + h * 60.0);
+      col += tint * (core + cross) * br * tw * 0.9;
+    }
+  }
 
   // --- the old station: a half-built ring far off, dark for years (only its outline catches the light)
   {
@@ -1005,6 +1185,34 @@ vec3 fsOutside(vec2 p0, float aspect, vec3 L, float low, float drift, float wide
     om *= 1.0 - step(2.0, atan(oq.y, oq.x) + 3.1416) * step(atan(oq.y, oq.x) + 3.1416, 3.6);  // a section never built
     om *= 1.0 - fsOn(13);   // it is the one passing close
     col = mix(col, vec3(0.03, 0.035, 0.045) + vec3(0.25, 0.26, 0.28) * (1.0 - u_fsD.w) * 0.25, om * 0.9);
+  }
+
+  // --- shiny pass: a far moon, a thin crescent high over the planet, and now and then a convoy crossing
+  // far off, three lamps in a line (once in every 200 s, for about 80)
+  {
+    vec2 mc = vec2(mix(0.06, 0.12, wide) * min(aspect, 1.8), mix(0.30, 0.36, wide)) + vec2(drift * 0.0015, 0.0);
+    float mr = 0.0105;
+    vec2 m = (p - mc) / mr;
+    float m2 = dot(m, m);
+    float ma = clamp((1.0 - sqrt(m2)) * mr * u_resolution.y / 1.4, 0.0, 1.0);
+    if (ma > 0.0) {
+      vec3 n = vec3(m, sqrt(max(0.0, 1.0 - m2)));
+      vec3 alb = mix(vec3(0.46, 0.45, 0.43), vec3(0.62, 0.58, 0.52), noise(m * 2.4 + 3.0));
+      vec3 mcol = alb * smoothstep(-0.05, 0.3, dot(n, L)) * (0.2 + 0.9 * max(dot(n, L), 0.0)) + vec3(0.012, 0.012, 0.016);
+      col = mix(col, mcol, ma);
+    }
+    float cv = mod(u_time, 200.0);
+    if (cv < 80.0 && u_fsC.z > 0.5) {
+      float cx = mix(-1.1, 1.3, cv / 80.0) * min(aspect, 1.8);
+      vec2 dir = normalize(vec2(1.0, -0.12));
+      for (int k = 0; k < 3; k++) {
+        vec2 lp = vec2(cx, 0.43 - cx * 0.12) - dir * float(k) * 0.016;
+        vec2 dq = (p - lp) * u_resolution.y;
+        float f = smoothstep(0.0, 8.0, cv) * smoothstep(80.0, 72.0, cv);
+        col += vec3(0.85, 0.9, 1.0) * exp(-dot(dq, dq) / 0.9) * 0.6 * f;   // pinpoints, like the station's lights
+        col += vec3(0.4, 0.6, 1.0) * exp(-dot(dq + dir * 3.0, dq + dir * 3.0) / 6.0) * 0.08 * f;   // drive glow
+      }
+    }
   }
 
   // --- planet and rings
