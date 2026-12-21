@@ -49,7 +49,13 @@ Its scene is The Border Post (world `borderPost`, index 17), chosen by the owner
 sketches. Shader: src/visuals/glsl/borderPost.ts; time of day, flags and encounters: src/visuals/borderPost.ts.
 
 - Low-poly ranges: ridgelines of straight segments through hashed peaks, each peak split into lit (west) and
-  shadow (east) faces, snow above a jagged line. The pass is a notch the road climbs to.
+  shadow (east) faces, snow above a jagged line.
+- The pass (owner, 21 Dec 2026: "that road leads to nowhere"): a saddle carved in the near range with the
+  other side's post on its crest, a notch in the far range with the next country's pale peaks seen through
+  it, and one continuous road (BP_ROAD) from the far notch, over the crest, down hairpins cut into the near
+  face, behind and over the foothills, and out across the apron to the barrier. Vehicle lights follow it and
+  hide where a ridge is in front of them. Kerbs, reflector posts, a stop line and telephone poles with a
+  sagging wire tie the apron to the hill road.
 - Four palettes (dawn, golden, twilight alpenglow, moonlit midnight). Rain falls as snow and closes the road
   (red board on the arm, a fire barrel, no traffic); mist sits in the pass; starlight adds stars.
 - Encounters, Passport ids `border:papers|flags|consular|travellers`: a truck every 2.5-4 minutes, the flags

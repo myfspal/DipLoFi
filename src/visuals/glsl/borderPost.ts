@@ -69,25 +69,43 @@ const vec4 BP_NEAR = vec4(0.19, 0.43, 0.11, 11.0);
 const vec2 BP_NEAR_NT = vec2(0.12, 0.08);
 float bpHill(float x) { return 0.355 + 0.018 * sin(x * 5.0 + 1.0) + 0.012 * sin(x * 11.0 + 2.0); }
 
-// The switchback road, from the pass down to the apron.
-const int BP_N = 8;
-const vec2 BP_ROAD[8] = vec2[8](vec2(0.04, 0.462), vec2(0.15, 0.438), vec2(-0.04, 0.413), vec2(0.19, 0.39),
-  vec2(-0.09, 0.368), vec2(0.21, 0.35), vec2(-0.03, 0.337), vec2(0.0, 0.33));
-float bpRoadDist(vec2 p, out float w) {
+// The pass: a saddle carved in both ranges, the near one lower, with a farther range seen through it.
+const float BP_SAD_N = 0.45;  // the near saddle's crest (the road tops out here, at the other side's post)
+const float BP_SAD_F = 0.53;  // the far notch
+float bpSaddle(float x, float x0, float y0, float k) { float d = x - x0; return y0 + k * sqrt(d * d + 0.00015); }
+
+// The road, one route from the far notch to the apron: up the far face, over the near crest, down the near
+// face in hairpins, behind the foothills, over them and out across the apron to the barrier.
+const int BP_N = 16;
+const vec2 BP_ROAD[16] = vec2[16](
+  vec2(0.04, 0.531), vec2(0.064, 0.508), vec2(0.03, 0.486), vec2(0.06, 0.465), vec2(0.05, 0.452),
+  vec2(0.036, 0.4445), vec2(0.082, 0.4375), vec2(0.022, 0.429), vec2(0.104, 0.4205), vec2(0.012, 0.4095),
+  vec2(0.122, 0.3985), vec2(0.072, 0.388), vec2(0.05, 0.375),
+  vec2(0.03, 0.361), vec2(0.052, 0.347), vec2(0.0, 0.33));
+// Half-width of each segment: hairline on the far face, a few pixels on the near one, wide on the foothills.
+float bpRoadW(int i) {
+  if (i < 4) return 0.0011 + float(i) * 0.0002;
+  if (i < 12) return 0.0012 + float(i - 4) * 0.00019;
+  return 0.0035 + float(i - 12) * 0.0045;
+}
+// Distance to segments [i0, i1) of the road, less their width.
+float bpRoadSeg(vec2 p, int i0, int i1) {
   float d = 1e3;
-  w = 0.002;
   for (int i = 0; i < BP_N - 1; i++) {
-    vec2 a = BP_ROAD[i], b = BP_ROAD[i + 1];
-    float di = sdSeg2(p, a, b);
-    if (di < d) { d = di; w = 0.0016 + float(i) * 0.0011; }
+    if (i < i0 || i >= i1) continue;
+    d = min(d, sdSeg2(p, BP_ROAD[i], BP_ROAD[i + 1]) - bpRoadW(i));
   }
   return d;
 }
-// A point travelled along the road, s 0 (the pass) .. 1 (the apron).
-vec2 bpRoadAt(float s) {
+// A point travelled along the road, s 0 (the far notch) .. 1 (the apron); .z: 0 where hidden behind a ridge.
+vec3 bpRoadAt(float s) {
   float f = clamp(s, 0.0, 1.0) * float(BP_N - 1);
   int i = int(min(floor(f), float(BP_N - 2)));
-  return mix(BP_ROAD[i], BP_ROAD[i + 1], f - float(i));
+  vec2 p = mix(BP_ROAD[i], BP_ROAD[i + 1], f - float(i));
+  float vis = 1.0;
+  if (i >= 3 && i <= 4) vis = step(bpSaddle(p.x, 0.05, BP_SAD_N, 0.9), p.y + 0.002); // over the crest
+  if (i >= 11 && i < 12) vis = step(0.37, p.y);                                       // behind the foothills
+  return vec3(p, vis);
 }
 
 // A standing figure: feet at f, height h. sway: a walking bob.
@@ -195,11 +213,25 @@ vec3 renderBorderPost(vec2 uv) {
   // =====================================================================
   // MOUNTAINS: far range, then near range
   // =====================================================================
+  // the next country's range, pale in the distance, seen through the notch
+  {
+    vec3 rd = bpRange(P.x * 1.7 + 0.3, vec4(0.12, 0.555, 0.07, 29.0), vec2(1.0, 0.0));
+    if (P.y < rd.x + aa) {
+      float face = bpFace(vec2(P.x * 1.7 + 0.3, P.y), rd.yz, aa * 1.7);
+      vec3 m = mix(mix(skyMid, skyHor, 0.6), mix(skyMid, snowLit, 0.35), 0.25 + 0.35 * face);
+      m = mix(m, mix(snowSh, snowLit, face) * 0.8, smoothstep(0.585, 0.59, P.y) * 0.6);
+      col = mix(col, m, bpFill(P.y - rd.x, aa));
+    }
+  }
   vec3 rf = bpRange(P.x, BP_FAR, BP_FAR_NT);
-  float hf = rf.x;
+  float sadF = bpSaddle(P.x, 0.04, BP_SAD_F, 1.15);
+  bool inSadF = sadF < rf.x;
+  float hf = min(rf.x, sadF);
   if (P.y < hf + aa) {
     float depth = hf - P.y;
     float face = bpFace(P, rf.yz, aa);
+    // the notch's two walls: the east wall faces the sunset
+    if (inSadF && P.y > sadF - 0.07) face = mix(face, P.x > 0.04 ? 0.85 : 0.22, smoothstep(sadF - 0.07, sadF - 0.02, P.y));
     vec3 rock = mix(rockSh, rockLit, face);
     rock *= mix(1.0, 0.75, smoothstep(0.0, 0.25, depth));
     if (!low) rock *= 0.92 + 0.16 * noise(P * vec2(70.0, 26.0));
@@ -211,24 +243,60 @@ vec3 renderBorderPost(vec2 uv) {
     // alpenglow on the lit faces near the tops
     m += bpLin(vec3(1.0, 0.55, 0.55)) * face * glowK * smoothstep(0.62, 0.84, P.y) * 0.22;
     // the far peaks sit in the haze at their feet
-    m = mix(m, mix(skyMid, skyHor, 0.55), (0.28 + mist * 0.4) * smoothstep(0.62, 0.46, P.y));
+    m = mix(m, mix(skyMid, skyHor, 0.55), (0.2 + mist * 0.4) * smoothstep(0.7, 0.42, P.y));
     col = mix(col, m, bpFill(P.y - hf, aa));
   }
+  // the road up the far face to the notch: a hairline track, hazed by distance
+  {
+    float d = bpRoadSeg(P, 0, 4);
+    vec3 rc = mix(mix(skyMid, skyHor, 0.5), concrete, 0.35) * (0.8 + 0.4 * day);
+    col = mix(col, rc, bpFill(d, aa) * 0.7 * (1.0 - mist));
+  }
   vec3 rn = bpRange(P.x, BP_NEAR, BP_NEAR_NT);
-  float hn = rn.x;
+  float sadN = bpSaddle(P.x, 0.05, BP_SAD_N, 0.95);
+  // around the pass the near range is the saddle itself: two shoulders rising either side of the crest
+  float sw = exp(-pow((P.x - 0.05) / 0.15, 2.0));
+  bool inSadN = sw > 0.3;
+  float hn = mix(rn.x, min(sadN, max(rn.x, 0.5)), sw);
   if (P.y < hn + aa) {
     float depth = hn - P.y;
     float face = bpFace(P, rn.yz, aa);
+    if (inSadN && P.y > sadN - 0.08) face = mix(face, P.x > 0.05 ? 0.8 : 0.25, smoothstep(sadN - 0.08, sadN - 0.025, P.y));
     vec3 rock = mix(rockSh * 0.6, rockLit * 0.5, face);
     rock *= mix(1.0, 0.72, smoothstep(0.0, 0.14, depth));
     if (!low) rock *= 0.92 + 0.16 * noise(P * vec2(90.0, 34.0) + 3.0);
-    float sl = max(rn.z - 0.04 - 0.03 * hash11(rn.y * 17.0), 0.53) - snow * 0.1;
+    float sl = max(rn.z - 0.04 - 0.03 * hash11(rn.y * 17.0), 0.53) - snow * 0.035;
     float jag = abs(fract(P.x * 52.0 + hash11(rn.y * 7.0)) - 0.5) * 0.016;
     float sn = smoothstep(-aa, aa, P.y - sl - jag);
     vec3 m = mix(rock, mix(snowSh, snowLit, face) * 0.85, sn * 0.9);
     m += bpLin(vec3(1.0, 0.5, 0.5)) * face * glowK * smoothstep(0.46, 0.58, P.y) * 0.12;
     m = mix(m, mix(skyMid, skyHor, 0.4), (0.1 + mist * 0.3) * smoothstep(0.5, 0.36, P.y));
     col = mix(col, m, bpFill(P.y - hn, aa));
+  }
+  // the hairpins down the near face: a cut in the slope (lit above, a shadowed wall below), then the road
+  {
+    float d = bpRoadSeg(P, 4, 12);
+    float dWall = bpRoadSeg(P + vec2(0.0, 0.0018), 4, 12);
+    float dCut = bpRoadSeg(P - vec2(0.0, 0.0014), 4, 12);
+    vec3 roadC = mix(mix(rockLit, concrete, 0.5) * 0.8, vec3(dot(groundC, vec3(0.4))) * 2.4, snow * 0.8);
+    col = mix(col, rockSh * 0.35, bpFill(dWall, aa) * 0.7);
+    col = mix(col, mix(rockLit, roadC, 0.5) * 1.1, bpFill(dCut, aa) * 0.5);
+    col = mix(col, roadC * (0.75 + 0.35 * day), bpFill(d, aa));
+  }
+  // the other side's post on the crest: a hut, one window, their flag
+  {
+    vec2 hp = vec2(0.062, BP_SAD_N + 0.0015);
+    float hut = bpBox(P - hp - vec2(0.0, 0.006), vec2(0.009, 0.006), 0.0005);
+    float roofD = bpBox(P - hp - vec2(0.0, 0.0125), vec2(0.0105, 0.0012), 0.0);
+    float pole = bpBox(P - vec2(hp.x - 0.016, hp.y + 0.014), vec2(0.0006, 0.014), 0.0);
+    float fl = bpBox(P - vec2(hp.x - 0.011, hp.y + 0.025), vec2(0.005, 0.003), 0.0);
+    vec3 hc = mix(concrete * 0.7, mix(skyMid, skyHor, 0.4), 0.25);
+    col = mix(col, hc, bpFill(min(hut, roofD), aa));
+    col = mix(col, darkC * 1.6, bpFill(pole, aa));
+    col = mix(col, bpLin(vec3(0.46, 0.15, 0.22)) * (0.4 + 0.6 * day), bpFill(fl, aa));
+    vec2 wp = hp + vec2(0.003, 0.006);
+    col = mix(col, mix(darkC * 2.0, warm, lamps), bpFill(bpBox(P - wp, vec2(0.0028, 0.002), 0.0), aa));
+    col += warm * bpGlow(P, wp, 0.007) * 0.12 * lamps;
   }
   // mist pools in the pass
   if (mist > 0.5) {
@@ -240,26 +308,47 @@ vec3 renderBorderPost(vec2 uv) {
   float hh = bpHill(P.x);
   if (P.y < hh + 0.002) {
     vec3 m = hillC * (0.85 + 0.25 * (low ? 0.5 : fbm(P * vec2(14.0, 30.0))));
+    // strata and the odd boulder catching the light
+    if (!low) {
+      float str = smoothstep(0.42, 0.5, noise(vec2(P.x * 8.0, (hh - P.y) * 90.0)));
+      m *= 1.0 + 0.12 * str * (day + glowK);
+    }
     m = mix(m, vec3(dot(m, vec3(0.33))) * 1.6, snow * 0.6);
     col = mix(col, m, bpFill(P.y - hh, aa));
   }
-  // the road climbing to the pass
+  // the road over the foothills: dusty, with a shadowed downhill edge
   {
-    float w;
-    float rd = bpRoadDist(P, w);
-    if (P.y > 0.33 && P.y < 0.47) {
-      vec3 rc = mix(groundC * 1.25 + hillC * 0.2, vec3(dot(groundC, vec3(0.4))) * 2.2, snow * 0.7);
-      col = mix(col, rc, bpFill(rd - w * 0.8, aa) * 0.75);
-    }
+    float d = bpRoadSeg(P, 12, 15);
+    float dWall = bpRoadSeg(P + vec2(0.0, 0.0025), 12, 15);
+    vec3 roadC = mix(darkC * 2.2 + groundC * 0.4, vec3(dot(groundC, vec3(0.4))) * 2.4, snow * 0.8);
+    col = mix(col, hillC * 0.55, bpFill(dWall, aa) * 0.5);
+    col = mix(col, roadC, bpFill(d, aa));
+    // its centre line
+    float cl = 1e3;
+    for (int i = 12; i < 15; i++) cl = min(cl, sdSeg2(P, BP_ROAD[i], BP_ROAD[i + 1]));
+    float dash = step(0.5, fract((P.y - 0.33) * 140.0));
+    col = mix(col, concrete * 1.1, bpFill(cl - 0.0007, aa) * dash * 0.5 * (1.0 - snow) * step(d, 0.0));
   }
-  // telephone poles along the road, with the line to the booth
-  for (int i = 0; i < 3; i++) {
-    float fi = float(i);
-    vec2 base = vec2(0.27 + fi * 0.07, 0.345 - fi * 0.04);
-    float hgt = 0.03 + fi * 0.018;
-    float d = min(bpBox(P - base - vec2(0.0, hgt * 0.5), vec2(0.0012 + fi * 0.0005, hgt * 0.5), 0.0),
-                  bpBox(P - base - vec2(0.0, hgt - 0.003), vec2(hgt * 0.16, 0.0012 + fi * 0.0003), 0.0));
-    col = mix(col, darkC, bpFill(d, aa));
+  // telephone poles beside the road, the wire sagging between them, down to the booth
+  {
+    vec3 pt[5] = vec3[5](vec3(-0.31, 0.372, 0.0), vec3(0.22, 0.17, 0.2), vec3(0.15, 0.3, 0.075), vec3(0.11, 0.337, 0.04), vec3(0.085, 0.356, 0.024));
+    for (int i = 1; i < 5; i++) {
+      vec3 q = pt[i];
+      float wd = 0.0006 + q.z * 0.012;
+      float d = min(bpBox(P - vec2(q.x, q.y + q.z * 0.5), vec2(wd, q.z * 0.5), 0.0),
+                    bpBox(P - vec2(q.x, q.y + q.z * 0.93), vec2(q.z * 0.09, wd * 0.7), 0.0));
+      col = mix(col, darkC * (1.0 + day * 1.5), bpFill(d, aa));
+    }
+    for (int i = 0; i < 4; i++) {
+      vec2 a = pt[i].xy + vec2(0.0, pt[i].z * 0.93), b = pt[i + 1].xy + vec2(0.0, pt[i + 1].z * 0.93);
+      if (i == 0) a = vec2(-0.31, 0.372);
+      float lo = min(a.x, b.x), hi = max(a.x, b.x);
+      if (P.x > lo && P.x < hi) {
+        float u = (P.x - a.x) / (b.x - a.x);
+        float y = mix(a.y, b.y, u) - (0.006 + 0.03 * abs(b.x - a.x)) * 4.0 * u * (1.0 - u);
+        col = mix(col, darkC, bpFill(abs(P.y - y) - 0.0005, aa) * 0.8);
+      }
+    }
   }
 
   // =====================================================================
@@ -269,15 +358,17 @@ vec3 renderBorderPost(vec2 uv) {
   if (snow < 0.5) {
     // one going up (tail lights), one coming down (headlights) on their own long loops
     float up = fract(t * motion / 140.0 + 0.3);
-    vec2 pu = bpRoadAt(1.0 - up);
-    float su = 0.0025 + (1.0 - up) * 0.002;
-    float vis = smoothstep(0.0, 0.05, up) * smoothstep(1.0, 0.92, up) * lamps;
+    vec3 pu3 = bpRoadAt(1.0 - up);
+    vec2 pu = pu3.xy;
+    float su = 0.0012 + (1.0 - up) * 0.0028;
+    float vis = smoothstep(0.0, 0.05, up) * smoothstep(1.0, 0.92, up) * lamps * pu3.z;
     lightsAdd += vec3(1.0, 0.12, 0.08) * (bpGlow(P, pu + vec2(-su, 0.0), su * 0.7) + bpGlow(P, pu + vec2(su, 0.0), su * 0.7)) * vis * 1.5;
     float dn = fract(t * motion / 170.0);
     bool busy = kind > 0.5;
-    vec2 pd = bpRoadAt(dn * 0.9);
-    float sd = 0.0025 + dn * 0.002;
-    float vd = smoothstep(0.0, 0.05, dn) * smoothstep(0.9, 0.82, dn) * (busy ? 0.0 : 1.0) * max(lamps, 0.4);
+    vec3 pd3 = bpRoadAt(dn * 0.93);
+    vec2 pd = pd3.xy;
+    float sd = 0.0012 + dn * 0.003;
+    float vd = smoothstep(0.0, 0.05, dn) * smoothstep(0.93, 0.85, dn) * (busy ? 0.0 : 1.0) * max(lamps, 0.4) * pd3.z;
     lightsAdd += vec3(1.0, 0.96, 0.85) * (bpGlow(P, pd + vec2(-sd, 0.0), sd) + bpGlow(P, pd + vec2(sd, 0.0), sd) + bpGlow(P, pd, sd * 6.0) * 0.12) * vd * 2.0;
   }
 
@@ -289,12 +380,19 @@ vec3 renderBorderPost(vec2 uv) {
     float z = (hor - P.y);
     vec3 g = groundC * (0.85 + 0.3 * (low ? 0.5 : fbm(vec2(P.x * 40.0 / (0.3 + z * 4.0), P.y * 60.0))));
     // the road out to us, widening
-    float half_ = 0.03 + z * 1.15;
+    float half_ = 0.0125 + z * 1.2;
     float rx = abs(P.x - z * 0.25);
     float road = smoothstep(half_ + 0.004, half_, rx);
     g = mix(g, darkC * 2.2 + groundC * 0.4, road * 0.85);
     float dash = step(0.5, fract(1.0 / (0.02 + z) * 0.6)) * smoothstep(0.003 + z * 0.02, 0.0, abs(P.x - z * 0.25));
     g = mix(g, concrete * 1.2, dash * 0.6 * road);
+    // kerb stones, red and white, along both edges
+    float kw = 0.0015 + z * 0.035;
+    float kerb = smoothstep(half_ + kw + 0.002, half_ + kw, rx) * smoothstep(half_ - 0.001, half_ + 0.001, rx);
+    vec3 kc = mix(bpLin(vec3(0.85, 0.84, 0.8)), bpLin(vec3(0.7, 0.18, 0.15)), step(0.5, fract(1.0 / (0.02 + z) * 1.4)));
+    g = mix(g, kc * (0.3 + 0.6 * day + 0.25 * lamps), kerb * 0.85 * (1.0 - snow * 0.7));
+    // the stop line at the arm
+    g = mix(g, concrete * 1.25, smoothstep(0.003, 0.0, abs(P.y - 0.236)) * road * (1.0 - snow) * 0.7);
     // snow lies on everything
     g = mix(g, mix(snowSh, snowLit, 0.4) * (0.3 + 0.7 * day), snow * (0.85 - road * 0.35));
     col = mix(col, g, bpFill(P.y - hor, aa));
@@ -329,7 +427,7 @@ vec3 renderBorderPost(vec2 uv) {
   {
     vec2 q = (P - vec2(0.2, 0.17)) * vec2(1.0, 3.2);
     float pool = exp(-dot(q, q) / 0.06);
-    if (P.y < hor) col += floodC * pool * flood * 0.22 * (0.3 + 0.7 * night);
+    if (P.y < hor) col += floodC * pool * flood * 0.15 * (0.4 + 0.6 * night);
   }
 
   // =====================================================================
@@ -401,10 +499,11 @@ vec3 renderBorderPost(vec2 uv) {
   }
   // lamps coming down the road
   if (roadLamp >= 0.0) {
-    vec2 rp = bpRoadAt(roadLamp);
-    float sz = 0.0025 + roadLamp * 0.002;
-    if (kind < 1.5) lightsAdd += vec3(1.0, 0.96, 0.85) * (bpGlow(P, rp + vec2(-sz, 0.0), sz) + bpGlow(P, rp + vec2(sz, 0.0), sz) + bpGlow(P, rp, sz * 6.0) * 0.12) * 2.0 * max(lamps, 0.4);
-    else lightsAdd += warm * (bpGlow(P, rp, sz * 0.9) * 1.4 + (kind > 3.5 ? bpGlow(P, rp + vec2(sz * 2.5, 0.0), sz * 0.9) * 1.4 : 0.0)) * max(lamps, 0.5);
+    vec3 rp3 = bpRoadAt(roadLamp);
+    vec2 rp = rp3.xy;
+    float sz = 0.0012 + roadLamp * 0.003;
+    if (kind < 1.5) lightsAdd += vec3(1.0, 0.96, 0.85) * (bpGlow(P, rp + vec2(-sz, 0.0), sz) + bpGlow(P, rp + vec2(sz, 0.0), sz) + bpGlow(P, rp, sz * 6.0) * 0.12) * 2.0 * max(lamps, 0.4) * rp3.z;
+    else lightsAdd += warm * (bpGlow(P, rp, sz * 0.9) * 1.4 + (kind > 3.5 ? bpGlow(P, rp + vec2(sz * 2.5, 0.0), sz * 0.9) * 1.4 : 0.0)) * max(lamps, 0.5) * rp3.z;
   }
   col += lightsAdd;
 
@@ -488,6 +587,33 @@ vec3 renderBorderPost(vec2 uv) {
     col += warm * 0.04 * bpGlow(P, wc, 0.07) * boothLit * night;
     // the door
     col = mix(col, concrete * 0.45, bpFill(bpBox(P - vec2(-0.335, 0.235), vec2(0.018, 0.05), 0.001), aa));
+  }
+  // reflector posts down both sides of the road, catching the lamps
+  for (int k = 0; k < 7; k++) {
+    float z = 0.012 * pow(1.75, float(k));
+    float y = hor - z;
+    float cx = z * 0.25, hw = 0.0125 + z * 1.2 + 0.012 + z * 0.35;
+    float hgt = 0.006 + z * 0.22, wd = 0.0008 + z * 0.012;
+    for (int sd = 0; sd < 2; sd++) {
+      float x = cx + (sd == 0 ? -hw : hw);
+      if (abs(x - head.x) < 0.02 || (sd == 0 && x < -0.2)) continue;
+      float d = bpBox(P - vec2(x, y + hgt * 0.5), vec2(wd, hgt * 0.5), wd * 0.5);
+      col = mix(col, concrete * (0.5 + 0.7 * day + 0.2 * lamps), bpFill(d, aa));
+      vec2 rp = vec2(x, y + hgt * 0.8);
+      col = mix(col, bpLin(vec3(0.85, 0.2, 0.1)), bpFill(bpBox(P - rp, vec2(wd * 0.7, hgt * 0.08), 0.0), aa));
+      col += vec3(1.0, 0.3, 0.12) * bpGlow(P, rp, wd * 1.5 + 0.001) * 0.6 * lamps;
+    }
+  }
+  // the booth's porch lamp and radio mast
+  {
+    vec2 pl = vec2(-0.335, 0.297);
+    col = mix(col, darkC * 1.5, bpFill(bpBox(P - pl, vec2(0.006, 0.003), 0.001), aa));
+    col += warm * (bpGlow(P, pl - vec2(0.0, 0.004), 0.004) * 1.5 + bpGlow(P, pl - vec2(0.0, 0.02), 0.025) * 0.05) * lamps;
+    float mast = bpBox(P - vec2(-0.47, 0.41), vec2(0.0011, 0.04), 0.0);
+    float rung = abs(fract((P.y - 0.37) * 120.0) - 0.5) < 0.12 ? bpBox(P - vec2(-0.47, 0.41), vec2(0.003, 0.04), 0.0) : 1e3;
+    col = mix(col, darkC * (1.0 + day * 1.4), bpFill(min(mast, rung), aa));
+    float blink = step(0.85, fract(t * 0.5 * motion + 0.1));
+    col += vec3(1.0, 0.12, 0.06) * bpGlow(P, vec2(-0.47, 0.452), 0.003) * (0.5 + 1.5 * blink) * max(lamps, 0.3);
   }
   // the fire barrel when snow has closed the road
   if (snow > 0.5) {
