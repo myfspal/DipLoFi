@@ -85,6 +85,8 @@ const EXTRA = process.env.AUDIT_CONFIG ? JSON.parse(process.env.AUDIT_CONFIG) : 
     const I = await import('/src/audio/instruments.ts');
     const Q = await import('/src/audio/sequencer.ts');
     const G = await import('/src/audio/engine.ts');
+    // v6: station engines that load on first use (src/audio/stations/lazy.ts): all of them in before any render
+    await (await import('/src/audio/stations/lazy.ts')).preloadStations();
     const jazzLineup = TRACE ? (await import('/src/audio/stations/jazz.ts')).jazzLineup : null;
     const sr = 44100;
     const LAYERS = ['drums', 'bass', 'chords', 'melody', 'vocals'];

@@ -285,3 +285,24 @@ export function jazzProgression(rootKey: number, bank: 'A' | 'B', tune: { seed: 
 
 /** True when a chapter's chart is a blues (12 bars); otherwise it is a 32-bar AABA tune. */
 export const isBlues = (prog: Progression): boolean => prog.chords.length === 12;
+
+/** Ballads: chapter 0 never, then about one chapter in three, never two in a row. */
+export function balladChapter(seed: string, chapter: number): boolean {
+  let prev = false;
+  for (let c = 1; c <= chapter; c++) {
+    const now: boolean = !prev && new SeededRng(`${seed}:jazz:ballad:${c}`).chance(0.32);
+    if (c === chapter) return now;
+    prev = now;
+  }
+  return false;
+}
+
+/**
+ * Tempo factor for a chapter (StyleSpec.chapterTempo): a ballad plays at 60-78 BPM whatever the
+ * slider says (V4-13), and always at most 85 % of the slider's tempo.
+ */
+export function jazzChapterTempo(seeds: { chords: string }, chapter: number, bpm = 100): number {
+  if (!balladChapter(seeds.chords, chapter)) return 1;
+  const target = new SeededRng(`${seeds.chords}:jazz:ballad:tempo:${chapter}`).range(60, 78);
+  return Math.min(0.85, target / Math.max(40, bpm));
+}

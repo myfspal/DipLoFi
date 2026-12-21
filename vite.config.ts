@@ -104,10 +104,12 @@ function offlineServiceWorker(): Plugin {
         if (/\.woff2?$/.test(name)) return /-latin-(wght|opsz|full|standard)-normal/.test(name);
         return true;
       }).sort();
-      // a scene's own chunk (loaded with import() on first use), except the default scene's
+      // a scene's own chunk (loaded with import() on first use), except the default scene's. The station engines
+      // that load on first use (v6, src/audio/stations/lazy.ts) are precached: music must play offline, even in Audio only.
       const lazy = (name: string): boolean => {
         const c = bundle[name];
-        return c.type === 'chunk' && c.isDynamicEntry && !c.isEntry && !/glsl\/postcards\.ts$/.test(c.facadeModuleId ?? '');
+        const id = c.type === 'chunk' ? c.facadeModuleId ?? '' : '';
+        return c.type === 'chunk' && c.isDynamicEntry && !c.isEntry && !/glsl\/postcards\.ts$/.test(id) && !/audio\/stations\//.test(id);
       };
       const staticAssets = ['manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];
       const precache = [

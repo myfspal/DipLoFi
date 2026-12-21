@@ -8,6 +8,8 @@ import {
   GENRES,
   GenreId,
   POUCH_LIMIT,
+  SPACE_LAYER_META,
+  SPACE_LAYER_ORDER,
   STATION_GROUPS,
   Tasking,
   TASKING_GROUPS,
@@ -59,7 +61,7 @@ export const ALL_SLIDERS: SliderSpec[] = [...SHAPE_SLIDERS, TONE_SLIDER, ...LAYE
 /** The keys that jump straight to a station, in station order: 1–0, then Shift+1 and on. */
 export function stationKeys(id: GenreId): string[] {
   const i = GENRE_ORDER.indexOf(id);
-  return i < 9 ? [String(i + 1)] : i === 9 ? ['0'] : ['Shift', String(i - 9)];
+  return i < 9 ? [String(i + 1)] : i === 9 ? ['0'] : ['Shift', i === 19 ? '0' : String(i - 9)];
 }
 
 const keycaps = (keys: string[]): string => keys.map((k) => `<kbd>${k}</kbd>`).join('');
@@ -378,6 +380,18 @@ function drawer(): string {
             ${sliderRow(ATMOS_SLIDER)}
           </section>
 
+          <section class="control-section" id="space-layers-section" hidden>
+            <h2 class="section-heading" id="lbl-space-layers">Space Ambient layers</h2>
+            <div class="option-grid-2 space-layers" role="group" aria-labelledby="lbl-space-layers">
+              ${SPACE_LAYER_ORDER.map((id) => `<button type="button" class="choice-btn" data-space-layer="${id}" aria-pressed="true">
+                <strong>${SPACE_LAYER_META[id].label}</strong>
+                <span class="choice-sub">${SPACE_LAYER_META[id].sub}</span>
+              </button>`).join('')}
+            </div>
+            <p class="section-note" id="space-layers-hint" hidden>All Space Ambient layers muted. The pads, lead and choir play on.</p>
+          </section>
+
+
           <button type="button" class="fold" id="btn-fine-tune" aria-expanded="false" aria-controls="fine-tune">
             <span class="fold-name">Fine-tune</span>
             <span class="fold-now">Tone, tempo, layers, locks</span>
@@ -556,7 +570,7 @@ function helpSheet(): string {
         </div>
         <ul class="help-lines">
           <li>Press play. The music and the view are composed live in your browser; nothing is streamed.</li>
-          <li><b>Stations</b> are sixteen kinds of music, each with a post title. Press the station name to change station.</li>
+          <li><b>Stations</b> are seventeen kinds of music, each with a post title. Press the station name to change station.</li>
           <li><b>Taskings</b> pick for you by what you are working on: a station, a mix and a view in one step.</li>
           <li><b>Mix</b> shapes the music: Energy, Journey and Atmosphere, with the rest under Fine-tune.</li>
           <li><b>Cable code</b> (like 26-DUBLIN-35921) is the number of this exact piece. The same code always composes the same music, so a code or a link shares a mix.</li>

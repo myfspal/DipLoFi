@@ -14,9 +14,10 @@ import type { NoiseBuffers, SampleBank } from './instruments'; // ambient
 import type { ChordStep } from './theory'; // ambient
 import { AMBIENT_HOOKS } from './stations/ambient'; // ambient
 import { CHIP_GRID, CHIP_VOICES } from './stations/chiptune'; // chiptune
-import { jazzChapterTempo, jazzOpening, jazzStep, type ComboStep } from './stations/jazz'; // jazz
+import type { ComboStep } from './stations/jazz'; // jazz
+import { jazzChapterTempo } from './stations/jazzChart'; // jazz
+import { lazyHooks, lazyStep, stationModule } from './stations/lazy'; // v6: station engines that load on first use
 import { DOWNTEMPO_HOOKS, DOWNTEMPO_VOICES, NOIR_GRID, playNoirVoice } from './stations/downtempo'; // downtempo
-import { packoutStep } from './stations/packout'; // packout
 
 /**
  * Station definitions. Each station is data: its own drum grid and kit, bass
@@ -36,7 +37,8 @@ export type Tone =
   | 'neonSaw' | 'neonBrass' // synthwave
   | 'zenShaku' | 'zenKoto' // zen
   | 'chipPulse12' | 'chipPulse25' | 'chipPulse50' // chiptune
-  | 'noirTwang'; // downtempo
+  | 'noirTwang' // downtempo
+  | 'oud' | 'desertGuitar'; // v6 desert
 
 /** A 16-step lane, or two alternating bars. X=accent x=normal o=soft -=ghost r=roll .=rest */
 export type Lane = string | [string, string];
@@ -55,7 +57,8 @@ export type GridId =
   | 'neon' // synthwave
   | 'liquid' // liquid
   | 'chipQuest' // chiptune
-  | 'noirBreak'; // downtempo
+  | 'noirBreak' // downtempo
+  | 'station'; // v6: the station plays its own percussion (stepHook); Auto never swaps in a stock grid
 
 export const DRUM_GRIDS: Record<GridId, DrumGrid> = {
   boombap: [
@@ -172,6 +175,7 @@ export const DRUM_GRIDS: Record<GridId, DrumGrid> = {
   liquid: LIQUID_GRID, // liquid
   chipQuest: CHIP_GRID, // chiptune
   noirBreak: NOIR_GRID, // downtempo
+  station: [{}, {}, {}, {}], // v6
 };
 
 export interface DrumKitSpec {
@@ -355,6 +359,12 @@ export interface StationHooks { // ambient
   ownSectionFx?: boolean;
   /** Plays a tone itself (true) instead of the stock voice, e.g. Bossa Nova's nylon lead through its guitar body. */
   tone?: (ctx: BaseAudioContext, tone: Tone, out: AudioNode, midi: number, time: number, dur: number, vel: number, pan: number, damp: boolean) => boolean;
+  /** v6: a named sub-bus in front of `out` for a stock voice the station can fade (Space Ambient's pulse). */
+  bus?: (ctx: BaseAudioContext, id: string, out: AudioNode) => AudioNode;
+  /** v6: the listener changed something that is not a new composition (Space Ambient's layers, a station's style). */
+  layers?: (ctx: BaseAudioContext, cfg: import('../state').DipLoFiConfig) => void;
+  /** v6: the station's piece ends (another station, another cable code): let go of its long-lived nodes. */
+  teardown?: (ctx: BaseAudioContext) => void;
 }
 
 /** One 16th of a station-owned drum lane set (used only with the Auto drum pattern). */ // garage
@@ -775,8 +785,19 @@ export const STYLES: Record<GenreId, StyleSpec> = {
     lead: { tones: ['vibes'], profile: { lo: 62, hi: 84, slots: [0, 8], count: [0, 0], durs: [4] } },
     vocal: { profile: { lo: 55, hi: 72, slots: [0, 8], count: [0, 0], durs: [4], chordOnly: true }, stutter: 0, oohs: 2, vowels: [['oo', 'oh']] },
     station: { ownSectionFx: true },
-    combo: jazzStep,
-    comboOpening: jazzOpening,
+    // v6: the combo's engine is its own chunk (stations/lazy.ts); the sequencer waits for it before a piece starts.
+    combo: (s) => stationModule('jazz')?.jazzStep(s),
+    comboOpening: (bars) => {
+      const now = stationModule('jazz');
+      if (now) return now.jazzOpening(bars);
+      let inner: (() => boolean) | null | undefined;
+      return () => {
+        const m = stationModule('jazz');
+        if (!m) return false;
+        if (inner === undefined) inner = m.jazzOpening(bars);
+        return inner ? inner() : true;
+      };
+    },
     chapterTempo: jazzChapterTempo,
   },
 
@@ -818,6 +839,31 @@ export const STYLES: Record<GenreId, StyleSpec> = {
     lead: { tones: ['steelGuitar'], profile: { lo: 64, hi: 79, slots: [0, 8], count: [0, 0], durs: [4] } }, // packout
     vocal: { profile: { lo: 55, hi: 67, slots: [0, 8], count: [0, 0], durs: [4], chordOnly: true }, stutter: 0, oohs: 2, vowels: [['oo', 'oo']] }, // packout
     station: { ownSectionFx: true }, // packout
-    combo: packoutStep, // packout
+    combo: (s) => stationModule('packout')?.packoutStep(s), // packout (v6: its own chunk, stations/lazy.ts)
   }, // packout
+
+
+  desert: { // v6
+    // Desert acoustic (stations/desert.ts): a double-course oud (or a clean desert guitar) plucked from
+    // Karplus-Strong strings, a soft drone, a short canyon slapback, the bendir's dum and tek with Drums,
+    // and a quiet breeze. Phrygian, with a Phrygian-dominant turn in some chapters.
+    grid: 'station',
+    kit: { kick: 'soft', snare: 'brush', hat: 'shaker', open: 'ride', p: 'rim', q: 'wood', clapTail: 0.1 },
+    swing: 0.04, humanize: 0.006, lateSnare: 0, form: 'song', fill: 'none', riser: false, duck: 0, delayFeel: 'dotted',
+    routing: route([0.14, 0, 0], [0.06, 0, 0], [0.36, 0.04, 0], [0.42, 0.08, 0], [0.5, 0.14, 0]),
+    bass: { tones: ['upright'], lo: '................', hi: '................', legato: 1 },
+    chords: [],
+    lead: {
+      tones: ['oud'],
+      profile: { lo: 62, hi: 81, slots: [0, 2, 3, 4, 6, 8, 10, 11, 12, 14], weights: [4, 2, 2, 2, 3, 4, 2, 2, 3, 2], count: [3, 6], durs: [1, 2, 2, 3, 4, 6], leap: 0.18, space: 0.35 },
+    },
+    vocal: {
+      profile: { lo: 57, hi: 69, slots: [0, 8], count: [0, 0], durs: [8], chordOnly: true },
+      stutter: 0, oohs: 2, vowels: [['oo', 'oo']], chopGain: 0.5,
+    },
+    station: lazyHooks('desert'),
+    stepHook: lazyStep('desert'),
+  },
+
+
 };

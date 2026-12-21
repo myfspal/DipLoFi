@@ -66,7 +66,7 @@ const GENERAL: readonly string[] = [
   'Peace through superior chord voicings.',
   'Open skies. Closed tabs.',
   'Sanctions imposed on the “reply all” button.',
-  'Multilateral by design: sixteen stations, one consensus.',
+  'Multilateral by design: seventeen stations, one consensus.',
   'Note verbale, delivered at a reasonable volume.',
   'Plenipotentiary powers delegated to the hi-hat.',
   'Reciprocity: you give it focus, it gives you flow.',
@@ -410,6 +410,13 @@ const BY_GENRE: Record<GenreId, readonly string[]> = {
     'myStuff has the inventory list. You have the one box that matters: the one with the kettle.', // packout
     'The PCS Planner has one task left for today: say goodbye to the house.', // packout
   ], // packout
+  desert: [ // v6
+    'Courtyard gates closed. Mint tea poured. Inbox ignored.',
+    'One frame drum, one oud, zero emergency taskers.',
+    'Sunlight off terracotta. Cables filed before maghrib.',
+    'Distant canyon echo confirms your memo arrived intact.',
+    'The generator is off. Tonight belongs to the wind.',
+  ],
 };
 
 const BY_SECTION: Record<string, readonly string[]> = {
@@ -543,7 +550,7 @@ const WIRE_DECK: readonly string[] = [
   'Proximity talks between you and the deadline.',
   'Open skies. Closed tabs.',
   'Sanctions imposed on the “reply all” button.',
-  'Multilateral by design: sixteen stations, one consensus.',
+  'Multilateral by design: seventeen stations, one consensus.',
   'Article 22: the premises of your concentration shall be inviolable.',
   'Dress code: headphones. Black tie optional.',
   'RSVP: regrets only, and only to meetings.',

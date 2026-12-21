@@ -615,3 +615,8 @@ body.has-entered .sheet {
     max-height: calc(100dvh - var(--bar-h) - 12px);
   }
 }
+
+/* v6: Space Ambient's five layer pills: two a row, the fifth across the row. */
+.space-layers .choice-btn:last-child {
+  grid-column: 1 / -1;
+}

@@ -17,7 +17,8 @@ export type GenreId =
   | 'zen'
   | 'chiptune'
   | 'jazz'
-  | 'downtempo';
+  | 'downtempo'
+  | 'desert'; // v6
 
 export type DrumPatternId =
   | 'auto'
@@ -36,6 +37,7 @@ export type WorldId =
   | 'farStation' // farStation
   | 'packout' // packout
   | 'poolside' // poolside
+  | 'borderPost' // v6: Desert Acoustic
   | 'rainCorridor'
   | 'pixelForest'
   | 'endlessRange'
@@ -69,6 +71,30 @@ export type PianoVoiceId = 'felt' | 'grand';
 /** Contextual per-station timbre/ensemble character toggle (e.g. Brushes vs Ride in Jazz, Nylon vs electric piano in Bossa). */
 export type StationStyleId = 'classic' | 'alt';
 
+/** v6: Space Ambient's five layers, each switched on or off by the listener while it plays (the Sound tab's lab). */
+export type SpaceLayerId = 'nebula' | 'pulse' | 'motif' | 'swells' | 'beacon';
+export type SpaceLayers = Record<SpaceLayerId, boolean>;
+export const SPACE_LAYER_ORDER: readonly SpaceLayerId[] = ['nebula', 'pulse', 'motif', 'swells', 'beacon'];
+export const DEFAULT_SPACE_LAYERS: SpaceLayers = { nebula: true, pulse: true, motif: true, swells: true, beacon: true };
+export const SPACE_LAYER_META: Record<SpaceLayerId, { label: string; sub: string }> = {
+  nebula: { label: 'Deep C2 Nebula', sub: 'Low drone & sub' },
+  pulse: { label: 'Analog Pulse', sub: 'Whispered dark arp' },
+  motif: { label: 'CS-80 Motif', sub: 'Fragile signal line' },
+  swells: { label: 'Austere Fifths', sub: 'Open 5ths & Phrygian' },
+  beacon: { label: 'Beacon Call', sub: 'Semitone ping-pong' },
+};
+
+/** `sl` in a link: one bit a layer (nebula 1, pulse 2, motif 4, swells 8, beacon 16). All on (31) is left out of the link. */
+export function spaceLayersMask(l: SpaceLayers): number {
+  return SPACE_LAYER_ORDER.reduce((m, id, i) => (l[id] ? m | (1 << i) : m), 0);
+}
+export function spaceLayersFromMask(mask: unknown): SpaceLayers {
+  if (typeof mask !== 'number' || !Number.isInteger(mask) || mask < 0 || mask > 31) return { ...DEFAULT_SPACE_LAYERS };
+  const out = {} as SpaceLayers;
+  SPACE_LAYER_ORDER.forEach((id, i) => { out[id] = (mask & (1 << i)) !== 0; });
+  return out;
+}
+
 export interface StationModeSpec {
   heading: string;
   key: 'pianoVoice' | 'stationStyle';
@@ -101,6 +127,14 @@ export const STATION_MODES: Partial<Record<GenreId, StationModeSpec>> = {
     options: [
       { value: 'classic', label: 'Neon Synth', sub: 'Analog saw & polysynth brass', toast: 'Synthwave: Neon Synth. Analog saw & brass.' },
       { value: 'alt', label: 'Midnight Sax', sub: 'Lush 80s hall tenor sax', toast: 'Synthwave: Midnight Sax. Lush 80s hall tenor sax.' },
+    ],
+  },
+  desert: { // v6
+    heading: 'Lead voice',
+    key: 'stationStyle',
+    options: [
+      { value: 'classic', label: 'Double-Course Oud', sub: 'Warm acoustic pluck', toast: 'Desert: Double-Course Oud. Warm paired strings.' },
+      { value: 'alt', label: 'Desert Guitar', sub: 'Clean spring-echo twang', toast: 'Desert: Desert Guitar. Clean twang and a spring echo.' },
     ],
   },
   lofi: {
@@ -309,6 +343,13 @@ export const GENRES: Record<GenreId, GenreMeta> = {
     defaultWorld: 'packout', defaultTimeOfDay: 'golden', defaultWeather: 'clear', // packout
     defaultMix: { vocals: 0.0, melody: 0.66, chords: 0.74, bass: 0.62, drumsLevel: 0.56, chiptune: 0, rain: 0, ambienceMode: 'rain', vinyl: 0.05, warmth: 0.6, energy: 0.5, journey: 0.6, drumPattern: 'auto' }, // packout
   }, // packout
+  desert: { // v6
+    id: 'desert', name: 'Desert Acoustic', shortName: 'Desert', postTitle: 'The Border Post',
+    tagline: 'Double-course oud, canyon slapback and a soft frame drum at golden hour.',
+    defaultBpm: 86, bpmMin: 72, bpmMax: 100,
+    defaultWorld: 'borderPost', defaultTimeOfDay: 'twilight', defaultWeather: 'clear',
+    defaultMix: { vocals: 0.0, melody: 0.68, chords: 0.72, bass: 0.6, drumsLevel: 0.52, chiptune: 0, rain: 0.08, ambienceMode: 'brown', vinyl: 0.06, warmth: 0.66, energy: 0.48, journey: 0.58, drumPattern: 'auto' },
+  },
 };
 
 export const GENRE_ORDER: GenreId[] = [
@@ -328,12 +369,13 @@ export const GENRE_ORDER: GenreId[] = [
   'jazz',
   'downtempo',
   'packout', // packout
+  'desert', // v6: new stations go last, so number keys and older orders stay put
 ];
 
-/** The stations panel lists the sixteen in four groups of four, named from the music itself. */
+/** The stations panel lists the seventeen in four groups, named from the music itself. */
 export const STATION_GROUPS: Array<{ name: string; note: string; ids: GenreId[] }> = [
   { name: 'Unhurried', note: 'little or no drums', ids: ['piano', 'zen', 'ambient', 'packout'] },
-  { name: 'Steady', note: 'an easy backbeat', ids: ['lofi', 'bossa', 'jazz', 'downtempo'] },
+  { name: 'Steady', note: 'an easy backbeat', ids: ['lofi', 'bossa', 'jazz', 'downtempo', 'desert'] },
   { name: 'Moving', note: 'a pulse you can lean on', ids: ['tropical', 'indie', 'dub', 'garage'] },
   { name: 'Driving', note: 'fast and bright', ids: ['synthwave', 'stutter', 'liquid', 'chiptune'] },
 ];
@@ -357,6 +399,7 @@ export const WORLDS: Record<WorldId, { name: string; subtitle: string; kind: Wor
   deskInbox: { name: 'Inbox Desk', subtitle: 'A very busy morning, forever', kind: 'postcard' }, // deskInbox
   packout: { name: 'Packout Day', subtitle: 'Boxes, tape, one last look', kind: 'postcard' }, // packout
   poolside: { name: 'Poolside', subtitle: 'Infinity pool, out of office', kind: 'postcard' }, // poolside
+  borderPost: { name: 'The Border Post', subtitle: 'A mountain crossing, one lit window', kind: 'postcard', view: 'The Border Post, where the desert meets the pass' }, // v6: Desert Acoustic
 };
 
 export const WORLD_ORDER: WorldId[] = [
@@ -377,6 +420,7 @@ export const WORLD_ORDER: WorldId[] = [
   'residence', // residence
   'deskInbox', // deskInbox
   'packout', // packout
+  'borderPost', // v6: Desert Acoustic
 ];
 
 export const DRUM_PATTERNS: Record<DrumPatternId, string> = {
@@ -422,6 +466,8 @@ export interface DipLoFiConfig {
   stationStyle: StationStyleId;
   /** Staffer on Duty: the work laptop and phone are out (on the beach, and lit up elsewhere). Visual only. */
   onCall: boolean;
+  /** v6: Space Ambient's five layers (the Sound tab's lab). A listener preference, kept across stations. */
+  spaceLayers: SpaceLayers;
 }
 
 export const BPM_MIN = 48;
@@ -458,6 +504,7 @@ export function createDefaultConfig(genre: GenreId = 'lofi', seed = generateDipl
     pianoVoice: 'felt',
     stationStyle: 'classic',
     onCall: false,
+    spaceLayers: { ...DEFAULT_SPACE_LAYERS },
   };
 }
 
@@ -573,6 +620,9 @@ export function encodeConfigToHash(cfg: DipLoFiConfig): string {
   if (cfg.pianoVoice === 'grand') compact.pv = 'grand';
   if (cfg.stationStyle === 'alt') compact.sv = 'alt';
   if (cfg.onCall) compact.oc = 1;
+  // v6: only when a Space Ambient layer is off, so every older (and every default) link stays as it was.
+  const sl = spaceLayersMask(cfg.spaceLayers ?? DEFAULT_SPACE_LAYERS);
+  if (sl !== 31) compact.sl = sl;
   if (cfg.layerSeeds.chords || cfg.layerSeeds.drums || cfg.layerSeeds.melody) {
     compact.ls = cfg.layerSeeds;
   }
@@ -655,6 +705,8 @@ export function decodeConfigFromHash(hash: string): DipLoFiConfig | null {
       stationStyle: f.sv === 'alt' && STATION_MODES[genre]?.key === 'stationStyle' ? 'alt' : 'classic',
       // Links from before Staffer on Duty could be shared carry no `oc`: off.
       onCall: f.oc === 1 || f.oc === true,
+      // Links from before v6 carry no `sl`: every layer on.
+      spaceLayers: spaceLayersFromMask(f.sl ?? 31),
     };
   } catch {
     return null;
@@ -1064,6 +1116,7 @@ export class Store {
     next.lowPower = cur.lowPower;
     next.skyDrift = cur.skyDrift;
     next.pianoVoice = cur.pianoVoice;
+    next.spaceLayers = cur.spaceLayers;
     if (!this.state.followStation) {
       next.world = cur.world;
       next.timeOfDay = cur.timeOfDay;
@@ -1093,6 +1146,7 @@ export class Store {
     const next = { ...createDefaultConfig(tasking.genre), ...tasking.patch };
     next.lowPower = cur.lowPower;
     next.pianoVoice = cur.pianoVoice;
+    next.spaceLayers = cur.spaceLayers;
     if (!this.state.followStation) {
       next.world = cur.world;
       next.timeOfDay = cur.timeOfDay;
@@ -1124,6 +1178,7 @@ export class Store {
     const { config, label } = buildDailyCableConfig();
     config.lowPower = cur.lowPower;
     config.pianoVoice = cur.pianoVoice;
+    config.spaceLayers = cur.spaceLayers;
     config.skyDrift = cur.skyDrift;
     // A pinned backdrop stays, as it does for a station change.
     if (!this.state.followStation) {

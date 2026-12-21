@@ -18,6 +18,10 @@ import {
   POUCH_LIMIT,
   sanitizeSeed,
   STATION_MODES,
+  DEFAULT_SPACE_LAYERS,
+  SPACE_LAYER_META,
+  SPACE_LAYER_ORDER,
+  type SpaceLayerId,
   SKYLESS_WORLDS,
   DRIFT_WORLDS,
   StationStyleId,
@@ -436,6 +440,18 @@ export class DipLoFiUI {
       });
     });
 
+    // v6: Space Ambient's lab, five layers switched while it plays (no restart: see ambient.ts)
+    this.root.querySelectorAll<HTMLButtonElement>('[data-space-layer]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.spaceLayer as SpaceLayerId;
+        const cfg = this.store.get().config;
+        const cur = cfg.spaceLayers ?? DEFAULT_SPACE_LAYERS;
+        const on = !cur[id];
+        this.store.updateConfig({ spaceLayers: { ...cur, [id]: on } });
+        this.showToast(`${SPACE_LAYER_META[id].label}: ${on ? 'on' : 'off'}.`);
+      });
+    });
+
     // Sliders
     this.root.querySelectorAll<HTMLInputElement>('[data-pct]').forEach((input) => {
       input.addEventListener('input', () => {
@@ -467,7 +483,7 @@ export class DipLoFiUI {
     $('btn-reset-mix').addEventListener('click', () => {
       const meta = GENRES[this.store.get().config.genre];
       this.changeMix(() => {
-        this.store.loadMix({ ...meta.defaultMix, bpm: meta.defaultBpm, stationStyle: 'classic', ...(STATION_MODES[meta.id]?.key === 'pianoVoice' ? { pianoVoice: 'felt' as const } : {}) });
+        this.store.loadMix({ ...meta.defaultMix, bpm: meta.defaultBpm, stationStyle: 'classic', spaceLayers: { ...DEFAULT_SPACE_LAYERS }, ...(STATION_MODES[meta.id]?.key === 'pianoVoice' ? { pianoVoice: 'felt' as const } : {}) });
         return `${meta.name}: the whole mix is back to station defaults. Status quo ante.`;
       });
     });
@@ -1309,6 +1325,19 @@ export class DipLoFiUI {
       const curVal = modeSpec.key === 'pianoVoice' ? config.pianoVoice : config.stationStyle;
       const activeIdx = modeSpec.options[1].value === curVal ? '1' : '0';
       mark('[data-station-mode]', 'stationMode', activeIdx);
+    }
+
+    // v6: Space Ambient's lab, only on Space Ambient
+    const lab = config.genre === 'ambient';
+    $('space-layers-section').hidden = !lab;
+    if (lab) {
+      const sl = config.spaceLayers ?? DEFAULT_SPACE_LAYERS;
+      this.root.querySelectorAll<HTMLButtonElement>('[data-space-layer]').forEach((btn) => {
+        const on = sl[btn.dataset.spaceLayer as SpaceLayerId] !== false;
+        btn.classList.toggle('is-active', on);
+        btn.setAttribute('aria-pressed', String(on));
+      });
+      $('space-layers-hint').hidden = SPACE_LAYER_ORDER.some((id) => sl[id] !== false);
     }
 
     mark('[data-world]', 'world', config.world);
