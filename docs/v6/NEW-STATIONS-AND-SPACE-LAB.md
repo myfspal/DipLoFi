@@ -13,7 +13,7 @@ work builds on it rather than redoing it.
 | No analytics strings | `src/analytics.ts` is untouched; `spaceLayers` is not tracked. |
 | Deterministic cable codes | The new stations place every note from `v6kit.pick` (a hash of the cable code and the bar/step), never `Math.random` and never the composition's random streams, so no older station's notes moved. `v6-audio.cjs` renders each new station twice with two different `Math.random` streams and checks the notes agree. |
 | `#v=` and `diplofi:v2` | `sl` is written only when a layer is off; a link without it opens with every layer on. Older stations' default links are byte-for-byte the same. Prefs keep only the last link, so nothing new is stored. |
-| 17 worlds code-split, Audio only zero-chunk | No world changed. The new chunks are audio engines, not scenes. |
+| 18 worlds code-split, Audio only zero-chunk | One new world, The Border Post, is its own shader chunk like the others, fetched only when shown. |
 
 ## Space Ambient lab (Part 1)
 
@@ -45,7 +45,17 @@ Desert is appended to `GENRE_ORDER`, so every older number key keeps its station
 | `desert` Desert Acoustic | `stations/desert.ts` | Karplus-Strong strings rendered once per note into 3.2 s buffers, LRU cache of at most 36. Double-course oud (+7 cents, +6 ms, 0.55) or Desert Guitar. Canyon slapback (0.24 s, LP 2.2 kHz, fb 0.36) on chords and lead, let go on teardown. Bendir dum / tek with Drums, a soft drone and a breeze. |
 
 New grid `station` (`styles.ts`): the station plays its own percussion, and Auto never swaps a stock grid in.
-Its scene is still Indie's Endless Range; its own scene is the next piece of work.
+Its scene is The Border Post (world `borderPost`, index 17), chosen by the owner from eight foreign-service
+sketches. Shader: src/visuals/glsl/borderPost.ts; time of day, flags and encounters: src/visuals/borderPost.ts.
+
+- Low-poly ranges: ridgelines of straight segments through hashed peaks, each peak split into lit (west) and
+  shadow (east) faces, snow above a jagged line. The pass is a notch the road climbs to.
+- Four palettes (dawn, golden, twilight alpenglow, moonlit midnight). Rain falls as snow and closes the road
+  (red board on the arm, a fire barrel, no traffic); mist sits in the pass; starlight adds stars.
+- Encounters, Passport ids `border:papers|flags|consular|travellers`: a truck every 2.5-4 minutes, the flags
+  lowered at dusk (they stay down through the night), and after a few trucks now and then the consular case
+  or the two travellers. None in snow or under reduced motion. Only the first truck of a visit gets a caption.
+- Both flags are made-up designs. Phones widen the view so the whole post stays in frame.
 
 ## Lazy station engines (Part 3.3)
 

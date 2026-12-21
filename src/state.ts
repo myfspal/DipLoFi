@@ -37,6 +37,7 @@ export type WorldId =
   | 'farStation' // farStation
   | 'packout' // packout
   | 'poolside' // poolside
+  | 'borderPost' // v6: Desert Acoustic
   | 'rainCorridor'
   | 'pixelForest'
   | 'endlessRange'
@@ -343,10 +344,10 @@ export const GENRES: Record<GenreId, GenreMeta> = {
     defaultMix: { vocals: 0.0, melody: 0.66, chords: 0.74, bass: 0.62, drumsLevel: 0.56, chiptune: 0, rain: 0, ambienceMode: 'rain', vinyl: 0.05, warmth: 0.6, energy: 0.5, journey: 0.6, drumPattern: 'auto' }, // packout
   }, // packout
   desert: { // v6
-    id: 'desert', name: 'Desert Acoustic', shortName: 'Desert', postTitle: 'Courtyard at Dusk',
+    id: 'desert', name: 'Desert Acoustic', shortName: 'Desert', postTitle: 'The Border Post',
     tagline: 'Double-course oud, canyon slapback and a soft frame drum at golden hour.',
     defaultBpm: 86, bpmMin: 72, bpmMax: 100,
-    defaultWorld: 'endlessRange', defaultTimeOfDay: 'golden', defaultWeather: 'clear',
+    defaultWorld: 'borderPost', defaultTimeOfDay: 'twilight', defaultWeather: 'clear',
     defaultMix: { vocals: 0.0, melody: 0.68, chords: 0.72, bass: 0.6, drumsLevel: 0.52, chiptune: 0, rain: 0.08, ambienceMode: 'brown', vinyl: 0.06, warmth: 0.66, energy: 0.48, journey: 0.58, drumPattern: 'auto' },
   },
 };
@@ -398,6 +399,7 @@ export const WORLDS: Record<WorldId, { name: string; subtitle: string; kind: Wor
   deskInbox: { name: 'Inbox Desk', subtitle: 'A very busy morning, forever', kind: 'postcard' }, // deskInbox
   packout: { name: 'Packout Day', subtitle: 'Boxes, tape, one last look', kind: 'postcard' }, // packout
   poolside: { name: 'Poolside', subtitle: 'Infinity pool, out of office', kind: 'postcard' }, // poolside
+  borderPost: { name: 'The Border Post', subtitle: 'A mountain crossing, one lit window', kind: 'postcard', view: 'The Border Post, where the desert meets the pass' }, // v6: Desert Acoustic
 };
 
 export const WORLD_ORDER: WorldId[] = [
@@ -418,6 +420,7 @@ export const WORLD_ORDER: WorldId[] = [
   'residence', // residence
   'deskInbox', // deskInbox
   'packout', // packout
+  'borderPost', // v6: Desert Acoustic
 ];
 
 export const DRUM_PATTERNS: Record<DrumPatternId, string> = {

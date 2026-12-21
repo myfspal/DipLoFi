@@ -8,7 +8,8 @@ The first three lines of the newest version are what the "What's new" card shows
 
 ### Added
 
-- A new station, Desert Acoustic (Courtyard at Dusk): a double-course oud or a desert guitar, a canyon echo and a soft frame drum at golden hour.
+- A new station, Desert Acoustic (The Border Post): a double-course oud or a desert guitar, a canyon echo and a soft frame drum, with its own scene.
+- A new scene, The Border Post, where Desert Acoustic opens: a remote crossing under low-poly snow peaks, with a lit booth, a barrier arm, two made-up flags and a floodlight full of moths. Trucks come down the switchbacks for their papers, both flags are lowered together at dusk, and now and then a stranded traveller waits for the consulate's duty officer, or two gentlemen arrive on mules with a treaty. Rain falls as snow up here and closes the road; mist sits in the pass.
 - Space Ambient's second half of each chapter can now turn colder: four new Phrygian progressions with open fifths and thirdless chords join its warm Dorian and Lydian ones. A Space Ambient cable code from before may play different chords now.
 - Space Ambient has a sound lab in the Mix tab: switch its five layers (the nebula drone, the analog pulse, the signal motif, the open-fifth swells and the beacon) on and off while it plays. A link keeps your choice.
 - Rain Corridor turns corners now. Every five to nine minutes the flight banks into a crossroads and flies on down a new avenue, forever. A maglev line runs low along each side, and now and then a train glides past.

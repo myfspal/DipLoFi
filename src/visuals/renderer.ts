@@ -16,6 +16,7 @@ import { VisaWindowDesk } from './visaWindowDesk'; // visaWindow
 import { DeskInboxHost } from './deskInboxHost'; // deskInbox
 import { PackoutState } from './packoutState'; // packout
 import { PoolScene } from './poolside'; // poolside
+import { BorderScene } from './borderPost'; // borderPost
 import { NeonSky } from './neonSky'; // neonCity
 import { RangeSky } from './rangeSky';
 import { FarStationState } from './farStation'; // farStation
@@ -41,6 +42,7 @@ const WORLD_INDEX: Record<WorldId, number> = {
   packout: 14, // packout
   poolside: 15, // poolside
   farStation: 16, // farStation
+  borderPost: 17, // borderPost (v6)
 };
 
 /**
@@ -48,7 +50,7 @@ const WORLD_INDEX: Record<WorldId, number> = {
  * their windows, if anywhere), in space, and above the cloud sea (its shader draws the storms below).
  * Visa Window (11) and Inbox Desk (12) have their own handling.
  */
-const SHELTERED_WORLDS = new Set([0, 4, 6, 8, 13, 14, 16]); // studyWindow (its shader rains outside the glass), orbitalHorizon, cloudSea, deepField, residence, packout, farStation
+const SHELTERED_WORLDS = new Set([0, 4, 6, 8, 13, 14, 16, 17]); // studyWindow (its shader rains outside the glass), orbitalHorizon, cloudSea, deepField, residence, packout, farStation, borderPost (its own snow)
 
 /** Raymarched worlds: rendered at 30 FPS and a conservative starting resolution. */
 const HEAVY_WORLDS = new Set([5, 6, 9]);
@@ -59,7 +61,7 @@ const pfEncId = (k: string): string => (k === 'pigeon' || k === 'bottle' ? `rare
  * Calm indoor rooms with long shaders: 30 FPS is plenty for them. Only the frame rate is capped; unlike
  * HEAVY_WORLDS they keep full resolution (Visa Window's ticket text must stay sharp).
  */
-const CALM_WORLDS = new Set([2, 4, 11, 13, 14, 16]); // cascadeValley, orbitalHorizon, visaWindow, residence, packout, farStation
+const CALM_WORLDS = new Set([2, 4, 11, 13, 14, 16, 17]); // cascadeValley, orbitalHorizon, visaWindow, residence, packout, farStation
 
 const UNIFORM_NAMES = [
   'u_resolution',
@@ -134,6 +136,9 @@ const UNIFORM_NAMES = [
   'u_poolW', // poolside
   'u_poolE', // poolside
   'u_poolS', // poolside
+  'u_bpW', // borderPost
+  'u_bpE', // borderPost
+  'u_bpS', // borderPost
   'u_neonE', // neonCity
   'u_neonS', // neonCity
   'u_poA', // packout
@@ -318,6 +323,7 @@ export class WorldRenderer {
     if (!this.fsBoardEl) { this.fsBoardEl = new FsBoard(); this.fsBoardEl.setQuiet(this.fsQuiet); } // farStation
     return this.fsBoardEl; // farStation
   } // farStation
+  private bp = new BorderScene(); // borderPost: time of day, the flags and the crossing's encounters
   private pool = new PoolScene(); // poolside: its own time-of-day palette, and the encounters on and over the pool
   private neon = new NeonSky(); // neonCity: the airship now and then, and the wet grid in rain
   // neonCity: the rooftop beacons flash with the kick
@@ -518,6 +524,7 @@ export class WorldRenderer {
     if (world === 10) this.pfWalker?.enc.freshVisit(); // pfEncounter: arriving from another world starts the wait afresh (a hidden tab only pauses it)
     if (world === 14) this.po.resettle(); // packout: props snap to the current time of day
     if (world === 15) this.pool.resettle(this.poTod()); // poolside: the palette snaps to the time of day
+    if (world === 17) this.bp.resettle(this.poTod()); // borderPost
     if (world === 3) this.neon.resettle(this.config.weather === 'rain'); // neonCity: the grid is wet at once if it is raining
     if (profileChanged) this.resetScale();
   }
@@ -538,6 +545,8 @@ export class WorldRenderer {
   pfOnEncounter(fn: (line: string) => void): void { this.pfLineFn = fn; if (this.pfWalker) this.pfWalker.enc.onLine = fn; } // pfEncounter: one quiet ticker line per encounter on the road
   poolOnEncounter(fn: (line: string) => void): void { this.pool.onLine = fn; } // poolside: one quiet caption when something drifts by
   poolForce(kind: number): void { this.pool.force(kind); } // poolside: tests
+  bpOnEncounter(fn: (line: string) => void): void { this.bp.onLine = fn; } // borderPost: one quiet caption
+  bpForce(kind: number): void { this.bp.force(kind); } // borderPost: tests
   /** Poolside: a focus sprint ran to its end: the pool lights swell and a ripple spreads (owner, 16 Dec 2026). */
   poolSprintDone(): void { this.poolDoneAt = performance.now(); } // poolside
   private fsMeasureIn = 0; // farStation
@@ -607,6 +616,7 @@ export class WorldRenderer {
     this.vwDesk.onSeen = fn;
     this.rcMot.onSeen = fn;
     this.pool.onSeen = fn; // poolside
+    this.bp.onSeen = fn; // borderPost
     this.neon.onSeen = fn; // neonCity
     this.desk.onSeen = fn; // deskInbox: the courier's burn bag
   }
@@ -1353,6 +1363,7 @@ export class WorldRenderer {
     if (this.activeWorld === 16) { this.fsEnc.setSunlit(1 - this.fs.d[3]); this.fsEnc.update(dt, this.reducedMotion); this.fs.setShade(this.fsEnc.shade[0], this.fsEnc.shade[1]); } // farStation: encounters and the shadow
     if (this.activeWorld === 16) this.fs.update(dt, this.poTod(), this.sprintProgress, intensity, this.reducedMotion, this.config.lowPower); // farStation
     if (this.activeWorld === 15) this.pool.update(dt, this.poTod(), this.config.weather === 'rain', this.reducedMotion); // poolside
+    if (this.activeWorld === 17) this.bp.update(dt, this.poTod(), this.config.weather === 'rain', this.reducedMotion); // borderPost: rain falls as snow and closes the road
     if (this.activeWorld === 3) this.neon.update(dt, this.config.weather === 'rain', this.reducedMotion); // neonCity
     if (this.activeWorld === 14) this.po.update(this.poTod(), k, dt, this.reducedMotion, this.config.weather); // packout: the weather shows through its window
     if ((this.activeWorld === 4 || this.activeWorld === 8) && !this.sd) this.sdLoad(); // spaceDrift
@@ -1554,6 +1565,11 @@ export class WorldRenderer {
       gl.uniform4fv(u.u_poolW, this.pool.w); // poolside
       gl.uniform4fv(u.u_poolE, this.pool.uni); // poolside
       gl.uniform4f(u.u_poolS, this.config.lowPower ? 1 : 0, wx, this.reducedMotion ? 0 : 1, this.poolSprintSec()); // poolside
+    } else if (world === 17) { // borderPost
+      const wx = { clear: 0, rain: 1, mist: 2, starlight: 3 }[this.config.weather] ?? 0; // borderPost
+      gl.uniform4fv(u.u_bpW, this.bp.w); // borderPost
+      gl.uniform4fv(u.u_bpE, this.bp.uni); // borderPost
+      gl.uniform4f(u.u_bpS, this.config.lowPower ? 1 : 0, wx, this.reducedMotion ? 0 : 1, this.bp.flagsUp); // borderPost
     } else if (world === 16) { // farStation
       gl.uniform4fv(u.u_fsA, this.fs.a); // farStation
       gl.uniform4fv(u.u_fsB, this.fs.b); // farStation

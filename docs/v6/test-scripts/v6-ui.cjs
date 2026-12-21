@@ -123,7 +123,7 @@ async function run(browser, viewport, tag) {
     text: document.querySelector('.stamps')?.textContent ?? '',
   }));
   ok(pp.open && /of 17 stations/.test(pp.head || ''), `${tag}: the Passport counts seventeen stations`, pp.head);
-  const want = ['THE CHANCERY DESK', 'NATIONAL DAY RECEPTION', 'ORBITAL ATTACHÉ', 'COURTYARD AT DUSK'];
+  const want = ['THE CHANCERY DESK', 'NATIONAL DAY RECEPTION', 'ORBITAL ATTACHÉ', 'THE BORDER POST'];
   const upper = pp.text.toUpperCase();
   ok(want.every((t) => upper.includes(t)), `${tag}: the old stamps are intact and the new stations are stamped`, { missing: want.filter((t) => !upper.includes(t)), stamps: pp.stamps });
   await page.screenshot({ path: path.join(SHOTS, `${tag}-passport.jpg`), quality: 70 });
