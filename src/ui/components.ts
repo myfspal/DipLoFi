@@ -38,7 +38,8 @@ import {
 import { ICONS } from './icons';
 import { setVia, track, trackError } from '../analytics'; // analytics
 import { renderFieldLog } from './fieldLogView'; // deepField
-import { ALL_SLIDERS, PctKey, skeleton } from './markup';
+import { ALL_SLIDERS, PctKey, skeleton, SPACE_PRESETS } from './markup';
+import { CommandPalette } from './palette';
 import { initRest, RestController } from './rest';
 import { initRoving, setRovingStop } from './roving';
 
@@ -68,6 +69,8 @@ export function sectionLabel(type: string): string {
 export interface UIOptions {
   /** True when the opening mix is the one the previous visit ended on. */
   resumed: boolean;
+  /** v6.0: the mix the previous visit ended on, when this visit opened on something else (a shared link). */
+  lastConfig?: DipLoFiConfig | null;
 }
 
 export interface ToastOptions {
@@ -134,6 +137,9 @@ export class DipLoFiUI {
   private readonly rest: RestController;
   private readonly resumeHash: string;
   private readonly baseTitle = document.title;
+  /** v6.0: the quick switcher (/ or Cmd/Ctrl+K). */
+  readonly palette: CommandPalette;
+  private labTimer: number | null = null;
 
   constructor(
     private readonly root: HTMLElement,
@@ -143,6 +149,7 @@ export class DipLoFiUI {
   ) {
     this.resumeHash = encodeConfigToHash(this.store.get().config);
     this.root.innerHTML = skeleton();
+    this.palette = new CommandPalette(this.root, this.store, () => this.store.updateUI({ menuOpen: false, stationsOpen: false, drawerOpen: false }));
     initRoving(this.root);
     this.bindEvents();
     this.rest = initRest(this.el('control-dock'), () => this.mayRest());
@@ -174,6 +181,7 @@ export class DipLoFiUI {
     this.popOutHandler = handler;
     this.el('popout-label').textContent = label;
     this.el('btn-popout').title = label; // the name shows as a tooltip where the bar has room for its icon only
+    this.el('btn-popout').setAttribute('aria-label', label);
     this.el('btn-popout').hidden = !handler;
   }
 
@@ -219,6 +227,14 @@ export class DipLoFiUI {
     $('btn-landing-stations').addEventListener('click', () => this.openStations('station'));
     $('btn-landing-daily').addEventListener('click', () => this.dailyMix());
     $('btn-landing-random').addEventListener('click', () => this.randomDispatch());
+    // v6.0: a returning listener who arrived on someone else's link can go back to their own last post
+    $('btn-landing-resume').addEventListener('click', () => {
+      const last = this.options.lastConfig;
+      if (!last) return;
+      setVia('button'); // analytics
+      this.store.loadMix({ ...last, lowPower: this.store.get().config.lowPower });
+      void this.enterAndPlay();
+    });
 
     this.root.querySelectorAll<HTMLButtonElement>('[data-genre]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -260,7 +276,20 @@ export class DipLoFiUI {
     $('btn-popout').addEventListener('click', () => this.popOutHandler?.($('btn-popout')));
 
     // ---- More menu
-    $('btn-more').addEventListener('click', () => this.store.updateUI({ menuOpen: !this.store.get().menuOpen }));
+    // v6.0: the stations panel fades at its foot while there is more list below
+    const sheetBody = this.root.querySelector<HTMLElement>('#stations-sheet .sheet-body');
+    if (sheetBody) {
+      const fade = (): void => { sheetBody.classList.toggle('can-scroll-more', sheetBody.scrollTop + sheetBody.clientHeight < sheetBody.scrollHeight - 4); };
+      sheetBody.addEventListener('scroll', fade, { passive: true });
+      window.addEventListener('resize', fade);
+      this.store.subscribe((_s, changed) => { if (!changed || changed.has('stationsOpen') || changed.has('stationsView') || changed.has('pouches')) requestAnimationFrame(fade); });
+    }
+
+    // v6.0: the menu, the stations panel and the settings panel never stack: opening one puts the others away
+    $('btn-more').addEventListener('click', () => {
+      const open = !this.store.get().menuOpen;
+      this.store.updateUI(open ? { menuOpen: true, stationsOpen: false, drawerOpen: false } : { menuOpen: false });
+    });
     const fromMenu = (id: string, run: () => void): void => {
       $(id).addEventListener('click', () => {
         this.store.updateUI({ menuOpen: false });
@@ -449,6 +478,14 @@ export class DipLoFiUI {
         const on = !cur[id];
         this.store.updateConfig({ spaceLayers: { ...cur, [id]: on } });
         this.showToast(`${SPACE_LAYER_META[id].label}: ${on ? 'on' : 'off'}.`);
+      });
+    });
+    this.root.querySelectorAll<HTMLButtonElement>('[data-space-preset]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const p = SPACE_PRESETS.find((x) => x.id === btn.dataset.spacePreset);
+        if (!p) return;
+        this.store.updateConfig({ spaceLayers: { ...p.layers } });
+        this.showToast(`Sound Lab: ${p.label}. ${p.note}.`);
       });
     });
 
@@ -701,6 +738,18 @@ export class DipLoFiUI {
     });
   }
 
+  /** v6.0, the Passport's bid list: tune straight into a post not yet served ("New posting: ..." with Undo). */
+  postTo(genre: GenreId): void {
+    setVia('button'); // analytics
+    this.changeMix(() => {
+      this.store.selectGenre(genre);
+      return `New posting: ${GENRES[genre].postTitle}`;
+    });
+    const s = this.store.get();
+    if (!s.hasEntered) void this.enterAndPlay();
+    else if (!s.isPlaying) void this.togglePlayback();
+  }
+
   stepStation(delta: number): void {
     setVia(delta > 0 ? 'next' : 'previous'); // analytics
     const i = GENRE_ORDER.indexOf(this.store.get().config.genre);
@@ -815,6 +864,28 @@ export class DipLoFiUI {
     this.showToast(next ? 'Laptop saver on. Lower resolution, quieter fan.' : 'Laptop saver off. Full visual detail.');
   }
 
+  /* ---- Space Ambient's Sound Lab: live activity dots ---------------------- */
+
+  /** While the Mix tab shows the lab and the music plays, a dot on each layer's switch follows its level. */
+  private syncLabMeter(on: boolean): void {
+    if (on && this.labTimer === null) {
+      const tick = (): void => {
+        const a = this.audio.spaceActivity();
+        this.root.querySelectorAll<HTMLElement>('[data-layer-dot]').forEach((dot) => {
+          const v = a ? a[dot.dataset.layerDot as SpaceLayerId] : 0;
+          dot.style.setProperty('--level', v.toFixed(2));
+          dot.classList.toggle('is-live', v > 0.08);
+        });
+      };
+      tick();
+      this.labTimer = window.setInterval(tick, 160);
+    } else if (!on && this.labTimer !== null) {
+      window.clearInterval(this.labTimer);
+      this.labTimer = null;
+      this.root.querySelectorAll<HTMLElement>('[data-layer-dot]').forEach((dot) => { dot.classList.remove('is-live'); dot.style.setProperty('--level', '0'); });
+    }
+  }
+
   /* ---- Panels ------------------------------------------------------------ */
 
   /** Opens the stations panel on one of its three lists (the last one used when none is named). */
@@ -825,7 +896,7 @@ export class DipLoFiUI {
       stationsView: view ?? s.stationsView,
       menuOpen: false,
       zenMode: false,
-      drawerOpen: s.drawerOpen && window.matchMedia(SIDE_BY_SIDE).matches,
+      drawerOpen: false,
     });
   }
 
@@ -836,7 +907,7 @@ export class DipLoFiUI {
       drawerTab: tab ?? s.drawerTab,
       menuOpen: false,
       zenMode: false,
-      stationsOpen: s.stationsOpen && window.matchMedia(SIDE_BY_SIDE).matches,
+      stationsOpen: false,
     });
   }
 
@@ -1015,6 +1086,7 @@ export class DipLoFiUI {
     this.el('toast-close').hidden = !opts.persistent;
     el.classList.toggle('is-persistent', !!opts.persistent);
     el.classList.add('is-visible');
+    document.body.classList.add('toast-up');
     this.toastIsAudioNotice = false;
     if (this.toastTimeout !== null) clearTimeout(this.toastTimeout);
     this.toastTimeout = opts.persistent ? null : window.setTimeout(() => this.hideToast(), ms);
@@ -1147,6 +1219,10 @@ export class DipLoFiUI {
     const resuming = this.options.resumed && encodeConfigToHash(config) === this.resumeHash;
     $('tune-in-label').textContent = `${resuming ? 'Resume' : 'Play'} ${meta.name}`;
     $('tune-in-what').textContent = resuming ? `${tasking ? `${tasking.label} · ` : ''}${meta.postTitle} · where you left off` : meta.postTitle;
+    const last = this.options.lastConfig;
+    const offerLast = !!last && !state.hasEntered && encodeConfigToHash(last) !== encodeConfigToHash(config);
+    $('btn-landing-resume').hidden = !offerLast;
+    if (offerLast && last) $('landing-resume-label').textContent = `${GENRES[last.genre].name} · ${GENRES[last.genre].postTitle}`;
     const world = WORLDS[config.world];
     const when = config.timeOfDay === 'dawn' ? 'This morning’s' : config.timeOfDay === 'golden' ? 'This evening’s' : 'Tonight’s';
     $('landing-view').textContent = `${when} view: ${world.view ?? `${world.name}, ${world.subtitle.charAt(0).toLowerCase()}${world.subtitle.slice(1)}`}`;
@@ -1338,7 +1414,14 @@ export class DipLoFiUI {
         btn.setAttribute('aria-pressed', String(on));
       });
       $('space-layers-hint').hidden = SPACE_LAYER_ORDER.some((id) => sl[id] !== false);
+      this.root.querySelectorAll<HTMLButtonElement>('[data-space-preset]').forEach((btn) => {
+        const p = SPACE_PRESETS.find((x) => x.id === btn.dataset.spacePreset);
+        const on = !!p && SPACE_LAYER_ORDER.every((id) => (sl[id] !== false) === p.layers[id]);
+        btn.classList.toggle('is-active', on);
+        btn.setAttribute('aria-pressed', String(on));
+      });
     }
+    this.syncLabMeter(lab && state.drawerOpen && state.drawerTab === 'sound' && state.isPlaying);
 
     mark('[data-world]', 'world', config.world);
     renderFieldLog(config.world, config.seed); // deepField

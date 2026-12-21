@@ -11,12 +11,19 @@
  * (papers, please), both flags lowered together at dusk, a consular case (a stranded traveller and the
  * consulate's duty officer), and two travellers on mules coming down from the pass with a treaty.
  *
+ * v6.0: painted as watercolour and ink wash (a diplomat's travel-journal sketchbook), all procedural, no
+ * textures: cold-press paper tooth and cotton fibres over the frame, wobbly hand-drawn edges with pigment
+ * pooled along them, wet-on-wet blotches and a drifting hue inside every wash, dry-ink contours on the ridges
+ * and the buildings, a valley mist along the mountains' feet, grounded contact shadows, and white-hot
+ * pinpoint lamps. Low power drops one octave of the washes' noise; the paper and the pooled edges stay.
+ * A dust storm (kind 5) rolls an ochre wash over the pass, the barrier stays down with a ROAD CLOSED board.
+ *
  * Both flags are made-up designs, on purpose. Coordinates: P is isotropic (1 = screen height), x centred.
  */
 
 export const BORDER_POST = `
 uniform vec4 u_bpW; // eased weights: dawn, golden, twilight, midnight
-uniform vec4 u_bpE; // encounter: kind (0 none, 1 papers, 2 flags, 3 consular, 4 travellers), seconds in, seed, length (s)
+uniform vec4 u_bpE; // encounter: kind (0 none, 1 papers, 2 flags, 3 consular, 4 travellers, 5 dust storm), seconds in, seed, length (s)
 uniform vec4 u_bpS; // low power, weather (0 clear, 1 snow, 2 mist, 3 starlight), motion (0 under reduced motion), flags up 0..1
 
 // On-screen colour to the linear value that shows as it after finish()'s curve.
@@ -25,6 +32,74 @@ vec3 bpMix4(vec3 a, vec3 b, vec3 c, vec3 d) { return a * u_bpW.x + b * u_bpW.y +
 
 #define bpBox sdRBox2
 #define bpFill aaFill
+
+// ---- Watercolour & ink ----
+// Octaves of the washes' noise: 3, or 2 under low power (set at the top of renderBorderPost).
+int bpOct = 3;
+float bpFbm(vec2 p) {
+  float v = 0.0, a = 0.5;
+  mat2 r = mat2(0.8, 0.6, -0.6, 0.8);
+  for (int i = 0; i < 3; i++) {
+    if (i >= bpOct) break;
+    v += a * noise(p);
+    p = r * p * 2.03;
+    a *= 0.5;
+  }
+  return v / (1.0 - pow(0.5, float(bpOct))) * 0.94; // about 0..1 whatever the octaves
+}
+// A hand-drawn edge: the distance nudged by a fine and a broad wobble.
+float bpWob(vec2 P) { return (noise(P * 85.0) - 0.5) * 0.0025 + (noise(P * 21.0 + 5.0) - 0.5) * 0.0016; }
+// A wash of pigment pig over col inside d < 0: wobbly edge, blotchy wet-on-wet interior with a drifting hue
+// (warm terracotta to dusty rose to violet shadow), and pigment pooled darker just inside the edge.
+vec3 bpWashK(vec3 col, vec3 pig, float d, float aa, vec2 P, float seed, float k) {
+  d += bpWob(P + seed * 1.7);
+  float a = aaFill(d, aa * 1.2);
+  if (a <= 0.0) return col;
+  float bl = 0.84 + 0.30 * bpFbm(P * 14.0 + seed * 7.3);
+  float hd = noise(P * 3.6 + seed * 2.9) - 0.5;
+  vec3 c = pig * mix(1.0, bl, k) * vec3(1.0 + hd * 0.12 * k, 1.0 - abs(hd) * 0.05 * k, 1.0 - hd * 0.1 * k + abs(hd) * 0.06 * k);
+  float pool = exp(-max(-d, 0.0) / 0.0045);
+  c *= 1.0 - 0.3 * pool * k;
+  return mix(col, c, a);
+}
+vec3 bpWash(vec3 col, vec3 pig, float d, float aa, vec2 P, float seed) { return bpWashK(col, pig, d, aa, P, seed, 1.0); }
+// A dry-ink contour along d = 0: a nib that skips and swells.
+vec3 bpInk(vec3 col, vec3 ink, float d, float aa, vec2 P, float k) {
+  float w = 0.0007 * (0.5 + 0.9 * noise(P * 37.0));
+  float l = aaFill(abs(d + bpWob(P)) - w, aa * 0.9);
+  return mix(col, ink, l * k * smoothstep(0.25, 0.6, noise(P * 64.0 + 3.0)));
+}
+// A grounded contact shadow: a soft ellipse at c with radii r (placed off to the east of what casts it).
+float bpShadow(vec2 P, vec2 c, vec2 r) { vec2 q = (P - c) / r; return exp(-dot(q, q)); }
+// A pinpoint lamp: a white-hot core of a pixel or two in a tight halo of its colour (as Far Station's lamps).
+vec3 bpPin(vec3 c, vec2 d, float aa) {
+  float d2 = dot(d, d);
+  return mix(c, vec3(1.0), 0.7) * exp(-d2 / (aa * aa * 0.4 + 1e-7)) * 1.8 + c * exp(-d2 / (aa * aa * 2.2 + 4e-7)) * 0.9;
+}
+// The ROAD / CLOSED board's letters, 3x5 cells each (bit 14 top-left .. bit 0 bottom-right).
+float bpGlyph(int g, vec2 c) {
+  if (c.x < 0.0 || c.x >= 3.0 || c.y < 0.0 || c.y >= 5.0) return 0.0;
+  int bits = g == 0 ? 27565 : g == 1 ? 31599 : g == 2 ? 11245 : g == 3 ? 27502 : g == 4 ? 14627 : g == 5 ? 18727 : g == 6 ? 14478 : 31143;
+  int i = (4 - int(c.y)) * 3 + int(c.x);
+  return float((bits >> (14 - i)) & 1);
+}
+// "ROAD" over "CLOSED" in a board whose inner box is uv 0..1 (x across, y up).
+float bpRoadClosed(vec2 uv) {
+  // 23 columns (six letters of four, less the last gap) by 11 rows (two lines of five, one between)
+  vec2 c = uv * vec2(23.0, 11.0);
+  float row = c.y >= 6.0 ? 0.0 : c.y < 5.0 ? 1.0 : -1.0;
+  if (row < 0.0) return 0.0;
+  float x = c.x;
+  if (row < 0.5) x -= 4.0; // ROAD, centred (15 columns in 23)
+  int k = int(floor(x / 4.0));
+  vec2 cell = vec2(mod(x, 4.0), row < 0.5 ? c.y - 6.0 : c.y);
+  if (x < 0.0) return 0.0;
+  int g = -1;
+  if (row < 0.5) g = k == 0 ? 0 : k == 1 ? 1 : k == 2 ? 2 : k == 3 ? 3 : -1;              // R O A D
+  else g = k == 0 ? 4 : k == 1 ? 5 : k == 2 ? 1 : k == 3 ? 6 : k == 4 ? 7 : k == 5 ? 3 : -1; // C L O S E D
+  if (g < 0) return 0.0;
+  return bpGlyph(g, floor(cell));
+}
 
 // The pass: a notch where the road leaves for the next country.
 const float BP_PASS_X = 0.04;
@@ -140,6 +215,8 @@ vec3 renderBorderPost(vec2 uv) {
   P.x += u_pointer.x * 0.006;
   float aa = 1.6 / u_resolution.y;
   bool low = u_bpS.x > 0.5;
+  bpOct = low ? 2 : 3;
+  vec2 px = uv * u_resolution;   // screen pixels, for the paper (it does not move with the view)
   float wx = u_bpS.y;
   float snow = wx > 0.5 && wx < 1.5 ? 1.0 : 0.0;
   float mist = wx > 1.5 && wx < 2.5 ? 1.0 : 0.0;
@@ -147,26 +224,35 @@ vec3 renderBorderPost(vec2 uv) {
   float motion = u_bpS.z;
   float tm = t * motion;
   float kind = u_bpE.x, et = u_bpE.y, eseed = u_bpE.z;
+  // the dust storm: 0 -> 1 over its roll-in (0-20 s), held through the peak, back to 0 as it clears (65-85 s)
+  float storm = kind > 4.5 ? smoothstep(0.0, 20.0, et) * (1.0 - smoothstep(65.0, 85.0, et)) : 0.0;
+  float stormPeak = kind > 4.5 ? smoothstep(14.0, 22.0, et) * (1.0 - smoothstep(62.0, 72.0, et)) : 0.0;
   float night = u_bpW.w + u_bpW.z * 0.45;
   float day = u_bpW.x + u_bpW.y;
   float lamps = clamp(u_bpW.w + u_bpW.z * 0.85 + u_bpW.x * 0.35, 0.0, 1.0); // floodlight and windows
   float glowK = u_bpW.z;                                                       // alpenglow
-  // Phones: the view widens (the whole post stays in frame, more sky above) and sits a little higher, clear of the player dock.
+  // Phones: the view widens (the whole post stays in frame, more sky above) and sits a little higher, clear of
+  // the player dock. In portrait (asp < 0.8) the flagpoles also stand closer in (see flagX), so the booth, the
+  // arm, both flags and the floodlight mast fit from 390 px wide: the view spans about x -0.56 .. 0.76.
   float land = smoothstep(0.6, 1.3, asp);
-  float zoom = clamp(1.05 / asp, 1.0, 2.3);
-  P = vec2(P.x * zoom - 0.1 * (1.0 - land), (P.y - mix(0.25, 0.0, land)) * zoom);
+  float port = 1.0 - smoothstep(0.7, 0.85, asp);
+  float zoom = clamp(mix(1.05, 1.32, port) / asp, 1.0, 2.9);
+  P = vec2(P.x * zoom + mix(-0.1, 0.1, port) * (1.0 - land), (P.y - mix(0.25, 0.205, port) * (1.0 - land)) * zoom);
   aa *= zoom;
+  float pxw = zoom / u_resolution.y; // one screen pixel in P
 
   // ---- Palette (on-screen colours; dawn, golden, twilight, midnight) ----
-  vec3 skyTop = bpLin(bpMix4(vec3(0.13, 0.22, 0.45), vec3(0.2, 0.4, 0.7), vec3(0.06, 0.07, 0.19), vec3(0.008, 0.012, 0.045)));
-  vec3 skyMid = bpLin(bpMix4(vec3(0.5, 0.52, 0.7), vec3(0.55, 0.65, 0.8), vec3(0.36, 0.27, 0.42), vec3(0.025, 0.03, 0.08)));
-  vec3 skyHor = bpLin(bpMix4(vec3(0.92, 0.75, 0.72), vec3(0.97, 0.8, 0.56), vec3(0.93, 0.6, 0.5), vec3(0.05, 0.06, 0.13)));
-  vec3 rockLit = bpLin(bpMix4(vec3(0.56, 0.46, 0.56), vec3(0.74, 0.54, 0.42), vec3(0.66, 0.44, 0.5), vec3(0.2, 0.21, 0.3)));
-  vec3 rockSh = bpLin(bpMix4(vec3(0.24, 0.24, 0.38), vec3(0.33, 0.27, 0.34), vec3(0.26, 0.22, 0.38), vec3(0.075, 0.08, 0.13)));
+  // watercolour palettes: dawn peach and pale rose over cool indigo shadow; golden a sun-baked ochre sky over
+  // terracotta; twilight coral and apricot alpenglow melting into lavender-plum; midnight a Prussian-blue ink wash
+  vec3 skyTop = bpLin(bpMix4(vec3(0.3, 0.33, 0.55), vec3(0.5, 0.56, 0.66), vec3(0.15, 0.12, 0.3), vec3(0.012, 0.03, 0.075)));
+  vec3 skyMid = bpLin(bpMix4(vec3(0.8, 0.68, 0.74), vec3(0.86, 0.7, 0.5), vec3(0.6, 0.38, 0.52), vec3(0.03, 0.07, 0.14)));
+  vec3 skyHor = bpLin(bpMix4(vec3(0.97, 0.8, 0.7), vec3(0.97, 0.78, 0.48), vec3(0.98, 0.64, 0.48), vec3(0.08, 0.12, 0.21)));
+  vec3 rockLit = bpLin(bpMix4(vec3(0.74, 0.58, 0.62), vec3(0.8, 0.52, 0.37), vec3(0.74, 0.47, 0.53), vec3(0.22, 0.23, 0.33)));
+  vec3 rockSh = bpLin(bpMix4(vec3(0.3, 0.3, 0.48), vec3(0.44, 0.3, 0.32), vec3(0.36, 0.27, 0.45), vec3(0.08, 0.09, 0.16)));
   vec3 snowLit = bpLin(bpMix4(vec3(0.98, 0.9, 0.92), vec3(1.0, 0.95, 0.86), vec3(1.0, 0.82, 0.8), vec3(0.62, 0.66, 0.8)));
   vec3 snowSh = bpLin(bpMix4(vec3(0.6, 0.67, 0.86), vec3(0.7, 0.75, 0.88), vec3(0.52, 0.56, 0.8), vec3(0.22, 0.26, 0.4)));
-  vec3 hillC = bpLin(bpMix4(vec3(0.36, 0.28, 0.33), vec3(0.52, 0.39, 0.3), vec3(0.3, 0.21, 0.29), vec3(0.06, 0.062, 0.095)));
-  vec3 groundC = bpLin(bpMix4(vec3(0.3, 0.27, 0.29), vec3(0.47, 0.39, 0.31), vec3(0.17, 0.14, 0.19), vec3(0.055, 0.055, 0.075)));
+  vec3 hillC = bpLin(bpMix4(vec3(0.46, 0.36, 0.42), vec3(0.62, 0.43, 0.32), vec3(0.4, 0.26, 0.34), vec3(0.07, 0.075, 0.11)));
+  vec3 groundC = bpLin(bpMix4(vec3(0.42, 0.36, 0.38), vec3(0.6, 0.46, 0.34), vec3(0.3, 0.22, 0.27), vec3(0.06, 0.065, 0.09)));
   vec3 concrete = bpLin(bpMix4(vec3(0.6, 0.6, 0.62), vec3(0.72, 0.66, 0.58), vec3(0.32, 0.3, 0.36), vec3(0.1, 0.1, 0.12)));
   vec3 darkC = bpLin(bpMix4(vec3(0.12, 0.12, 0.15), vec3(0.16, 0.14, 0.13), vec3(0.07, 0.065, 0.09), vec3(0.015, 0.015, 0.022)));
   vec3 warm = bpLin(vec3(0.97, 0.72, 0.4)) * 1.15;   // window and lamp light
@@ -191,6 +277,14 @@ vec3 renderBorderPost(vec2 uv) {
   float s = clamp((P.y - 0.45) / 0.55, 0.0, 1.0);
   col = mix(skyHor, skyMid, smoothstep(0.0, 0.35, s));
   col = mix(col, skyTop, smoothstep(0.3, 1.0, s));
+  // the sky laid in one wet wash: soft blooms where the pigment settled, a little warmer and cooler in turn
+  {
+    float bloom = bpFbm(P * vec2(1.6, 3.2) + vec2(eseed * 0.0, 4.0));
+    col *= 0.93 + 0.14 * bloom;
+    col *= vec3(1.0 + (bloom - 0.5) * 0.08, 1.0, 1.0 - (bloom - 0.5) * 0.08);
+  }
+  // the ink of an ink inset
+  vec3 inkC = bpLin(bpMix4(vec3(0.2, 0.18, 0.3), vec3(0.3, 0.2, 0.17), vec3(0.22, 0.13, 0.22), vec3(0.02, 0.03, 0.06)));
   if (snow < 0.5) {
     float st = starCell(P * 1.3, clear > 0.5 ? 60.0 : 40.0, u_resolution.y / ((clear > 0.5 ? 60.0 : 40.0) * 1.3), 7.0);
     col += vec3(0.9, 0.93, 1.0) * st * smoothstep(0.25, 0.9, night) * smoothstep(0.2, 0.6, s) * 1.5 * (1.0 - mist * 0.6);
@@ -204,10 +298,11 @@ vec3 renderBorderPost(vec2 uv) {
   }
   // high thin cloud, catching the light at dusk
   {
-    float c = fbm(vec2(P.x * 1.6 + t * 0.004, P.y * 7.0));
-    float band = smoothstep(0.55, 0.75, c) * smoothstep(0.6, 0.75, P.y) * (1.0 - smoothstep(0.92, 1.0, P.y));
-    vec3 cc = mix(skyMid * 1.3, bpLin(vec3(0.95, 0.66, 0.62)), glowK * 0.7) * (1.0 - u_bpW.w * 0.8);
-    col = mix(col, cc, band * 0.12 * (1.0 - snow));
+    // brushed streaks of cloud, laid on wet and left to feather
+    float c = bpFbm(vec2(P.x * 1.6 + t * 0.004, P.y * 7.0));
+    float band = smoothstep(0.5, 0.72, c) * smoothstep(0.6, 0.75, P.y) * (1.0 - smoothstep(0.95, 1.15, P.y));
+    vec3 cc = mix(skyMid * 1.3, bpLin(vec3(0.97, 0.66, 0.58)), glowK * 0.8) * (1.0 - u_bpW.w * 0.75);
+    col = mix(col, cc, band * 0.22 * (1.0 - snow));
   }
 
   // =====================================================================
@@ -227,16 +322,20 @@ vec3 renderBorderPost(vec2 uv) {
   float sadF = bpSaddle(P.x, 0.04, BP_SAD_F, 1.15);
   bool inSadF = sadF < rf.x;
   float hf = min(rf.x, sadF);
-  if (P.y < hf + aa) {
+  float wobF = bpWob(P);
+  if (P.y < hf + aa + 0.004) {
     float depth = hf - P.y;
-    float face = bpFace(P, rf.yz, aa);
+    float face = bpFace(P, rf.yz, aa * 1.8);
     // the notch's two walls: the east wall faces the sunset
     if (inSadF && P.y > sadF - 0.07) face = mix(face, P.x > 0.04 ? 0.85 : 0.22, smoothstep(sadF - 0.07, sadF - 0.02, P.y));
     vec3 rock = mix(rockSh, rockLit, face);
     rock *= mix(1.0, 0.75, smoothstep(0.0, 0.25, depth));
-    if (!low) rock *= 0.92 + 0.16 * noise(P * vec2(70.0, 26.0));
-    // snow on the upper part of each peak, its lower edge jagged
-    float sl = max(rf.z - 0.07 - 0.04 * hash11(rf.y * 31.0), 0.66) - snow * 0.08;
+    // the wash: wet-on-wet blotches, warmer and cooler in turn
+    float blF = bpFbm(P * vec2(9.0, 6.0) + 11.0);
+    rock *= 0.86 + 0.28 * blF;
+    rock *= vec3(1.0 + (blF - 0.5) * 0.14, 1.0, 1.0 - (blF - 0.5) * 0.12);
+    // snow: in dry weather only the highest far peaks keep a cap; snow weather brings it down every face
+    float sl = mix(max(rf.z - 0.045 - 0.02 * hash11(rf.y * 31.0), 0.775), max(rf.z - 0.07 - 0.04 * hash11(rf.y * 31.0), 0.66) - 0.08, snow);
     float jag = abs(fract(P.x * 38.0 + hash11(rf.y * 13.0)) - 0.5) * 0.022;
     float sn = smoothstep(-aa, aa, P.y - sl - jag);
     vec3 m = mix(rock, mix(snowSh, snowLit, face), sn);
@@ -244,7 +343,16 @@ vec3 renderBorderPost(vec2 uv) {
     m += bpLin(vec3(1.0, 0.55, 0.55)) * face * glowK * smoothstep(0.62, 0.84, P.y) * 0.22;
     // the far peaks sit in the haze at their feet
     m = mix(m, mix(skyMid, skyHor, 0.55), (0.2 + mist * 0.4) * smoothstep(0.7, 0.42, P.y));
-    col = mix(col, m, bpFill(P.y - hf, aa));
+    // pigment pooled along the ridge, where the wash dried
+    m *= 1.0 - 0.2 * exp(-max(depth + wobF, 0.0) / 0.0035);
+    col = mix(col, m, bpFill(P.y - hf + wobF, aa * 1.2));
+  }
+  // a dry-ink contour along the far ridges, and faint along each face's crease
+  col = bpInk(col, mix(inkC, rockSh, 0.4), P.y - hf, aa, P, 0.4 * (1.0 - snow * 0.5));
+  if (P.y < hf && !low) {
+    float dy = rf.z - P.y;
+    float cr = P.x - (rf.y + dy * 0.28);
+    col = bpInk(col, rockSh * 0.7, cr * 0.96, aa, P + 3.0, 0.22 * smoothstep(0.16, 0.0, dy) * step(0.0, dy));
   }
   // the road up the far face to the notch: a hairline track, hazed by distance
   {
@@ -258,21 +366,27 @@ vec3 renderBorderPost(vec2 uv) {
   float sw = exp(-pow((P.x - 0.05) / 0.15, 2.0));
   bool inSadN = sw > 0.3;
   float hn = mix(rn.x, min(sadN, max(rn.x, 0.5)), sw);
-  if (P.y < hn + aa) {
+  float wobN = bpWob(P + 7.0);
+  if (P.y < hn + aa + 0.004) {
     float depth = hn - P.y;
-    float face = bpFace(P, rn.yz, aa);
+    float face = bpFace(P, rn.yz, aa * 1.8);
     if (inSadN && P.y > sadN - 0.08) face = mix(face, P.x > 0.05 ? 0.8 : 0.25, smoothstep(sadN - 0.08, sadN - 0.025, P.y));
     vec3 rock = mix(rockSh * 0.6, rockLit * 0.5, face);
     rock *= mix(1.0, 0.72, smoothstep(0.0, 0.14, depth));
-    if (!low) rock *= 0.92 + 0.16 * noise(P * vec2(90.0, 34.0) + 3.0);
-    float sl = max(rn.z - 0.04 - 0.03 * hash11(rn.y * 17.0), 0.53) - snow * 0.035;
+    float blN = bpFbm(P * vec2(12.0, 8.0) + 23.0);
+    rock *= 0.85 + 0.3 * blN;
+    rock *= vec3(1.0 + (blN - 0.5) * 0.16, 1.0 - (blN - 0.5) * 0.03, 1.0 - (blN - 0.5) * 0.1);
+    // the near range is lower: bare rock in dry weather, snow on its tops only when it snows
+    float sl = mix(9.0, max(rn.z - 0.04 - 0.03 * hash11(rn.y * 17.0), 0.53) - 0.035, snow);
     float jag = abs(fract(P.x * 52.0 + hash11(rn.y * 7.0)) - 0.5) * 0.016;
     float sn = smoothstep(-aa, aa, P.y - sl - jag);
     vec3 m = mix(rock, mix(snowSh, snowLit, face) * 0.85, sn * 0.9);
     m += bpLin(vec3(1.0, 0.5, 0.5)) * face * glowK * smoothstep(0.46, 0.58, P.y) * 0.12;
     m = mix(m, mix(skyMid, skyHor, 0.4), (0.1 + mist * 0.3) * smoothstep(0.5, 0.36, P.y));
-    col = mix(col, m, bpFill(P.y - hn, aa));
+    m *= 1.0 - 0.22 * exp(-max(depth + wobN, 0.0) / 0.003);
+    col = mix(col, m, bpFill(P.y - hn + wobN, aa * 1.2));
   }
+  col = bpInk(col, inkC, P.y - hn, aa, P + 7.0, 0.55);
   // the hairpins down the near face: a cut in the slope (lit above, a shadowed wall below), then the road
   {
     float d = bpRoadSeg(P, 4, 12);
@@ -297,6 +411,7 @@ vec3 renderBorderPost(vec2 uv) {
     vec2 wp = hp + vec2(0.003, 0.006);
     col = mix(col, mix(darkC * 2.0, warm, lamps), bpFill(bpBox(P - wp, vec2(0.0028, 0.002), 0.0), aa));
     col += warm * bpGlow(P, wp, 0.007) * 0.12 * lamps;
+    col += bpPin(warm, P - wp, pxw * 1.4) * 0.6 * lamps * (1.0 - storm * 0.85);
   }
   // mist pools in the pass
   if (mist > 0.5) {
@@ -304,18 +419,40 @@ vec3 renderBorderPost(vec2 uv) {
     float band = smoothstep(0.09, 0.0, abs(P.y - 0.47 - 0.03 * sin(P.x * 3.0))) * smoothstep(0.3, 0.65, c);
     col = mix(col, mix(skyMid, skyHor, 0.5) * 1.15, band * 0.8);
   }
+  // the valley mist: a luminous cream-and-rose band along the feet of the ridges, breaking the horizon
+  vec3 mistC = mix(skyHor, bpLin(bpMix4(vec3(0.98, 0.88, 0.84), vec3(0.98, 0.9, 0.74), vec3(0.98, 0.78, 0.72), vec3(0.16, 0.2, 0.3))), 0.6);
+  {
+    float yc = 0.362 + 0.008 * sin(P.x * 4.3 + 1.0) + 0.005 * sin(P.x * 11.0);
+    float band = exp(-pow((P.y - yc) / 0.022, 2.0)) * (0.55 + 0.6 * bpFbm(vec2(P.x * 5.0 + tm * 0.004, P.y * 18.0)));
+    col = mix(col, mistC, clamp(band, 0.0, 1.0) * (0.32 + mist * 0.35) * (1.0 - snow * 0.4));
+  }
+  // the dust storm comes over the pass first: the far ranges go under an ochre wash as it rolls in
+  vec3 dustC = bpLin(bpMix4(vec3(0.86, 0.66, 0.5), vec3(0.88, 0.66, 0.4), vec3(0.84, 0.55, 0.42), vec3(0.3, 0.24, 0.24)));
+  float dustTex = storm > 0.0 ? bpFbm(vec2(P.x * 2.2 + t * 0.06, P.y * 4.0 - t * 0.01)) : 0.5;
+  if (storm > 0.0) {
+    // the front climbs from the notch and spreads out along the ranges
+    float front = smoothstep(0.0, 18.0, et);
+    float reach = smoothstep(0.2 + front * 1.6, front * 1.6 - 0.2, abs(P.x - BP_PASS_X) + (P.y - 0.36) * 1.2);
+    float veil = storm * mix(reach, 1.0, stormPeak) * (0.55 + 0.5 * dustTex);
+    col = mix(col, dustC * (0.85 + 0.3 * dustTex), clamp(veil * 0.7, 0.0, 0.62) * smoothstep(0.3, 0.42, P.y));
+  }
   // foothills
   float hh = bpHill(P.x);
-  if (P.y < hh + 0.002) {
-    vec3 m = hillC * (0.85 + 0.25 * (low ? 0.5 : fbm(P * vec2(14.0, 30.0))));
+  float wobH = bpWob(P + 13.0);
+  if (P.y < hh + 0.006) {
+    vec3 m = hillC * (0.8 + 0.34 * bpFbm(P * vec2(14.0, 24.0)));
     // strata and the odd boulder catching the light
     if (!low) {
       float str = smoothstep(0.42, 0.5, noise(vec2(P.x * 8.0, (hh - P.y) * 90.0)));
       m *= 1.0 + 0.12 * str * (day + glowK);
     }
     m = mix(m, vec3(dot(m, vec3(0.33))) * 1.6, snow * 0.6);
-    col = mix(col, m, bpFill(P.y - hh, aa));
+    m *= 1.0 - 0.2 * exp(-max(hh - P.y + wobH, 0.0) / 0.003);
+    col = mix(col, m, bpFill(P.y - hh + wobH, aa * 1.2));
   }
+  col = bpInk(col, inkC, P.y - hh, aa, P + 13.0, 0.35);
+  // the mist lies on into the foothills' feet
+  col = mix(col, mistC, exp(-pow((P.y - 0.338 - 0.004 * sin(P.x * 7.0)) / 0.012, 2.0)) * (0.3 + 0.35 * bpFbm(vec2(P.x * 9.0, 3.0))) * (1.0 - snow * 0.5));
   // the road over the foothills: dusty, with a shadowed downhill edge
   {
     float d = bpRoadSeg(P, 12, 15);
@@ -355,7 +492,7 @@ vec3 renderBorderPost(vec2 uv) {
   // VEHICLE LIGHTS on the switchbacks (ambient traffic, and the encounters' arrivals)
   // =====================================================================
   vec3 lightsAdd = vec3(0.0);
-  if (snow < 0.5) {
+  if (snow < 0.5 && storm < 0.5) {
     // one going up (tail lights), one coming down (headlights) on their own long loops
     float up = fract(t * motion / 140.0 + 0.3);
     vec3 pu3 = bpRoadAt(1.0 - up);
@@ -376,9 +513,13 @@ vec3 renderBorderPost(vec2 uv) {
   // THE APRON (ground below the foothills)
   // =====================================================================
   float hor = 0.33;
-  if (P.y < hor + 0.002) {
+  // the apron's far edge, washed in unevenly
+  float horW = hor + bpWob(P + 17.0) * 1.4 + 0.0025 * (noise(vec2(P.x * 26.0, 1.0)) - 0.5);
+  if (P.y < hor + 0.006) {
     float z = (hor - P.y);
-    vec3 g = groundC * (0.85 + 0.3 * (low ? 0.5 : fbm(vec2(P.x * 40.0 / (0.3 + z * 4.0), P.y * 60.0))));
+    vec3 g = groundC * (0.8 + 0.36 * bpFbm(vec2(P.x * 18.0 / (0.3 + z * 4.0), P.y * 30.0)));
+    float gb = bpFbm(P * vec2(5.0, 9.0) + 31.0);
+    g *= vec3(1.0 + (gb - 0.5) * 0.14, 1.0, 1.0 - (gb - 0.5) * 0.12);
     // the road out to us, widening
     float half_ = 0.0125 + z * 1.2;
     float rx = abs(P.x - z * 0.25);
@@ -395,7 +536,8 @@ vec3 renderBorderPost(vec2 uv) {
     g = mix(g, concrete * 1.25, smoothstep(0.003, 0.0, abs(P.y - 0.236)) * road * (1.0 - snow) * 0.7);
     // snow lies on everything
     g = mix(g, mix(snowSh, snowLit, 0.4) * (0.3 + 0.7 * day), snow * (0.85 - road * 0.35));
-    col = mix(col, g, bpFill(P.y - hor, aa));
+    g *= 1.0 - 0.16 * exp(-max(horW - P.y, 0.0) / 0.003);
+    col = mix(col, g, bpFill(P.y - horW, aa * 1.2));
   }
   // scrub: low domed bushes with a lit top, and stones
   for (int i = 0; i < 7; i++) {
@@ -406,10 +548,27 @@ vec3 renderBorderPost(vec2 uv) {
     vec2 q = (P - c) / sz;
     float d = min(length(q * vec2(0.8, 1.6)) - 1.0, length((q - vec2(0.7, 0.2)) * vec2(1.0, 1.7)) - 0.65);
     if (q.y < -0.2) d = max(d, -q.y - 0.4);
-    vec3 bc = bpLin(bpMix4(vec3(0.28, 0.3, 0.24), vec3(0.4, 0.38, 0.26), vec3(0.16, 0.15, 0.17), vec3(0.03, 0.032, 0.04)));
+    vec3 bc = bpLin(bpMix4(vec3(0.34, 0.36, 0.28), vec3(0.46, 0.42, 0.28), vec3(0.22, 0.19, 0.22), vec3(0.03, 0.032, 0.04)));
     bc *= 0.75 + 0.45 * smoothstep(-0.4, 0.8, q.y);
     bc = mix(bc, snowLit * 0.7, snow * smoothstep(0.2, 0.8, q.y));
-    col = mix(col, bc, bpFill(d * sz, aa));
+    col *= 1.0 - 0.3 * bpShadow(P, c + vec2(sz * 0.6, -sz * 0.55), vec2(sz * 1.6, sz * 0.35)) * (1.0 - snow * 0.5);
+    col = bpWash(col, bc, d * sz, aa, P, fi);
+  }
+  // boulders on the apron's shoulders and at the foot of the foothills, each grounded in its own shadow
+  for (int i = 0; i < 9; i++) {
+    float fi = float(i);
+    vec2 c = vec2(-0.95 + fi * 0.235 + 0.06 * sin(fi * 5.3), 0.06 + 0.26 * fract(fi * 0.618 + 0.13));
+    float zc = hor - c.y;
+    float sz = 0.006 + zc * 0.06 * (0.6 + 0.6 * hash11(fi * 4.1));
+    if (abs(c.x - zc * 0.25) < 0.03 + zc * 1.35) continue; // not on the road
+    if (c.x > -0.72 && c.x < -0.2 && c.y < 0.26) continue;  // not in the booth's yard
+    vec2 q = (P - c) / sz;
+    float d = length(q * vec2(0.85, 1.25) + vec2(0.0, 0.12 * q.x * q.x)) - 1.0;
+    vec3 rc = mix(rockSh, hillC * 1.3, 0.45) * (0.7 + 0.5 * smoothstep(-0.6, 0.9, q.y - q.x * 0.3));
+    rc = mix(rc, snowLit * 0.75, snow * smoothstep(0.1, 0.7, q.y));
+    col *= 1.0 - 0.32 * bpShadow(P, c + vec2(sz * 0.5, -sz * 0.75), vec2(sz * 1.7, sz * 0.4));
+    col = bpWash(col, rc, d * sz, aa, P, fi + 40.0);
+    col = bpInk(col, inkC, d * sz, aa, P, 0.35);
   }
   // gravel and old tyre tracks on the apron
   if (P.y < hor && !low) {
@@ -482,7 +641,7 @@ vec3 renderBorderPost(vec2 uv) {
     suvAway = et < 86.0 ? 1.0 : 0.0;
     suvS = mix(mix(2.4, 1.0, a1), 2.6, a2);
     suvC = mix(mix(vec2(0.95, -0.15), vec2(0.32, 0.125), a1), vec2(1.0, -0.2), a2);
-  } else if (kind > 3.5) {
+  } else if (kind > 3.5 && kind < 4.5) {
     // two travellers from the pass, with a treaty
     roadLamp = et < 30.0 ? clamp(et / 30.0, 0.0, 1.0) : -1.0;
     float app = smoothstep(30.0, 40.0, et);
@@ -497,6 +656,9 @@ vec3 renderBorderPost(vec2 uv) {
     stampFlash = bpGlow(vec2(et), vec2(52.0), 0.6) * 0.6; // the old seal catches the lamp
     arm = smoothstep(55.0, 58.0, et) * (1.0 - smoothstep(76.0, 80.0, et));
   }
+  // the dust storm: the arm stays down, a ROAD CLOSED board hung on it from the roll-in until the air clears
+  float closedBoard = snow;
+  if (kind > 4.5) closedBoard = max(closedBoard, smoothstep(12.0, 16.0, et) * (1.0 - smoothstep(68.0, 74.0, et)));
   // lamps coming down the road
   if (roadLamp >= 0.0) {
     vec3 rp3 = bpRoadAt(roadLamp);
@@ -510,9 +672,12 @@ vec3 renderBorderPost(vec2 uv) {
   // =====================================================================
   // THE FLAGS (made-up designs): left, teal over sand with a sand disc; right, maroon with a sand hoist
   // =====================================================================
+  float whip = stormPeak;
   for (int k = 0; k < 2; k++) {
-    float px = k == 0 ? -0.72 : 0.62;
+    // in portrait the poles stand closer in, so both flags stay on a phone's screen
+    float px = k == 0 ? mix(-0.72, -0.5, port) : mix(0.62, 0.58, port);
     float top = 0.62;
+    col *= 1.0 - 0.3 * bpShadow(P, vec2(px + 0.02, 0.148), vec2(0.03, 0.006));
     float poleD = bpBox(P - vec2(px, 0.385), vec2(0.0022, 0.235), 0.001);
     col = mix(col, mix(concrete * 1.2, darkC, night * 0.6), bpFill(poleD, aa));
     col = mix(col, bpLin(vec3(0.85, 0.72, 0.35)) * (0.4 + 0.6 * day + lamps * 0.3), bpFill(length(P - vec2(px, top + 0.005)) - 0.005, aa));
@@ -522,7 +687,9 @@ vec3 renderBorderPost(vec2 uv) {
     float fw = 0.16, fh = 0.095;
     vec2 q = P - vec2(px, fy);
     float u = q.x / fw;                         // 0 at the pole .. 1 at the fly
-    float wave = sin(u * 7.0 - tm * 4.6 + float(k) * 1.7) * 0.011 * u + sin(u * 13.0 - tm * 7.0) * 0.003 * u;
+    // in the storm the flags stand straight out and whip: faster, tighter ripples and a snapping fly
+    float spd = mix(4.6, 13.0, whip), amp = mix(0.011, 0.016, whip);
+    float wave = sin(u * mix(7.0, 11.0, whip) - tm * spd + float(k) * 1.7) * amp * u + sin(u * 13.0 - tm * 7.0 * (1.0 + whip)) * (0.003 + 0.006 * whip) * u * u;
     float v = (q.y - wave + fh) / fh;           // 0 bottom .. 1 top
     if (u > 0.0 && u < 1.0 && v > 0.0 && v < 1.0 && shown > 0.0) {
       vec3 fc;
@@ -534,8 +701,11 @@ vec3 renderBorderPost(vec2 uv) {
         if (u < 0.32 * (1.0 - abs(v - 0.5) * 2.0)) fc = bpLin(vec3(0.88, 0.78, 0.56));
       }
       // shading from the ripple's slope
-      float sh = cos(u * 7.0 - tm * 4.6 + float(k) * 1.7);
+      float sh = cos(u * mix(7.0, 11.0, whip) - tm * spd + float(k) * 1.7);
       fc *= (0.72 + 0.28 * sh) * (0.25 + 0.75 * day + 0.55 * lamps * (k == 1 ? 1.0 : 0.4));
+      // painted, not printed: the dye blooms a little and pools at the hem
+      fc *= 0.88 + 0.24 * bpFbm(vec2(u * 3.0, v * 2.0) + float(k) * 5.0);
+      fc *= 1.0 - 0.16 * exp(-min(min(u, 1.0 - u) * fw, min(v, 1.0 - v) * fh) / 0.0035);
       float edge = smoothstep(0.0, 0.02, u) * smoothstep(1.0, 0.98, u) * smoothstep(0.0, 0.03, v) * smoothstep(1.0, 0.97, v);
       col = mix(col, fc, edge * shown);
     }
@@ -546,6 +716,9 @@ vec3 renderBorderPost(vec2 uv) {
   // =====================================================================
   float boothLit = mix(0.35, 1.0, lamps);
   {
+    // the booth's and the sandbags' shadows on the apron, cast away from the low western light
+    col *= 1.0 - 0.36 * bpShadow(P, vec2(-0.37, 0.18), vec2(0.15, 0.014)) * (1.0 - snow * 0.4);
+    col *= 1.0 - 0.3 * bpShadow(P, vec2(-0.56, 0.142), vec2(0.12, 0.012)) * (1.0 - snow * 0.4);
     // sandbags
     for (int r = 0; r < 3; r++) {
       for (int k = 0; k < 6; k++) {
@@ -554,22 +727,29 @@ vec3 renderBorderPost(vec2 uv) {
         float d = length((P - c) * vec2(1.0, 1.7)) - 0.018;
         vec3 sb = bpLin(bpMix4(vec3(0.5, 0.44, 0.36), vec3(0.62, 0.52, 0.4), vec3(0.3, 0.26, 0.26), vec3(0.06, 0.055, 0.06)));
         sb = mix(sb, snowLit * 0.7, snow * smoothstep(-0.004, 0.006, P.y - c.y));
-        col = mix(col, sb * (0.8 + 0.4 * smoothstep(-0.01, 0.01, P.y - c.y)), bpFill(d, aa));
+        col = bpWash(col, sb * (0.8 + 0.4 * smoothstep(-0.01, 0.01, P.y - c.y)), d / 1.35, aa, P, float(k * 3 + r));
+        col = bpInk(col, inkC, d / 1.35, aa, P, 0.3);
       }
     }
     // booth body, its lit side and its shadow side
     vec2 bc = vec2(-0.4, 0.27);
     float body = bpBox(P - bc, vec2(0.09, 0.085), 0.002);
-    vec3 bcol = concrete * mix(1.0, 0.7, smoothstep(-0.09, 0.09, P.x - bc.x));
-    bcol += floodC * 0.08 * flood;
-    col = mix(col, bcol, bpFill(body, aa));
+    // weathered stucco: a wash with old rain streaks down from the roof and a damp, darker foot
+    vec3 bcol = concrete * mix(1.05, 0.72, smoothstep(-0.09, 0.09, P.x - bc.x));
+    float streak = smoothstep(0.55, 0.85, noise(vec2(P.x * 140.0, P.y * 5.0))) * smoothstep(0.2, 0.33, P.y);
+    bcol *= 1.0 - 0.12 * streak - 0.1 * smoothstep(0.215, 0.188, P.y);
+    // the floodlight's warm bounce across the booth's right wall
+    bcol += floodC * flood * (0.05 + 0.16 * smoothstep(-0.42, -0.31, P.x)) * (0.5 + 0.5 * night);
+    col = bpWash(col, bcol, body, aa, P, 3.0);
     // a drip line of shadow under the roof
     col = mix(col, darkC, bpFill(bpBox(P - vec2(bc.x, 0.351), vec2(0.09, 0.004), 0.0), aa) * 0.6);
     // roof slab
     float roof = bpBox(P - vec2(bc.x, 0.362), vec2(0.104, 0.008), 0.001);
     col = mix(col, mix(concrete * 1.15, snowLit, snow), bpFill(roof, aa));
+    col = bpInk(col, inkC, body, aa, P, 0.5);
+    col = bpInk(col, inkC, roof, aa, P + 2.0, 0.45);
     // the sign above (blank: no country's name)
-    col = mix(col, bpLin(vec3(0.16, 0.22, 0.4)) * (0.5 + 0.5 * day + 0.3 * lamps), bpFill(bpBox(P - vec2(bc.x - 0.01, 0.385), vec2(0.035, 0.012), 0.002), aa));
+    col = bpWash(col, bpLin(vec3(0.16, 0.22, 0.4)) * (0.5 + 0.5 * day + 0.3 * lamps), bpBox(P - vec2(bc.x - 0.01, 0.385), vec2(0.035, 0.012), 0.002), aa, P, 5.0);
     // the window: the warmest light for miles
     vec2 wc = vec2(-0.43, 0.29);
     float win = bpBox(P - wc, vec2(0.05, 0.033), 0.002);
@@ -585,6 +765,20 @@ vec3 renderBorderPost(vec2 uv) {
     wv = mix(wv, darkC * 2.0, bpFill(mull, aa));
     col = mix(col, wv, bpFill(win, aa));
     col += warm * 0.04 * bpGlow(P, wc, 0.07) * boothLit * night;
+    // a corrugated tin awning over the window, its ribs catching the light, warm light spilling under the eave
+    {
+      float awn = bpBox(P - vec2(wc.x, 0.336), vec2(0.064, 0.0045), 0.0005);
+      float slope = smoothstep(-0.0045, 0.0045, P.y - 0.336);   // 0 the front lip .. 1 the back
+      vec3 tin = mix(concrete * 0.55, concrete * 1.15, 0.5 + 0.5 * sin(P.x * 520.0)) * (0.7 + 0.35 * slope);
+      tin = mix(tin, snowLit, snow * slope);
+      col *= 1.0 - 0.35 * bpFill(bpBox(P - vec2(wc.x + 0.004, 0.327), vec2(0.064, 0.006), 0.003), aa * 4.0) * (1.0 - lamps * 0.6); // its shadow on the wall
+      col = mix(col, tin, bpFill(awn, aa));
+      col = bpInk(col, inkC, awn, aa, P, 0.45);
+      // the eave light: a soft warm wedge under the lip, on the wall above the window
+      float under = smoothstep(0.334, 0.318, P.y) * smoothstep(0.31, 0.32, P.y) * smoothstep(0.07, 0.04, abs(P.x - wc.x));
+      col += warm * under * 0.22 * lamps;
+      col += bpPin(warm, P - vec2(wc.x, 0.3305), pxw * 1.6) * 0.5 * lamps;
+    }
     // the door
     col = mix(col, concrete * 0.45, bpFill(bpBox(P - vec2(-0.335, 0.235), vec2(0.018, 0.05), 0.001), aa));
   }
@@ -613,7 +807,9 @@ vec3 renderBorderPost(vec2 uv) {
     float rung = abs(fract((P.y - 0.37) * 120.0) - 0.5) < 0.12 ? bpBox(P - vec2(-0.47, 0.41), vec2(0.003, 0.04), 0.0) : 1e3;
     col = mix(col, darkC * (1.0 + day * 1.4), bpFill(min(mast, rung), aa));
     float blink = step(0.85, fract(t * 0.5 * motion + 0.1));
-    col += vec3(1.0, 0.12, 0.06) * bpGlow(P, vec2(-0.47, 0.452), 0.003) * (0.5 + 1.5 * blink) * max(lamps, 0.3);
+    // the aviation beacon on the roof antenna: a red pinpoint
+    col += bpPin(vec3(1.0, 0.12, 0.06), P - vec2(-0.47, 0.452), pxw * 1.5) * (0.35 + 0.9 * blink) * max(lamps, 0.3);
+    col += bpPin(warm, P - (pl - vec2(0.0, 0.004)), pxw * 1.5) * 0.7 * lamps;
   }
   // the fire barrel when snow has closed the road
   if (snow > 0.5) {
@@ -627,6 +823,7 @@ vec3 renderBorderPost(vec2 uv) {
 
   // the truck (papers, please), front-on behind the arm
   if (truckOn > 0.5) {
+    col *= 1.0 - 0.4 * bpShadow(P, truckC + vec2(0.012, -0.024) * truckS, vec2(0.1, 0.012) * truckS);
     vec2 q = (P - truckC) / truckS;
     float cargo = bpBox(q - vec2(0.0, 0.105), vec2(0.075, 0.036), 0.003);
     float cab = bpBox(q - vec2(0.0, 0.045), vec2(0.064, 0.04), 0.006);
@@ -646,7 +843,8 @@ vec3 renderBorderPost(vec2 uv) {
     // headlights
     for (int k = 0; k < 2; k++) {
       vec2 hp = truckC + vec2(k == 0 ? -0.046 : 0.046, 0.022) * truckS;
-      col += vec3(1.0, 0.97, 0.88) * (bpGlow(P, hp, 0.006 * truckS) * 3.0 + bpGlow(P, hp, 0.05 * truckS) * 0.35) * max(lamps, 0.35);
+      col += vec3(1.0, 0.97, 0.88) * (bpGlow(P, hp, 0.006 * truckS) * 1.4 + bpGlow(P, hp, 0.05 * truckS) * 0.35) * max(lamps, 0.35);
+      col += bpPin(vec3(1.0, 0.95, 0.82), P - hp, pxw * (1.2 + truckS * 0.6)) * max(lamps, 0.35);
     }
     // the beams on the apron
     if (P.y < truckC.y) {
@@ -656,6 +854,7 @@ vec3 renderBorderPost(vec2 uv) {
   }
   // the mules and their riders, a crate lashed between them
   if (muleOn > 0.5) {
+    col *= 1.0 - 0.32 * bpShadow(P, muleC + vec2(0.015, -0.002) * muleS, vec2(0.13, 0.01) * muleS);
     float wk = tm * 5.0;
     float moving = (et < 40.0 || et > 58.0) ? 1.0 : 0.0;
     vec3 mc = darkC * (1.0 + day * 2.5);
@@ -666,6 +865,7 @@ vec3 renderBorderPost(vec2 uv) {
   }
   // the duty officer's 4x4, with a small flag on its wing
   if (suvOn > 0.5) {
+    col *= 1.0 - 0.38 * bpShadow(P, suvC + vec2(0.01, -0.004) * suvS, vec2(0.065, 0.009) * suvS);
     vec2 q = (P - suvC) / suvS;
     float bodyD = bpBox(q - vec2(0.0, 0.025), vec2(0.05, 0.02), 0.006);
     float top = bpBox(q - vec2(0.0, 0.052), vec2(0.038, 0.014), 0.005);
@@ -686,7 +886,9 @@ vec3 renderBorderPost(vec2 uv) {
   // the barrier: post, counterweight, the striped arm and the lamp on its tip
   {
     vec2 piv = vec2(-0.24, 0.248);
-    col = mix(col, concrete * 0.8, bpFill(bpBox(P - vec2(piv.x, 0.215), vec2(0.007, 0.035), 0.001), aa));
+    col *= 1.0 - 0.3 * bpShadow(P, vec2(piv.x + 0.02, 0.18), vec2(0.035, 0.006));
+    col *= 1.0 - 0.14 * bpShadow(P, vec2(0.02, 0.19), vec2(0.26, 0.006)) * (1.0 - arm); // the arm's long thin shadow
+    col = bpWash(col, concrete * 0.8, bpBox(P - vec2(piv.x, 0.215), vec2(0.007, 0.035), 0.001), aa, P, 9.0);
     float ang = arm * 1.32;
     vec2 q = rot2(-ang) * (P - piv);
     col = mix(col, concrete * 0.7, bpFill(bpBox(q - vec2(-0.022, 0.0), vec2(0.014, 0.009), 0.002), aa));
@@ -695,15 +897,30 @@ vec3 renderBorderPost(vec2 uv) {
     float stripe = step(0.5, fract(q.x / 0.06));
     vec3 ac = mix(bpLin(vec3(0.92, 0.9, 0.86)), bpLin(vec3(0.75, 0.16, 0.13)), stripe) * (0.35 + 0.65 * day + 0.45 * flood * 0.8);
     col = mix(col, ac, bpFill(armD, aa));
-    // the road closed: a red board hangs from the arm
-    if (snow > 0.5) {
-      float bd = bpBox(q - vec2(0.3, -0.022), vec2(0.045, 0.014), 0.002);
-      col = mix(col, bpLin(vec3(0.72, 0.12, 0.1)) * (0.4 + 0.6 * day + 0.3 * flood), bpFill(bd, aa));
-      col = mix(col, bpLin(vec3(0.95, 0.92, 0.88)) * (0.4 + 0.6 * day + 0.3 * flood), bpFill(bpBox(q - vec2(0.3, -0.022), vec2(0.03, 0.0025), 0.0), aa));
+    // the road closed (snow, or the dust storm): a red board hung from the arm on two short chains
+    if (closedBoard > 0.01) {
+      // in the storm it sways a little in the gusts, and lifts away as the air clears
+      float sway = sin(t * 2.3) * 0.04 * stormPeak * motion;
+      float lift = kind > 4.5 ? smoothstep(66.0, 73.0, et) * 0.05 : 0.0;
+      vec2 bq = rot2(sway) * (q - vec2(0.3, -0.006 + lift)) + vec2(0.0, 0.006);
+      vec2 bh = vec2(0.054, 0.024);
+      float bd = bpBox(bq - vec2(0.0, -0.03), bh, 0.003);
+      float chain = min(sdSeg2(bq, vec2(-0.04, -0.006), vec2(-0.04, 0.003)), sdSeg2(bq, vec2(0.04, -0.006), vec2(0.04, 0.003))) - 0.0008;
+      vec3 boardC = bpLin(vec3(0.74, 0.13, 0.1)) * (0.4 + 0.6 * day + 0.3 * flood + 0.25 * storm);
+      vec3 letterC = bpLin(vec3(0.97, 0.94, 0.88)) * (0.45 + 0.6 * day + 0.3 * flood + 0.25 * storm);
+      col = mix(col, darkC * 2.0, bpFill(chain, aa) * closedBoard);
+      vec3 bcol2 = bpWash(col, boardC, bd, aa, P, 21.0);
+      // ROAD / CLOSED in white, inset from the edges
+      vec2 luv = (bq - vec2(0.0, -0.03) + bh - vec2(0.006, 0.005)) / (bh * 2.0 - vec2(0.012, 0.01));
+      float lt = bpRoadClosed(luv);
+      bcol2 = mix(bcol2, letterC, lt * step(bd, 0.0));
+      bcol2 = bpInk(bcol2, inkC, bd, aa, P, 0.5);
+      col = mix(col, bcol2, closedBoard);
     }
     vec2 tip = piv + rot2(ang) * vec2(L, 0.0);
     float blink = 0.6 + 0.4 * step(0.5, fract(t * 0.8 * motion + 0.25));
-    col += vec3(1.0, 0.15, 0.08) * (bpGlow(P, tip, 0.004) * 2.0 + bpGlow(P, tip, 0.02) * 0.2) * blink * max(lamps, 0.3);
+    col += vec3(1.0, 0.15, 0.08) * bpGlow(P, tip, 0.02) * 0.2 * blink * max(lamps, 0.3);
+    col += bpPin(vec3(1.0, 0.18, 0.08), P - tip, pxw * 1.6) * blink * max(lamps, 0.4);
   }
 
   // the guard, out on the apron with a lamp
@@ -723,9 +940,11 @@ vec3 renderBorderPost(vec2 uv) {
 
   // the floodlight: mast, head, its cone through the air, and the moths
   {
+    col *= 1.0 - 0.3 * bpShadow(P, vec2(head.x + 0.03, 0.142), vec2(0.035, 0.006));
     col = mix(col, darkC * 1.6, bpFill(bpBox(P - vec2(head.x + 0.012, 0.37), vec2(0.0035, 0.23), 0.001), aa));
     col = mix(col, darkC * 2.0, bpFill(bpBox(P - head - vec2(0.012, 0.005), vec2(0.022, 0.009), 0.003), aa));
-    col += floodC * (bpGlow(P, head, 0.008) * 3.0 + bpGlow(P, head, 0.06) * 0.25) * flood;
+    col += floodC * (bpGlow(P, head, 0.008) * 1.2 + bpGlow(P, head, 0.06) * 0.25) * flood;
+    col += bpPin(floodC, P - head, pxw * 2.2) * flood;
     if (!low) {
       // the cone: brighter near the head, widening to the ground
       vec2 d = P - head;
@@ -737,14 +956,20 @@ vec3 renderBorderPost(vec2 uv) {
         col += floodC * cone * flood * (0.06 + 0.12 * night) * (1.0 + mist * 0.8 + snow * 0.6);
       }
     }
-    // moths circling the head
-    int nm = low ? 6 : 16;
-    for (int i = 0; i < 16; i++) {
+    // motes: crisp one-pixel specks of golden dust drifting through the light (in the storm, streaming past)
+    int nm = low ? 8 : 20;
+    vec3 moteC = bpLin(vec3(1.0, 0.86, 0.55));
+    for (int i = 0; i < 20; i++) {
       if (i >= nm) break;
       float fi = float(i);
-      float a = tm * (1.4 + hash11(fi) * 1.8) + fi * 2.4;
-      vec2 mp = head + vec2(cos(a) * (0.02 + 0.04 * hash11(fi + 3.0)), -0.015 - abs(sin(a * 0.7)) * (0.03 + 0.05 * hash11(fi + 7.0)));
-      col += floodC * bpGlow(P, mp, 0.0018) * 1.6 * flood * night;
+      float a = tm * (0.25 + hash11(fi) * 0.35) + fi * 2.4;
+      vec2 mp = head + vec2(cos(a) * (0.03 + 0.07 * hash11(fi + 3.0)) - 0.03, -0.02 - fract(hash11(fi + 7.0) + tm * 0.01 * (0.5 + hash11(fi))) * 0.22);
+      // the storm carries them across the apron instead
+      vec2 sp = vec2(fract(hash11(fi + 11.0) - tm * (0.09 + 0.06 * hash11(fi + 2.0))) * 2.4 - 1.2, 0.12 + 0.3 * hash11(fi + 5.0) + 0.02 * sin(tm * 3.0 + fi));
+      mp = mix(mp, sp, step(0.5, storm));
+      float lit = max(flood * night * bpGlow(mp, head + vec2(-0.05, -0.1), 0.16), storm * 0.9) + day * 0.35;
+      float d = length(P - mp);
+      col += moteC * aaFill(d - pxw * 0.5, pxw) * 1.4 * lit;
     }
   }
 
@@ -767,6 +992,50 @@ vec3 renderBorderPost(vec2 uv) {
       float inCone = smoothstep(0.35, 0.0, length((P - vec2(0.28, 0.3)) * vec2(1.0, 0.8)));
       col += vec3(0.95, 0.96, 1.0) * flake * (0.35 + 0.5 * day + inCone * 1.2 * flood) * (0.6 + fl * 0.2);
     }
+  }
+
+  // =====================================================================
+  // THE DUST STORM over everything: a swirling ochre-amber wash, brushstroke ribbons of blown sand across the
+  // road, and the booth's window and the arm's lamp still glowing warm through it
+  // =====================================================================
+  if (storm > 0.0) {
+    float sw = bpFbm(vec2(P.x * 3.0 + t * 0.22, P.y * 5.0 + sin(P.x * 2.0 + t * 0.3) * 0.4));
+    vec3 amber = mix(dustC, bpLin(vec3(0.92, 0.62, 0.34)), 0.35 + 0.3 * sw);
+    // thicker low down and toward the pass, thinner up in the sky
+    float thick = storm * (0.2 + 0.24 * stormPeak) * (0.7 + 0.5 * sw) * mix(1.0, 0.6, smoothstep(0.35, 0.9, P.y));
+    col = mix(col, amber, clamp(thick, 0.0, 0.6));
+    // ribbons: long, feathered strokes of sand blown across from the right
+    for (int i = 0; i < 4; i++) {
+      float fi = float(i);
+      float yc = 0.1 + fi * 0.085 + 0.025 * sin(P.x * (1.6 + fi * 0.4) + t * (0.7 + fi * 0.2) + fi);
+      float w = 0.004 + 0.007 * noise(vec2(P.x * 3.0 + t * 0.8, fi));
+      float rib = exp(-pow((P.y - yc) / w, 2.0));
+      // the stroke breaks up as the brush runs dry, and drags in fine streaks along its length
+      rib *= smoothstep(0.35, 0.75, noise(vec2(P.x * 4.0 + t * (1.4 + fi * 0.3), fi * 7.0)));
+      rib *= 0.45 + 0.55 * noise(vec2(P.x * 2.0 + t * 1.6, P.y * 420.0));
+      col = mix(col, mix(dustC, bpLin(vec3(0.98, 0.82, 0.55)), 0.6) * (0.8 + 0.3 * day + 0.2 * lamps), rib * 0.5 * stormPeak);
+    }
+    // the warm lights glow through
+    col += warm * (bpGlow(P, vec2(-0.43, 0.29), 0.08) * 0.22 * boothLit + bpGlow(P, vec2(-0.24, 0.248) + vec2(0.5, 0.0), 0.05) * 0.12) * storm;
+    col += bpPin(warm, P - vec2(-0.43, 0.29), pxw * 6.0) * 0.12 * storm * boothLit;
+  }
+
+  // =====================================================================
+  // THE PAPER: cold-press tooth and cotton fibres, fixed to the screen like the sheet under the paint
+  // =====================================================================
+  {
+    float tooth = noise(px * 0.42) * 0.62 + noise(px * 1.1 + 17.0) * 0.38;     // two octaves
+    float paper = 0.94 + 0.11 * tooth;                                           // 0.94 .. 1.05
+    // fibres: a few long, faint horizontal and diagonal hairs in the rag
+    float fh = smoothstep(0.93, 1.0, noise(vec2(px.x * 0.018, px.y * 0.55)));
+    vec2 dg = rot2(0.6) * px;
+    float fd = smoothstep(0.95, 1.0, noise(vec2(dg.x * 0.02, dg.y * 0.5) + 9.0));
+    paper *= 1.0 - 0.035 * fh - 0.025 * fd;
+    // the paper shows most where the wash is thin and light; in the deep washes the pigment granulates
+    float lum = dot(col, vec3(0.3, 0.5, 0.2));
+    col *= mix(1.0, paper, 0.55 + 0.45 * smoothstep(0.02, 0.4, lum));
+    float gran = smoothstep(0.45, 0.95, noise(px * 0.7 + 31.0)) * (1.0 - smoothstep(0.03, 0.35, lum));
+    col *= 1.0 - 0.1 * gran;
   }
   return col;
 }

@@ -16,7 +16,6 @@ import {
   TASKINGS,
   TimeOfDayId,
   WeatherId,
-  WORLD_ORDER,
   WORLDS,
   WorldId,
 } from '../state';
@@ -57,6 +56,42 @@ const LAYER_SLIDERS: SliderSpec[] = [
 const ATMOS_SLIDER: SliderSpec = { key: 'rain', label: 'Rain', sub: 'soft window gusts' };
 
 export const ALL_SLIDERS: SliderSpec[] = [...SHAPE_SLIDERS, TONE_SLIDER, ...LAYER_SLIDERS, ATMOS_SLIDER];
+
+/** v6.0: one-click Sound Lab presets for Space Ambient, above its five layer switches. */
+export const SPACE_PRESETS: ReadonlyArray<{ id: string; label: string; note: string; layers: Record<'nebula' | 'pulse' | 'motif' | 'swells' | 'beacon', boolean> }> = [
+  { id: 'void', label: 'Deep Void', note: 'Nebula and swells only: the drone and the slow blooms', layers: { nebula: true, pulse: false, motif: false, swells: true, beacon: false } },
+  { id: 'watch', label: 'Orbital Watch', note: 'Nebula, pulse, motif and beacon: the station at work', layers: { nebula: true, pulse: true, motif: true, swells: false, beacon: true } },
+  { id: 'cosmos', label: 'Full Cosmos', note: 'All five layers', layers: { nebula: true, pulse: true, motif: true, swells: true, beacon: true } },
+];
+
+/** v6.0: the Backdrop tab's three groups (every world in exactly one). */
+export const BACKDROP_GROUPS: ReadonlyArray<{ name: string; note: string; ids: WorldId[] }> = [
+  { name: 'Infinite Journeys', note: 'Generated from the cable code and never repeating. A new code is a new landscape.', ids: ['rainCorridor', 'pixelForest', 'endlessRange', 'nightTrain', 'cloudSea'] },
+  { name: 'Posts & Windows', note: '', ids: ['studyWindow', 'visaWindow', 'residence', 'deskInbox', 'packout', 'borderPost', 'poolside', 'tropicalCoast', 'cascadeValley', 'neonCity'] },
+  { name: 'Space & Sky', note: '', ids: ['farStation', 'deepField', 'orbitalHorizon'] },
+];
+
+/** v6.0: each backdrop's mood in three colours (a CSS gradient strip on its card; nothing downloaded). */
+export const WORLD_SWATCH: Record<WorldId, [string, string, string]> = {
+  rainCorridor: ['#1b2436', '#3d6f9e', '#e2557a'],
+  pixelForest: ['#24452c', '#6aa84f', '#e8c46a'],
+  endlessRange: ['#2b2f4d', '#8a6f9e', '#f0b47a'],
+  cloudSea: ['#5b7fb8', '#d9c7d8', '#f6d7a8'],
+  nightTrain: ['#10172a', '#3b4a6b', '#f2c35b'],
+  deepField: ['#0b0b1e', '#55307a', '#3fb4c9'],
+  farStation: ['#05070f', '#27406b', '#f0c070'],
+  studyWindow: ['#1f2a3a', '#4c6a8a', '#f3c27a'],
+  tropicalCoast: ['#2c3e74', '#e0748a', '#f7c07a'],
+  poolside: ['#2a8fb0', '#8fd6e0', '#f6e1b0'],
+  cascadeValley: ['#2e3d52', '#7d97a8', '#d9dfe6'],
+  neonCity: ['#170c2e', '#7a2b8f', '#29e0d4'],
+  orbitalHorizon: ['#060814', '#21407a', '#8fc7ff'],
+  visaWindow: ['#3a3f45', '#8c9aa4', '#e8d9b0'],
+  residence: ['#3b1f24', '#9c5b4a', '#f0d08a'],
+  deskInbox: ['#2e3440', '#7c8aa0', '#f2e4c4'],
+  packout: ['#5a3f2a', '#c49a6c', '#f2dcb4'],
+  borderPost: ['#3a2a4f', '#d77a6a', '#f6c08a'],
+};
 
 /** The keys that jump straight to a station, in station order: 1–0, then Shift+1 and on. */
 export function stationKeys(id: GenreId): string[] {
@@ -137,6 +172,7 @@ function landing(): string {
         <ul class="featured" aria-labelledby="landing-question">${featured}</ul>
 
         <div class="landing-more">
+          <button type="button" class="pill-btn is-resume" id="btn-landing-resume" hidden>${ICONS.play}<span>Resume <span id="landing-resume-label"></span></span></button>
           <button type="button" class="pill-btn" id="btn-landing-taskings" aria-haspopup="dialog">More taskings</button>
           <button type="button" class="pill-btn" id="btn-landing-stations" aria-haspopup="dialog">or pick a station</button>
           <button type="button" class="pill-btn" id="btn-landing-daily">${ICONS.calendar}<span>Today’s mix <span class="pill-sub">· selected by the Duty Officer</span></span></button>
@@ -185,7 +221,7 @@ function bar(): string {
             ${ICONS.timer}<span id="hud-timer-label">Sprint</span>
           </button>
           <!-- Hook: the mini player. Hidden until DipLoFiUI.registerPopOut() is given a handler. -->
-          <button type="button" class="bar-btn b-popout" id="btn-popout" hidden>${ICONS.popOut}<span id="popout-label">Mini player</span></button>
+          <button type="button" class="bar-btn b-popout" id="btn-popout" title="Mini player: a small always-on-top window" aria-label="Mini player" hidden>${ICONS.popOut}<span id="popout-label">Mini player</span></button>
           <button type="button" class="bar-btn b-mix" id="btn-customize" title="Mix, backdrop and sprint settings (C)" aria-expanded="false" aria-controls="briefing-drawer">
             ${ICONS.sliders}<span>Mix</span>
           </button>
@@ -251,7 +287,7 @@ function stationsSheet(): string {
                 <li>
                   <button type="button" class="row" data-genre="${id}" title="${s.tagline}">
                     <span class="row-text"><span class="row-name">${s.name}</span><span class="row-sub">${s.postTitle.replace(/&/g, "&amp;")}</span></span>
-                    <span class="row-key"><span class="row-live">Playing</span>${keycaps(stationKeys(id))}</span>
+                    <span class="row-key"><span class="row-live">Playing</span>${GENRE_ORDER.indexOf(id) < 9 ? keycaps(stationKeys(id)) : ''}</span>
                   </button>
                 </li>`;
             })
@@ -333,14 +369,20 @@ function drawer(): string {
 
   const worldChoice = (id: WorldId): string => {
     const w = WORLDS[id];
+    const [a, b, c] = WORLD_SWATCH[id];
     return `
-      <button type="button" class="choice-btn" data-world="${id}">
+      <button type="button" class="choice-btn world-card" data-world="${id}">
+        <span class="world-swatch" style="background: linear-gradient(90deg, ${a}, ${b} 55%, ${c})" aria-hidden="true"></span>
         <strong>${w.name}</strong>
-        <span class="choice-sub">${w.subtitle}</span>
+        <span class="choice-sub">${w.subtitle}${w.kind === 'infinite' && BACKDROP_GROUPS[0].ids.indexOf(id) < 0 ? ' · endless' : ''}</span>
       </button>`;
   };
-  const infiniteWorlds = WORLD_ORDER.filter((id) => WORLDS[id].kind === 'infinite').map(worldChoice).join('');
-  const postcardWorlds = WORLD_ORDER.filter((id) => WORLDS[id].kind === 'postcard').map(worldChoice).join('');
+  const backdropGroups = BACKDROP_GROUPS.map((g, gi) => `
+          <section class="control-section">
+            <h2 class="section-heading" id="lbl-backdrops-${gi}">${g.name}</h2>
+            ${g.note ? `<p class="section-note">${g.note}</p>` : ''}
+            <div class="option-grid-2" role="group" aria-labelledby="lbl-backdrops-${gi}">${g.ids.map(worldChoice).join('')}</div>
+          </section>`);
 
   const todChoices: Array<{ id: TimeOfDayId; label: string }> = [
     { id: 'dawn', label: 'Dawn' },
@@ -369,6 +411,34 @@ function drawer(): string {
       <div class="drawer-body">
         <!-- MIX -->
         <div id="panel-sound" class="panel" role="tabpanel" aria-labelledby="tab-sound">
+          <!-- v6.0: the controls only this station has come first -->
+          <section class="control-section" id="station-mode-section" hidden>
+            <h2 class="section-heading" id="lbl-station-mode">Character</h2>
+            <div class="option-grid-2" role="group" aria-labelledby="lbl-station-mode">
+              <button type="button" class="choice-btn" data-station-mode="0">
+                <strong id="station-mode-lbl-0"></strong>
+                <span class="choice-sub" id="station-mode-sub-0"></span>
+              </button>
+              <button type="button" class="choice-btn" data-station-mode="1">
+                <strong id="station-mode-lbl-1"></strong>
+                <span class="choice-sub" id="station-mode-sub-1"></span>
+              </button>
+            </div>
+          </section>
+          <section class="control-section" id="space-layers-section" hidden>
+            <h2 class="section-heading" id="lbl-space-layers">Space Ambient layers</h2>
+            <div class="space-presets" role="group" aria-label="Sound Lab presets">
+              ${SPACE_PRESETS.map((p) => `<button type="button" class="pill-btn space-preset" data-space-preset="${p.id}" aria-pressed="false" title="${p.note}">${p.label}</button>`).join('')}
+            </div>
+            <div class="option-grid-2 space-layers" role="group" aria-labelledby="lbl-space-layers">
+              ${SPACE_LAYER_ORDER.map((id) => `<button type="button" class="choice-btn" data-space-layer="${id}" aria-pressed="true">
+                <strong>${SPACE_LAYER_META[id].label}<i class="layer-dot" data-layer-dot="${id}" aria-hidden="true"></i></strong>
+                <span class="choice-sub">${SPACE_LAYER_META[id].sub}</span>
+              </button>`).join('')}
+            </div>
+            <p class="section-note" id="space-layers-hint" hidden>All Space Ambient layers muted. The pads, lead and choir play on.</p>
+          </section>
+
           <section class="control-section">
             <h2 class="section-heading">Shape</h2>
             ${SHAPE_SLIDERS.map(sliderRow).join('')}
@@ -380,16 +450,7 @@ function drawer(): string {
             ${sliderRow(ATMOS_SLIDER)}
           </section>
 
-          <section class="control-section" id="space-layers-section" hidden>
-            <h2 class="section-heading" id="lbl-space-layers">Space Ambient layers</h2>
-            <div class="option-grid-2 space-layers" role="group" aria-labelledby="lbl-space-layers">
-              ${SPACE_LAYER_ORDER.map((id) => `<button type="button" class="choice-btn" data-space-layer="${id}" aria-pressed="true">
-                <strong>${SPACE_LAYER_META[id].label}</strong>
-                <span class="choice-sub">${SPACE_LAYER_META[id].sub}</span>
-              </button>`).join('')}
-            </div>
-            <p class="section-note" id="space-layers-hint" hidden>All Space Ambient layers muted. The pads, lead and choir play on.</p>
-          </section>
+
 
 
           <button type="button" class="fold" id="btn-fine-tune" aria-expanded="false" aria-controls="fine-tune">
@@ -398,19 +459,7 @@ function drawer(): string {
             ${ICONS.chevDown}
           </button>
           <div id="fine-tune" class="fold-body" hidden>
-            <section class="control-section" id="station-mode-section" hidden>
-              <h2 class="section-heading" id="lbl-station-mode">Character</h2>
-              <div class="option-grid-2" role="group" aria-labelledby="lbl-station-mode">
-                <button type="button" class="choice-btn" data-station-mode="0">
-                  <strong id="station-mode-lbl-0"></strong>
-                  <span class="choice-sub" id="station-mode-sub-0"></span>
-                </button>
-                <button type="button" class="choice-btn" data-station-mode="1">
-                  <strong id="station-mode-lbl-1"></strong>
-                  <span class="choice-sub" id="station-mode-sub-1"></span>
-                </button>
-              </div>
-            </section>
+
 
             <section class="control-section">
               <h2 class="section-heading">Tone &amp; tempo</h2>
@@ -473,17 +522,10 @@ function drawer(): string {
             ${switchRow('toggle-follow', 'Backdrop follows station', 'Each station brings its own world. Off keeps this one.')}
           </section>
 
-          <section class="control-section">
-            <h2 class="section-heading" id="lbl-infinite">Infinite worlds</h2>
-            <p class="section-note">Generated from the cable code and never repeating. A new code is a new landscape.</p>
-            <div class="option-grid-2" role="group" aria-labelledby="lbl-infinite">${infiniteWorlds}</div>
-          </section>
+${backdropGroups[0]}
+${backdropGroups[1]}
+${backdropGroups[2]}
           ${fieldLogSection()}<!-- deepField -->
-
-          <section class="control-section">
-            <h2 class="section-heading" id="lbl-postcards">Postcards</h2>
-            <div class="option-grid-2" role="group" aria-labelledby="lbl-postcards">${postcardWorlds}</div>
-          </section>
 
           <section class="control-section" id="oncall-section" hidden>
             ${switchRow('toggle-oncall', 'Staffer on Duty', 'The work laptop and phone come to the beach. Shared links keep them.')}

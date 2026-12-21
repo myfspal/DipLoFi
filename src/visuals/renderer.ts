@@ -417,6 +417,7 @@ export class WorldRenderer {
     this.audioOnly = on;
     if (on) this.pfNote?.stop();
     if (on) { this.fsBoardEl?.stop(); this.fsLogEl?.stop(); this.fsEnc.cancelShadow(); } // farStation
+    if (on) this.bp.cancel(); // borderPost: the storm's wind stops with the scene
     this.wake();
     this.desk.setAudioOnly(on); // deskInbox
     this.desk.setActive(this.activeWorld === 12 && !on); // deskInbox
@@ -525,6 +526,7 @@ export class WorldRenderer {
     if (world === 14) this.po.resettle(); // packout: props snap to the current time of day
     if (world === 15) this.pool.resettle(this.poTod()); // poolside: the palette snaps to the time of day
     if (world === 17) this.bp.resettle(this.poTod()); // borderPost
+    else this.bp.cancel(); // borderPost: a dust storm's shelter audio goes with the scene
     if (world === 3) this.neon.resettle(this.config.weather === 'rain'); // neonCity: the grid is wet at once if it is raining
     if (profileChanged) this.resetScale();
   }
@@ -547,6 +549,10 @@ export class WorldRenderer {
   poolForce(kind: number): void { this.pool.force(kind); } // poolside: tests
   bpOnEncounter(fn: (line: string) => void): void { this.bp.onLine = fn; } // borderPost: one quiet caption
   bpForce(kind: number): void { this.bp.force(kind); } // borderPost: tests
+  /** Border Post: the dust storm begins (its seconds) or ends (0). main.ts gives the music its shelter. */ // borderPost
+  bpOnStorm(fn: (sec: number) => void): void { this.bp.onStorm = fn; } // borderPost
+  /** Border Post: the encounter on now and seconds into it (tests). */ // borderPost
+  get bpActive(): { kind: number; t: number } { return this.bp.active; } // borderPost
   /** Poolside: a focus sprint ran to its end: the pool lights swell and a ripple spreads (owner, 16 Dec 2026). */
   poolSprintDone(): void { this.poolDoneAt = performance.now(); } // poolside
   private fsMeasureIn = 0; // farStation
@@ -821,6 +827,7 @@ export class WorldRenderer {
     this.fsBoardEl?.stop(); // farStation
     this.fsLogEl?.stop(); // farStation
     this.fsEnc.cancelShadow(); // farStation
+    this.bp.cancel(); // borderPost
     // release the GPU's copies too, rather than waiting for the context to be collected
     const gl = this.gl;
     if (gl && !this.contextLost) {
@@ -1363,7 +1370,7 @@ export class WorldRenderer {
     if (this.activeWorld === 16) { this.fsEnc.setSunlit(1 - this.fs.d[3]); this.fsEnc.update(dt, this.reducedMotion); this.fs.setShade(this.fsEnc.shade[0], this.fsEnc.shade[1]); } // farStation: encounters and the shadow
     if (this.activeWorld === 16) this.fs.update(dt, this.poTod(), this.sprintProgress, intensity, this.reducedMotion, this.config.lowPower); // farStation
     if (this.activeWorld === 15) this.pool.update(dt, this.poTod(), this.config.weather === 'rain', this.reducedMotion); // poolside
-    if (this.activeWorld === 17) this.bp.update(dt, this.poTod(), this.config.weather === 'rain', this.reducedMotion); // borderPost: rain falls as snow and closes the road
+    if (this.activeWorld === 17) this.bp.update(dt, this.poTod(), this.config.weather === 'rain', this.reducedMotion, this.config.weather === 'mist'); // borderPost: rain falls as snow and closes the road
     if (this.activeWorld === 3) this.neon.update(dt, this.config.weather === 'rain', this.reducedMotion); // neonCity
     if (this.activeWorld === 14) this.po.update(this.poTod(), k, dt, this.reducedMotion, this.config.weather); // packout: the weather shows through its window
     if ((this.activeWorld === 4 || this.activeWorld === 8) && !this.sd) this.sdLoad(); // spaceDrift

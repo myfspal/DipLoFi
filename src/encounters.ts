@@ -19,7 +19,7 @@ export const RANGE_KINDS = ['launch', 'fireworks'] as const;
 export const POOL_KINDS = ['sunbather', 'box', 'fireworks'] as const;
 export const NEON_KINDS = ['airship'] as const;
 /** The Border Post (v6, Desert Acoustic): see visuals/borderPost.ts. */
-export const BORDER_KINDS = ['papers', 'flags', 'consular', 'travellers'] as const;
+export const BORDER_KINDS = ['papers', 'flags', 'consular', 'travellers', 'sandstorm'] as const;
 /** Far Station (v5 WO-1.4, step 4): see visuals/fsEncounters.ts. */
 export const FAR_KINDS = ['pouch', 'courier', 'cable', 'relief', 'queue', 'reception', 'codel', 'aurora', 'ringglint', 'comet', 'lights'] as const;
 

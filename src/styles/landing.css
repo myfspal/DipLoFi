@@ -326,3 +326,14 @@
     margin-top: 12px;
   }
 }
+
+/* v6.0: back to your own last post, when you arrived on someone else's link */
+.pill-btn.is-resume {
+  border-color: var(--brass-line);
+  background: var(--brass-wash);
+  color: var(--brass-bright);
+}
+
+.pill-btn.is-resume svg {
+  color: var(--brass-bright);
+}

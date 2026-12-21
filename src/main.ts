@@ -68,13 +68,14 @@ function bootstrap(): void {
   const overlayCanvas = document.getElementById('overlay-canvas') as HTMLCanvasElement;
   const renderer = new WorldRenderer(worldCanvas, overlayCanvas, store.get().config, () => audio.getMetrics(), store.get().audioOnly);
   if (import.meta.env.DEV) (window as unknown as { __renderer: unknown }).__renderer = renderer; // dev-only test hook
+  if (import.meta.env.DEV) (window as unknown as { __audio: unknown }).__audio = audio; // dev-only test hook (v6.0: the storm's shelter)
   renderer.deskSetTheme(store.get().deskTheme); // deskInbox
   renderer.setPouchStrays(store.get().pouchStrays); // spaceDrift: Postcards from the Pouch
   document.documentElement.classList.toggle('audio-only', store.get().audioOnly);
   let rangeSprints = store.get().timer.completedSprints; // endlessRange
 
   const appRoot = document.getElementById('app') as HTMLElement;
-  ui = new DipLoFiUI(appRoot, store, audio, { resumed });
+  ui = new DipLoFiUI(appRoot, store, audio, { resumed, lastConfig: fromHash && !resumed ? lastConfig : null });
   const view = ui;
   renderer.setOnCall(store.get().onCall); // a resumed "Staffer on Duty" tasking keeps its laptop on the beach
   if (unreadableLink) {
@@ -96,6 +97,7 @@ function bootstrap(): void {
   renderer.deskSetQuiet(store.get().quietHours.active); // deskInbox: no courier visit in Quiet hours
   renderer.fsSetQuiet(store.get().quietHours.active); // farStation
   renderer.fsOnShadow((sec) => audio.fsShadow(sec)); // farStation: the music darkens while the shadow passes
+  renderer.bpOnStorm((sec) => audio.bpStorm(sec)); // borderPost: the dust storm's wind, heard from inside the booth
   // farStation: the first arrival stamps the Passport and says where you are (once, ever)
   const fsArrive = (): void => {
     const s = store.get();
@@ -210,6 +212,12 @@ function bootstrap(): void {
         e.preventDefault();
         store.updateUI({ shortcutsOpen: false });
       }
+      return;
+    }
+    // v6.0: the quick switcher, on / or Cmd/Ctrl+K (its own keys never reach here while it is open)
+    if (!typing && ((e.key === '/' && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) || ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k'))) {
+      e.preventDefault();
+      view.palette.open();
       return;
     }
     // Ctrl/Cmd+Z is Undo here too, outside text fields (where it belongs to the field).

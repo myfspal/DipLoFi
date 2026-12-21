@@ -704,6 +704,8 @@ export function buildChapter(
   }
 
   const melodyScale = SCALES[h.melodyScale ?? h.scale];
+  // v6: over a bank-B progression in its own scale (Desert's Hijaz), the lead and vocal follow it when the spec asks
+  const melB: readonly number[] = h.austereB?.lead && progB.scale.join() === SCALES[h.austereB.scale].join() ? SCALES[h.austereB.scale] : melodyScale;
   // A hook station (Tropical House) plays one riff per chapter in both banks.
   const hook = spec.lead.hook ? buildHook(melodyRng, progA, spec.lead, melodyScale) : null;
   return {
@@ -715,9 +717,9 @@ export function buildChapter(
     sections,
     totalBars: bar,
     motifA: hook ? hookMotif(hook, progA, spec.lead, melodyScale, phraseBars) : buildMotif(melodyRng, progA, spec.lead, melodyScale),
-    motifB: hook ? hookMotif(hook, progB, spec.lead, melodyScale, phraseBars) : buildMotif(melodyRng, progB, spec.lead, melodyScale),
+    motifB: hook ? hookMotif(hook, progB, spec.lead, melodyScale, phraseBars) : buildMotif(melodyRng, progB, spec.lead, melB),
     vocalA: buildMotif(melodyRng, progA, spec.vocal, melodyScale),
-    vocalB: buildMotif(melodyRng, progB, spec.vocal, melodyScale),
+    vocalB: buildMotif(melodyRng, progB, spec.vocal, melB),
     rng: chordRng,
     drumsRng,
     melodyRng,

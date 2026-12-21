@@ -598,65 +598,45 @@ input[type='range']:focus-visible {
   transition: opacity 0.25s, transform 0.35s var(--ease-out), visibility 0s 0.25s;
 }
 
-.toast.is-visible {
-  pointer-events: auto;
-  opacity: 1;
-  visibility: visible;
-  transform: translate(-50%, 0);
-  transition-delay: 0s;
-}
-
-.toast.is-persistent {
-  border-color: var(--alert);
-}
-
-.toast-text,
-.modal-card {
-  user-select: text;
-  -webkit-user-select: text;
-}
-
-.toast-action {
-  flex: none;
-  min-height: var(--target);
-  padding: 0 12px;
-  border: 1px solid var(--brass-line);
-  border-radius: var(--radius-sm);
-  font-size: 13.5px;
-  font-weight: 620;
-  color: var(--brass-bright);
-}
-
-.toast-action:hover {
-  background: var(--brass-wash);
-}
-
-.toast-close {
-  margin: -4px -4px -4px 0;
-}
-
-/* Short landscape screens: the stations panel takes the whole height, so a toast goes to the foot, right,
-   clear of the panel's tabs, its close button and the two buttons at its foot on the left. */
-@media (max-height: 520px) and (min-width: 761px) {
-  body.sheet-is-open .toast {
+/* v6.0, Far Station: its notice board hangs at the top and middle of the window and the whisper sits at the
+   bottom left, so the toast goes to the bottom right, above the stamp chip's place and clear of the settings
+   panel. (With the stations panel open it goes back to the top, where the panel leaves room.) */
+@media (min-width: 761px) {
+  body.world-far:not(.sheet-is-open) .toast {
     top: auto;
-    bottom: 10px;
     left: auto;
-    right: 12px;
-    max-width: min(340px, calc(100vw - 560px));
+    right: 16px;
+    bottom: calc(var(--bar-h) + 76px + env(safe-area-inset-bottom, 0px));
+    max-width: min(420px, calc(100vw - 32px));
     transform: translateY(8px);
   }
 
-  body.sheet-is-open .toast.is-visible {
+  body.world-far.drawer-is-open:not(.sheet-is-open) .toast {
+    left: auto;
+    right: calc(var(--drawer-w) + 16px);
+    max-width: min(420px, calc(100vw - var(--drawer-w) - 32px));
+  }
+
+  body.world-far:not(.sheet-is-open) .toast.is-visible {
     transform: none;
   }
 }
 
-/* Beside the settings panel, not on top of it. */
-@media (min-width: 761px) {
-  body.drawer-is-open .toast {
-    left: calc((100vw - var(--drawer-w)) / 2);
-    max-width: min(600px, calc(100vw - var(--drawer-w) - 24px));
+/* A phone has no room beside anything: the toast sits above the chip and the whisper steps back for it. */
+@media (max-width: 760px) {
+  body.world-far:not(.sheet-is-open) .toast {
+    top: auto;
+    bottom: calc(var(--bar-h) + 72px + env(safe-area-inset-bottom, 0px));
+    transform: translate(-50%, 8px);
+  }
+
+  body.world-far:not(.sheet-is-open) .toast.is-visible {
+    transform: translate(-50%, 0);
+  }
+
+  body.world-far.toast-up .dispatch-whisper {
+    opacity: 0;
+    transition: opacity 0.25s;
   }
 }
 
