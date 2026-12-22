@@ -660,6 +660,48 @@ input[type='range']:focus-visible {
   }
 }
 
+/* v6.0, Far Station: its notice board hangs at the top and middle of the window and the whisper sits at the
+   bottom left, so the toast goes to the bottom right, above the stamp chip's place and clear of the settings
+   panel. (With the stations panel open it goes back to the top, where the panel leaves room.) */
+@media (min-width: 761px) {
+  body.world-far:not(.sheet-is-open) .toast {
+    top: auto;
+    left: auto;
+    right: 16px;
+    bottom: calc(var(--bar-h) + 76px + env(safe-area-inset-bottom, 0px));
+    max-width: min(420px, calc(100vw - 32px));
+    transform: translateY(8px);
+  }
+
+  body.world-far.drawer-is-open:not(.sheet-is-open) .toast {
+    left: auto;
+    right: calc(var(--drawer-w) + 16px);
+    max-width: min(420px, calc(100vw - var(--drawer-w) - 32px));
+  }
+
+  body.world-far:not(.sheet-is-open) .toast.is-visible {
+    transform: none;
+  }
+}
+
+/* A phone has no room beside anything: the toast sits above the chip and the whisper steps back for it. */
+@media (max-width: 760px) {
+  body.world-far:not(.sheet-is-open) .toast {
+    top: auto;
+    bottom: calc(var(--bar-h) + 72px + env(safe-area-inset-bottom, 0px));
+    transform: translate(-50%, 8px);
+  }
+
+  body.world-far:not(.sheet-is-open) .toast.is-visible {
+    transform: translate(-50%, 0);
+  }
+
+  body.world-far.toast-up .dispatch-whisper {
+    opacity: 0;
+    transition: opacity 0.25s;
+  }
+}
+
 /* ---------------------------------------------------------------- the guide (how it works, glossary, shortcuts) */
 
 .modal-backdrop {

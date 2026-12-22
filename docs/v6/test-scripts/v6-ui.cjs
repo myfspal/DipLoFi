@@ -1,5 +1,7 @@
 // v6 Part 4 (UI): the seventeen stations, the Space Ambient lab, Desert Acoustic's controls and the Passport,
 // at 1280x720 and 390x844, with no console or page errors. Saves screenshots to SHOTS (default /tmp/v6-shots).
+// v6.0 (Border Post & UX runbook, Part 5): the dust storm (BorderScene.force(BP_SANDSTORM)), the toast clear
+// of Far Station's notice board, the three overlays never stacked, the Passport's bid list, the quick switcher.
 //   npm run dev -- --port 5173      (or a preview of a build)
 //   node docs/v6/test-scripts/v6-ui.cjs [http://localhost:5173/]
 const { chromium } = require('playwright');
@@ -127,6 +129,152 @@ async function run(browser, viewport, tag) {
   const upper = pp.text.toUpperCase();
   ok(want.every((t) => upper.includes(t)), `${tag}: the old stamps are intact and the new stations are stamped`, { missing: want.filter((t) => !upper.includes(t)), stamps: pp.stamps });
   await page.screenshot({ path: path.join(SHOTS, `${tag}-passport.jpg`), quality: 70 });
+
+  // v6.0: the bid list's posts are buttons: one press closes the book, tunes in and says so
+  const bid = await page.evaluate(() => {
+    const b = document.querySelector('button.bid-slot[data-bid-genre]');
+    return b ? b.dataset.bidGenre : null;
+  });
+  if (bid) {
+    await page.click(`button.bid-slot[data-bid-genre="${bid}"]`);
+    await sleep(900);
+    const after = await page.evaluate(() => ({
+      open: !!document.querySelector('.pp-root'),
+      genre: JSON.parse(atob(location.hash.slice(3).replace(/-/g, '+').replace(/_/g, '/'))).g,
+      toast: document.querySelector('.toast.is-visible .toast-text')?.textContent ?? document.querySelector('.toast.is-visible')?.textContent ?? '',
+    }));
+    const S = await page.evaluate(async (g) => (await import('/src/state.ts')).GENRES[g].postTitle, bid);
+    ok(!after.open && after.genre === bid && after.toast.includes(`New posting: ${S}`), `${tag}: a post on the bid list tunes in and says "New posting"`, { bid, ...after });
+  } else ok(false, `${tag}: the bid list has a post to press`);
+
+  // v6.0: the stations panel, the settings panel and the More menu never stack
+  const surfaces = () => page.evaluate(() => {
+    const st = (window.__store ?? null);
+    return {
+      sheet: document.getElementById('stations-sheet').classList.contains('is-open') || !document.getElementById('stations-sheet').hasAttribute('inert'),
+      drawer: !document.getElementById('briefing-drawer').hasAttribute('inert'),
+      menu: !document.getElementById('more-menu').hasAttribute('inert'),
+      st,
+    };
+  });
+  await page.click('#btn-station-list'); await sleep(350);
+  await page.evaluate(() => document.getElementById('btn-customize').click()); await sleep(350);
+  let o1 = await surfaces();
+  await page.evaluate(() => document.getElementById('btn-more').click()); await sleep(350);
+  let o2 = await surfaces();
+  await page.evaluate(() => document.getElementById('btn-station-list').click()); await sleep(350);
+  let o3 = await surfaces();
+  const one = (o) => [o.sheet, o.drawer, o.menu].filter(Boolean).length === 1;
+  ok(one(o1) && o1.drawer && one(o2) && o2.menu && one(o3) && o3.sheet, `${tag}: opening the stations panel, the settings panel or More closes the other two`, { o1, o2, o3 });
+  await page.keyboard.press('Escape'); await sleep(300);
+  if (await page.evaluate(() => !document.getElementById('stations-sheet').hasAttribute('inert'))) await page.click('#btn-close-stations');
+  await sleep(300);
+
+  // v6.0: the quick switcher: / and Ctrl+K open it, it filters, arrows move, Enter jumps, Escape closes
+  if (!tag.startsWith('phone')) {
+    await page.keyboard.press('/');
+    await sleep(250);
+    const p1 = await page.evaluate(() => ({ open: !document.getElementById('command-palette').hidden, focus: document.activeElement?.id, role: document.activeElement?.getAttribute('role'), n: document.querySelectorAll('#palette-list [role="option"]').length }));
+    await page.keyboard.type('border');
+    await sleep(200);
+    const p2 = await page.evaluate(() => ({ opts: [...document.querySelectorAll('#palette-list [role="option"]')].map((li) => li.textContent), active: document.getElementById('palette-input').getAttribute('aria-activedescendant') }));
+    await page.keyboard.press('ArrowDown');
+    await sleep(100);
+    const p3 = await page.evaluate(() => document.getElementById('palette-input').getAttribute('aria-activedescendant'));
+    await page.keyboard.press('Escape');
+    await sleep(200);
+    const p4 = await page.evaluate(() => !document.getElementById('command-palette').hidden);
+    await page.keyboard.press('Control+k');
+    await sleep(250);
+    const p5 = await page.evaluate(() => !document.getElementById('command-palette').hidden);
+    await page.keyboard.type('zen gar');
+    await sleep(150);
+    await page.screenshot({ path: path.join(SHOTS, `${tag}-palette.jpg`), quality: 70 });
+    await page.keyboard.press('Enter');
+    await sleep(1000);
+    const p6 = await page.evaluate(() => ({ open: !document.getElementById('command-palette').hidden, genre: JSON.parse(atob(location.hash.slice(3).replace(/-/g, '+').replace(/_/g, '/'))).g }));
+    // a backdrop through the palette too
+    await page.keyboard.press('/');
+    await sleep(200);
+    await page.keyboard.type('border post backdrop');
+    await page.keyboard.press('Enter');
+    await sleep(600);
+    const p7 = await page.evaluate(() => JSON.parse(atob(location.hash.slice(3).replace(/-/g, '+').replace(/_/g, '/'))).sc);
+    ok(p1.open && p1.focus === 'palette-input' && p1.role === 'combobox' && p1.n > 20, `${tag}: / opens the quick switcher on a combobox`, p1);
+    ok(p2.opts.length >= 2 && p2.opts.some((t) => /Desert Acoustic/.test(t)) && p2.opts.some((t) => /Backdrop/.test(t)) && p2.active === 'palette-opt-0' && p3 === 'palette-opt-1', `${tag}: it filters stations and backdrops, and the arrows move the highlight`, { p2, p3 });
+    ok(!p4 && p5, `${tag}: Escape closes it and Ctrl+K opens it`, { p4, p5 });
+    ok(!p6.open && p6.genre === 'zen' && p7 === 'borderPost', `${tag}: Enter jumps to the station (Zen Garden) or the backdrop (The Border Post)`, { p6, p7 });
+  }
+
+  // v6.0: the dust storm at the Border Post: it plays, the Passport files it, and leaving the scene cuts its wind
+  {
+    await page.evaluate(() => { document.querySelector('#panel-backdrop [data-weather="clear"]').click(); document.querySelector('#panel-backdrop [data-world="borderPost"]').click(); });
+    await sleep(1500);
+    await page.evaluate(() => { const R = window.__renderer; R.bpForce(5); });
+    await sleep(600);
+    const s1 = await page.evaluate(() => ({ act: window.__renderer.bpActive, storm: window.__audio.bpStormState, playing: window.__audio.playing }));
+    // to the moment it counts as seen (25 s)
+    await page.evaluate(() => { window.__renderer.bp.t = 24.6; });
+    await sleep(1500);
+    await sleep(800);
+    const s2 = await page.evaluate(() => ({ act: window.__renderer.bpActive, filed: Object.keys(JSON.parse(localStorage.getItem('diplofi:passport') || '{}').encounters || {}) }));
+    await page.screenshot({ path: path.join(SHOTS, `${tag}-sandstorm.jpg`), quality: 70 });
+    await page.evaluate(() => document.querySelector('#panel-backdrop [data-world="farStation"]').click());
+    await sleep(2600);
+    const s3 = await page.evaluate(() => ({ act: window.__renderer.bpActive, storm: window.__audio.bpStormState }));
+    ok(s1.act.kind === 5 && (!s1.playing || s1.storm.running), `${tag}: BorderScene.force(BP_SANDSTORM) starts the storm and its shelter audio`, s1);
+    ok(s2.filed.includes('border:sandstorm'), `${tag}: the Passport files 'border:sandstorm'`, s2);
+    ok(s3.act.kind === 0 && !s3.storm.running && s3.storm.nodes === 0, `${tag}: leaving the Border Post ends the storm and unplugs its wind`, s3);
+  }
+
+  // v6.0: on Far Station the toast stays clear of the notice board (and of the stamp chip)
+  {
+    await sleep(1200);
+    const fsShown = await page.evaluate(() => !!document.querySelector('.fs-board'));
+    await page.keyboard.press('m');
+    await sleep(500);
+    const r = await page.evaluate(() => {
+      const box = (el) => { if (!el) return null; const b = el.getBoundingClientRect(); return b.width && b.height ? { l: b.left, t: b.top, r: b.right, b: b.bottom } : null; };
+      const t = document.querySelector('.toast.is-visible');
+      const cs = t ? getComputedStyle(t) : null;
+      return { toast: box(t), seen: cs ? { opacity: cs.opacity, visibility: cs.visibility } : null, board: box(document.querySelector('.fs-board')), chip: box(document.querySelector('.stamp-chip.is-shown')), whisper: box(document.getElementById('dispatch-whisper')) };
+    });
+    await page.screenshot({ path: path.join(SHOTS, `${tag}-far-toast.jpg`), quality: 70 });
+    const hit = (a, b) => !!a && !!b && a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b;
+    ok(!!r.toast && !hit(r.toast, r.board) && !hit(r.toast, r.chip), `${tag}: on Far Station the toast is clear of the notice board and the stamp chip`, { fsShown, ...r });
+    // a box is laid out even while hidden: the toast must really show, and the whisper come back after it
+    ok(r.seen.opacity === '1' && r.seen.visibility === 'visible', `${tag}: a shown toast is really visible (opacity 1, visibility visible)`, r.seen);
+    await page.evaluate(() => document.getElementById('toast-close')?.click());
+    await page.waitForFunction(() => !document.querySelector('.toast.is-visible'), null, { timeout: 8000 }).catch(() => {});
+    await sleep(400);
+    const after = await page.evaluate(() => ({ up: document.body.classList.contains('toast-up'), whisper: getComputedStyle(document.getElementById('dispatch-whisper')).opacity }));
+    ok(!after.up && after.whisper !== '0', `${tag}: once the toast goes, the dispatch whisper comes back`, after);
+  }
+
+  // v6.0: a toast on an ordinary world shows too (every toast was hidden once by a lost rule)
+  {
+    await page.evaluate(() => document.querySelector('#panel-backdrop [data-world="studyWindow"]')?.click());
+    await sleep(400);
+    await page.keyboard.press('m');
+    await sleep(500);
+    const seen = await page.evaluate(() => { const el = document.querySelector('.toast.is-visible'); if (!el) return null; const cs = getComputedStyle(el); return { opacity: cs.opacity, visibility: cs.visibility, pe: cs.pointerEvents }; });
+    ok(!!seen && seen.opacity === '1' && seen.visibility === 'visible' && seen.pe === 'auto', `${tag}: a toast on an ordinary world is visible and clickable`, seen);
+    await page.keyboard.press('m');
+    await sleep(300);
+  }
+
+  // v6.0: in the More menu, the arrow keys skip a button CSS hides (Passport on desktop)
+  if (!tag.startsWith('phone')) {
+    await page.evaluate(() => { document.getElementById('btn-passport').hidden = false; document.getElementById('btn-more').click(); });
+    await sleep(400);
+    await page.evaluate(() => document.getElementById('btn-share-code').focus());
+    await page.keyboard.press('ArrowDown');
+    const r = await page.evaluate(() => ({ focus: document.activeElement?.id, passportShown: document.getElementById('btn-passport').getClientRects().length > 0 }));
+    ok(!r.passportShown && r.focus && r.focus !== 'btn-passport' && r.focus !== 'btn-share-code', `${tag}: ArrowDown in the More menu skips the hidden Passport item`, r);
+    await page.keyboard.press('Escape');
+    await sleep(300);
+  }
+
   ok(errs.length === 0, `${tag}: no console or page errors`, errs);
   await ctx.close();
 }

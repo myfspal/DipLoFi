@@ -1059,3 +1059,10 @@ body.is-resting .stamp-chip {
     transition: opacity 0.35s;
   }
 }
+
+/* v6.0: on a desktop the bar has its own Passport button, so the More menu does not list it twice. */
+@media (min-width: 761px) {
+  #btn-passport {
+    display: none !important;
+  }
+}

@@ -1,5 +1,5 @@
 import { compositionChanged } from '../state';
-import type { DipLoFiConfig, GenreId } from '../state';
+import type { DipLoFiConfig, GenreId, SpaceLayerId } from '../state';
 import type { LayerName, SectionType } from './arrangement';
 import { AudioEffectsBus, createEffectsBus, LayerId } from './effects';
 import { AmbienceBed, createNoiseBuffers, NoiseBuffers, playMallet, SampleBank } from './instruments';
@@ -9,6 +9,8 @@ import { pumpSlices, slicesPending } from './slices';
 import { loadStation, stationModule } from './stations/lazy'; // v6: station engines that load on first use
 const packoutRendering = (ctx: BaseAudioContext): boolean => stationModule('packout')?.packoutRendering(ctx) ?? false; // packout
 import { createShade, ShadowSwell } from './shadow'; // farStation
+import { Shelter } from './shelter'; // borderPost: the dust storm's wind and tuck
+import { spaceActivity } from './stations/ambient'; // v6: the Sound tab's activity dots
 
 /**
  * Live engine: owns the AudioContext, the lookahead clock and the mixer, and
@@ -72,13 +74,13 @@ export const STATION_MIX_DB: Record<GenreId, Record<MixLayer, number>> = {
   liquid: { drums: -2.3, bass: -10.5, chords: -6.3, melody: 5.9, vocals: -12.5 },
   garage: { drums: -5.6, bass: -14.2, chords: -12.4, melody: 5.7, vocals: -15 },
   dub: { drums: -7.7, bass: -8.3, chords: 10.8, melody: 22.5, vocals: -2.7 },
-  ambient: { drums: -1.2, bass: -10.3, chords: -9.8, melody: 4.3, vocals: -11.9 },
+  ambient: { drums: -1.3, bass: -10.3, chords: -12.5, melody: 3.1, vocals: -12.1 }, // v6.0: recalibrated after the Sound Lab's layers came forward
   zen: { drums: -0.5, bass: -5.8, chords: 12.9, melody: 12.2, vocals: -11.2 },
   chiptune: { drums: -10.6, bass: -10.7, chords: 7.4, melody: 8.1, vocals: 0.6 },
   jazz: { drums: 7.5, bass: -4.1, chords: -1.1, melody: -4, vocals: -9.8 },
   downtempo: { drums: -15, bass: -8.7, chords: -10.4, melody: 12.1, vocals: -4.2 },
   packout: { drums: -4.7, bass: -6.2, chords: 1.5, melody: 4.4, vocals: -10.6 }, // packout
-  desert: { drums: -4, bass: 10.8, chords: 9.3, melody: 13.7, vocals: -8.3 }, // v6
+  desert: { drums: -7.3, bass: 11.4, chords: 9.4, melody: 12.4, vocals: -8.9 }, // v6 (v6.0: recalibrated after the string, bendir and lead changes)
 };
 
 const SLIDER_OF: Record<MixLayer, 'drumsLevel' | 'bass' | 'chords' | 'melody' | 'vocals'> = {
@@ -125,6 +127,7 @@ export class DipLoFiAudioEngine {
   private bank: SampleBank | null = null;
   private chimeOut: GainNode | null = null;
   private shadow: ShadowSwell | null = null; // farStation
+  private shelter: Shelter | null = null; // borderPost
 
   private worker: Worker | null = null;
   private fallbackTimer: number | null = null;
@@ -173,7 +176,9 @@ export class DipLoFiAudioEngine {
     this.sequencer.sprintEndsAt = this.sprintEndsAt;
     this.chimeOut = ctx.createGain();
     this.chimeOut.connect(ctx.destination);
-    this.shadow = new ShadowSwell(ctx, createShade(ctx, this.bus.analyser), this.bus.masterGain); // farStation
+    const shade = createShade(ctx, this.bus.analyser); // farStation, borderPost
+    this.shadow = new ShadowSwell(ctx, shade, this.bus.masterGain); // farStation
+    this.shelter = new Shelter(ctx, shade, this.bus.masterGain, this.buffers.pink); // borderPost
     ctx.addEventListener('statechange', () => this.handleStateChange());
     this.applyRealtimeParams();
   }
@@ -422,6 +427,29 @@ export class DipLoFiAudioEngine {
     if (sec <= 0) { if (s.running) s.cut(sec < 0 ? Math.max(1.5, -sec) : 1.5); return; }
     if (!this.isPlaying || this.ctx.state !== 'running') return;
     s.start(sec, this.sequencer?.keyPc ?? 2);
+  }
+
+  /**
+   * The Border Post's dust storm (audio/shelter.ts): a warm wind and a mild high cut for `sec` seconds; 0 ends
+   * it (over 1.5 s): the storm cleared early or the listener left the scene. Only while playing.
+   */
+  bpStorm(sec: number): void {
+    const s = this.shelter;
+    if (!s || !this.ctx) return;
+    if (sec <= 0) { s.cut(1.5); return; }
+    if (!this.isPlaying || this.ctx.state !== 'running') return;
+    s.start(sec);
+  }
+
+  /** Tests: nodes the storm's wind still holds (0 once torn down), and whether it is running. */
+  get bpStormState(): { running: boolean; nodes: number } {
+    return { running: this.shelter?.running ?? false, nodes: this.shelter?.liveNodes ?? 0 };
+  }
+
+  /** Space Ambient: how loud each lab layer is right now (0..1), or null when it is not playing. */
+  spaceActivity(): Record<SpaceLayerId, number> | null {
+    if (!this.ctx || !this.isPlaying || this.config.genre !== 'ambient') return null;
+    return spaceActivity(this.ctx);
   }
 
   setSprintEndTime(endsAt: number | null): void {

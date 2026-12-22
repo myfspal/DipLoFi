@@ -351,7 +351,9 @@ export class Sequencer {
     this.comboReady = null;
     // v6: a station whose engine is its own chunk: fetch it now; the first bar waits for it (holding).
     if (!stationReady(this.cfg.genre)) {
-      void loadStation(this.cfg.genre).catch(() => undefined);
+      const g = this.cfg.genre;
+      // once the chunk is in, tell it the listener's layers and style again: the call below reached nobody (v6 cold-load fix)
+      void loadStation(g).then(() => { if (this.cfg.genre === g) this.style.station?.layers?.(this.ctx, this.cfg); }).catch(() => undefined);
       this.stationUntil = performance.now() + STATION_HOLD_MS;
     }
     this.style.station?.layers?.(this.ctx, this.cfg); // v6

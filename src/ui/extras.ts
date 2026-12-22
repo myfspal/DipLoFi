@@ -34,6 +34,8 @@ export function initPassport(store: Store, view: DipLoFiUI, app: HTMLElement, pr
     chip?.markSeen();
   };
   view.registerPassport(openBook);
+  // v6.0: the bid list's posts are doors: one press and you are posted there
+  book.onBid = (g) => view.postTo(g);
   chip = initPassportChip(passport, store, () => book.isOpen, openBook);
 
   // ---- Listening time: counted only while music plays, not muted.

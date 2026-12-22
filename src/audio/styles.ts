@@ -846,7 +846,7 @@ export const STYLES: Record<GenreId, StyleSpec> = {
   desert: { // v6
     // Desert acoustic (stations/desert.ts): a double-course oud (or a clean desert guitar) plucked from
     // Karplus-Strong strings, a soft drone, a short canyon slapback, the bendir's dum and tek with Drums,
-    // and a quiet breeze. Phrygian, with a Phrygian-dominant turn in some chapters.
+    // and a quiet breeze. Phrygian, with true Hijaz (Phrygian dominant) chapters in bank B.
     grid: 'station',
     kit: { kick: 'soft', snare: 'brush', hat: 'shaker', open: 'ride', p: 'rim', q: 'wood', clapTail: 0.1 },
     swing: 0.04, humanize: 0.006, lateSnare: 0, form: 'song', fill: 'none', riser: false, duck: 0, delayFeel: 'dotted',
@@ -855,7 +855,7 @@ export const STYLES: Record<GenreId, StyleSpec> = {
     chords: [],
     lead: {
       tones: ['oud'],
-      profile: { lo: 62, hi: 81, slots: [0, 2, 3, 4, 6, 8, 10, 11, 12, 14], weights: [4, 2, 2, 2, 3, 4, 2, 2, 3, 2], count: [3, 6], durs: [1, 2, 2, 3, 4, 6], leap: 0.18, space: 0.35 },
+      profile: { lo: 62, hi: 81, slots: [0, 2, 3, 4, 6, 8, 10, 11, 12, 14], weights: [4, 2, 2, 2, 3, 4, 2, 2, 3, 2], count: [2, 4], durs: [1, 2, 2, 3, 4, 6], leap: 0.12, space: 0.45 },
     },
     vocal: {
       profile: { lo: 57, hi: 69, slots: [0, 8], count: [0, 0], durs: [8], chordOnly: true },

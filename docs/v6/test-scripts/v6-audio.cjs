@@ -1,5 +1,8 @@
 // v6 Part 4 (audio): the Space Ambient lab, the four new stations, links and leaks, on the real Sequencer
 // and effects bus in headless Chromium (OfflineAudioContext: faster than real time).
+// v6.0 (Border Post & UX runbook, Part 5): Desert Guitar from a cold link (no Oud leak), its tremolo never
+// pulling gain below zero, the strings' pitch against the drone at MIDI 50/62/74/81 and their even decay,
+// and the Sound Lab's presets (each measurably different).
 //   npm run dev -- --port 5173      (another terminal)
 //   node docs/v6/test-scripts/v6-audio.cjs [http://localhost:5173/]
 const { chromium } = require('playwright');
@@ -12,6 +15,44 @@ const ok = (c, m, d) => { console.log((c ? 'PASS ' : 'FAIL ') + m + (d === undef
   const page = await browser.newPage();
   page.on('pageerror', (e) => { console.log('[pageerror]', e.message); fails++; });
   await page.route('**/__v6__', (r) => r.fulfill({ contentType: 'text/html', body: '<!doctype html><title>v6</title>' }));
+
+  // ---- 0. A cold #v=...&g=desert&sv=alt: the station's chunk is not in yet when the piece starts. Both the
+  // chords and the lead must be Desert Guitar (one course): an Oud pluck is the only source with a +7 cent course.
+  const cold = await browser.newPage();
+  cold.on('pageerror', (e) => { console.log('[pageerror]', e.message); fails++; });
+  await cold.route('**/__v6__', (r) => r.fulfill({ contentType: 'text/html', body: '<!doctype html><title>v6</title>' }));
+  await cold.goto(new URL('__v6__', URL_).href);
+  const C = await cold.evaluate(async () => {
+    const S = await import('/src/state.ts');
+    const E = await import('/src/audio/effects.ts');
+    const I = await import('/src/audio/instruments.ts');
+    const Q = await import('/src/audio/sequencer.ts');
+    const G = await import('/src/audio/engine.ts');
+    const L = await import('/src/audio/stations/lazy.ts');
+    const wasReady = L.stationReady('desert');
+    const sr = 44100, seconds = 40;
+    const cfg = { ...S.createDefaultConfig('desert', 'GENEVA-BRIEFING-042'), stationStyle: 'alt', melody: 1 };
+    const ctx = new OfflineAudioContext(2, sr * seconds, sr);
+    const bus = E.createEffectsBus(ctx);
+    let oud = 0, strings = 0;
+    const b0 = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (...a) {
+      if (!this.loop && this.buffer && this.buffer.duration > 3) { strings++; if (Math.round(this.detune.value) === 7) oud++; }
+      return b0.apply(this, a);
+    };
+    const seq = new Q.Sequencer(ctx, bus, I.createNoiseBuffers(ctx), new I.SampleBank(ctx), cfg, {});
+    G.applyMixer(bus, cfg);
+    seq.nextTime = 0.05;
+    const pump = (t) => { while (seq.nextTime < Math.min(seconds - 0.5, t + 0.7)) seq.scheduleNext(); };
+    pump(0);
+    for (let t = 0.5; t < seconds - 0.5; t += 0.5) ctx.suspend(t).then(async () => { await new Promise((r) => setTimeout(r, 15)); pump(t); ctx.resume(); });
+    await ctx.startRendering();
+    AudioBufferSourceNode.prototype.start = b0;
+    return { wasReady, strings, oud };
+  });
+  await cold.close();
+  ok(!C.wasReady && C.strings > 20 && C.oud === 0, 'Desert Guitar from a cold link: chords and lead are both the guitar (no Oud course)', C);
+
   await page.goto(new URL('__v6__', URL_).href);
   const R = await page.evaluate(async () => {
     // What is still plugged into the mix: connections from station nodes into the effects bus's own nodes.
@@ -74,18 +115,19 @@ const ok = (c, m, d) => { console.log((c ? 'PASS ' : 'FAIL ') + m + (d === undef
       seq.nextTime = 0.05;
       hooks.start?.(ctx);
       const CHUNK = 0.5;
-      const pump = (t) => { while (seq.nextTime < Math.min(seconds - 0.5, t + CHUNK + 0.2)) seq.scheduleNext(); };
+      let steps = 0;
+      const pump = (t) => { while (seq.nextTime < Math.min(seconds - 0.5, t + CHUNK + 0.2)) { seq.scheduleNext(); steps++; } };
       pump(0);
       for (let t = CHUNK; t < seconds - CHUNK; t += CHUNK) {
         ctx.suspend(t).then(() => {
           for (const [when, fn] of at) if (when >= t - 1e-6 && when < t + CHUNK - 1e-6) fn(seq, ctx, bus);
-          hooks.every?.(ctx, t);
+          hooks.every?.(ctx, t, bus);
           pump(t);
           ctx.resume();
         });
       }
       const buf = await ctx.startRendering();
-      return { L: buf.getChannelData(0), R: buf.getChannelData(1), sections, ctx };
+      return { L: buf.getChannelData(0), R: buf.getChannelData(1), sections, ctx, bus, steps };
     }
     const rms = (r, a = 1, b = Infinity) => {
       const i0 = Math.floor(a * sr), i1 = Math.min(r.L.length, Math.floor(b * sr));
@@ -259,9 +301,103 @@ const ok = (c, m, d) => { console.log((c ? 'PASS ' : 'FAIL ') + m + (d === undef
           row[key] = +(rms(b, 4) - rms(a, 4)).toFixed(1);
         }
         const slow = await render({ ...cfg, bpm: S.GENRES[g].bpmMin }, 30), fast = await render({ ...cfg, bpm: S.GENRES[g].bpmMax }, 30);
-        row.tempoChanges = jump(slow, 1, 29) > 0 && rms(slow, 4) !== rms(fast, 4);
+        // the fast tempo schedules more steps in the same 30 s (an rms comparison can tie by chance)
+        row.tempoChanges = jump(slow, 1, 29) > 0 && fast.steps > slow.steps * 1.05;
+        row.steps = [slow.steps, fast.steps];
         res.sliders[g] = row;
       }
+    }
+    // ---- 8. v6.0 Desert: tremolo, pitch and decay.
+    {
+      // every LFO wired into a gain's param: the lowest that gain can reach is its resting value less the depth
+      const owner = new Map();
+      const cg = BaseAudioContext.prototype.createGain;
+      BaseAudioContext.prototype.createGain = function () { const g = cg.call(this); owner.set(g.gain, g); return g; };
+      const lfoInto = [];
+      const c1 = AudioNode.prototype.connect;
+      AudioNode.prototype.connect = function (dest, ...r) {
+        if (dest instanceof AudioParam && owner.has(dest) && this instanceof GainNode) lfoInto.push({ depth: this, param: dest });
+        return c1.call(this, dest, ...r);
+      };
+      const r = await render({ ...S.createDefaultConfig('desert', 'GENEVA-BRIEFING-042'), stationStyle: 'alt', melody: 1 }, 30);
+      BaseAudioContext.prototype.createGain = cg;
+      AudioNode.prototype.connect = c1;
+      // the flutter's depth gains: fed by a 5.6 Hz oscillator (the only one the station runs)
+      const mins = lfoInto.map(({ depth, param }) => +(param.value - Math.abs(depth.gain.value)).toFixed(3));
+      res.trem = { lfos: mins.length, min: mins.length ? Math.min(...mins) : null, max: lfoInto.length ? Math.max(...lfoInto.map(({ param, depth }) => param.value + Math.abs(depth.gain.value))) : null };
+      void r;
+
+      // pitch: the strongest frequency within +-60 cents of the note, to a cent (Goertzel over 0.2 .. 1.2 s)
+      const ctx = new OfflineAudioContext(1, sr, sr);
+      const cents = (ch, f) => {
+        let best = -1e9, at = 0;
+        for (let c = -60; c <= 60; c += 0.5) { const m = tone(ch, f * Math.pow(2, c / 1200), 0.2, 1.2); if (m > best) { best = m; at = c; } }
+        return at;
+      };
+      res.pitch = {};
+      res.decay = {};
+      const winDb = (ch, a, b) => { let e = 0; for (let i = Math.floor(a * sr); i < Math.floor(b * sr); i++) e += ch[i] * ch[i]; return 10 * Math.log10(e / ((b - a) * sr) + 1e-15); };
+      for (const kind of ['oud', 'guitar']) {
+        for (const midi of [50, 62, 74, 81]) {
+          const buf = D.desertStringForTests(ctx, midi, kind);
+          const ch = { length: buf.length };
+          const data = buf.getChannelData(0);
+          res.pitch[`${kind}${midi}`] = cents(data, 440 * Math.pow(2, (midi - 69) / 12));
+          // dB lost from the first half second to the second
+          res.decay[`${kind}${midi}`] = +(winDb(data, 0.05, 0.55) - winDb(data, 1.05, 1.55)).toFixed(1);
+          void ch;
+        }
+      }
+    }
+
+    // ---- 9. v6.0 Sound Lab presets: each one sounds plainly different from the others.
+    {
+      flatDynamics = true;
+      const cfg = { ...S.createDefaultConfig('ambient', 'GENEVA-BRIEFING-042'), drumsLevel: 0.4 };
+      const P = {
+        void: { nebula: true, pulse: false, motif: false, swells: true, beacon: false },
+        watch: { nebula: true, pulse: true, motif: true, swells: false, beacon: true },
+        cosmos: { nebula: true, pulse: true, motif: true, swells: true, beacon: true },
+      };
+      // Each lab bus tapped after its own gain, and the master: the lab's share of the whole mix over the
+      // render (energy of the five buses over the master's). Renders of one code are not sample-identical
+      // (stock voices draw timing from Math.random), so a difference signal can't isolate the layers.
+      const share = (cfg2, seconds) => {
+        const taps = new Map();
+        const tb = new Float32Array(2048);
+        let master = null, mE = 0;
+        const every = (ctx, t) => {
+          for (const { id, node } of A.ambientBusLevels(ctx)) {
+            if (!taps.has(node)) { const an = ctx.createAnalyser(); an.fftSize = 2048; node.connect(an); taps.set(node, { id, a: an, e: 0 }); }
+          }
+          if (t < 5) return;
+          for (const tp of taps.values()) {
+            tp.a.getFloatTimeDomainData(tb);
+            let e = 0;
+            for (const v of tb) e += v * v;
+            tp.e += e;
+          }
+          master.getFloatTimeDomainData(tb);
+          for (const v of tb) mE += v * v;
+        };
+        return render(cfg2, seconds, [], {
+          every: (ctx, t, bus) => {
+            if (!master) { master = ctx.createAnalyser(); master.fftSize = 2048; bus.masterGain.connect(master); }
+            every(ctx, t);
+          },
+        }).then((r) => {
+          const per = {};
+          let lab = 0;
+          for (const tp of taps.values()) { per[tp.id] = +(10 * Math.log10(tp.e / mE + 1e-12)).toFixed(1); lab += tp.e; }
+          return { r, lab: +(10 * Math.log10(lab / mE + 1e-12)).toFixed(1), per };
+        });
+      };
+      res.presets = {};
+      for (const [k, sl] of Object.entries(P)) {
+        const { r, lab, per } = await share({ ...cfg, spaceLayers: sl }, 200);
+        res.presets[k] = { rms: rms(r, 5), lab, per };
+      }
+      flatDynamics = false;
     }
     return res;
   });
@@ -288,6 +424,25 @@ const ok = (c, m, d) => { console.log((c ? 'PASS ' : 'FAIL ') + m + (d === undef
   for (const [g, v] of Object.entries(R.determinism)) ok(v.same && v.events > 20 && v.differs !== false, `${g}: the same cable code plays the same notes${v.differs === null ? '' : ', another code others'}`, v);
   // 6. desert
   ok(R.desertCache.cached <= R.desertCache.cap, 'Desert: the string cache stays within its cap', R.desertCache);
+  ok(R.trem.lfos > 0 && R.trem.min >= 0.79 && R.trem.max <= 1.001, 'Desert Guitar: the tremolo keeps its gain within 0.80..1.00 (never negative)', R.trem);
+  ok(Object.values(R.pitch).every((c) => Math.abs(c) <= 3), 'Desert: strings at MIDI 50, 62, 74 and 81 are within 3 cents of the drone\'s pitch', R.pitch);
+  {
+    const d = R.decay;
+    const spread = (k) => Math.max(d[`${k}50`], d[`${k}62`], d[`${k}74`], d[`${k}81`]) - Math.min(d[`${k}50`], d[`${k}62`], d[`${k}74`], d[`${k}81`]);
+    ok(spread('oud') < 9 && spread('guitar') < 9 && d.oud81 < 3 * d.oud50 + 6, 'Desert: high notes ring about as long as low ones (decay per second, not per pass)', d);
+  }
+  // 9. presets
+  {
+    const p = R.presets;
+    // each preset a clearly different blend of the lab, while the station's loudness stays balanced
+    const rmsSpread = Math.max(p.void.rms, p.watch.rms, p.cosmos.rms) - Math.min(p.void.rms, p.watch.rms, p.cosmos.rms);
+    // Over a first chapter: every layer a preset keeps that sounded is plainly there (within 30 dB of the
+    // drone on its bus), every layer it drops is gone, and the three stay within 2 dB of each other overall.
+    const want = { void: ['nebula', 'swells'], watch: ['nebula', 'pulse', 'motif', 'beacon'], cosmos: ['nebula', 'pulse', 'motif', 'swells', 'beacon'] };
+    const blend = (k) => Object.entries(p[k].per).every(([id, db]) => (want[k].includes(id) ? db > p[k].per.nebula - 30 : db < -60));
+    const heard = (k) => Object.keys(p[k].per).filter((id) => p[k].per[id] > -60).length >= Math.min(want[k].length, 2);
+    ok(p && ['void', 'watch', 'cosmos'].every((k) => blend(k) && heard(k)) && rmsSpread <= 2, 'Sound Lab: Deep Void, Orbital Watch and Full Cosmos each keep only their own layers, plainly, at a balanced loudness', { ...p, rmsSpread });
+  }
   // 7. sliders
   for (const [g, row] of Object.entries(R.sliders)) {
     const need = ['chords', 'bass', 'melody', 'drumsLevel'];

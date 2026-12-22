@@ -185,14 +185,21 @@ function hallWet(ctx: Ctx, layer: 'melody', out: AudioNode, wet: AudioNode): Aud
  * Each of the station's own voices sounds through one of five sub-buses, one per layer the listener can
  * switch: the nebula (drone, sub and solar wind), the pulse (the arpeggio, played by the sequencer), the
  * motif (the signal and the telemetry), the swells (open fifths, the orbit, the arcs, the Phrygian sigh and
- * the hull) and the beacon. A bus is a plain gain in front of the long hall's input: on it is unity, so the
- * station's calibrated balance is untouched; off it glides to silence in about half a second. Voices are
- * still scheduled while their layer is off, so a long drone turned back on mid-phrase is heard at once,
- * and the composition (every note of a cable code) never depends on the switches.
+ * the hull) and the beacon. A bus is a plain gain in front of the long hall's input. v6.0 brings the five
+ * forward (BUS_ON, owner's runbook: every switch should be plainly heard): on, each sits a few dB above the
+ * 5.3 balance (the nebula most, it was about 10 dB under the pads), and STATION_MIX_DB.ambient is
+ * recalibrated around that; off it glides to silence in about half a second. Voices are still scheduled
+ * while their layer is off, so a long drone turned back on mid-phrase is heard at once, and the composition
+ * (every note of a cable code) never depends on the switches.
+ *
+ * Each bus also feeds a tiny analyser (never the speakers) so the Sound tab can light a dot on a layer's
+ * switch while that layer is actually sounding (spaceActivity).
  */
 const BUS_TC = 0.18;
+/** A bus's gain when its layer is on (dB above the 5.3 balance: nebula +10, motif and beacon +9, swells +7, pulse +6). */
+export const BUS_ON: Record<SpaceLayerId, number> = { nebula: 3.16, pulse: 2.0, motif: 2.82, swells: 2.24, beacon: 2.82 };
 const busesByDest = new WeakMap<AudioNode, Map<SpaceLayerId, GainNode>>();
-const liveBuses = new WeakMap<Ctx, Set<{ id: SpaceLayerId; g: GainNode }>>();
+const liveBuses = new WeakMap<Ctx, Set<{ id: SpaceLayerId; g: GainNode; an: AnalyserNode | null }>>();
 const layerState = new WeakMap<Ctx, SpaceLayers>();
 
 const isOn = (ctx: Ctx, id: SpaceLayerId): boolean => (layerState.get(ctx) ?? DEFAULT_SPACE_LAYERS)[id] !== false;
@@ -206,7 +213,7 @@ function spaceBus(ctx: Ctx, id: SpaceLayerId, dest: AudioNode): AudioNode {
   let g = byId.get(id);
   if (!g) {
     g = ctx.createGain();
-    g.gain.value = isOn(ctx, id) ? 1 : 0.0001;
+    g.gain.value = isOn(ctx, id) ? BUS_ON[id] : 0.0001;
     g.connect(dest);
     byId.set(id, g);
     let set = liveBuses.get(ctx);
@@ -214,9 +221,37 @@ function spaceBus(ctx: Ctx, id: SpaceLayerId, dest: AudioNode): AudioNode {
       set = new Set();
       liveBuses.set(ctx, set);
     }
-    set.add({ id, g });
+    // the activity meter: only on a live context (an offline render, the audit, has nobody to show it to)
+    let an: AnalyserNode | null = null;
+    if (typeof AudioContext !== 'undefined' && ctx instanceof AudioContext) {
+      an = ctx.createAnalyser();
+      an.fftSize = 256;
+      g.connect(an);
+    }
+    set.add({ id, g, an });
   }
   return g;
+}
+
+const meterBuf = new Float32Array(256);
+/**
+ * How loud each layer is right now, 0..1 (RMS over the last few milliseconds, scaled so a plainly audible
+ * voice reads near 1). Null when Space Ambient has no buses on this context. The Sound tab polls it a few
+ * times a second while it is open.
+ */
+export function spaceActivity(ctx: Ctx): Record<SpaceLayerId, number> | null {
+  const set = liveBuses.get(ctx);
+  if (!set || !set.size) return null;
+  const out: Record<SpaceLayerId, number> = { nebula: 0, pulse: 0, motif: 0, swells: 0, beacon: 0 };
+  for (const { id, an } of set) {
+    if (!an) continue;
+    an.getFloatTimeDomainData(meterBuf);
+    let sum = 0;
+    for (let i = 0; i < meterBuf.length; i++) sum += meterBuf[i] * meterBuf[i];
+    const rms = Math.sqrt(sum / meterBuf.length);
+    out[id] = Math.max(out[id], Math.min(1, rms / 0.01));
+  }
+  return out;
 }
 
 /** The listener switched a layer: each of its buses glides there (no click, no restart). */
@@ -229,7 +264,7 @@ function setLayers(ctx: Ctx, cfg: DipLoFiConfig): void {
   for (const { id, g } of liveBuses.get(ctx) ?? []) {
     g.gain.cancelScheduledValues(now);
     g.gain.setValueAtTime(Math.max(0.0001, g.gain.value), now);
-    g.gain.setTargetAtTime(next[id] ? 1 : 0.0001, now, BUS_TC);
+    g.gain.setTargetAtTime(next[id] ? BUS_ON[id] : 0.0001, now, BUS_TC);
   }
 }
 
@@ -252,7 +287,7 @@ function teardown(ctx: Ctx): void {
     timer.onended = () => {
       timer.disconnect();
       sink.disconnect();
-      for (const { g } of old) g.disconnect();
+      for (const { g, an } of old) { g.disconnect(); an?.disconnect(); }
     };
     timer.start(ctx.currentTime);
     timer.stop(ctx.currentTime + 8);
@@ -264,7 +299,7 @@ export function ambientLiveCounts(ctx: Ctx): { halls: number; buses: number } {
   return { halls: liveHalls.get(ctx)?.size ?? 0, buses: liveBuses.get(ctx)?.size ?? 0 };
 }
 
-/** Development and tests: each lab bus's current gain, by layer (1 on, 0.0001 off). */
+/** Development and tests: each lab bus's current gain, by layer (BUS_ON when on, 0.0001 off). */
 export function ambientBusLevels(ctx: Ctx): Array<{ id: SpaceLayerId; gain: number; node: GainNode }> {
   return [...(liveBuses.get(ctx) ?? [])].map(({ id, g }) => ({ id, gain: g.gain.value, node: g }));
 }

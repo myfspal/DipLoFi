@@ -238,6 +238,8 @@ function mrz(code: string, hours: number, posts: number, sprints: number, cities
 
 export class PassportView {
   private root: HTMLElement | null = null;
+  /** v6.0: a post on the bid list was picked: the book closes and that station tunes in (extras.ts). */
+  onBid: ((genre: GenreId) => void) | null = null;
   private opener: HTMLElement | null = null;
   private confirming = false;
   private restoring = false;
@@ -483,7 +485,7 @@ export class PassportView {
             <h3 class="p-h pp-stamps-head">Posts served <small>${heard.length} of ${STATION_COUNT} stations, ${cities.length} cable-code ${cities.length === 1 ? 'city' : 'cities'}</small></h3>
             <div class="stamps">${stampField}</div>
             <section class="bid"${bid.length ? '' : ' hidden'}><h3 class="p-h">Bid list <small>posts not yet served</small></h3>
-              <ul class="bid-grid">${bid.map((g) => `<li class="bid-slot"><b>${esc(GENRES[g].postTitle)}</b>${esc(GENRES[g].name)}</li>`).join('')}</ul>
+              <ul class="bid-grid">${bid.map((g) => `<li><button type="button" class="bid-slot" data-bid-genre="${g}" title="Tune in to ${esc(GENRES[g].name)}"><b>${esc(GENRES[g].postTitle)}</b>${esc(GENRES[g].name)}</button></li>`).join('')}</ul>
             </section>
           </article>
         </div>
@@ -494,6 +496,11 @@ export class PassportView {
   private wire(): void {
     if (!this.root) return;
     this.root.querySelector('.pp-close')?.addEventListener('click', () => this.close());
+    this.root.querySelectorAll<HTMLButtonElement>('[data-bid-genre]').forEach((b) => b.addEventListener('click', () => {
+      const g = b.dataset.bidGenre as GenreId;
+      this.close();
+      this.onBid?.(g);
+    }));
     this.root.querySelectorAll('.burn').forEach((b) => b.addEventListener('click', () => this.setConfirm(true)));
     this.root.querySelectorAll('.burn-keep').forEach((b) => b.addEventListener('click', () => this.setConfirm(false)));
     this.root.querySelectorAll('.burn-yes').forEach((b) =>

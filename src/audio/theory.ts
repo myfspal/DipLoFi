@@ -90,6 +90,7 @@ export const SCALES = {
   hirajoshi: [0, 2, 3, 7, 8],
   yo: [0, 2, 5, 7, 9],
   phrygian: [0, 1, 3, 5, 7, 8, 10], // v6: Desert Acoustic
+  hijaz: [0, 1, 4, 5, 7, 8, 10], // v6: Desert Acoustic's bank B (Phrygian dominant: the raised third)
 } as const;
 
 export type ScaleId = keyof typeof SCALES;
@@ -103,7 +104,8 @@ interface HarmonySpec {
   A: Bank;
   B: Bank;
   /** Extra bank-B progressions in their own scale (v6 Space Ambient's austere Phrygian set), drawn from with B. */
-  austereB?: { scale: ScaleId; patterns: Bank };
+  /** `lead`: the melody also plays in that scale over those progressions (Desert's Hijaz; Space Ambient's lead stays put). */
+  austereB?: { scale: ScaleId; patterns: Bank; lead?: boolean };
   /** Station-built chart that replaces the banks (see stations/jazzChart.ts). */ // jazz
   chart?: (rootKey: number, bank: 'A' | 'B', tune: { seed: string; index: number }) => Progression; // jazz
 }
@@ -440,6 +442,17 @@ const HARMONY: Record<GenreId, HarmonySpec> = {
       [[8, 'maj'], [1, 'maj'], [10, 'maj'], [0, 'sus4']],
       [[1, 'maj'], [0, 'min'], [3, 'maj'], [0, 'sus4']],
     ],
+    // True Hijaz (Phrygian dominant, the raised third): the tonic turns major and the lead sings the major
+    // third over it, against the flat two. I-bII-I-bvii, I-iv-bII-I, iv-bII-I(sus4)-I.
+    austereB: {
+      scale: 'hijaz',
+      lead: true,
+      patterns: [
+        [[0, 'maj'], [1, 'maj'], [0, 'maj'], [10, 'min']],
+        [[0, 'maj'], [5, 'min'], [1, 'maj'], [0, 'maj']],
+        [[5, 'min'], [1, 'maj'], [0, 'sus4'], [0, 'maj']],
+      ],
+    },
   },
 };
 
