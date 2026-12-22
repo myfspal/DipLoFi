@@ -666,6 +666,35 @@ const BORDER_SNOW: readonly string[] = [
   'The fire barrel is now the most important office at post.',
   'Snow day at the border. Both countries have been informed by the same guard.',
 ];
+/** Embassy Window, Night Train and The Residence (v6): lines shown only while each is the scene. Drafts for the owner. */
+const SCENE_LINES: Partial<Record<WorldId, readonly string[]>> = {
+  studyWindow: [
+    'Every light across the avenue is somebody else’s deadline.',
+    'The dome is floodlit until midnight. The budget line for it is older than the dome.',
+    'The plant on the sill has served under four ambassadors.',
+    'Reporting from the window: the city is fine. Classified: nothing.',
+    'The tram is on time. Request permission to report good news.',
+    'Third floor, second window: still drafting.',
+  ],
+  nightTrain: [
+    'The sleeper crosses two borders tonight. You may stay asleep for both.',
+    'Overnight pouch run. The pouch has the lower berth.',
+    'No signal until the next valley. The memo can wait there too.',
+    'The kettle at the end of the car is under shared administration.',
+    'Arriving at dawn. Talking points due at breakfast.',
+    'The timetable is a treaty. It has been signed by everyone and read by one.',
+  ],
+  residence: [
+    'The quartet knows eleven anthems and one request.',
+    'Name tags at the door. Nobody will wear them.',
+    'Canapés are circulating faster than the talking points.',
+    'The guest list was final on Monday, and again on Thursday.',
+    'Somebody important is by the window. Everyone is pretending not to know.',
+    'The toast will be brief. This has been said before every toast.',
+  ],
+};
+/** ...and how often: these scenes open for several stations, so less than the two below. */
+const SCENE_LINES_SHARE = 0.18;
 /** How often a scene's own lines come up there (Far Station, the Border Post), of those not tied to the music or the hour. */
 const SCENE_SHARE = 0.35;
 
@@ -753,12 +782,15 @@ export function pickDispatch(ctx: DispatchContext): string {
   }
   if (ctx.config?.world === 'farStation' && Math.random() < SCENE_SHARE) return draw(FAR_STATION);
   if (ctx.config?.world === 'borderPost' && Math.random() < SCENE_SHARE) return draw(ctx.config.weather === 'rain' && Math.random() < 0.6 ? BORDER_SNOW : BORDER_POST);
+  const own = ctx.config?.world && SCENE_LINES[ctx.config.world];
+  if (own && Math.random() < SCENE_LINES_SHARE) return draw(own);
   if (roll < 0.34) return drawFor(BY_GENRE[ctx.genre], ctx);
   return drawFor(GENERAL, ctx);
 }
 
 export const DISPATCH_COUNT =
   GENERAL.length + FAR_STATION.length + BORDER_POST.length + BORDER_SNOW.length +
+  Object.values(SCENE_LINES).reduce((n, a) => n + a.length, 0) +
   Object.values(BY_GENRE).reduce((n, a) => n + a.length, 0) +
   Object.values(BY_SECTION).reduce((n, a) => n + a.length, 0) +
   LATE.length + EARLY.length + FRIDAY.length + MONDAY.length + LUNCH.length + WEEKEND.length +

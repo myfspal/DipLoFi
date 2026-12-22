@@ -75,6 +75,10 @@ export const ENDORSEMENTS = {
   crown: { lines: ['NOTHING TO DECLARE', 'BUT A CROWN'], ink: 'red', note: 'One of the two gentlemen came back over the pass.' },
   leopard: { lines: ['ADMITTED', 'ON FOUR FEET'], ink: 'grey', note: 'A snow leopard used the crossing.' },
   exchange: { lines: ['NOT LOGGED', 'DID NOT OCCUR'], ink: 'grey', note: 'Two people crossed at once. Nobody saw it, including you.' },
+  // Embassy Window, Night Train and The Residence: everything seen there (v6). Draft copy for the owner.
+  window: { lines: ['VIEW FROM POST', 'FULLY REPORTED'], ink: 'blue', note: 'Saw everything that goes by the Embassy Window.' },
+  train: { lines: ['ALL STATIONS', 'NO DELAYS NOTED'], ink: 'green', note: 'Saw everything there is to see from the Night Train.' },
+  residence: { lines: ['GUEST OF HONOR', 'LAST TO LEAVE'], ink: 'red', note: 'Stayed for all of it at The Residence.' },
 } as const;
 export type EndorsementId = keyof typeof ENDORSEMENTS;
 
@@ -82,8 +86,10 @@ export type EndorsementId = keyof typeof ENDORSEMENTS;
 const RARE_STAMP: Record<RareId, EndorsementId> = { pigeon: 'pigeon', visaCourier: 'visacourier', motorcade: 'motorcade', inboxBurnBag: 'burnbag', bottle: 'bottle', oldStation: 'postclosed', alien: 'alien', answer: 'answered', crown: 'crown', snowLeopard: 'leopard', exchange: 'exchange' };
 /** Every encounter on every road, the very rare ones apart (they have stamps of their own). */
 const REGULAR_IDS = ENCOUNTER_IDS.filter((k) => !k.startsWith('rare:'));
-/** The Border Post's regular traffic: all of it seen earns the LOGBOOK FULL stamp. */
-const BORDER_IDS = REGULAR_IDS.filter((k) => k.startsWith('border:'));
+/** Scenes with a stamp for having seen all of their regular encounters. */
+const SCENE_SETS: ReadonlyArray<[EndorsementId, readonly string[]]> = (
+  [['logbook', 'border:'], ['window', 'window:'], ['train', 'train:'], ['residence', 'residence:']] as const
+).map(([stamp, prefix]) => [stamp, REGULAR_IDS.filter((k) => k.startsWith(prefix))]);
 
 export interface PassportRecord {
   /** First visit this record knows of (epoch ms). */
@@ -265,7 +271,7 @@ export class Passport {
     const rare = id.startsWith('rare:') ? (id.slice(5) as RareId) : null;
     if (rare && rare in RARE) this.endorse(RARE_STAMP[rare], false);
     if (REGULAR_IDS.every((k) => k in this.rec.encounters)) this.endorse('everything', false);
-    if (BORDER_IDS.every((k) => k in this.rec.encounters)) this.endorse('logbook', false);
+    for (const [stamp, ids] of SCENE_SETS) if (ids.every((k) => k in this.rec.encounters)) this.endorse(stamp, false);
     this.changed();
     return true;
   }
@@ -347,7 +353,7 @@ export class Passport {
     keep(r.encounters, other.encounters);
     // Two browsers can each hold half of the encounters: together they may now have them all.
     if (REGULAR_IDS.every((k) => k in r.encounters)) this.endorse('everything', false);
-    if (BORDER_IDS.every((k) => k in r.encounters)) this.endorse('logbook', false);
+    for (const [stamp, ids] of SCENE_SETS) if (ids.every((k) => k in r.encounters)) this.endorse(stamp, false);
     this.changed();
     this.flush();
     return true;

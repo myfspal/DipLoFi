@@ -1,0 +1,123 @@
+// v6 Embassy Window, Night Train and The Residence: what happens there and when (visuals/sceneEvents.ts, run by
+// hand on a fast clock), reduced motion, the Passport's ids and stamps and the dispatches; then each scene in the
+// running app, with every event drawn and no console or page errors.
+//   npm run dev -- --port 5173      (restart it after editing source)
+//   node docs/v6/test-scripts/v6-scenes.cjs [http://localhost:5173/]
+const { chromium } = require('playwright');
+const BASE = process.argv[2] || 'http://localhost:5173/';
+const ARGS = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'];
+let pass = 0, fail = 0;
+const ok = (c, m, d) => { if (c) { pass++; console.log('PASS', m); } else { fail++; console.log('FAIL', m, d === undefined ? '' : JSON.stringify(d).slice(0, 600)); } };
+const WORLDS = [['studyWindow', 0], ['nightTrain', 7], ['residence', 13]];
+
+function watch(page) {
+  const errs = [];
+  page.on('pageerror', (e) => errs.push(String(e)));
+  page.on('console', (m) => { if (m.type() === 'error' && !/GL Driver Message|WebGL/.test(m.text())) errs.push(m.text()); });
+  return errs;
+}
+
+async function logic(browser) {
+  const page = await (await browser.newContext()).newPage();
+  await page.goto(BASE);
+  const r = await page.evaluate(async () => {
+    const S = await import('/src/visuals/sceneEvents.ts');
+    const E = await import('/src/encounters.ts');
+    const P = await import('/src/passport.ts');
+    const D = await import('/src/dispatches.ts');
+    const run = (w, hours, { tod = 2, rain = false, still = false } = {}) => {
+      const s = new S.SceneEvents();
+      const out = { starts: [], gaps: [], seen: [], lines: [], moved: false };
+      s.onSeen = (id) => out.seen.push(id); s.onLine = (l) => out.lines.push(l);
+      s.enter(w);
+      let was = null, idle = 0, pose = 0;
+      for (let t = 0; t < hours * 3600; t += 0.25) {
+        s.update(0.25, tod, rain, still);
+        const id = s.active.id;
+        if (id && !was) { out.starts.push(id); out.gaps.push(idle); idle = 0; pose = s.uni[1]; }
+        if (id && still && s.uni[1] !== pose) out.moved = true;
+        if (!id) idle += 0.25;
+        was = id;
+      }
+      return out;
+    };
+    const res = { worlds: {}, bad: [], said: {} };
+    for (const [w, list] of Object.entries(S.SCENE_EVENTS)) {
+      for (const e of list) if (!(e.seen < e.dur && e.pose < e.dur && e.lines.length && E.ENCOUNTER_IDS.includes(e.id))) res.bad.push(e.id);
+      res.worlds[w] = { ids: list.map((e) => e.id), night: run(w, 5), dayRain: run(w, 5, { tod: 0, rain: true }), still: run(w, 5, { still: true }) };
+      localStorage.clear();
+      const pp = new P.Passport({ stationsHeard: [], lifetimeSprints: 0 });
+      const stamp = { studyWindow: 'window', nightTrain: 'train', residence: 'residence' }[w];
+      list.slice(1).forEach((e) => pp.encountered(e.id));
+      const early = stamp in pp.get().endorsed;
+      pp.encountered(list[0].id);
+      res.worlds[w].stamp = !early && stamp in pp.get().endorsed;
+      const m = new Set();
+      for (let i = 0; i < 3000; i++) m.add(D.pickDispatch({ genre: 'lofi', config: { drumsLevel: 0.6, rain: 0, ambienceMode: 'off', pianoVoice: 'rhodes', world: w, weather: 'clear' } }));
+      res.said[w] = [...m];
+    }
+    const cut = new S.SceneEvents(); const seen = []; cut.onSeen = (id) => seen.push(id);
+    cut.enter('studyWindow'); cut.force(5); for (let i = 0; i < 30; i++) cut.update(0.1, 1, false, false);
+    cut.update(0.1, 1, true, false); for (let i = 0; i < 30; i++) cut.update(0.1, 1, true, false);
+    res.cut = { active: cut.active.id, seen };
+    cut.enter(null); cut.update(1e4, 1, false, false); res.elsewhere = cut.active.id;
+    localStorage.clear();
+    return res;
+  });
+  ok(r.bad.length === 0, 'every event has its Passport id, a caption and its moments inside its length', r.bad);
+  for (const [w] of WORLDS) {
+    const x = r.worlds[w], n = x.ids.length;
+    ok(new Set(x.night.starts.slice(0, n)).size === n, `${w}: on a clear evening each comes once before any comes twice`, x.night.starts.slice(0, n + 2));
+    ok(x.night.starts.every((k, i, a) => !i || k !== a[i - 1]), `${w}: never the same twice running`);
+    ok(x.night.gaps[0] >= 119 && x.night.gaps[0] <= 241 && x.night.gaps.slice(1).every((g) => g >= 359 && g <= 601), `${w}: the first in 2 to 4 minutes, then every 6 to 10`, x.night.gaps.slice(0, 5));
+    ok(!x.dayRain.starts.some((k) => /fireworks|plane|lanterns|dance|flicker/.test(k)) && x.dayRain.starts.length > 20, `${w}: a rainy dawn has only what suits it`, [...new Set(x.dayRain.starts)]);
+    ok(new Set(x.still.starts).size === n && !x.still.moved && x.still.seen.length >= x.still.starts.length - 1, `${w}: reduced motion shows still pictures, filed all the same`);
+    ok(x.stamp, `${w}: its stamp comes with the last one`);
+  }
+  ok(r.cut.active === null && r.cut.seen.length === 0, 'rain stops the paper plane: it fades and is not filed', r.cut);
+  ok(r.elsewhere === null, 'nothing happens in a scene without events here');
+  ok(r.said.studyWindow.some((l) => /plant on the sill/.test(l)) && !r.said.nightTrain.some((l) => /plant on the sill/.test(l)), 'each scene has its own dispatches, and only there');
+}
+
+async function app(browser, [world, num]) {
+  const page = await (await browser.newContext({ viewport: { width: 960, height: 540 } })).newPage();
+  const errs = watch(page);
+  await page.goto(BASE + '#v=' + Buffer.from(JSON.stringify({ s: 'GENEVA-BRIEFING-042', g: 'lofi', sc: world })).toString('base64url'));
+  await page.click('#btn-tune-in');
+  await page.waitForFunction((n) => window.__renderer?.activeWorld === n && window.__renderer.ev, num, { timeout: 30000 });
+  await page.waitForTimeout(2500);
+  // each event changes the picture, frame against frame at the same moment
+  const diffs = await page.evaluate(async (w) => {
+    const R = window.__renderer, S = await import('/src/visuals/sceneEvents.ts');
+    const draw = R.renderFrame; R.renderFrame = () => {};
+    R.governScale = () => {}; R.scale = 1; R.updateConfig({ ...R.config, timeOfDay: 'twilight', weather: 'clear' }); R.applyCanvasSize();
+    const c = R.worldCanvas, gl = c.getContext('webgl2'), at = performance.now();
+    const grab = () => { draw.call(R, 0.0001, at); const b = new Uint8Array(c.width * c.height * 4); gl.readPixels(0, 0, c.width, c.height, gl.RGBA, gl.UNSIGNED_BYTE, b); return b; };
+    for (let i = 0; i < 3; i++) draw.call(R, 2, at);
+    R.ev.cancel(); const base = grab(), out = {};
+    for (const e of S.SCENE_EVENTS[w]) {
+      R.ev.cancel(); R.evForce(e.kind, e.pose);
+      const b = grab(); let n = 0;
+      for (let i = 0; i < b.length; i += 4) if (Math.abs(b[i] - base[i]) + Math.abs(b[i + 1] - base[i + 1]) + Math.abs(b[i + 2] - base[i + 2]) > 24) n++;
+      out[e.id] = +(100 * n / (b.length / 4)).toFixed(2);
+    }
+    R.ev.cancel(); R.renderFrame = draw;
+    R.evForce(S.SCENE_EVENTS[w][0].kind, S.SCENE_EVENTS[w][0].seen - 1);
+    return out;
+  }, world);
+  ok(Object.values(diffs).every((d) => d > 0.05), `${world}: every event is on screen (share of pixels changed, %)`, diffs);
+  console.log('    ', JSON.stringify(diffs));
+  const id = Object.keys(diffs)[0];
+  const filed = await page.waitForFunction((k) => k in (JSON.parse(localStorage.getItem('diplofi:passport') || '{}').encounters || {}), id, { timeout: 30000 }).then(() => true, () => false);
+  ok(filed, `${world}: ${id} is filed in the Passport`);
+  ok(errs.length === 0, `${world}: no console or page errors`, errs);
+}
+
+(async () => {
+  const browser = await chromium.launch({ args: ARGS });
+  await logic(browser);
+  await Promise.all(WORLDS.map((w) => app(browser, w)));
+  await browser.close();
+  console.log(`v6-scenes: ${pass} passed, ${fail} failed`);
+  process.exit(fail ? 1 : 0);
+})();

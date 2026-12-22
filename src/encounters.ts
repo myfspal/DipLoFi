@@ -20,6 +20,10 @@ export const POOL_KINDS = ['sunbather', 'box', 'fireworks'] as const;
 export const NEON_KINDS = ['airship'] as const;
 /** The Border Post (v6, Desert Acoustic): see visuals/borderPost.ts. */
 export const BORDER_KINDS = ['papers', 'flags', 'consular', 'travellers', 'sandstorm', 'shift', 'bus', 'goats', 'tea', 'plow'] as const;
+/** Embassy Window, Night Train and The Residence (v6): see visuals/sceneEvents.ts. */
+export const WINDOW_KINDS = ['motorcade', 'fireworks', 'blackout', 'cat', 'plane'] as const;
+export const TRAIN_KINDS = ['conductor', 'diner', 'lanterns', 'tunnel'] as const;
+export const RESIDENCE_KINDS = ['dog', 'gift', 'dance', 'balloon', 'flicker'] as const;
 /** Far Station (v5 WO-1.4, step 4): see visuals/fsEncounters.ts. */
 export const FAR_KINDS = ['pouch', 'courier', 'cable', 'relief', 'queue', 'reception', 'codel', 'aurora', 'ringglint', 'comet', 'lights'] as const;
 
@@ -50,6 +54,9 @@ export const ENCOUNTER_IDS: readonly string[] = [
   ...NEON_KINDS.map((k) => `neon:${k}`),
   ...FAR_KINDS.map((k) => `far:${k}`),
   ...BORDER_KINDS.map((k) => `border:${k}`),
+  ...WINDOW_KINDS.map((k) => `window:${k}`),
+  ...TRAIN_KINDS.map((k) => `train:${k}`),
+  ...RESIDENCE_KINDS.map((k) => `residence:${k}`),
   ...(Object.keys(RARE) as RareId[]).map((k) => `rare:${k}`),
 ];
 

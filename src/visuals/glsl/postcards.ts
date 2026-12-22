@@ -7,6 +7,8 @@
  * screens add / remove scenery instead of stretching it, and the synthwave grid
  * scroll uses a wrapped phase so it stays sharp after a full working day.
  */
+import { WINDOW_EVENTS } from './sceneEvents';
+
 // Neon Grid City's airship sign: a 3 x 5 LED font (rows top first, bit = row * 3 + column).
 const LED_FONT: Record<string, string[]> = {
   A: ['010', '101', '111', '101', '101'], C: ['011', '100', '100', '100', '011'], D: ['110', '101', '101', '101', '110'],
@@ -27,7 +29,7 @@ const neonMsg = (i: number): string => `int[${NEON_MSG_LEN}](${ledCodes(NEON_NOT
 export const POSTCARD_FN = ['renderStudyWindow', 'renderTropicalCoast', 'renderCascadeValley', 'renderNeonCity', 'renderOrbitalHorizon'];
 
 export const POSTCARDS: string[] = [
-  `
+  `${WINDOW_EVENTS}
 // Rain on the windowpane (lean single-pass, Low-Power friendly). p is aspect-correct (x scaled by the
 // aspect), so drops stay round on any screen. Two parts, as real glass shows them: still beads that slowly
 // form and dry, and a few drops that slide down in stops and starts and leave a broken line of tiny beads.
@@ -106,6 +108,16 @@ vec3 renderStudyWindow(vec2 uv) {
   col += sunCol * exp(-md * 6.8) * (0.34 + u_intensity * 0.14);
   float disc = smoothstep(0.048, 0.043, md);
   col = mix(col, sunCol * 1.08, disc * 0.72);
+
+  // now and then (visuals/sceneEvents.ts)
+  float ev = u_evE.x, et = u_evE.y, evA = u_evE.w;
+  if (ev > 1.5 && ev < 2.5 && uv.y > 0.3) col += evFireworks(vec2((uv.x - 0.5) * asp, uv.y), et) * evA; // behind the skyline
+  // the power cut: it goes along the avenue block by block, and comes back the same way
+  float cut = 0.0;
+  if (ev > 2.5 && ev < 3.5) {
+    float blk = floor((ax + 1.0) * 12.5);
+    cut = smoothstep(4.0, 4.25, et - (blk - 9.0) * 0.22) * (1.0 - smoothstep(20.0, 20.5, et - (blk - 9.0) * 0.32)) * evA;
+  }
 
   // ---- Layer 1: Distant capital skyline (spires, domes & misty roofs) ----
   float farX = (ax + u_pointer.x * 0.012 + 0.18) * 30.0;
@@ -341,9 +353,17 @@ vec3 renderStudyWindow(vec2 uv) {
       float nb = step(0.68, wSeed);
       facade += mix(vec3(1.0, 0.79, 0.46), accent, 0.2) * nb * 0.035 * (0.4 + 0.6 * night);
     }
+    if (cut > 0.0) {
+      // unlit stone and glass; a candle here and there after a while
+      vec3 unlit = min(facade, mix(skyTop * 0.3, vec3(0.04, 0.05, 0.075), 0.55) * 1.15 + skyMid * 0.03);
+      float cd = step(0.86, hash11(wSeed * 63.0)) * smoothstep(9.0, 11.0, et - wSeed * 4.0);
+      if (inFacade && inPane && !shop) unlit += vec3(1.0, 0.55, 0.2) * cd * exp(-length((wF - vec2(0.5, 0.32)) * vec2(1.0, 0.8)) * 6.0) * (0.42 + 0.06 * sin(et * 5.0 + wSeed * 30.0));
+      facade = mix(facade, unlit, cut);
+    }
     col = facade;
   }
 
+  vec3 unlitRoad = mix(vec3(0.03, 0.035, 0.05), skyTop * 0.16, 0.4);
   // ---- Layer 3: Quiet avenue streetlamps, distant traffic & wet asphalt sheen ----
   float streetY = 0.105;
   if (uv.y < streetY) {
@@ -369,14 +389,15 @@ vec3 renderStudyWindow(vec2 uv) {
     float broken = 0.55 + 0.45 * noise(vec2(ax * 30.0, uv.y * 140.0 - t * 0.6));
     col += mix(vec3(1.0, 0.78, 0.46), accent, 0.2) * streakR * colLit * 0.025 * broken * (0.25 + 0.75 * damp) * (0.3 + 0.7 * night) * smoothstep(0.0, 0.05, uv.y);
     col *= 1.0 - roadFade * 0.22;
+    col = mix(col, min(col, unlitRoad * 1.1), cut);
   }
 
   // Calm avenue streetlamps spaced along the boulevard
   float lampX = (ax + u_pointer.x * 0.032) * 5.2;
   float lFrac = fract(lampX) - 0.5;
   float lDist = length(vec2(lFrac * 0.32, (uv.y - 0.125) * 1.15));
-  col += vec3(1.0, 0.80, 0.48) * exp(-lDist * 26.0) * (0.35 + 0.30 * night);
-  col += vec3(1.0, 0.92, 0.74) * smoothstep(0.011, 0.004, lDist) * (0.45 + 0.45 * night);
+  col += vec3(1.0, 0.80, 0.48) * exp(-lDist * 26.0) * (0.35 + 0.30 * night) * (1.0 - cut);
+  col += vec3(1.0, 0.92, 0.74) * smoothstep(0.011, 0.004, lDist) * (0.45 + 0.45 * night) * (1.0 - cut);
   // Shiny pass: the posts under the lamps, and the tram's two wires sagging from post to post
   {
     float pxw = abs(lFrac) / 5.2 * 1.7778; // screen-height units from the post
@@ -425,6 +446,9 @@ vec3 renderStudyWindow(vec2 uv) {
     }
   }
 
+  if (ev > 0.5 && ev < 1.5) col = mix(col, evMotorcade(col, (uv.x - 0.5) * asp, uv.y, asp * 0.5, et, night, 1.5 / u_resolution.y), evA);
+  if (ev > 4.5) col = mix(col, evPlane(col, vec2((uv.x - 0.5) * asp, uv.y), asp * 0.5, et, skyMid, vec3(1.0, 0.72, 0.42), 1.5 / u_resolution.y), evA);
+
   // ---- Rain falling outside, beyond the glass (the room itself stays dry: the world is sheltered) ----
   if (damp > 0.10) {
     vec2 rq = vec2(uv.x * asp * 46.0 + uv.y * 3.0, uv.y * 3.2 + t * 2.6);
@@ -468,6 +492,9 @@ vec3 renderStudyWindow(vec2 uv) {
     float mist = uv.y > 0.24 ? 0.0 : smoothstep(0.24, 0.055, uv.y) * (lowP > 0.5 ? 0.8 : 0.6 + 0.4 * fbm(vec2(uv.x * asp * 4.0, uv.y * 9.0 + t * 0.01)));
     col = mix(col, mix(horizon, vec3(0.5, 0.55, 0.62), 0.5) * 0.3, mist * 0.16 * smoothstep(0.1, 0.6, damp));
   }
+
+  // the cat, on the ledge just outside the glass
+  if (ev > 3.5 && ev < 4.5) col = mix(col, evCat(col, vec2((uv.x - 0.5) * asp, uv.y), asp * 0.5, et, vec3(1.0, 0.72, 0.42) * (0.7 + 0.3 * night), 1.5 / u_resolution.y), evA);
 
   // ---- Interior Chancery Window Frame & Desk-Lamp Warmth ----
   // Soft warm desk-lamp reflection hugging the lower-left pane

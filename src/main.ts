@@ -127,6 +127,7 @@ function bootstrap(): void {
   renderer.pfOnEncounter((line) => { if (store.get().isPlaying && !document.hidden) store.updateUI({ dispatchLine: line }); }); // pfEncounter
   renderer.poolOnEncounter((line) => { if (store.get().isPlaying && !document.hidden) store.updateUI({ dispatchLine: line }); }); // poolside
   renderer.bpOnEncounter((line) => { if (store.get().isPlaying && !document.hidden) store.updateUI({ dispatchLine: line }); }); // borderPost
+  renderer.evOnEncounter((line) => { if (store.get().isPlaying && !document.hidden) store.updateUI({ dispatchLine: line }); }); // sceneEvents
   renderer.neonOnEncounter((line) => { if (store.get().isPlaying && !document.hidden) store.updateUI({ dispatchLine: line }); }); // neonCity
   let cloudSeaSprints = store.get().timer.completedSprints; // cloudSea
   let dfSprints = store.get().timer.completedSprints; // deepField
