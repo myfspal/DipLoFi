@@ -3,7 +3,7 @@
  * they share and the shapes each scene draws. A scene tests u_evE.x before calling any of them, so nothing here
  * costs anything between events. Everything is timed by u_evE.y alone, so a still picture really is still.
  */
-const HEAD = `
+export const EV_HEAD = `
 uniform vec4 u_evE;   // kind (0 none), seconds in, seed, opacity
 // signed distance to a triangle
 float evTri(vec2 p, vec2 a, vec2 b, vec2 c) {
@@ -26,7 +26,7 @@ float evEll(vec2 p, vec2 r) { return (length(p / r) - 1.0) * min(r.x, r.y); }
 `;
 
 /** Embassy Window: a motorcade, fireworks, a power cut, a cat on the ledge, a paper plane. */
-export const WINDOW_EVENTS = `${HEAD}
+export const WINDOW_EVENTS = `${EV_HEAD}
 // Fireworks behind the old town: six shells, each a rising spark and a ring of falling embers.
 // P: x in screen heights from the middle, y up the screen.
 vec3 evFireworks(vec2 P, float et) {
@@ -238,7 +238,7 @@ vec4 evLift(vec2 P, float asp, float et, vec3 warm, vec3 sky, float aa) {
 `;
 
 /** Night Train: the conductor in the glass, the other train's dining car, a village's lanterns, a tunnel. */
-export const TRAIN_EVENTS = `${HEAD}
+export const TRAIN_EVENTS = `${EV_HEAD}
 // Lanterns let go from a village beyond the line, rising slowly and falling behind the train.
 vec3 evLanterns(vec2 P, float asp, float et) {
   vec3 c = vec3(0.0);
@@ -413,7 +413,7 @@ vec4 evConductor(vec2 P, float asp, float et, vec3 warm, float aa) {
 `;
 
 /** The Residence: the dog, a gift, two dancers, a balloon (the lights dipping is only gLit). q in metres. */
-export const RESIDENCE_EVENTS = `${HEAD}
+export const RESIDENCE_EVENTS = `${EV_HEAD}
 // The ambassador's dog, facing left (feet at the origin, metres). sit 0 trotting .. 1 sitting.
 float evDog(vec2 q, float walk, float sit, float wag, out float ear) {
   float bob = 0.012 * abs(sin(walk));

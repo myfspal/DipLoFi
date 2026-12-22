@@ -12,13 +12,13 @@
 import type { WorldId } from '../state';
 
 /** The scenes with events here, and the shader's number for each (WORLD_INDEX). */
-export type EventWorld = Extract<WorldId, 'studyWindow' | 'nightTrain' | 'residence'>;
+export type EventWorld = Extract<WorldId, 'studyWindow' | 'nightTrain' | 'residence' | 'packout'>;
 
 /** What the scene is like now: the time of day (0 dawn .. 3 midnight, wrapping at 4), and rain. */
 interface Now { td: number; rain: boolean }
 
 /** The very rare ones here, as in encounters.ts RARE. */
-export type SceneRare = 'windowCourier' | 'trainTunnel';
+export type SceneRare = 'windowCourier' | 'trainTunnel' | 'packoutCourier';
 
 export interface EventSpec {
   /** Passport id (encounters.ts) */
@@ -106,6 +106,32 @@ export const SCENE_EVENTS: Readonly<Record<EventWorld, readonly EventSpec[]>> = 
     {
       id: 'residence:flicker', kind: 5, dur: 26, seen: 8, pose: 10, ok: (n) => n.td > 0.6 && n.td < 3.6,
       lines: ['The lights dipped. Nobody stopped talking.', 'The lights went low for a moment. Three deals were nearly reached.'],
+    },
+  ],
+  packout: [ // all draft copy
+    {
+      id: 'packout:cat', kind: 1, dur: 58, seen: 21, pose: 30, ok: (n) => n.td < 2.6 || n.td > 3.4, // at midnight the carrier has gone ahead
+      lines: ['The cat has packed itself. Box 47 now reads: misc., one cat.', 'The cat is in the box. The inventory has been amended.'],
+    },
+    {
+      id: 'packout:movers', kind: 2, dur: 32, seen: 9, pose: 12, ok: (n) => n.td < 2.6 || n.td > 3.4,
+      lines: ['The movers are on schedule. Nobody was ready for that.', 'Three more boxes out. One of them was the box with the tape.'],
+    },
+    {
+      id: 'packout:kite', kind: 3, dur: 60, seen: 14, pose: 24, ok: (n) => !n.rain && !dark(n),
+      lines: ['The neighbors’ kids have the kite up. It clears the rooftops, and then customs.', 'A kite over the rooftops. No export paperwork was filed.'],
+    },
+    {
+      id: 'packout:moth', kind: 4, dur: 46, seen: 9, pose: 25, ok: (n) => n.td > 1.6 || n.td < 0.4, // while the lamp is on
+      lines: ['A moth has found the only lamp left in the house.', 'One moth, one lamp. It is the best-attended farewell this week.'],
+    },
+    {
+      id: 'packout:card', kind: 5, dur: 48, seen: 4, pose: 12, ok: always,
+      lines: ['A card under the door. The whole street signed it.', 'A card from next door. They want to know who gets the plant.'],
+    },
+    {
+      id: 'rare:packoutCourier', kind: 6, dur: 54, seen: 13, pose: 17, ok: always, rare: 'packoutCourier',
+      lines: ['The diplomatic courier stopped by about box 47. It is not one of his. He checked twice.'],
     },
   ],
 };
