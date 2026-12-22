@@ -1,6 +1,6 @@
 /**
- * Things that happen now and then in Embassy Window, Night Train and The Residence (v6): one scheduler for
- * the three. Each scene's own shader draws its events from u_evE (glsl/sceneEvents.ts holds the shared shapes).
+ * Things that happen now and then in Embassy Window, Night Train, The Residence and Packout Day (v6): one
+ * scheduler for them all. Each scene's own shader draws its events from u_evE (glsl/sceneEvents.ts holds the shared shapes).
  *
  * The first comes 2-4 minutes into the scene, then one every 6-10 minutes, dealt from a shuffled bag so each
  * is seen before any repeats, and never the same twice running. When one is plainly happening it is filed in
@@ -23,7 +23,7 @@ export type SceneRare = 'windowCourier' | 'trainTunnel' | 'packoutCourier';
 export interface EventSpec {
   /** Passport id (encounters.ts) */
   id: string;
-  /** u_evE.x: the shader's number for it, one of a kind across the three scenes */
+  /** u_evE.x: the shader's number for it, one of a kind within its scene */
   kind: number;
   /** seconds it plays */
   dur: number;

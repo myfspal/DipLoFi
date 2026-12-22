@@ -1753,7 +1753,7 @@ vec3 renderPackout(vec2 uv) {
   }
   // light hanging in the air round the window and the lamp
   float air = max(poRect(q, gc, gh), 0.0);
-  col += (u_horizon * 0.16 * (1.0 - night) + u_poC.rgb * 0.1) * exp(-air * 8.0) * step(0.0005, air);
+  col += (u_horizon * 0.16 * (1.0 - night) + u_poC.rgb * 0.1) * exp(-air * 8.0) * max(step(0.0005, air), poEv(6.0) ? 1.0 - smoothstep(0.0, 0.02, dot(emi, vec3(1.0))) : 0.0);
   col += vec3(1.0, 0.58, 0.28) * lampOn * 0.13 * exp(-length((q - lampP) * vec2(1.0, 0.9)) * 11.0);
   // the shaft and its dust motes
   if (u_poC.a > 0.01 && q.y < PO_GL.w && low < 0.5) { // Low Power: the sunlit patch only, no shaft

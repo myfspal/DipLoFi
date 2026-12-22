@@ -13,6 +13,8 @@ The first three lines of the newest version are what the "What's new" card shows
 - The Border has a life of its own. Beside the trucks (now in four liveries with three kinds of load), the flags and the dust storm, there is a shift change, the bus from the pass, a flock that sees no need for papers, tea at a table exactly half in each country, a snowplow that clears the road as far as the line, the diplomatic courier on a camel, and, on a clear night with the floodlight off, the Milky Way. Everything comes by once before anything repeats. A few things there are very rare.
 - Five new Passport stamps from The Border, and dispatches from the crossing, with a few kept for when the road is snowed in. Desert Acoustic has more lines of its own too.
 - Embassy Window, Night Train and The Residence have things happen in them now, one every six to ten minutes: a cat with no appointment, a village letting its lanterns go, a gift taller than the registry allows. The courier turns up in two of them, very rarely. Each scene has its own dispatches, and a Passport stamp for seeing everything there.
+- Packout Day looks like a real room now. Sun comes through the leaves of a branch outside and lies across varnished boards that reflect the window, the lamp and the boxes. There is a proper hillside town in the window, a plant that is staying behind, a step-down transformer, everyone's heights in pencil on the door frame, and stickers on the hand-carry. After dark the lamp throws long shadows.
+- Things happen on Packout Day too: the cat packs itself, the movers pass the door, a neighbor's kite clears the rooftops, a moth finds the last lamp, and a card comes under the door. Each has its caption, there is a Passport stamp for seeing them all, and the courier has been known to ask about box 47.
 - Two stamps for staying to the end: one for flying through every chapter of Above the Weather, one for making it through the whole day at the Inbox Desk.
 - With reduced motion on, what happens at The Border and in these three scenes appears as still pictures, and still counts in the Passport.
 - Space Ambient's second half of each chapter can now turn colder: four new Phrygian progressions with open fifths and thirdless chords join its warm Dorian and Lydian ones. A Space Ambient cable code from before may play different chords now.
@@ -24,6 +26,7 @@ The first three lines of the newest version are what the "What's new" card shows
 
 ### Changed
 
+- PCS Packout has tunes you can hum. Each chapter's melody is built on a short motif that comes back over the new chords, leaves room to breathe and ends at home. The guitar's thumb walks into some chord changes, the guitar keeps singing when the cello joins it, and the last peak adds a second guitar in harmony. A PCS Packout cable code keeps its chords, but plays a different tune than before.
 - The page loads faster on a slow connection: Café Jazz, PCS Packout and Desert Acoustic load the first time you tune in (and are kept for offline use), instead of with the page.
 - Levels are matched across all seventeen stations, so changing station never jumps or drops in loudness.
 

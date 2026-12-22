@@ -1,5 +1,5 @@
 /**
- * The events of Embassy Window, Night Train and The Residence (visuals/sceneEvents.ts deals them): the uniform
+ * The events of Embassy Window, Night Train and The Residence, and what Packout Day (glsl/packout.ts) shares with them (visuals/sceneEvents.ts deals them): the uniform
  * they share and the shapes each scene draws. A scene tests u_evE.x before calling any of them, so nothing here
  * costs anything between events. Everything is timed by u_evE.y alone, so a still picture really is still.
  */

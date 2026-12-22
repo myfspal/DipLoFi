@@ -21,6 +21,9 @@ import type { DipLoFiConfig } from '../../state';
  *    stops the one before. Hammer-ons, slides, a fret squeak on the bigger shifts, and natural
  *    harmonics at the ends of sections.
  *  - Harmony: major keys with borrowed chords (the minor iv, the flat seven), sus and add9 colours.
+ *  - The tune: a motif, an answer that leaves room, and a close that goes home (tuneBar). The thumb walks
+ *    into some chord changes (bassRun). In the peaks the cello moves under the guitar's tune, and in the last
+ *    one the second guitar harmonises it.
  *  - Supporting cast, sparse and rotating per chapter: a second guitar (soft strums, or a capo'd
  *    arpeggio high up the neck), an upright or a soft electric bass, a cajón or brushes with a
  *    shaker, and a guest for the tune in the peaks: a cello, a reed (harmonica-like), or a
@@ -370,6 +373,14 @@ function warmChapter(ctx: Ctx, s: PackoutStep, L: Lineup): void {
   for (const m of [...shapes, ...tune]) {
     starts.add(m - 1);
     starts.add(m - 2);
+  }
+  // The thumb's walks between neighbouring chords.
+  for (const prog of [s.progA?.chords, s.progB?.chords]) {
+    prog?.forEach((ch, i) => {
+      const a = shapeFor(ch, L.open), n = shapeFor(prog[(i + 1) % prog.length], L.open);
+      const from = a.notes[a.bass], to = n.notes[n.bass];
+      if (from !== null && to !== null) for (const x of bassRun(L.open, L.key, from, to) ?? []) shapes.add(x.midi);
+    });
   }
   const p = pedalFor(L.open, L.key);
   if (p) shapes.add(p.midi);
@@ -1413,49 +1424,94 @@ const CADENCES: Array<Array<[number, number]>> = [
   [[0, 3], [3, 5]],
 ];
 
+/** Cells for a bar that answers the motif: shorter, with a breath at the end or the start. */
+const ANSWERS: Array<Array<[number, number]>> = [
+  [[0, 2], [2, 4]],
+  [[0, 3], [3, 3]],
+  [[1, 1], [2, 4]],
+  [[0, 1], [1, 1], [2, 4]],
+];
+/** What each bar of a phrase does: the motif (0), its answer (1), a pause for breath (2), the close (3). */
+const FORM8 = [0, 1, 0, 2, 0, 1, 0, 3];
+const FORM4 = [0, 1, 0, 3];
+
 /**
  * One bar of the tune. Same chapter, same bank, same bar of the phrase: same notes, so a phrase that
- * comes round again is recognisably the tune. A contour (rise to the second bar, settle by the
- * last) keeps bar-to-bar steps small; strong beats take chord tones, weak ones step through the
- * chord's scale; the phrase's last bar is a cadence on a chord tone.
+ * comes round again is recognisably the tune. Inside the phrase it is built on a motif: one rhythm and one
+ * set of steps that come back over the new chords, an answer that leaves room, and a close that goes home
+ * to the tonic when the chord holds it. A contour (rise to the second bar, settle by the last) keeps
+ * bar-to-bar steps small; strong beats take chord tones, weak ones step through the chord's scale.
  */
-function tuneBar(s: PackoutStep, bankB: boolean, lo: number, hi: number): MelNote[] {
-  const r = new SeededRng(`${s.seeds.melody}:packout:tune:${s.chapterIndex}:${bankB ? 'B' : 'A'}:${s.barInPhrase}`);
+function tuneBar(s: PackoutStep, bankB: boolean, lo: number, hi: number, key: number): MelNote[] {
   const bars = Math.max(1, s.phraseBars);
   const i = s.barInPhrase % bars;
   const last = i === bars - 1;
+  const role = last ? 3 : bars > 4 ? FORM8[i % 8] : FORM4[i % 4];
+  const bank = bankB ? 'B' : 'A';
+  // The motif and the answer are the same throws of the dice wherever they return; the breath and the close have their own.
+  const r = new SeededRng(`${s.seeds.melody}:packout:tune:${s.chapterIndex}:${bank}:${role < 2 ? `m${role}` : i}`);
   const contour = [0.45, 0.78, 0.62, 0.32, 0.5, 0.85, 0.66, 0.3];
   // A four-bar phrase sings the contour's first half, then its second on the next pass (MUS-04), so the second
   // time round climbs higher before it settles.
   const step = bars <= 4 ? (Math.floor(s.barInSection / bars) % 2) * 4 + i : i;
   const target = lo + (hi - lo) * (contour[step % 8] + (bankB ? 0.08 : 0));
   const scale = chordScale(s.chord);
-  const cell = last ? r.pick(CADENCES) : r.pick(CELLS);
+  const cell = r.pick(role === 0 ? CELLS : role === 1 ? ANSWERS : CADENCES);
   let cur = Math.round(target + r.range(-2, 2));
   const notes: MelNote[] = [];
+  const ladder: number[] = [];
+  for (let k = lo; k <= hi; k++) if (scale.includes(pc(k))) ladder.push(k);
   cell.forEach(([at, len], n) => {
-    const strong = at % 4 === 0 || n === cell.length - 1;
+    const end = n === cell.length - 1;
+    const strong = at % 4 === 0 || end;
+    // Drawn for every note, so the motif keeps its shape whatever the chord does with it.
+    const lean = r.pick([-2, -1, 1, 2]);
+    const skip = r.chance(0.22) ? 2 : 1;
     let m: number;
-    if (strong) {
-      m = nearestIn(s.chord.pcs, cur + (n === 0 ? 0 : r.pick([-2, -1, 1, 2])), lo, hi);
+    if (role === 3 && end && s.chord.pcs.includes(pc(key))) {
+      m = nearestIn([pc(key)], cur, lo, hi);
+    } else if (strong) {
+      m = nearestIn(s.chord.pcs, cur + (n === 0 ? 0 : lean), lo, hi);
     } else {
-      const ladder: number[] = [];
-      for (let k = lo; k <= hi; k++) if (scale.includes(pc(k))) ladder.push(k);
-      let idx = ladder.indexOf(nearestIn(scale, cur, lo, hi));
-      const dir = cur < target ? 1 : cur > target + 2 ? -1 : r.chance(0.5) ? 1 : -1;
-      idx = clamp(idx + dir * (r.chance(0.22) ? 2 : 1), 0, ladder.length - 1);
-      m = ladder[idx];
+      const from = ladder.indexOf(nearestIn(scale, cur, lo, hi));
+      const dir = cur < target ? 1 : cur > target + 2 ? -1 : Math.sign(lean);
+      m = ladder[clamp(from + dir * skip, 0, ladder.length - 1)];
     }
     const prev = notes[notes.length - 1];
     notes.push({
       at, len, midi: m,
       vel: (strong ? 0.82 : 0.66) * r.range(0.92, 1.05),
-      rank: n === 0 || (last && n === cell.length - 1) ? 0 : strong ? 0.25 : r.range(0.35, 0.75),
+      rank: n === 0 || (role === 3 && end) ? 0 : strong ? 0.25 : r.range(0.35, 0.75),
       slide: !!prev && m - prev.midi >= 2 && r.chance(0.28),
     });
     cur = m;
   });
+  // A pickup into what comes next, out of the breath or the close.
+  const tail = notes[notes.length - 1];
+  if (role >= 2 && r.chance(0.55)) {
+    const to = ladder.indexOf(nearestIn(scale, tail.midi, lo, hi)) + 1;
+    tail.len = Math.min(tail.len, 7 - tail.at);
+    notes.push({ at: 7, len: 1, midi: ladder[clamp(to, 0, ladder.length - 1)], vel: 0.6, rank: 0.45, slide: false });
+  }
   return notes;
+}
+
+/**
+ * The thumb's walk from one chord's root to the next: the two scale notes under (or over) the new root, on
+ * the low strings. Null when the roots are the same or a step apart, or the hand cannot reach.
+ */
+function bassRun(open: readonly number[], key: number, from: number, to: number): Array<{ str: number; midi: number }> | null {
+  if (Math.abs(to - from) < 3 || Math.abs(to - from) > 9) return null;
+  const scale = SCALES.major.map((x) => pc(key + x));
+  const dir = to > from ? -1 : 1;
+  const out: Array<{ str: number; midi: number }> = [];
+  for (let m = to + dir; out.length < 2 && Math.abs(m - to) < 5; m += dir) {
+    if (!scale.includes(pc(m))) continue;
+    const str = [2, 1, 0].find((x) => m - open[x] >= 0 && m - open[x] <= 4);
+    if (str === undefined) return null;
+    out.unshift({ str, midi: m });
+  }
+  return out.length === 2 ? out : null;
 }
 
 /* =========================================================================
@@ -1582,12 +1638,14 @@ export function packoutStep(s: PackoutStep): void {
   const plucks: Pluck[] = [];
 
   // A pedal (V4-19): the thumb keeps the tonic under the IV, the ii and a sus V while it is quiet.
+  let walked = false; // the thumb walked into the next chord: the bass player leaves that to it
   const degree = pc(s.chord.rootPc - L.key);
   const pedalOn = L.pedal && (intro || groove || outro || alone) && (degree === 5 || degree === 2 || (degree === 7 && s.chord.quality === 'sus4'));
   const pedal = pedalOn ? pedalFor(open, L.key) : null;
 
   /* ---------------- The guitar ---------------- */
-  const gv = (0.5 + 0.5 * I.chords) * (alone ? 0.95 : 0.85) * swell;
+  // Alone, or barely moving in the breakdown, the guitar is played closer, so the quiet parts stay within the focus range.
+  const gv = (0.5 + 0.5 * I.chords) * (bd ? 1.22 : alone || outroFirst ? 1.24 : 0.85) * swell;
   if (I.chords > 0.02) {
     const palm = L.palm && (groove || peak || build) && !alone;
     const thumbRing = palm ? 0.16 : alone || bd ? beat * 3.5 : beat * 1.6;
@@ -1637,7 +1695,13 @@ export function packoutStep(s: PackoutStep): void {
     } else {
       const pat = PATTERNS[laterHalf ? L.pickB : L.pick];
       const seq = [shape.bass, shape.alt, shape.bass2];
-      for (const [e, w, vel] of pat.thumb) thumb(e, seq[w], vel);
+      // Into some changes of chord the thumb walks: two scale notes up or down to the new root.
+      const nextShape = shapeFor(s.nextChord, open);
+      const fromRoot = notes[shape.bass], toRoot = nextShape.notes[nextShape.bass];
+      const run = !pedal && !lastBar && L.lilt < 0.6 && fromRoot !== null && toRoot !== null ? bassRun(open, L.key, fromRoot, toRoot) : null;
+      walked = !!run && r.chance(s.barInPhrase % 2 ? 0.6 : 0.25);
+      for (const [e, w, vel] of pat.thumb) if (!walked || e < 6) thumb(e, seq[w], vel);
+      if (walked) run!.forEach((n, k) => plucks.push({ e: 6 + k, t: 0, str: n.str, key: `g${n.str}`, midi: n.midi, vel: (0.56 + 0.06 * k) * gv, o: { damp: palm, ring: beat * 0.55, bright: 0.45, pan: gPan(n.str) }, out: gOut, kind: 'thumb' }));
       // One hammer-on a bar at most: the ninth onto the third.
       const third = thirdOf(s.chord);
       const hammerAt = (groove || peak) && third && r.chance(peak ? 0.55 : 0.35) ? r.pick(pat.fingers.map(([e]) => e)) : -1;
@@ -1685,16 +1749,16 @@ export function packoutStep(s: PackoutStep): void {
 
   /* ---------------- The tune: who plays it this bar ---------------- */
   let tuneNotes: MelNote[] | null = null;
-  const tuneOf = (): MelNote[] => (tuneNotes ??= tuneBar(s, bankB, L.tuneLo, L.tuneHi));
+  const tuneOf = (): MelNote[] => (tuneNotes ??= tuneBar(s, bankB, L.tuneLo, L.tuneHi, L.key));
   const guest: Guest = L.solo ? 'guitar' : L.guest;
   const mv = 0.62 + 0.38 * I.melody;
   let gtrTune = 0;
   let guestPart: 'none' | 'line' | 'longs' | 'glock' = 'none';
   if (I.melody > 0.02) {
     // The breakdown: the guitar alone sings the tune, softly, over its ringing low string.
-    if (bd) gtrTune = 0.56;
-    else if (intro) gtrTune = alone ? 0 : 0.62;
-    else if (outro) gtrTune = alone ? 0 : 0.56;
+    if (bd) gtrTune = 0.74;
+    else if (intro) gtrTune = alone ? 0 : 0.68;
+    else if (outro) gtrTune = alone ? 0 : 0.64;
     else if (build) {
       if ((guest === 'cello' || guest === 'reed') && (s.barInSection >= Math.floor(s.sectionBars / 2) || s.sectionBars <= 4)) guestPart = 'longs';
       else gtrTune = 0.61;
@@ -1703,7 +1767,10 @@ export function packoutStep(s: PackoutStep): void {
       else if (guest === 'glock') {
         gtrTune = 0.6;
         guestPart = 'glock';
-      } else guestPart = 'line';
+      } else {
+        guestPart = 'line';
+        if (guest === 'cello') gtrTune = 0.62; // the guitar keeps singing; the cello moves underneath
+      }
     } else gtrTune = 0.62;
   }
   const kept = I.melody > 0.02 ? tuneOf().filter((n) => n.rank <= clamp(I.melody * 1.15, 0, 1)) : [];
@@ -1801,6 +1868,17 @@ export function packoutStep(s: PackoutStep): void {
     }
   }
 
+  // The last peak, when the guitar has the tune: the second guitar joins it on the strong notes, a third to a sixth below.
+  if (sec === 'peak2' && gtrTune > 0 && guest === 'guitar' && !L.solo && !thin && I.melody > 0.35) {
+    for (const n of kept) {
+      if (n.at % 2 || n.at === 7) continue;
+      const own = s.chord.pcs.filter((x) => pc(x) !== pc(n.midi));
+      const m = own.length ? nearestIn(own, n.midi - 5, n.midi - 9, n.midi - 3) : 0;
+      if (!m || !own.includes(pc(m)) || m < GUITAR_LO) continue;
+      playString(ctx, guitarBus(ctx, mix.melody, 0.7, 1), b.rings, 'h', m, at(n.at) + 0.006 + human(5), n.vel * 0.34 * mv, { ring: Math.max(beat * 0.7, (n.len / 2) * beat), bright: 0.5, pan: 0.26, variant: strikeFor(b, 'h', s.absBar + n.at), noise: buffers.white });
+    }
+  }
+
   /* ---------------- The bass ---------------- */
   const bassIn = L.solo ? soloLate : !intro && !bd && !(outro && alone);
   if (I.bass > 0.04 && bassIn) {
@@ -1826,10 +1904,10 @@ export function packoutStep(s: PackoutStep): void {
       playBass(ctx, bassOut, b.rings, root, at(0) + human(4), beat * 1.6, bv * 0.82, L.upright, lastB && r.chance(0.3) ? root - 2 : undefined);
       if (peak && r.chance(0.5)) playBass(ctx, bassOut, b.rings, root, at(3) + human(4), beat * 0.4, bv * 0.5, L.upright);
       playBass(ctx, bassOut, b.rings, fifth, at(4) + human(4), beat * 1.3, bv * 0.7, L.upright);
-      if (nextRoot !== root && r.chance(peak ? 0.7 : 0.45)) {
+      if (!walked && nextRoot !== root && r.chance(peak ? 0.7 : 0.45)) {
         const approach = nextRoot > root ? nextRoot - (r.chance(0.5) ? 1 : 2) : nextRoot + (r.chance(0.5) ? 1 : 2);
         playBass(ctx, bassOut, b.rings, approach, at(7) + human(4), beat * 0.45, bv * 0.55, L.upright);
-      } else if (peak) playBass(ctx, bassOut, b.rings, root + 12 <= 52 ? root + 12 : fifth, at(6) + human(4), beat * 0.9, bv * 0.5, L.upright);
+      } else if (peak && !walked) playBass(ctx, bassOut, b.rings, root + 12 <= 52 ? root + 12 : fifth, at(6) + human(4), beat * 0.9, bv * 0.5, L.upright);
     }
   }
 
@@ -1904,7 +1982,10 @@ export function packoutStep(s: PackoutStep): void {
       const longs = kept.filter((n) => n.at === 0 || n.at === 4);
       longs.forEach((n, i) => {
         const dur = (((longs[i + 1]?.at ?? 8) - n.at) / 2) * beat * 0.97;
-        if (guest === 'cello') playCello(ctx, melodyOut, buffers, n.midi - 12, at(n.at) + 0.01, dur, n.vel * 0.78 * mv, 0.18);
+        // Under the guitar's tune in a peak the cello takes a chord tone of its own, a third to a tenth below; in a lift, the tune an octave down.
+        const own = s.chord.pcs.filter((x) => pc(x) !== pc(n.midi));
+        const cm = guestPart === 'line' && own.length ? nearestIn(own, n.midi - (n.at ? 8 : 11), 48, 69) : n.midi - 12;
+        if (guest === 'cello') playCello(ctx, melodyOut, buffers, cm, at(n.at) + 0.01, dur, n.vel * 0.78 * mv, 0.18);
         else playReed(ctx, melodyOut, buffers, n.midi, at(n.at) + 0.008, dur, n.vel * 0.62 * mv, 0.16);
       });
     } else if (guestPart === 'line' || guestPart === 'glock') {
