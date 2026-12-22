@@ -83,6 +83,9 @@ export const ENDORSEMENTS = {
   inboxzero: { lines: ['INBOX ZERO'], ink: 'green', note: 'Made it through the whole day at the Inbox Desk.' },
   windowcourier: { lines: ['DELIVERED', 'BY ANOTHER ENTRANCE'], ink: 'red', note: 'The courier went up past the Embassy Window.' },
   traincourier: { lines: ['POUCH ACCOMPANIED', 'COURIER ASLEEP'], ink: 'violet', note: 'A tunnel showed who else was in the compartment.' },
+  // Rain Corridor (v6). Draft copy for the owner.
+  corridor: { lines: ['WET SIGNATURE', 'DO NOT SMUDGE'], ink: 'violet', note: 'Saw everything that goes by in Rain Corridor.' },
+  detour: { lines: ['DETOUR', 'APPROVED IN TRANSIT'], ink: 'blue', note: 'Turned a corner in Rain Corridor.' },
 } as const;
 export type EndorsementId = keyof typeof ENDORSEMENTS;
 
@@ -92,7 +95,7 @@ const RARE_STAMP: Partial<Record<RareId, EndorsementId>> = { pigeon: 'pigeon', v
 const REGULAR_IDS = ENCOUNTER_IDS.filter((k) => !k.startsWith('rare:'));
 /** Scenes with a stamp for having seen all of their regular encounters. */
 const SCENE_SETS: ReadonlyArray<[EndorsementId, readonly string[]]> = (
-  [['logbook', 'border:'], ['window', 'window:'], ['train', 'train:'], ['residence', 'residence:']] as const
+  [['logbook', 'border:'], ['window', 'window:'], ['train', 'train:'], ['residence', 'residence:'], ['corridor', 'corridor:']] as const
 ).map(([stamp, prefix]) => [stamp, REGULAR_IDS.filter((k) => k.startsWith(prefix))]);
 
 export interface PassportRecord {

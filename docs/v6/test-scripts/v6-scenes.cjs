@@ -47,7 +47,7 @@ async function logic(browser) {
       res.worlds[w] = { ids: list.filter((e) => !e.rare).map((e) => e.id), night: run(w, 5, { rain: w === 'rainCorridor' }), dayRain: run(w, 5, { tod: 0, rain: true }), still: run(w, 5, { still: true, rain: w === 'rainCorridor' }) };
       localStorage.clear();
       const pp = new P.Passport({ stationsHeard: [], lifetimeSprints: 0 });
-      const stamp = { studyWindow: 'window', nightTrain: 'train', residence: 'residence' }[w];
+      const stamp = { studyWindow: 'window', nightTrain: 'train', residence: 'residence', rainCorridor: 'corridor' }[w];
       list.slice(1).filter((e) => !e.rare).forEach((e) => pp.encountered(e.id));
       const early = stamp in pp.get().endorsed;
       pp.encountered(list[0].id);
@@ -104,7 +104,7 @@ async function logic(browser) {
     ok(x.night.gaps[0] >= 119 && x.night.gaps[0] <= 241 && x.night.gaps.slice(1).every((g) => g >= 359 && g <= 601), `${w}: the first in 2 to 4 minutes, then every 6 to 10`, x.night.gaps.slice(0, 5));
     ok(!x.dayRain.starts.some((k) => /fireworks|plane|lanterns|dance|flicker/.test(k)) && x.dayRain.starts.length > 20, `${w}: a rainy dawn has only what suits it`, [...new Set(x.dayRain.starts)]);
     ok(new Set(x.still.starts).size === n && !x.still.moved && x.still.seen.length >= x.still.starts.length - 1, `${w}: reduced motion shows still pictures, filed all the same`);
-    if (w !== 'rainCorridor') ok(x.stamp, `${w}: its stamp comes with the last one`);
+    ok(x.stamp, `${w}: its stamp comes with the last one`);
   }
   for (const x of r.rares) ok(x.first === `rare:${x.k}` && x.times === 1 && !x.unarmed && x.stamp && x.again === x.k, `${x.k}: only when armed, then first and once, with its stamp`, x);
   ok(r.fly.every((f) => f.n === 1 && f.at < 75), 'Above the Weather: its stamp once all four chapters are flown, moving or still', r.fly);
@@ -149,6 +149,12 @@ async function app(browser, [world, num]) {
   const id = Object.keys(diffs)[0];
   const filed = await page.waitForFunction((k) => k in (JSON.parse(localStorage.getItem('diplofi:passport') || '{}').encounters || {}), id, { timeout: 30000 }).then(() => true, () => false);
   ok(filed, `${world}: ${id} is filed in the Passport`);
+  if (world === 'rainCorridor') {
+    // the stamp for a corner: fly on until one has been taken
+    const turned = await page.evaluate(() => { const R = window.__renderer, j = R.journey; R.ev.cancel(); R.rcMot.uni[0] = 0; const c = j.rcTurns.count; j.rcHold = false; j.rcTurns.nextAt = 0; R.renderFrame(0.01, performance.now()); const planned = j.rcTurns.planned; j.cityZ += 60; R.renderFrame(0.01, performance.now()); return { planned, taken: j.rcTurns.count - c }; });
+    const stamped = await page.waitForFunction(() => 'detour' in (JSON.parse(localStorage.getItem('diplofi:passport') || '{}').endorsed || {}), null, { timeout: 30000 }).then(() => true, () => false);
+    ok(turned.planned && turned.taken === 1 && stamped, 'rainCorridor: taking a corner earns its stamp', turned);
+  }
   ok(errs.length === 0, `${world}: no console or page errors`, errs);
 }
 

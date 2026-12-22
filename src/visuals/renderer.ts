@@ -637,6 +637,10 @@ export class WorldRenderer {
     this.desk.onSeen = fn; // deskInbox: the courier's burn bag
   }
 
+  private rcTurnFn: (() => void) | null = null;
+  /** Rain Corridor: the flight has taken a corner. */ // rainCorridor
+  rainCorridorOnTurn(fn: () => void): void { this.rcTurnFn = fn; } // rainCorridor
+
   private wholeFn: ((world: 'cloudSea' | 'deskInbox') => void) | null = null;
   /** A scene that tells one long story has been seen from end to end (Above the Weather, the Inbox Desk). */
   onWholeStory(fn: (world: 'cloudSea' | 'deskInbox') => void): void {
@@ -1435,6 +1439,7 @@ export class WorldRenderer {
         // frame, so the few things laid along the old avenue (a sign's colour, a window) change softly.
         if (this.fadeAlpha <= 0) { this.captureSnapshot(); this.fadeSec = 2.2; }
         this.journey.rcTurnCommit();
+        this.rcTurnFn?.();
         this.rcState.rebase();
       }
       if (pendingReady && this.pendingWorld !== null) {
