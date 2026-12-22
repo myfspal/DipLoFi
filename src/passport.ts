@@ -78,6 +78,7 @@ export const ENDORSEMENTS = {
   window: { lines: ['VIEW FROM POST', 'FULLY REPORTED'], ink: 'blue', note: 'Saw everything that goes by the Embassy Window.' },
   train: { lines: ['ALL STATIONS', 'NO DELAYS NOTED'], ink: 'green', note: 'Saw everything there is to see from the Night Train.' },
   residence: { lines: ['GUEST OF HONOR', 'LAST TO LEAVE'], ink: 'red', note: 'Stayed for all of it at The Residence.' },
+  visaroom: { lines: ['ALL VISITORS', 'SEEN AND SIGNED IN'], ink: 'green', note: 'Saw every visitor at the Visa Window, by day and after hours.' }, // draft
   // Asked for by the owner, 22 Dec 2026: WEATHERED / TOGETHER and INBOX ZERO are the owner's words, the rest is draft copy.
   weathered: { lines: ['WEATHERED', 'TOGETHER'], ink: 'blue', note: 'Flew through every chapter Above the Weather.' },
   inboxzero: { lines: ['INBOX ZERO'], ink: 'green', note: 'Made it through the whole day at the Inbox Desk.' },
@@ -92,7 +93,7 @@ const RARE_STAMP: Partial<Record<RareId, EndorsementId>> = { pigeon: 'pigeon', v
 const REGULAR_IDS = ENCOUNTER_IDS.filter((k) => !k.startsWith('rare:'));
 /** Scenes with a stamp for having seen all of their regular encounters. */
 const SCENE_SETS: ReadonlyArray<[EndorsementId, readonly string[]]> = (
-  [['logbook', 'border:'], ['window', 'window:'], ['train', 'train:'], ['residence', 'residence:']] as const
+  [['logbook', 'border:'], ['window', 'window:'], ['train', 'train:'], ['residence', 'residence:'], ['visaroom', 'visa:']] as const
 ).map(([stamp, prefix]) => [stamp, REGULAR_IDS.filter((k) => k.startsWith(prefix))]);
 
 export interface PassportRecord {

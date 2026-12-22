@@ -400,9 +400,9 @@ export class VisaWindowDesk {
       else pos = this.wayIn(this.where(p));
       // the courier goes as a negative id: -1 standing, -2 and -3 the two walking frames
       const walking = p.wait <= 0 && p.dur > 0 && p.t < p.dur;
-      // + 1000: at the window and being seen to, so they nod along
+      // + 1000: at the window and being seen to, so they nod along; + 2000: walking; + 4000: seen from behind, on the way out
       const seen = this.phase === 'serving' && p.slot === 0 && !p.leaving && !walking ? 1000 : 0;
-      const w = p.courier ? (walking ? (Math.floor(this.clock * 4) % 2 === 0 ? -2 : -3) : -1) : (p.id % 1000) + seen;
+      const w = p.courier ? (walking ? (Math.floor(this.clock * 4) % 2 === 0 ? -2 : -3) : -1) : (p.id % 1000) + seen + (walking ? 2000 : 0) + (p.leaving || p.quit ? 4000 : 0);
       out.push([pos[0], pos[1], p.alpha, w]);
     }
     out.sort((x, y) => y[1] - x[1]);

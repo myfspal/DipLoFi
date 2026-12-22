@@ -664,7 +664,7 @@ const BORDER_SNOW: readonly string[] = [
   'The burn bag is now used for heat.',
   'Snow day at the border. Both countries have been informed by the same guard.',
 ];
-/** Embassy Window, Night Train and The Residence (v6): lines shown only while each is the scene. Drafts for the owner. */
+/** Embassy Window, Night Train, The Residence and Visa Window (v6): lines shown only while each is the scene. Drafts for the owner. */
 const SCENE_LINES: Partial<Record<WorldId, readonly string[]>> = {
   studyWindow: [
     'Every light across the avenue is somebody else’s deadline.',
@@ -689,6 +689,14 @@ const SCENE_LINES: Partial<Record<WorldId, readonly string[]>> = {
     'The guest list was final on Monday, and again on Thursday.',
     'Somebody important is by the window. Everyone is pretending not to know.',
     'The toast will be brief. This has been said before every toast.',
+  ],
+  visaWindow: [
+    'Number called. The room looks at its tickets as one.',
+    'The plant in the waiting room has been here longer than any of the applicants.',
+    'Please have your documents ready. Please have the other documents ready too.',
+    'The clock in the waiting room is correct. Nobody believes it.',
+    'The line is moving. Slowly, and in the right direction.',
+    'The sign says to wait behind the yellow line. The yellow line is doing its best.',
   ],
 };
 /** ...and how often: these scenes open for several stations, so less than the two below. */

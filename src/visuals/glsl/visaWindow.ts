@@ -17,13 +17,16 @@
  *   u_vwB = (number now, number before, cross-fade 0..1, seats taken 0..1)
  *   u_vwC = (steam 0..1, light warmth 0..1, rain 0..1, mist 0..1)
  *   u_vwD = (passport and form in the tray 0..1, the cup's clicked puff of steam 0..1, -, -)
- *   u_vwFig[i] = (x in metres, depth in metres, opacity, id; + 1000 while being seen at the window)
+ *   u_vwFig[i] = (x in metres, depth in metres, opacity, id; + 1000 while being seen at the window, + 2000
+ *                while walking, + 4000 with their back to us)
+ *   u_evE      = the visitor on now (visuals/sceneEvents.ts; drawn in visaFolk.ts)
  *
  * Time of day: daylight from the exterior window by day, ceiling lights up at
  * dusk with a thinner room, and at midnight the section is closed: chairs
  * empty, one cleaning light, the coffee still steaming under the desk lamp.
  */
 import { VW_MARK } from './sharedMarks';
+import { VW_FOLK, VW_VISITORS } from './visaFolk';
 
 import { VW_BASE_Y, VW_LINE } from './visaLayout';
 
@@ -92,7 +95,7 @@ int vwCourierRow(float frame, int y) {
   return frame > -1.5 ? VW_CR_STAND[y] : frame > -2.5 ? VW_CR_WALK_A[y] : VW_CR_WALK_C[y];
 }
 
-// A calm rounded figure: q in metres, floor at y = 0.
+// A calm rounded figure (someone in the seats): q in metres, floor at y = 0.
 float vwPerson(vec2 q, float h) {
   float head = length(q - vec2(0.0, h - 0.125)) - 0.125;
   float top = h - 0.5;
@@ -100,48 +103,7 @@ float vwPerson(vec2 q, float h) {
   float body = length(vec2(q.x, q.y - clamp(q.y, 0.0, top))) - rad;
   return min(head, max(body, -q.y));
 }
-// An applicant at the glass, facing it: q in metres, floor at y = 0, seeded by id. nod dips the head.
-// Returns the outline's distance; dd = distances of the face, hair or hat, scarf or shirt collar, legs.
-float vwApplicant(vec2 q, float h, float id, float nod, out vec4 dd) {
-  float r1 = hash11(id * 3.71 + 1.13), r2 = hash11(id * 5.37 + 2.91), r3 = hash11(id * 9.13 + 0.37);
-  float hr = 0.104 + 0.018 * r2;                          // head
-  vec2 hc = vec2(nod * 0.3, h - hr - 0.03 - abs(nod) * 0.5);
-  float sh = 0.19 + 0.07 * r1;                            // half the shoulders
-  float shY = hc.y - hr - 0.075;                          // shoulder line
-  float hemY = h * mix(0.3, 0.47, r3);                    // where the coat ends
-  float skirt = step(0.72, r3);
-  // coat: widening from hem to shoulders, round at the shoulders
-  float w = mix(sh * (0.8 + 0.25 * skirt), sh, smoothstep(hemY, shY, q.y));
-  float rs = 0.07;
-  vec2 cq = vec2(abs(q.x) - (w - rs), q.y - (shY - rs));
-  float coat = cq.y > 0.0 && cq.x > 0.0 ? length(cq) - rs : max(abs(q.x) - w, max(q.y - shY, hemY - q.y));
-  float neck = sdBox2(q - vec2(hc.x * 0.4, shY + 0.03), vec2(0.04, 0.05));
-  float head = length((q - hc) / vec2(0.92, 1.0)) - hr;
-  float legs = skirt > 0.5 ? 9.0 : sdBox2(vec2(abs(q.x) - 0.068, q.y - hemY * 0.5 - 0.01), vec2(0.048, hemY * 0.5 + 0.01));
-  // hair or a hat
-  float st = floor(r2 * 5.0);
-  float hair = 9.0;
-  if (st < 1.0) hair = max(length(q - hc - vec2(0.0, 0.012)) - hr - 0.012, hc.y + hr * 0.25 - q.y);          // short
-  else if (st < 2.0) hair = min(max(length(q - hc) - hr - 0.016, hc.y + hr * 0.1 - q.y), sdBox2(q - vec2(hc.x, hc.y - hr * 0.55), vec2(hr * 1.05, hr * 0.75))); // long, to the shoulders
-  else if (st < 3.0) hair = min(max(length(q - hc - vec2(0.0, 0.01)) - hr - 0.01, hc.y + hr * 0.3 - q.y), length(q - hc - vec2(0.0, hr + 0.035)) - 0.045); // a bun
-  else if (st < 4.0) hair = min(sdBox2(q - hc - vec2(0.0, hr * 0.5), vec2(hr + 0.05, 0.011)), sdBox2(q - hc - vec2(0.0, hr * 0.5 + 0.055), vec2(hr * 0.8, 0.055)) - 0.008); // a hat
-  // a scarf, or a shirt collar in the open coat
-  float acc = r1 > 0.5
-    ? min(sdBox2(q - vec2(hc.x * 0.4, shY + 0.005), vec2(0.075, 0.028)) - 0.015, sdBox2(q - vec2(0.05, shY - 0.08), vec2(0.022, 0.07)))
-    : max(abs(q.x) - (q.y - shY + 0.16) * 0.42, max(q.y - shY - 0.01, shY - 0.16 - q.y));
-  dd = vec4(head, hair, acc, legs);
-  return min(min(min(coat, neck), min(head, hair)), legs);
-}
-vec3 vwTone(float id) {
-  int k = int(mod(id * 2.0, 5.0) + 0.5);
-  if (k == 0) return vec3(0.33, 0.42, 0.56);
-  if (k == 1) return vec3(0.45, 0.54, 0.44);
-  if (k == 2) return vec3(0.58, 0.47, 0.41);
-  if (k == 3) return vec3(0.5, 0.41, 0.51);
-  return vec3(0.65, 0.55, 0.37);
-}
-
-// One row of linked seats facing the window, some of them taken.
+${VW_FOLK}${VW_VISITORS}// One row of linked seats facing the window, some of them taken.
 void vwChairs(inout vec3 col, vec2 r, float cam, float Zc, vec2 xr, float pm, float seats, float row) {
   vec2 m = vec2(r.x * Zc + cam, r.y * Zc + VW_EYE);
   if (m.y < 0.0 || m.y > 1.42 || m.x < xr.x || m.x > xr.y) return;
@@ -157,15 +119,29 @@ void vwChairs(inout vec3 col, vec2 r, float cam, float Zc, vec2 xr, float pm, fl
   metal = max(metal, vwIn(max(abs(legX) - 0.1, q.y - 0.03), aa));
   col = mix(col, vec3(0.2, 0.21, 0.23) * L, metal);
   vec3 shell = vec3(0.22, 0.38, 0.44);
-  col = mix(col, shell * L * (0.82 + 0.5 * (q.y - 0.52)), vwIn(vwBox(q - vec2(0.0, 0.72), vec2(0.235, 0.2), 0.07), aa));
-  col = mix(col, shell * 1.2 * L, vwIn(vwBox(q - vec2(0.0, 0.455), vec2(0.25, 0.04), 0.03), aa));
+  float bk = vwBox(q - vec2(0.0, 0.72), vec2(0.235, 0.2), 0.07);
+  vec3 bkC = shell * L * (0.72 + 0.6 * (q.y - 0.52)) * vwRound(q.x / 0.3);
+  bkC += shell * L * 0.5 * smoothstep(0.03, 0.0, abs(bk + 0.018)) * smoothstep(0.7, 0.92, q.y);
+  bkC *= 1.0 - 0.5 * vwIn(vwBox(q - vec2(0.0, 0.8), vec2(0.075, 0.014), 0.014), aa);   // the hand slot
+  col = mix(col, bkC, vwIn(bk, aa));
+  col = mix(col, shell * (1.05 + 0.4 * smoothstep(0.44, 0.49, q.y)) * L, vwIn(vwBox(q - vec2(0.0, 0.455), vec2(0.25, 0.04), 0.03), aa));
   float hs = hash21(vec2(ci, row));
   float sit = smoothstep(hs, hs + 0.06, seats);
   if (sit > 0.0) {
     float hh = 0.74 + 0.1 * hash21(vec2(ci + 7.0, row));
-    float d = vwPerson(q - vec2(0.0, 0.44), hh);
-    vec3 tone = vwTone(floor(hs * 97.0)) * L * (0.72 + 0.3 * smoothstep(0.44, 0.44 + hh, q.y));
-    col = mix(col, tone, vwIn(d, aa) * sit);
+    // seated: the same people as in the line, cut at the lap, reading something or looking at the number
+    float id = ci * 5.0 + row * 13.0 + 3.0;
+    VwLook k = vwLookOf(id);
+    k.hem = 0.0;
+    vec4 o = vwFolk(q - vec2(0.0, 0.44 - (1.46 - hh)), 1.46, k, 0.0, 0.0, 0.02 * smoothstep(0.7, 1.0, sin(u_time * 0.31 + id)), 0.0, id, aa);
+    vec2 lp = q - vec2(0.0, 0.5);
+    o.a *= step(0.45, q.y);
+    vwPut(o, k.legs * (0.8 + 0.4 * smoothstep(0.42, 0.56, q.y)), vwBox(vec2(abs(lp.x) - 0.085, lp.y + 0.01), vec2(0.075, 0.06), 0.05), aa);
+    vwPut(o, k.legs * 0.75, vwBox(vec2(abs(q.x) - 0.085, q.y - 0.25), vec2(0.045, 0.2), 0.02), aa);
+    vwPut(o, vec3(0.08, 0.06, 0.05), vwBox(vec2(abs(q.x) - 0.088, q.y - 0.035), vec2(0.055, 0.035), 0.025), aa);
+    vec2 pg = q - vec2(0.0, 0.71);
+    vwPut(o, hs > 0.5 ? vec3(0.9, 0.89, 0.85) : vec3(0.3, 0.5, 0.58), max(vwBox(pg, vec2(0.12, 0.075), 0.008), 0.004 - abs(pg.x)), aa);
+    col = mix(col, o.rgb * L, o.a * sit);
   }
 }
 
@@ -235,6 +211,50 @@ float vwLabel(vec2 q) {
 }
 
 ${VW_MARK}
+// the lighthouse's two beams on a poster (unit: half the poster's width)
+float evBeam(vec2 u) { return abs(u.y - 0.1 * u.x) - 0.24 * abs(u.x); }
+// The city through the exterior window. q in metres from its middle; sky: the light it lets in.
+vec3 vwOutside(vec2 q, vec3 sky, float night, float dayL, float rain, float mist, float aa, float t) {
+  float v = q.y / 0.78 * 0.5 + 0.5;
+  vec3 c = mix(sky * 1.12, u_skyTop * (0.7 + 1.2 * dayL) + sky * 0.35, smoothstep(0.2, 1.05, v));
+  // cloud, lit from under when the sun is low
+  float cl = fbmt(vec2(q.x * 1.5 + t * 0.012, q.y * 3.6 + 4.0), ivec2(7, 3));
+  c = mix(c, mix(u_horizon * (0.5 + 0.9 * dayL), sky, 0.35) * 1.15, smoothstep(0.48, 0.78, cl) * (0.55 - 0.3 * night));
+  // the sun or the moon
+  vec2 sd = q - vec2(0.38, mix(-0.12, 0.42, smoothstep(0.0, 0.25, u_sky.y)));
+  float disc = vwIn(length(sd) - 0.062, aa) * step(0.0, u_sky.y);
+  float clr = 1.0 - max(rain, mist);
+  c += u_sunCol * (exp(-dot(sd, sd) * 9.0) * 0.3 * dayL + disc * mix(1.3, 0.9, u_sky.w)) * clr;
+  // three ranks of buildings, paler with distance, their windows coming on toward evening
+  for (int i = 0; i < 3; i++) {
+    float fi = float(i);
+    float wd = 0.2 + 0.07 * fi;
+    float x = q.x + fi * 0.071 + u_pointer.x * 0.01 * fi;
+    float n = floor(x / wd), fx = fract(x / wd) - 0.5;
+    float h1 = hash21(vec2(n, fi * 7.0 + 3.0)), h2 = hash21(vec2(n + 31.0, fi));
+    float top = -0.2 - 0.17 * fi + 0.36 * h1 * (1.0 - 0.22 * fi);
+    float hw = 0.5 - 0.1 * h2 * step(0.4, h2);
+    float bd = max(q.y - top, (abs(fx) - hw) * wd);
+    if (h2 > 0.72 && i < 2) bd = min(bd, vwSeg(vec2(fx * wd, q.y), vec2(0.0, top), vec2(0.0, top + 0.14)) - 0.004);
+    vec3 bc = mix(u_skyTop * 0.4 + sky * (0.34 - 0.11 * fi), sky * 0.8, mist * (0.75 - 0.2 * fi));
+    bc *= 0.82 + 0.3 * smoothstep(0.5, -0.5, fx);
+    vec2 wg = vec2(fx * wd / 0.04, q.y / 0.058);
+    vec2 wi = floor(wg), wf = abs(fract(wg) - 0.5);
+    float on = step(mix(0.93, 0.5, smoothstep(0.05, 0.55, night)) + 0.24 * smoothstep(0.7, 1.0, night), hash21(wi + vec2(n * 13.0, fi * 5.0)));
+    float pane = step(wf.x, 0.27) * step(wf.y, 0.3) * step((abs(fx) + 0.07) * wd, hw * wd) * step(q.y, top - 0.03) * (1.0 - 0.75 * mist);
+    bc = mix(bc, mix(bc * 0.72, vec3(1.0, 0.74, 0.4) * (0.35 + 0.75 * night), on), pane * (1.0 - smoothstep(0.02, 0.05, aa)));
+    c = mix(c, bc, vwIn(bd, aa));
+    if (h2 > 0.72 && i < 2) c += vec3(1.0, 0.18, 0.12) * exp(-length(vec2(fx * wd, q.y - top - 0.14)) * 60.0) * (0.3 + 0.7 * smoothstep(0.2, 0.9, sin(t * 1.3 + n))) * (0.25 + night);
+  }
+  // a flag on the nearest roof
+  vec2 fq = q - vec2(-0.45, -0.38);
+  c = mix(c, vec3(0.7, 0.7, 0.7) * (0.25 + dayL), vwIn(vwSeg(fq, vec2(0.0), vec2(0.0, 0.52)) - 0.007, aa));
+  float wv = 0.022 * sin(fq.x * 17.0 - t * 2.1) * smoothstep(0.0, 0.2, fq.x);
+  vec2 fl = fq - vec2(0.137, 0.42 + wv);
+  vec3 fc = abs(fl.y) < 0.028 ? vec3(0.92, 0.88, 0.78) : vec3(0.16, 0.42, 0.44);
+  c = mix(c, fc * (0.22 + 0.8 * dayL) * (0.9 + 0.25 * cos(fq.x * 17.0 - t * 2.1)), vwIn(vwBox(fl, vec2(0.13, 0.082), 0.0), aa));
+  return c;
+}
 vec3 renderVisaWindow(vec2 uv) {
   float asp = u_resolution.x / u_resolution.y;
   float hw = asp * 0.5;
@@ -257,8 +277,8 @@ vec3 renderVisaWindow(vec2 uv) {
   float ceilOn = mix(0.5, 0.86, smoothstep(0.1, 0.5, night)) * (1.0 - closed);
   float evening = smoothstep(0.1, 0.5, night);
   vec3 ceilC = mix(vec3(0.96, 0.96, 0.92), vec3(1.0, 0.75, 0.47), 0.16 + 0.56 * evening + 0.2 * warmth) * (0.97 + 0.06 * warmth);
-  vwCeil = ceilC * ceilOn * 0.8;
-  vwDay = dayC * dayL * 1.15;
+  vwCeil = ceilC * ceilOn * 0.96;
+  vwDay = dayC * dayL * 1.5;
   vwAmb = mix(vec3(0.03, 0.035, 0.05), vec3(0.055, 0.075, 0.12), closed) + u_skyMid * 0.1;
   vwClean = vec3(1.0, 0.93, 0.8) * closed * 0.55;
   vwXw = mix(-2.45, -6.0, lay);
@@ -428,7 +448,19 @@ vec3 renderVisaWindow(vec2 uv) {
       float cs2 = sin(PI * tq.x) * sin(PI * tq.y);
       float soft = max(aaX, aaZ) * 3.5;
       float chk = mix(0.5, smoothstep(-soft, soft, cs2), 1.0 - smoothstep(0.08, 0.4, aaZ));
-      vec3 alb = mix(vec3(0.415, 0.42, 0.425), vec3(0.455, 0.455, 0.445), chk);
+      vec3 alb = mix(vec3(0.4, 0.41, 0.415), vec3(0.475, 0.47, 0.45), chk);
+      if (low < 0.5) {
+        // terrazzo: chips of three stones, and the brass strips between the tiles
+        float near = 1.0 - smoothstep(0.012, 0.05, aaZ);
+        vec2 tz = vec2(X, Z) * 19.0;
+        vec2 ti = floor(tz);
+        float th = hash21(ti + 40.0);
+        vec2 tj = fract(tz) - 0.5 - (vec2(hash21(ti + 3.0), hash21(ti + 71.0)) - 0.5) * 0.5;
+        float chip = smoothstep(0.34, 0.2, length(tj * vec2(1.0, 0.8 + th))) * step(0.42, th);
+        alb = mix(alb, th > 0.86 ? vec3(0.62, 0.42, 0.33) : th > 0.64 ? vec3(0.22, 0.27, 0.3) : vec3(0.7, 0.69, 0.65), chip * near * 0.5);
+        vec2 gj = abs(fract(tq) - 0.5);
+        alb = mix(alb, vec3(0.52, 0.43, 0.25), max(vwIn((0.5 - gj.x) * 0.9 - 0.008, aaX), vwIn((0.5 - gj.y) * 0.9 - 0.008, aaZ) * near) * 0.5);
+      }
       // floor markers: a wait line and a square for each place in the queue
       vec2 fv = vec2(X, Z) - qHead;
       float along = dot(fv, qDir) / (qStep * qStep);
@@ -447,11 +479,25 @@ vec3 renderVisaWindow(vec2 uv) {
       // polish
       float Yr = -VW_EYE - r.y * (VW_D - Z);
       float Xr = r.x * VW_D + cam;
-      vec3 shine = skyGlass * smoothstep(1.5, 0.4, abs(Xr - vwXw)) * smoothstep(1.5, 0.5, abs(Yr - 0.45));
+      // the far wall upside down in it, and more of everything the shallower the look
+      float fres = 0.12 + 0.2 * smoothstep(3.5, 10.0, Z);
+      vec3 shine = mix(vec3(0.25, 0.33, 0.34), vec3(0.8, 0.765, 0.69), smoothstep(-0.55, -0.3, Yr)) * vwLight(Xr, VW_D) * 0.62 * smoothstep(-1.5, -1.1, Yr);
+      shine += skyGlass * smoothstep(1.5, 0.4, abs(Xr - vwXw)) * smoothstep(1.5, 0.5, abs(Yr - 0.45));
       shine += amber * signOn * 0.35 * smoothstep(1.3, 0.5, abs(Xr - xSign)) * smoothstep(0.8, 0.2, abs(Yr - ySign));
       shine += vec3(0.2, 0.8, 0.45) * 0.3 * smoothstep(0.7, 0.2, abs(Xr - xDoor)) * smoothstep(0.5, 0.1, abs(Yr - 1.07));
       shine += vwCeil * 0.5 * smoothstep(0.2, 1.4, Yr);
-      col += shine * 0.2;
+      float rip = 0.86 + 0.28 * noiset(vec2(X * 2.1, Z * 5.0), ivec2(17, 60));
+      if (u_evE.x > 5.5 && u_evE.x < 6.5) {
+        // where the polisher has been, it gleams
+        float bx = vvPolishX(u_evE.y, lay);
+        float done = smoothstep(bx - 0.5, bx - 0.1, X) * smoothstep(0.62, 0.5, abs(Z - 6.2 - 0.05 * sin(X * 9.0)));
+        fres *= 1.0 + 2.2 * done * u_evE.w;
+        col += vec3(0.3, 0.34, 0.4) * done * u_evE.w * 0.12;
+        // the machine's own headlamp, on the floor in front of it
+        vec2 hl = (vec2(X, Z) - vec2(bx - 1.15, 6.15)) / vec2(0.95, 0.6);
+        col += alb * vec3(1.0, 0.92, 0.75) * exp(-dot(hl, hl)) * 0.75 * u_evE.w;
+      }
+      col += shine * fres * rip;
       // contact shadows under the queue
       float sh = 0.0;
       for (int i = 0; i < 7; i++) {
@@ -459,7 +505,8 @@ vec3 renderVisaWindow(vec2 uv) {
         vec2 sd = vec2(X - fg.x, Z - fg.y) / vec2(0.36, 0.3);
         sh = max(sh, fg.z * smoothstep(1.0, 0.25, length(sd)));
       }
-      col *= 1.0 - 0.34 * sh;
+      if (u_evE.x > 0.5) sh = max(sh, vvShadow(vec2(X, Z), lay, vec2(xDoor, 10.1)));
+      col *= 1.0 - 0.42 * sh;
       col *= 1.0 - 0.25 * exp(-(VW_D - Z) * 2.2);
     } else if (surf == 2) {
       // ---- ceiling: tiles and light panels ------------------------------
@@ -473,7 +520,17 @@ vec3 renderVisaWindow(vec2 uv) {
       col = vec3(0.74, 0.74, 0.71) * (L * 0.62 + vwCeil * 0.25);
       col *= 1.0 - 0.07 * vwIn(abs(fract(X / 1.2) - 0.5) * 1.2 - 0.02, aaX * 1.5) * (1.0 - smoothstep(0.02, 0.1, aaX));
       vec3 panelC = ceilC * (ceilOn * 2.3 + closed * mine * 1.5) + vec3(0.2, 0.21, 0.23) * (L + 0.05);
+      // the prismatic cover, its frame, and the light it throws on the tiles round it
+      float cell = max(smoothstep(0.42, 0.5, abs(fract(cf.x / 0.155) - 0.5)), smoothstep(0.42, 0.5, abs(fract(cf.y / 0.15) - 0.5)));
+      panelC *= 1.0 - 0.22 * cell * (1.0 - smoothstep(0.02, 0.06, aaZ));
+      float pd = vwBox(cf, vec2(0.62, 0.3), 0.0);
+      col += ceilC * (ceilOn + closed * mine) * 0.5 * exp(-max(pd, 0.0) * 5.0);
+      col = mix(col, vec3(0.5, 0.5, 0.48) * (L + 0.1), vwIn(abs(pd - 0.02) - 0.022, aaZ) * 0.8);
       col = mix(col, panelC, pan);
+      // an air vent and a sprinkler in the tiles between
+      vec2 vf = (fract(cq2 + vec2(0.5, 0.0)) - 0.5) * vec2(2.4, 2.1);
+      float vent = vwBox(vf, vec2(0.24, 0.24), 0.02);
+      if (mod(cid.x + cid.y, 3.0) < 0.5) col = mix(col, vec3(0.42) * (L + 0.05) * (0.6 + 0.6 * step(0.5, fract(vf.y * 14.0))), vwIn(vent, aaZ));
       col *= 1.0 - 0.3 * exp(-(VW_D - Z) * 1.6);
     } else {
       // ---- back wall ----------------------------------------------------
@@ -482,7 +539,12 @@ vec3 renderVisaWindow(vec2 uv) {
       alb = mix(alb, vec3(0.66, 0.63, 0.57), vwIn(abs(Y + 0.42) - 0.035, aaW));
       alb = mix(alb, vec3(0.16, 0.17, 0.18), vwIn(Y + VW_EYE - 0.11, aaW));
       float ao = 1.0 - 0.24 * exp(-(VW_TOP - Y) * 3.0) - 0.3 * exp(-(Y + VW_EYE) * 3.5);
-      col = alb * L * ao;
+      alb *= 0.975 + 0.05 * noiset(vec2(X, Y) * 5.0, ivec2(33, 2));
+      if (Y < -0.46 && Y > -1.3) alb *= 1.0 - 0.1 * vwIn(abs(abs(fract(X / 1.5) - 0.5) * 1.5 - 0.68) - 0.012, aaW) - 0.07 * vwIn(abs(abs(Y + 0.88) - 0.34) - 0.01, aaW) * step(abs(fract(X / 1.5) - 0.5) * 1.5, 0.68);
+      // pools of light under each ceiling panel
+      float scal = 0.5 + 0.5 * cos((X / 2.4 - 0.5) * TAU);
+      col = alb * L * ao * (1.0 + 0.16 * scal * smoothstep(-0.8, 1.65, Y));
+      alb *= 0.96;
       // daylight spilling across the wall beside the window
       col += alb * sunC * sunS * 0.16 * exp(-abs(X - vwXw - 1.6) * 0.8) * smoothstep(-1.45, 0.6, Y);
 
@@ -493,9 +555,7 @@ vec3 renderVisaWindow(vec2 uv) {
         col = mix(col, vec3(0.82, 0.81, 0.78) * L, vwIn(fr, aaW));
         float gl = vwBox(q, vec2(0.83, 0.78), 0.0);
         if (gl < aaW) {
-          float v = q.y / 0.78 * 0.5 + 0.5;
-          vec3 wc = skyGlass * (0.75 + 0.5 * v);
-          wc = mix(wc, u_skyTop * 0.35 + skyGlass * 0.25, step(q.y, -0.5 + 0.22 * hash11(floor(q.x * 3.2 + 9.0))) * (1.0 - mist * 0.7));
+          vec3 wc = vwOutside(q, skyGlass, night, dayL, rain, mist, aaW, t);
           if (u_vwA.y > 1.5) wc += vec3(0.95, 0.93, 0.88) * starCell(q + 3.0, 9.0, 0.11 / aaW, 5.0) * night * 0.7;
           if (rain > 0.01) {
             vec2 g = vec2(q.x * 26.0, q.y * 2.2);
@@ -505,9 +565,18 @@ vec3 renderVisaWindow(vec2 uv) {
             wc += vec3(0.75, 0.82, 0.9) * streak * rain * (0.08 + 0.16 * dayL);
           }
           wc = mix(wc, vec3(0.8, 0.79, 0.75) * (L * 0.5 + skyGlass * 0.4), step(0.42, q.y) * (0.35 + 0.5 * step(fract(q.y * 11.0), 0.62)));
+          wc += vec3(0.8, 0.9, 1.0) * 0.05 * smoothstep(0.1, 0.0, abs(q.x * 0.7 - q.y * 0.5 + 0.2)) * (0.4 + dayL);
           float bars = min(abs(q.x), abs(q.y + 0.1)) - 0.028;
           wc = mix(wc, vec3(0.8, 0.79, 0.76) * L, vwIn(bars, aaW));
           col = mix(col, wc, vwIn(gl, aaW));
+        }
+        // the frame's own thickness, and three small pots on the ledge
+        col *= 1.0 - 0.35 * smoothstep(0.05, 0.0, abs(gl)) * step(0.0, gl);
+        for (int k = 0; k < 3; k++) {
+          vec2 pq = q - vec2(-0.55 + 0.2 * float(k), -0.78);
+          float ph = 0.1 + 0.03 * float(k % 2);
+          col = mix(col, vec3(0.22, 0.4, 0.26) * (L * 0.7 + skyGlass * 0.2) * (0.7 + 0.5 * step(0.0, sin(atan(pq.y - ph, pq.x) * 9.0))), vwIn(length(pq - vec2(0.0, ph + 0.03)) - 0.07 + 0.015 * sin(atan(pq.y - ph, pq.x) * 9.0), aaW));
+          col = mix(col, (k == 1 ? vec3(0.75, 0.72, 0.65) : vec3(0.66, 0.36, 0.24)) * L * vwRound(pq.x / 0.06), vwIn(vwBox(pq - vec2(0.0, ph * 0.5), vec2(0.052 + 0.1 * (pq.y - ph * 0.5) * 0.6, ph * 0.5), 0.01), aaW));
         }
       } else if (wide > 0.0 && abs(X + 3.4) < 1.0 && abs(Y - 0.35) < 0.72) {
         // notice board: paper and pins, nothing legible from this seat
@@ -574,6 +643,78 @@ vec3 renderVisaWindow(vec2 uv) {
           }
           col = sc;
         }
+      } else if (wide > 0.0 && abs(X - 3.0) < 0.76 && abs(Y - 0.56) < 0.5) {
+        // two framed travel posters: a lake under a mountain, and a lighthouse
+        float wh = step(3.0, X);
+        q = vec2(X - 2.64 - 0.72 * wh, Y - 0.56);
+        float fr = vwBox(q, vec2(0.31, 0.43), 0.01);
+        col *= 1.0 - 0.3 * wide * smoothstep(0.1, 0.0, vwBox(q - vec2(0.03, -0.04), vec2(0.31, 0.43), 0.02));
+        vec3 pc = vec3(0.13, 0.1, 0.085);
+        float art = vwBox(q, vec2(0.275, 0.395), 0.0);
+        if (art < aaW) {
+          vec3 a;
+          vec2 u = q / 0.275;                                   // x -1..1, y -1.44..1.44
+          float ab = aaW / 0.275;
+          if (wh < 0.5) {
+            a = mix(vec3(0.95, 0.72, 0.45), vec3(0.3, 0.55, 0.62), smoothstep(-0.1, 1.3, u.y));
+            a = mix(a, vec3(0.98, 0.9, 0.68), vwIn(length(u - vec2(0.45, 0.72)) - 0.2, ab));
+            float mt2 = u.y - 0.62 + abs(u.x + 0.22) * 0.95;
+            a = mix(a, u.x > -0.22 + 0.12 * sin(u.y * 9.0) ? vec3(0.27, 0.32, 0.45) : vec3(0.4, 0.46, 0.58), vwIn(mt2, ab));
+            a = mix(a, vec3(0.96, 0.95, 0.92), vwIn(max(mt2, 0.24 + 0.07 * sin(u.x * 26.0) - u.y), ab));
+            a = mix(a, vec3(0.13, 0.27, 0.25), vwIn(u.y + 0.2 - 0.09 * abs(sin(u.x * 9.0)), ab));
+            a = mix(a, vec3(0.2, 0.46, 0.52) + 0.16 * step(0.75, sin(u.y * 38.0 + sin(u.x * 5.0))), vwIn(u.y + 0.34, ab));
+          } else {
+            a = mix(vec3(0.94, 0.83, 0.66), vec3(0.78, 0.38, 0.3), smoothstep(-0.3, 1.3, u.y));
+            a = mix(a, vec3(0.99, 0.93, 0.76), vwIn(evBeam(u - vec2(0.0, 0.72)), ab) * 0.45);
+            a = mix(a, vec3(0.16, 0.34, 0.44) + 0.14 * step(0.8, sin(u.y * 34.0 + sin(u.x * 7.0))), vwIn(u.y + 0.42, ab));
+            a = mix(a, vec3(0.2, 0.22, 0.25), vwIn(vwEll(u - vec2(0.05, -0.55), vec2(0.6, 0.26)), ab));
+            float tw2 = max(abs(u.x) - 0.15 + 0.06 * u.y, max(u.y - 0.6, -0.45 - u.y));
+            a = mix(a, step(0.5, fract(u.y * 1.9)) > 0.5 ? vec3(0.95, 0.93, 0.88) : vec3(0.76, 0.2, 0.17), vwIn(tw2, ab));
+            a = mix(a, vec3(0.99, 0.86, 0.45), vwIn(vwBox(u - vec2(0.0, 0.7), vec2(0.09, 0.1), 0.0), ab));
+            a = mix(a, vec3(0.2, 0.16, 0.18), vwIn(max(abs(u.x) - (0.98 - u.y) * 0.8, max(u.y - 0.98, 0.8 - u.y)), ab));
+          }
+          // a title nobody can read from here
+          a = mix(a, vec3(0.95, 0.92, 0.84), vwIn(u.y + 1.02, ab));
+          a = mix(a, vec3(0.2, 0.25, 0.3), vwIn(abs(u.y + 1.17) - 0.05, ab) * step(abs(u.x), 0.66) * step(0.22, fract(u.x * 4.6 + 0.1)));
+          pc = mix(pc, a * 0.9, vwIn(art, aaW));
+        }
+        pc = pc * L + vec3(0.8, 0.9, 1.0) * 0.05 * smoothstep(0.12, 0.0, abs(q.x + q.y * 0.6 - 0.08)) * step(art, 0.0);
+        col = mix(col, pc, vwIn(fr, aaW) * wide);
+      } else if (wide > 0.0 && abs(X - 7.5) < 0.9 && abs(Y - 0.82) < 0.62) {
+        // the information screen, on its loop: a passport, a photograph, a date
+        q = vec2(X - 7.5, Y - 0.82);
+        float fr = vwBox(q, vec2(0.74, 0.44), 0.02);
+        float on = 1.0 - 0.93 * closed;
+        col += vec3(0.3, 0.55, 0.65) * 0.1 * on * wide * exp(-max(fr, 0.0) * 5.0);
+        vec3 sc = vec3(0.02, 0.022, 0.026);
+        if (vwBox(q, vec2(0.7, 0.4), 0.0) < 0.0) {
+          float ph = t / 9.0, n = mod(floor(ph), 3.0), fp = fract(ph) * 9.0;
+          vec3 s1 = mix(vec3(0.1, 0.32, 0.42), vec3(0.16, 0.46, 0.5), smoothstep(-0.4, 0.4, q.y + 0.2 * q.x));
+          vec2 u = q - vec2(-0.34, 0.03);
+          vec3 wt = vec3(0.94, 0.95, 0.92);
+          if (n < 0.5) {
+            s1 = mix(s1, vec3(0.09, 0.14, 0.3), vwIn(vwBox(u, vec2(0.16, 0.22), 0.02), aaW));
+            s1 = mix(s1, vec3(0.86, 0.7, 0.36), vwIn(min(abs(length(u - vec2(0.0, 0.03)) - 0.07) - 0.01, vwBox(u + vec2(0.0, 0.13), vec2(0.08, 0.012), 0.0)), aaW));
+          } else if (n < 1.5) {
+            s1 = mix(s1, wt, vwIn(vwBox(u, vec2(0.17, 0.21), 0.01), aaW));
+            s1 = mix(s1, vec3(0.3, 0.42, 0.55), vwIn(max(min(length(u - vec2(0.0, 0.05)) - 0.07, length((u + vec2(0.0, 0.17)) / vec2(1.0, 0.9)) - 0.13), -0.17 - u.y), aaW));
+          } else {
+            s1 = mix(s1, wt, vwIn(vwBox(u, vec2(0.2, 0.18), 0.02), aaW));
+            s1 = mix(s1, vec3(0.75, 0.25, 0.22), vwIn(max(vwBox(u, vec2(0.2, 0.18), 0.02), 0.1 - u.y), aaW));
+            vec2 g = u / 0.075;
+            float day = vwBox(fract(g) - 0.5, vec2(0.28), 0.05);
+            s1 = mix(s1, floor(g.x) == 1.0 && floor(g.y) == -1.0 ? vec3(0.75, 0.25, 0.22) : vec3(0.6, 0.65, 0.68), vwIn(day, aaW / 0.075) * step(abs(u.x), 0.15) * step(-0.15, u.y) * step(u.y, 0.075));
+          }
+          for (int k = 0; k < 3; k++) {
+            float fk = float(k), in2 = smoothstep(0.8 + fk * 0.9, 1.4 + fk * 0.9, fp);
+            vec2 b = q - vec2(0.3, 0.17 - 0.15 * fk);
+            s1 = mix(s1, wt, vwIn(vwBox(b - vec2(0.02 - 0.05 * fk * 0.5, 0.0), vec2(0.21 - 0.05 * fk * 0.5, 0.026), 0.01), aaW) * in2 * 0.85);
+            s1 = mix(s1, vec3(0.5, 0.9, 0.55), vwIn(min(vwSeg(b, vec2(-0.3, 0.0), vec2(-0.275, -0.025)), vwSeg(b, vec2(-0.275, -0.025), vec2(-0.235, 0.035))) - 0.01, aaW) * in2);
+          }
+          s1 = mix(s1, vec3(0.95, 0.7, 0.25), vwIn(max(abs(q.y + 0.35) - 0.012, q.x + 0.6 - 1.2 * fract(ph)), aaW) * step(-0.6, q.x));
+          sc = s1 * on * (0.85 + 0.3 * night) * smoothstep(0.0, 0.3, min(fp, 9.0 - fp) + 0.12);
+        }
+        col = mix(col, sc, vwIn(fr, aaW) * wide);
       } else if (wide > 0.0 && abs(X - 4.5) < 0.5 && abs(Y - 0.78) < 0.5) {
         // the DipLoFi device, in brass
         float md = vwMark(vec2(X - 4.5, Y - 0.78) / 0.44) * 0.44;
@@ -597,6 +738,14 @@ vec3 renderVisaWindow(vec2 uv) {
       float lit = vwIn(abs(abs(u1) - 0.5) - 0.42, 0.07) * vwIn(abs(Y - 0.02) - 0.86, 0.07) * (1.0 - 0.75 * vwIn(abs(Y - 0.1) - 0.04, 0.035));
       col *= 1.0 + sunC * lit * sunS * (1.0 - u_sky.w) * 0.5;
       col += vec3(0.3, 0.4, 0.6) * lit * sunS * u_sky.w * 0.09;
+      if (u_evE.x > 6.5) {
+        // the guard's torch finds things
+        float tt = u_evE.y;
+        vec4 gw = vvGuardWay(tt, vec2(xDoor, 10.1), lay);
+        vec2 td = vec2(X, Y) - vvAim(tt, gw.x, lay);
+        float pool = smoothstep(0.62, 0.3, length(td)) * (0.75 + 0.25 * smoothstep(0.1, 0.3, length(td))) + 0.12 * exp(-dot(td, td) * 0.9);
+        col += (col * 5.0 + alb * 0.16) * vec3(1.0, 0.93, 0.78) * pool * u_evE.w * smoothstep(0.0, 0.05, gw.w);
+      }
     }
 
     // ---- things standing against the far wall -----------------------------
@@ -610,15 +759,16 @@ vec3 renderVisaWindow(vec2 uv) {
         vec3 Lp = vwLight(m.x, Zo);
         float leaf = 9.0;
         float shade = 0.0;
-        for (int k = 0; k < 5; k++) {
-          float a = (float(k) - 2.0) * 0.46;
+        for (int k = 0; k < 9; k++) {
+          float a = (float(k) - 4.0) * 0.27 + 0.05 * sin(float(k) * 5.0);
           vec2 dir = vec2(sin(a), cos(a));
           vec2 lq = q - vec2(0.0, 0.42);
-          vec2 ll = vec2(lq.x * dir.y - lq.y * dir.x, dot(lq, dir) - 0.56);
-          float d = vwEll(ll, vec2(0.13, 0.56));
-          if (d < leaf) { leaf = d; shade = float(k); }
+          float ln = 0.44 + 0.13 * hash11(float(k) + 2.0);
+          vec2 ll = vec2(lq.x * dir.y - lq.y * dir.x + 0.12 * a * lq.y * lq.y, dot(lq, dir) - ln);
+          float d = vwEll(ll, vec2(0.085, ln));
+          if (d < leaf) { leaf = d; shade = float(k) + 0.45 * smoothstep(0.0, 0.01, ll.x); }
         }
-        col = mix(col, vec3(0.2, 0.36, 0.25) * Lp * (0.75 + 0.14 * mod(shade, 2.0) + 0.2 * q.y), vwIn(leaf, aa));
+        col = mix(col, vec3(0.15, 0.36, 0.2) * Lp * (0.6 + 0.24 * mod(shade, 2.0) + 0.3 * q.y) * (0.8 + 0.2 * smoothstep(0.0, -0.03, leaf)), vwIn(leaf, aa));
         float pot = vwBox(vec2(q.x / mix(0.82, 1.0, clamp(q.y / 0.42, 0.0, 1.0)), q.y - 0.21), vec2(0.2, 0.21), 0.03);
         col = mix(col, vec3(0.66, 0.63, 0.58) * Lp * (0.75 + 0.4 * smoothstep(0.2, -0.2, q.x)), vwIn(pot, aa));
       }
@@ -631,6 +781,42 @@ vec3 renderVisaWindow(vec2 uv) {
         dc = mix(dc, vec3(0.03), vwIn(vwBox(q - vec2(0.0, 0.76), vec2(0.1, 0.014), 0.0), aa));
         dc = mix(dc, vec3(0.93, 0.92, 0.88) * (Lp + 0.05), vwIn(vwBox(q - vec2(0.0, 0.71), vec2(0.055, 0.05), 0.0), aa));
         col = mix(col, dc, vwIn(vwBox(q - vec2(0.0, 0.62), vec2(0.2, 0.62), 0.05), aa));
+      }
+    }
+
+    if (wide > 0.0 && r.x > 0.6) {
+      float Zo = 9.7;
+      vec2 m = vec2(r.x * Zo + cam, r.y * Zo + VW_EYE);
+      float aa = pm * Zo;
+      vec3 Lp = vwLight(m.x, Zo);
+      // a flag on its stand, hanging in folds
+      vec2 q = m - vec2(6.86, 0.0);
+      q.y /= 0.84;
+      if (abs(q.x) < 0.4 && q.y > 0.0 && q.y < 2.1) {
+        float pole = min(vwBox(q - vec2(0.0, 0.95), vec2(0.016, 0.95), 0.0), vwEll(q - vec2(0.0, 0.03), vec2(0.17, 0.035)));
+        col = mix(col, vec3(0.62, 0.5, 0.28) * Lp * vwRound(q.x / 0.1), vwIn(min(pole, length(q - vec2(0.0, 1.95)) - 0.035), aa) * wide);
+        float fw = mix(0.2, 0.06, smoothstep(0.7, 1.86, q.y)) + 0.012 * sin(q.y * 9.0);
+        float fd = max(abs(q.x - 0.03) - fw, max(q.y - 1.86, 0.66 + 0.05 * sin(q.x * 30.0) - q.y));
+        float fold = sin(q.x / max(fw, 0.02) * 7.5 + q.y * 2.0);
+        vec3 fc = abs(q.x / fw - 0.3 + 0.25 * fold) < 0.3 ? vec3(0.9, 0.86, 0.75) : vec3(0.13, 0.4, 0.43);
+        col = mix(col, fc * Lp * (0.78 + 0.26 * fold), vwIn(fd, aa) * wide);
+      }
+      // the water cooler; a bubble goes up now and then
+      q = m - vec2(7.36, 0.0);
+      if (abs(q.x) < 0.3 && q.y > 0.0 && q.y < 1.6) {
+        col = mix(col, vec3(0.78, 0.79, 0.78) * Lp * vwRound(q.x / 0.19), vwIn(vwBox(q - vec2(0.0, 0.5), vec2(0.18, 0.5), 0.03), aa) * wide);
+        col = mix(col, vec3(0.2, 0.22, 0.25) * Lp, vwIn(vwBox(q - vec2(0.0, 0.76), vec2(0.12, 0.09), 0.02), aa) * wide);
+        col = mix(col, vec3(0.25, 0.5, 0.85) * (Lp + 0.05), vwIn(vwBox(q - vec2(-0.05, 0.8), vec2(0.018, 0.022), 0.0), aa) * wide);
+        col = mix(col, vec3(0.85, 0.25, 0.2) * (Lp + 0.05), vwIn(vwBox(q - vec2(0.05, 0.8), vec2(0.018, 0.022), 0.0), aa) * wide);
+        float jug = min(vwBox(q - vec2(0.0, 1.27), vec2(0.15, 0.2), 0.06), vwBox(q - vec2(0.0, 1.04), vec2(0.06, 0.06), 0.02));
+        vec3 jc = mix(vec3(0.55, 0.74, 0.84), vec3(0.32, 0.56, 0.72), step(q.y, 1.39 + 0.004 * sin(q.x * 30.0 + t * 2.0))) * Lp * (0.8 + 0.35 * vwRound(q.x / 0.15));
+        jc += vec3(0.7) * Lp * exp(-pow((q.x + 0.09) / 0.018, 2.0)) * 0.5;
+        float bt = fract(t / 11.0) * 11.0;
+        for (int k = 0; k < 3; k++) {
+          float s = bt - float(k) * 0.35;
+          jc += vec3(0.5) * Lp * vwIn(abs(length(q - vec2(0.03 * sin(s * 5.0 + float(k)), 1.1 + s * 0.22)) - 0.022) - 0.006, aa) * step(0.0, s) * step(s, 1.25);
+        }
+        col = mix(col, jc, vwIn(jug, aa) * 0.92 * wide);
       }
     }
 
@@ -660,6 +846,25 @@ vec3 renderVisaWindow(vec2 uv) {
       }
     }
 
+    // ---- the light through the exterior window, in the air ----------------------
+    if (sunS > 0.01 && low < 0.5 && r.x < 0.35) {
+      float shaft = 0.0, mote = 0.0;
+      for (int k = 0; k < 4; k++) {
+        float Zs = VW_D - 0.6 - 0.95 * float(k), dz = VW_D - Zs;
+        vec2 c = vec2(r.x * Zs + cam - vwXw - dz * 0.42, r.y * Zs - 0.45 + dz * 0.4);
+        float in1 = smoothstep(0.95, 0.6, abs(c.x)) * smoothstep(0.9, 0.55, abs(c.y)) * (1.0 - 0.45 * smoothstep(0.09, 0.03, abs(c.x)));
+        shaft += in1;
+        if (in1 > 0.0) {
+          vec2 g = vec2(c.x + 0.05 * sin(t * 0.13 + float(k)), c.y - t * 0.013) * 5.0 + float(k) * 13.0;
+          vec2 gi = floor(g), gf = fract(g) - 0.5;
+          float h1 = hash21(gi);
+          gf -= 0.33 * vec2(sin(t * 0.21 + h1 * 40.0), cos(t * 0.17 + h1 * 23.0));
+          mote += in1 * step(0.7, h1) * smoothstep(0.055 + pm * Zs * 4.0, 0.0, length(gf)) * (0.5 + 0.5 * sin(t * 0.5 + h1 * 60.0));
+        }
+      }
+      col += sunC * sunS * (shaft * 0.034 + mote * 0.3) * (1.0 - 0.55 * u_sky.w);
+    }
+
     // ---- rope line -----------------------------------------------------------
     // Worked out here but laid on after the queue, so it can go in front of the people standing
     // behind it and behind the people standing in front of it (ropeD: its depth at this pixel).
@@ -667,7 +872,7 @@ vec3 renderVisaWindow(vec2 uv) {
     float ropeA = 0.0, ropeD = 1e3;
     vec2 side = vec2(qDir.y, -qDir.x) / qStep * mix(0.45, 0.7, lay);
     float ropeZ = qHead.y - 0.5 * qDir.y + side.y;      // the nearest post; the farthest is 4.2 places on
-    if (r.y > -1.5 / ropeZ && r.y < -0.36 / (ropeZ + 4.2 * qDir.y)) {
+    if (r.y > -2.3 / ropeZ && r.y < -0.36 / (ropeZ + 4.2 * qDir.y)) {
       vec2 prev = vec2(0.0);
       float prevSc = 1.0, prevZ = 1.0;
       for (int i = 0; i < 4; i++) {
@@ -690,8 +895,9 @@ vec3 renderVisaWindow(vec2 uv) {
         if (abs(q.x) < 0.2 && q.y > -0.02 && q.y < 1.05) {
           float post = min(vwBox(q - vec2(0.0, 0.48), vec2(0.03, 0.48), 0.0), min(vwBox(q - vec2(0.0, 0.02), vec2(0.16, 0.022), 0.02), length(q - vec2(0.0, 0.97)) - 0.055));
           float pa = vwIn(post, aa);
-          if (pa > 0.0) { vec3 pc = vec3(0.5, 0.5, 0.52) * Lp * (0.7 + 0.5 * smoothstep(0.03, -0.03, q.x)); ropeC = ropeA > 0.0 ? mix(ropeC, pc, pa) : pc; ropeA = max(ropeA, pa); ropeD = min(ropeD, Zp); }
+          if (pa > 0.0) { vec3 pc = vec3(0.6, 0.58, 0.54) * Lp * (0.45 + 0.55 * smoothstep(0.04, -0.02, q.x) + 1.1 * exp(-pow((q.x + 0.012) / 0.008, 2.0))); ropeC = ropeA > 0.0 ? mix(ropeC, pc, pa) : pc; ropeA = max(ropeA, pa); ropeD = min(ropeD, Zp); }
         }
+        if (abs(q.x) < 0.17 && q.y < 0.0 && q.y > -0.8 && low < 0.5) col = mix(col, vec3(0.6, 0.58, 0.54) * Lp * 0.8, vwIn(vwBox(vec2(q.x, -q.y - 0.48), vec2(0.03, 0.5), 0.0), aa * 3.0) * 0.26 * exp(q.y * 2.0));
         prev = top;
         prevSc = sc;
         prevZ = Zp;
@@ -700,9 +906,18 @@ vec3 renderVisaWindow(vec2 uv) {
 
     // ---- the queue ------------------------------------------------------------
     float nearCov = 0.0; // how much of this pixel is someone standing nearer than the rope
+    vec2 vDoor = vec2(xDoor, 10.1);
+    bool vDue = u_evE.x > 0.5;                           // a visitor still to be drawn, at their own depth
+    float vZ = vDue ? vvDepth(u_evE.x, u_evE.y, lay, vDoor) : 0.0;
     for (int i = 0; i < 7; i++) {
-      if (r.y > 0.1) break;                              // nobody is that tall
       vec4 fg = u_vwFig[i];
+      if (vDue && vZ >= fg.y) {
+        float vc = 0.0;
+        vvDraw(col, vc, r, cam, pm, lay, vDoor);
+        if (vZ < ropeD) nearCov = max(nearCov, vc);
+        vDue = false;
+      }
+      if (r.y > 0.1) continue;                           // nobody in the line is that tall
       if (fg.z < 0.004) continue;
       vec2 m = vec2(r.x * fg.y + cam - fg.x, r.y * fg.y + VW_EYE);
       if (fg.w < -0.5) {
@@ -733,44 +948,45 @@ vec3 renderVisaWindow(vec2 uv) {
         if (fg.y < ropeD) nearCov = max(nearCov, fg.z);
         continue;
       }
-      if (abs(m.x) > 0.34 || m.y < -0.01 || m.y > 1.95) continue;
+      if (abs(m.x) > 0.42 || m.y < -0.9 || m.y > 1.95) continue;
       float fid = mod(fg.w, 1000.0);
-      float hgt = 1.5 + 0.2 * hash11(fid * 7.31 + 2.0);
-      float aa = pm * fg.y;
+      int fl = int(fg.w / 1000.0);
+      float hgt = 1.52 + 0.2 * hash11(fid * 7.31 + 2.0);
+      float mir = 1.0;                                   // below the feet: their mirror image in the polish
+      if (m.y < 0.0) { if (low > 0.5) continue; mir = 0.2 * exp(m.y * 2.2); m.y = -m.y; }
+      float aa = pm * fg.y * (mir < 1.0 ? 4.0 : 1.0);
       // standing about: a slow sway; at the window, a nod now and then
+      float walk = (fl & 2) != 0 ? t * 5.4 + fid : 0.0;
+      float back = (fl & 4) != 0 ? 1.0 : 0.0;
       float sway = sin(t * 0.37 + fid * 1.7) * 0.012;
-      float nod = step(999.5, fg.w) * smoothstep(0.55, 1.0, sin(t * 1.1 + fid)) * 0.022;
+      float nod = float(fl & 1) * smoothstep(0.55, 1.0, sin(t * 1.1 + fid)) * 0.022;
       vec2 mq = vec2(m.x - sway * smoothstep(0.3, hgt, m.y), m.y);
-      vec4 dd;
-      float d = vwApplicant(mq, hgt, fid, nod, dd);
-      float a = vwIn(d, aa) * fg.z;
-      if (a <= 0.0) continue;
-      vec3 Lp = vwLight(fg.x, fg.y);
-      float shade = 0.7 + 0.32 * smoothstep(0.0, hgt, m.y);
-      vec3 tone = vwTone(fid);
-      float hs = hash11(fid * 2.17 + 4.3);
-      vec3 skin = hs < 0.25 ? vec3(0.86, 0.67, 0.53) : hs < 0.5 ? vec3(0.66, 0.47, 0.34) : hs < 0.75 ? vec3(0.44, 0.3, 0.21) : vec3(0.92, 0.77, 0.65);
-      float hh = hash11(fid * 6.1 + 0.9);
-      vec3 hairC = floor(hash11(fid * 5.37 + 2.91) * 5.0) == 3.0 ? vwTone(fid + 2.0) * 0.7
-                 : hh < 0.35 ? vec3(0.07, 0.06, 0.06) : hh < 0.65 ? vec3(0.25, 0.15, 0.09) : hh < 0.85 ? vec3(0.62, 0.6, 0.58) : vec3(0.48, 0.22, 0.1);
-      float ha = hash11(fid * 8.3 + 1.7);
-      vec3 accC = hash11(fid * 3.71 + 1.13) > 0.5 ? (ha < 0.33 ? vec3(0.66, 0.2, 0.18) : ha < 0.66 ? vec3(0.78, 0.62, 0.25) : vec3(0.2, 0.5, 0.52)) : vec3(0.9, 0.89, 0.85);
-      tone = mix(tone, tone * 0.55, vwIn(dd.w, aa));
-      tone = mix(tone, skin * 0.85, vwIn(dd.x, aa));
-      tone = mix(tone, accC, vwIn(dd.z, aa));
-      tone = mix(tone, hairC, vwIn(dd.y, aa));
-      tone *= Lp * shade;
-      tone += vwDay * 0.1 * smoothstep(0.1, -0.2, m.x);
-      // a number ticket, or a folder of papers
-      float odd = mod(fid, 2.0);
-      vec2 hq = m - vec2(odd > 0.5 ? 0.06 : -0.05, hgt * 0.57);
-      float held = odd > 0.5 ? vwBox(hq, vec2(0.105, 0.14), 0.012) : vwBox(hq, vec2(0.05, 0.068), 0.006);
-      vec3 heldC = (odd > 0.5 ? vec3(0.8, 0.69, 0.47) : vec3(0.95, 0.94, 0.9)) * Lp;
-      tone = mix(tone, heldC, vwIn(held, aa));
+      VwLook lk = vwLookOf(fid);
+      vec4 fo = vwFolk(mq, hgt, lk, walk, back, nod, 0.0, fid, aa);
+      if (fo.a <= 0.0) continue;
+      if (back < 0.5) {
+        // a number ticket, or a folder of papers, held in both hands
+        float odd = mod(fid, 2.0), cy = hgt - lk.hr * 2.0 - 0.068 - (odd > 0.5 ? 0.33 : 0.35);
+        vec2 hq = mq - vec2(0.0, cy);
+        vec2 hs2 = odd > 0.5 ? vec2(0.095, 0.125) : vec2(0.055, 0.07);
+        float held = vwBox(hq, hs2, 0.007);
+        vec3 pc = odd > 0.5 ? vec3(0.8, 0.64, 0.38) * (0.88 + 0.2 * smoothstep(-0.12, 0.12, hq.y)) : vec3(0.95, 0.94, 0.9);
+        if (odd > 0.5) {
+          pc = mix(pc, vec3(0.95, 0.94, 0.9), vwIn(vwBox(hq - vec2(0.012, 0.128), vec2(0.075, 0.014), 0.0), aa));
+          pc = mix(pc, vec3(0.93, 0.92, 0.88), vwIn(vwBox(hq - vec2(0.0, 0.05), vec2(0.05, 0.018), 0.0), aa));
+        } else pc *= 1.0 - 0.6 * vwIn(vwBox(vec2(hq.x, hq.y - 0.012), vec2(0.03, 0.02), 0.004), aa) * (0.4 + 0.6 * step(0.4, fract(hq.x * 60.0)));
+        vwPut(fo, pc, held, aa);
+        vwPut(fo, lk.skin * 0.95, min(length(vec2(abs(hq.x) - hs2.x, hq.y + 0.045)) - 0.03, 9.0), aa);
+      }
+      float a = fo.a * fg.z * mir;
+      vec3 tone = fo.rgb * vwLight(fg.x, fg.y) * 1.04;
+      tone += (vwDay * 0.16 + sunC * sunS * 0.05) * smoothstep(-0.08, -0.24, m.x) * mir;  // daylight down their window side
       col = mix(col, tone, a);
-      if (fg.y < ropeD) nearCov = max(nearCov, a);
+      if (fg.y < ropeD && mir > 0.99) nearCov = max(nearCov, a);
     }
+    if (u_evE.x > 2.5 && u_evE.x < 3.5) col += vec3(0.8, 0.86, 1.0) * 0.1 * u_evE.w * exp(-pow((u_evE.y - 24.0) / 0.35, 2.0));  // one photograph, softly
     col = mix(col, ropeC, ropeA * (1.0 - nearCov));
+    if (u_evE.x > 3.5 && u_evE.x < 4.5) vvChild(col, vec2(p.x - mix(0.1, 0.17, lay), p.y - yC - sill), px, u_evE.y, u_evE.w);
 
     // =====================================================================
     // The pane itself
@@ -829,6 +1045,7 @@ vec3 renderVisaWindow(vec2 uv) {
       float den = VW_YH + 0.07 - p.y;
       vec2 cp = vec2(p.x / den, 1.0 / den);
       vec3 wood = vec3(0.235, 0.15, 0.095);
+      float signOn2 = 1.0 - 0.7 * closed;
       if (low < 0.5) {
         float grain = noiset(vec2(cp.x * 52.0, cp.y * 2.2), ivec2(3, 17));
         wood = mix(vec3(0.19, 0.118, 0.075), vec3(0.285, 0.18, 0.11), grain);
@@ -837,6 +1054,18 @@ vec3 renderVisaWindow(vec2 uv) {
       vec2 ld = (p - vec2(cupX + 0.2 * cs, -0.31)) / vec2(0.46, 0.15);
       vec3 light = boothL * 0.5 + lampC * lampOn * 1.0 * exp(-dot(ld, ld)) + roomSpill * 0.7 * exp((p.y - yC) * 11.0);
       col = wood * light + roomSpill * 0.09 * exp((p.y - yC) * 24.0);
+      if (low < 0.5) {
+        // varnish: the bright room, the cup and the button stand on their heads in it
+        float gr2 = noiset(vec2(cp.x * 52.0, cp.y * 2.2), ivec2(3, 17));
+        float dn = yC - p.y;
+        float vx = 0.6 + 0.4 * smoothstep(0.62, 0.2, abs(p.x)) ;
+        col += roomSpill * vec3(1.0, 0.92, 0.8) * 0.085 * vx * exp(-dn * 7.0) * (0.55 + 0.9 * gr2);
+        col += vec3(1.0, 0.6, 0.17) * signOn2 * 0.05 * exp(-pow((p.x - mix(0.04, 0.12, lay)) / 0.09, 2.0)) * exp(-dn * 9.0);
+        float cr = smoothstep(0.108, 0.085, abs(cq.x)) * smoothstep(0.0, -0.02, cq.y + 0.02) * exp(min(cq.y + 0.02, 0.0) * 9.0);
+        col = mix(col, vec3(0.9, 0.86, 0.78) * boothL * 0.34, cr * (0.2 + 0.2 * gr2));
+        float br2 = smoothstep(0.1, 0.05, abs(bq.x)) * smoothstep(0.0, -0.03, bq.y + 0.012) * exp(min(bq.y + 0.012, 0.0) * 13.0);
+        col += vec3(0.8, 0.09, 0.05) * boothL * 0.12 * br2 * (0.7 + 0.5 * gr2);
+      }
       // what stands on the counter darkens it a little
       vec2 s1 = (cq - vec2(0.05, -0.014)) / vec2(0.2, 0.04);
       vec2 s2 = (bq - vec2(0.02, -0.004)) / vec2(0.135, 0.026);
@@ -874,6 +1103,66 @@ vec3 renderVisaWindow(vec2 uv) {
     }
     float slot = vwBox(p - vec2(0.0, yC + sill * 0.5 + 0.004), vec2(tw * 0.9, sill * 0.5 + 0.007), 0.004);
     col = mix(col, vec3(0.012, 0.012, 0.014) + roomSpill * 0.03 * smoothstep(yC, yC + sill, p.y), vwIn(slot, px));
+  }
+
+  // ---- the officer's things, where the screen is wide enough for them ---------------
+  float desk = smoothstep(0.84, 0.88, hw);
+  if (desk > 0.0 && p.y < -0.13) {
+    vec3 lit = boothL * 0.62 + roomSpill * 0.3;
+    // passports waiting to go back, a rubber band round them
+    vec2 q = pn - vec2(0.735, -0.33);
+    if (abs(q.x) < 0.13 && abs(q.y - 0.03) < 0.1) {
+      col *= 1.0 - 0.5 * desk * smoothstep(1.0, 0.3, length((q - vec2(0.012, -0.012)) / vec2(0.115, 0.03)));
+      for (int i = 0; i < 6; i++) {
+        float fi = float(i);
+        vec2 b = q - vec2(0.006 * sin(fi * 2.7), 0.004 + fi * 0.0125);
+        float bk = vwBox(b, vec2(0.074, 0.0062), 0.003);
+        vec3 pc = i == 1 || i == 4 ? vec3(0.42, 0.1, 0.12) : i == 2 ? vec3(0.1, 0.27, 0.2) : vec3(0.09, 0.14, 0.27);
+        pc = mix(pc, vec3(0.86, 0.83, 0.74), vwIn(abs(b.y) - 0.0024, px) * step(b.x, 0.069));
+        col = mix(col, pc * lit * (0.75 + 0.35 * smoothstep(0.08, -0.08, b.x)), vwIn(bk, px) * desk);
+      }
+      // the top cover, foreshortened
+      vec2 c = vec2((q.x + 0.002) / mix(1.0, 0.86, clamp((q.y - 0.073) / 0.04, 0.0, 1.0)), q.y - 0.091);
+      float cv = vwBox(c, vec2(0.074, 0.019), 0.003);
+      vec3 tc = vec3(0.1, 0.16, 0.31) * lit * (1.0 + 0.4 * smoothstep(0.02, -0.02, c.y));
+      tc = mix(tc, vec3(0.8, 0.64, 0.32) * lit, vwIn(min(abs(vwEll(c - vec2(0.0, 0.002), vec2(0.018, 0.0085))) - 0.0012, vwBox(c + vec2(0.0, 0.0125), vec2(0.026, 0.0014), 0.0)), px));
+      col = mix(col, tc, vwIn(cv, px) * desk);
+      col = mix(col, vec3(0.62, 0.42, 0.26) * lit, vwIn(vwBox(q - vec2(0.045, 0.052), vec2(0.0035, 0.056), 0.0), px) * desk);
+    }
+    // the stamp and its pad
+    q = pn - vec2(0.262, -0.335);
+    if (abs(q.x) < 0.13 && abs(q.y - 0.04) < 0.13) {
+      col *= 1.0 - 0.5 * desk * smoothstep(1.0, 0.3, length((q - vec2(0.01, -0.008)) / vec2(0.115, 0.026)));
+      vec2 pd = q - vec2(0.035, 0.012);
+      col = mix(col, vec3(0.16, 0.17, 0.19) * lit * (0.8 + 9.0 * max(pd.y, 0.0)), vwIn(vwBox(pd, vec2(0.066, 0.02), 0.006), px) * desk);
+      col = mix(col, vec3(0.12, 0.13, 0.42) * lit * (0.95 + 0.25 * smoothstep(-0.05, 0.05, pd.x)), vwIn(vwBox(pd - vec2(0.0, 0.008), vec2(0.054, 0.008), 0.003), px) * desk);
+      vec2 st = q - vec2(-0.052, 0.0);
+      float knob = min(length(st - vec2(0.0, 0.098)) - 0.0185, max(abs(st.x) - 0.0075 - 0.006 * smoothstep(0.045, 0.03, st.y), abs(st.y - 0.06) - 0.032));
+      vec3 tk = vec3(0.5, 0.25, 0.12) * lit * (0.55 + 0.6 * vwRound(st.x / 0.02) * 0.8);
+      tk += vec3(1.0, 0.9, 0.75) * lit * 0.5 * exp(-dot(st - vec2(-0.006, 0.104), st - vec2(-0.006, 0.104)) / 0.00002);
+      col = mix(col, tk, vwIn(knob, px) * desk);
+      col = mix(col, vec3(0.63, 0.5, 0.26) * lit * vwRound(st.x / 0.03) * 1.1, vwIn(vwBox(st - vec2(0.0, 0.026), vec2(0.026, 0.0045), 0.002), px) * desk);
+      col = mix(col, vec3(0.12, 0.1, 0.1) * lit * (0.8 + 0.5 * vwRound(st.x / 0.03)), vwIn(vwBox(st - vec2(0.0, 0.011), vec2(0.029, 0.0125), 0.003), px) * desk);
+    }
+    // case files, squared off, with a pen on a chain that has outlived several
+    q = pn - vec2(-0.785, -0.33);
+    if (abs(q.x) < 0.14 && abs(q.y - 0.04) < 0.12) {
+      col *= 1.0 - 0.45 * desk * smoothstep(1.0, 0.3, length((q - vec2(0.01, -0.012)) / vec2(0.13, 0.03)));
+      for (int i = 0; i < 5; i++) {
+        float fi = float(i);
+        vec2 b = q - vec2(0.008 * sin(fi * 3.9), 0.007 + fi * 0.0175);
+        float fd = vwBox(b, vec2(0.092, 0.0085), 0.002);
+        vec3 fc = i == 2 ? vec3(0.42, 0.55, 0.6) : vec3(0.78, 0.62, 0.38);
+        fc = mix(fc, vec3(0.93, 0.91, 0.86) * (0.75 + 0.25 * step(0.5, fract(b.y * 420.0))), vwIn(abs(b.y + 0.001) - 0.005, px) * step(b.x, 0.086));
+        col = mix(col, fc * lit * (0.75 + 0.3 * smoothstep(-0.1, 0.1, b.x)), vwIn(fd, px) * desk);
+        float tb = vwBox(b - vec2(-0.055 + 0.032 * fi, -0.001), vec2(0.012, 0.0055), 0.001);
+        col = mix(col, (i % 2 == 0 ? vec3(0.8, 0.25, 0.2) : vec3(0.25, 0.5, 0.45)) * lit, vwIn(tb, px) * desk);
+      }
+      vec2 c = vec2(q.x / mix(1.0, 0.88, clamp((q.y - 0.088) / 0.04, 0.0, 1.0)), q.y - 0.107);
+      col = mix(col, vec3(0.82, 0.66, 0.41) * lit * (1.02 + 3.0 * -c.y), vwIn(vwBox(c, vec2(0.092, 0.019), 0.003), px) * desk);
+      col = mix(col, vec3(0.94, 0.93, 0.88) * lit, vwIn(vwBox(c - vec2(-0.03, 0.002), vec2(0.036, 0.008), 0.001), px) * desk);
+      col = mix(col, vec3(0.05, 0.07, 0.12) + 0.2 * lit * smoothstep(0.002, 0.0, abs(c.y - 0.002 - (c.x - 0.05) * 0.28)), vwIn(vwSeg(c, vec2(0.02, -0.007), vec2(0.08, 0.01)) - 0.0032, px) * desk);
+    }
   }
 
   // ---- what stands on the counter ----------------------------------------------

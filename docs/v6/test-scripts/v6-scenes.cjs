@@ -1,4 +1,4 @@
-// v6 Embassy Window, Night Train and The Residence: what happens there and when (visuals/sceneEvents.ts, run by
+// v6 Embassy Window, Night Train, The Residence and Visa Window: what happens there and when (visuals/sceneEvents.ts, run by
 // hand on a fast clock), reduced motion, the Passport's ids and stamps and the dispatches; then each scene in the
 // running app, with every event drawn and no console or page errors.
 //   npm run dev -- --port 5173      (restart it after editing source)
@@ -8,7 +8,7 @@ const BASE = process.argv[2] || 'http://localhost:5173/';
 const ARGS = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'];
 let pass = 0, fail = 0;
 const ok = (c, m, d) => { if (c) { pass++; console.log('PASS', m); } else { fail++; console.log('FAIL', m, d === undefined ? '' : JSON.stringify(d).slice(0, 600)); } };
-const WORLDS = [['studyWindow', 0], ['nightTrain', 7], ['residence', 13]];
+const WORLDS = [['studyWindow', 0], ['nightTrain', 7], ['residence', 13], ['visaWindow', 11]];
 
 function watch(page) {
   const errs = [];
@@ -44,10 +44,10 @@ async function logic(browser) {
     const res = { worlds: {}, bad: [], said: {} };
     for (const [w, list] of Object.entries(S.SCENE_EVENTS)) {
       for (const e of list) if (!(e.seen < e.dur && e.pose < e.dur && e.lines.length && E.ENCOUNTER_IDS.includes(e.id))) res.bad.push(e.id);
-      res.worlds[w] = { ids: list.filter((e) => !e.rare).map((e) => e.id), night: run(w, 5), dayRain: run(w, 5, { tod: 0, rain: true }), still: run(w, 5, { still: true }) };
+      res.worlds[w] = { ids: list.filter((e) => !e.rare && e.ok({ td: 2, rain: false })).map((e) => e.id), night: run(w, 5), dayRain: run(w, 5, { tod: 0, rain: true }), still: run(w, 5, { still: true }) };
       localStorage.clear();
       const pp = new P.Passport({ stationsHeard: [], lifetimeSprints: 0 });
-      const stamp = { studyWindow: 'window', nightTrain: 'train', residence: 'residence' }[w];
+      const stamp = { studyWindow: 'window', nightTrain: 'train', residence: 'residence', visaWindow: 'visaroom' }[w];
       list.slice(1).filter((e) => !e.rare).forEach((e) => pp.encountered(e.id));
       const early = stamp in pp.get().endorsed;
       pp.encountered(list[0].id);
@@ -56,6 +56,7 @@ async function logic(browser) {
       for (let i = 0; i < 3000; i++) m.add(D.pickDispatch({ genre: 'lofi', config: { drumsLevel: 0.6, rain: 0, ambienceMode: 'off', pianoVoice: 'rhodes', world: w, weather: 'clear' } }));
       res.said[w] = [...m];
     }
+    res.shut = [...new Set(run('visaWindow', 3, { tod: 3 }).starts)].sort(); // after hours
     // the very rare ones: only when armed, once, with a stamp of their own; and again if cut short
     res.rares = [['studyWindow', 'windowCourier', 'windowcourier'], ['nightTrain', 'trainTunnel', 'traincourier']].map(([w, k, stamp]) => {
       const s = new S.SceneEvents(); const got = [];
@@ -101,6 +102,7 @@ async function logic(browser) {
     ok(new Set(x.still.starts).size === n && !x.still.moved && x.still.seen.length >= x.still.starts.length - 1, `${w}: reduced motion shows still pictures, filed all the same`);
     ok(x.stamp, `${w}: its stamp comes with the last one`);
   }
+  ok(r.shut.join() === 'visa:guard,visa:polisher' && !r.worlds.visaWindow.night.starts.some((k) => r.shut.includes(k)), 'visaWindow: only the polisher and the guard come after hours, and only then', r.shut);
   for (const x of r.rares) ok(x.first === `rare:${x.k}` && x.times === 1 && !x.unarmed && x.stamp && x.again === x.k, `${x.k}: only when armed, then first and once, with its stamp`, x);
   ok(r.fly.every((f) => f.n === 1 && f.at < 75), 'Above the Weather: its stamp once all four chapters are flown, moving or still', r.fly);
   ok(r.desk.days === 1 && r.desk.half.every((n) => n === 0), 'Inbox Desk: INBOX ZERO once every chapter of the day is sat through', r.desk);
