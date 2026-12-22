@@ -176,18 +176,28 @@ vec3 evPlane(vec3 col, vec2 Q, float edge, float et, vec3 sky, vec3 warm, float 
   col = mix(col, top, aaFill(nearW * 0.16, aa));
   return mix(col, paper * 0.3, aaFill((abs(sdSeg2(q, nose, tail)) - 0.004) * 0.16, aa) * 0.7);
 }
-// The diplomatic courier, outside, on a window cleaner's cradle: up past the glass, a pause, a salute, and on up.
-vec4 evLift(vec2 P, float asp, float et, vec3 warm, vec3 sky, float aa) {
-  float y0 = et < 25.0 ? mix(-0.85, 0.17, smoothstep(0.0, 15.0, et)) : mix(0.17, 1.15, smoothstep(33.0, 50.0, et));
-  float moving = (1.0 - smoothstep(13.0, 15.0, et)) + smoothstep(33.0, 35.0, et);
-  vec2 q = P - vec2(0.17 * min(1.0, asp), y0);
-  q.x += 0.006 * sin(et * 1.3) * (0.4 + 0.6 * moving);
+// The diplomatic courier across the avenue, on a window cleaner's cradle: up the front of a building, a pause, a
+// salute to whoever is watching, on up to the eaves, and gone behind the roof. P: x from the middle of the building,
+// y up the screen; eave and roof: the heights of its gutter and of its roofline here.
+vec4 evLift(vec2 P, float eave, float roof, float et, vec3 warm, vec3 sky, float aa) {
+  const float S = 0.16;                              // the shapes below are drawn at a cradle half a screen wide, then scaled
+  float mid = mix(0.1, eave, 0.42);
+  float y0 = et < 25.0 ? mix(0.1, mid, smoothstep(1.0, 17.0, et)) : mix(mid, eave, smoothstep(30.0, 42.0, et));
+  float show = smoothstep(0.0, 2.0, et) * smoothstep(50.0, 47.5, et);
+  float moving = (1.0 - smoothstep(15.0, 17.0, et)) + smoothstep(30.0, 32.0, et) * (1.0 - smoothstep(41.0, 42.0, et));
+  vec2 q = (P - vec2(0.0, y0)) / S;
+  aa /= S;
+  q.x += 0.008 * sin(et * 1.3) * (0.4 + 0.6 * moving);
+  float top = (eave - y0) / S;                       // the ropes hang from the gutter
+  float down = 0.75 * smoothstep(43.5, 47.0, et);    // over the edge, and down out of sight behind the roof
   float W = 0.27;
   if (abs(q.x) > W + 0.03 || q.y < -0.09) return vec4(0.0);
   float a = 0.0; vec3 c = vec3(0.0);
   // two ropes, a rail and the plank
   float rope = abs(abs(q.x) - W + 0.02) - 0.0026;
-  c = vec3(0.3, 0.26, 0.2) * (0.6 + 0.4 * step(0.5, fract((q.y + q.x) * 60.0))); a = aaFill(max(rope, -q.y - 0.03), aa);
+  c = vec3(0.3, 0.26, 0.2) * (0.6 + 0.4 * step(0.5, fract((q.y + q.x) * 60.0))); a = aaFill(max(rope, max(-q.y - 0.03, q.y - top)), aa);
+  float ropeA = a; vec3 ropeC = c;
+  a = 0.0; q.y += down;
   float side = smoothstep(0.14, -0.14, q.x);        // the desk lamp's side
   vec3 blue = vec3(0.1, 0.19, 0.37), skin = vec3(0.56, 0.37, 0.26) * (0.6 + 0.5 * side);
   // boots, cloak, hood
@@ -227,13 +237,16 @@ vec4 evLift(vec2 P, float asp, float et, vec3 warm, vec3 sky, float aa) {
   c = mix(c, blue * (0.9 + 0.8 * side), aaFill(arm1, aa)); a = max(a, aaFill(arm1, aa));
   float hand = sdSeg2(q, hn, hn + mix(vec2(0.0, 0.012), vec2(0.03, 0.012), sal)) - 0.017;
   c = mix(c, skin, aaFill(hand, aa)); a = max(a, aaFill(hand, aa));
+  a *= step(mix(-0.1, (roof - y0) / S, smoothstep(42.8, 43.8, et)), q.y - down);   // stepping over: the roof hides what is behind it
+  q.y -= down;
+  c = mix(ropeC, c, a); a = max(a, ropeA);
   // the plank, a bucket, a rail across the front
   float plank = sdRBox2(q - vec2(0.0, -0.018), vec2(W, 0.018), 0.004);
   c = mix(c, vec3(0.36, 0.24, 0.13) * (0.6 + 0.5 * side) * (0.85 + 0.15 * noise(q * vec2(20.0, 200.0))), aaFill(plank, aa)); a = max(a, aaFill(plank, aa));
   float bucket = max(sdRBox2(q - vec2(-0.17, 0.034), vec2(0.03 + 0.12 * (q.y - 0.034), 0.034), 0.003), -1.0);
   c = mix(c, vec3(0.4, 0.44, 0.48) * (0.45 + 0.6 * smoothstep(-0.13, -0.2, q.x)), aaFill(bucket, aa)); a = max(a, aaFill(bucket, aa));
-  c += warm * 0.035 * side + sky * 0.05;
-  return vec4(c, a);
+  c = c * 1.25 + warm * 0.05 * side + sky * 0.05;   // the streetlamps reach that far up
+  return vec4(c, a * show);
 }
 `;
 

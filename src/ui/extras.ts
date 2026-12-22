@@ -3,6 +3,7 @@
  * (`registerPopOut`, `registerPassport`). Both are optional: the player works the same without them.
  */
 
+import { trackPassportOpen, trackStamp } from '../analytics'; // analytics
 import { onFieldLogFiled } from '../fieldLog';
 import { Passport, rankFor, type EndorsementId } from '../passport';
 import type { Prefs, Store, WorldId } from '../state';
@@ -27,10 +28,12 @@ const SCENE_STAMPS: Partial<Record<WorldId, EndorsementId>> = { visaWindow: 'con
 
 export function initPassport(store: Store, view: DipLoFiUI, app: HTMLElement, prefs: Prefs, opts: { fromLink: boolean }): Passport {
   const passport = new Passport({ stationsHeard: prefs.stationsHeard, lifetimeSprints: prefs.lifetimeSprints });
+  passport.onEarned = (id) => trackStamp(id, store.get().config.world); // analytics
   const book = new PassportView(passport, app);
   let chip: PassportChip | null = null;
   const openBook = (opener: HTMLElement): void => {
     book.open(opener);
+    trackPassportOpen(Object.keys(passport.get().endorsed).length); // analytics
     chip?.markSeen();
   };
   view.registerPassport(openBook);

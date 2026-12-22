@@ -618,6 +618,7 @@ export class WorldRenderer {
   }
   evOnEncounter(fn: (line: string) => void): void { this.ev.onLine = fn; } // sceneEvents: one quiet caption
   evForce(kind: number, at = 0): void { this.ev.force(kind, at); } // sceneEvents: tests
+  rangeOnEncounter(fn: (line: string) => void): void { this.rangeEv.onLine = fn; } // rangeSky: one short caption
   neonOnEncounter(fn: (line: string) => void): void { this.neon.onLine = fn; } // neonCity: a caption when the airship comes over
   neonForce(): void { this.neon.force(); } // neonCity: tests
 

@@ -111,6 +111,23 @@ async function logic(browser) {
   ok(r.said.studyWindow.some((l) => /plant on the sill/.test(l)) && !r.said.nightTrain.some((l) => /plant on the sill/.test(l)), 'each scene has its own dispatches, and only there');
 }
 
+// Endless Range: a launch is captioned on the page as it is filed
+async function range(browser) {
+  const page = await (await browser.newContext({ viewport: { width: 960, height: 540 } })).newPage();
+  const errs = watch(page);
+  await page.goto(BASE + '#v=' + Buffer.from(JSON.stringify({ s: 'GENEVA-BRIEFING-042', g: 'lofi', sc: 'endlessRange' })).toString('base64url'));
+  await page.click('#btn-tune-in');
+  await page.waitForFunction(() => window.__renderer?.activeWorld === 5, null, { timeout: 30000 });
+  await page.waitForTimeout(1500);
+  for (const [kind, t, line] of [[1, 17.5, 'A launch, far off. Not ours.'], [2, 5.5, 'Fireworks beyond the ridge.']]) {
+    await page.evaluate(([k, s]) => { const R = window.__renderer, r = R.rangeEv; R.updateConfig({ ...R.config, weather: 'clear' }); // rain cloud would hide it
+      r.force(k); r.t = s; }, [kind, t]);
+    const said = await page.waitForFunction((l) => document.body.innerText.includes(l), line, { timeout: 20000 }).then(() => true, () => false);
+    ok(said, `endlessRange: "${line}" is shown as it happens`);
+  }
+  ok(errs.length === 0, 'endlessRange: no console or page errors', errs);
+}
+
 async function app(browser, [world, num]) {
   const page = await (await browser.newContext({ viewport: { width: 960, height: 540 } })).newPage();
   const errs = watch(page);
@@ -148,7 +165,7 @@ async function app(browser, [world, num]) {
 (async () => {
   const browser = await chromium.launch({ args: ARGS });
   await logic(browser);
-  await Promise.all(WORLDS.map((w) => app(browser, w)));
+  await Promise.all([...WORLDS.map((w) => app(browser, w)), range(browser)]);
   await browser.close();
   console.log(`v6-scenes: ${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
