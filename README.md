@@ -82,6 +82,8 @@ The default build uses relative paths, so it runs from any folder served with a 
 | `diplofi_listen` | `minutes`, `station` | every 5 minutes of playback (muted counts, paused does not), plus the remainder of at least a minute on pause or when the page is hidden |
 | `diplofi_sprint_start`, `diplofi_sprint_complete` | `minutes`, `station` | a focus sprint starts / finishes |
 | `diplofi_share_copy`, `diplofi_favorite_save`, `diplofi_link_open` | `station` | a share link is copied, a favorite is sealed in the pouch, a shared link is opened |
+| `diplofi_stamp` | `stamp`, `world` | a Passport stamp is earned (which one, and the scene showing) |
+| `diplofi_passport_open` | `stamps` | the Passport is opened, with the number of stamps in it |
 | `diplofi_timing` | `kind` (`play`, `resume`, `switch`), `ms`, `station` | time from Play, a resume or a station change to the first new chord |
 | `diplofi_audio_state`, `diplofi_interrupted`, `diplofi_late_notes` | the audio's state, how long it had played, whether the page was hidden, how many scheduling ticks ran late | the device pauses or stops the sound; late ticks are summed every 5 minutes |
 | `diplofi_error` | `code`, `where`, `count` (codes from a fixed list, never a message) | something failed; at most 5 a visit |
@@ -89,7 +91,7 @@ The default build uses relative paths, so it runs from any folder served with a 
 
 Every event also carries the app version, the build's short git id, the kind of device (`ios`, `android`, `mac`, `win`, `linux`, `other`) and whether DipLoFi runs in a tab, from the Home Screen or in picture-in-picture. Definitions and the GA4 setup are in [docs/metrics.md](docs/metrics.md).
 
-Never sent: cable codes, share links or their `#v=…` part, pouch names, anything else typed in, error messages or addresses. *Copy diagnostics* in the guide's Trouble? section only copies text to your clipboard; nothing is sent unless you paste it into a report yourself.
+Never sent: the Passport's own record (hours, cities, dates, encounters, its number), cable codes, share links or their `#v=…` part, pouch names, anything else typed in, error messages or addresses. *Copy diagnostics* in the guide's Trouble? section only copies text to your clipboard; nothing is sent unless you paste it into a report yourself.
 
 ## Measuring the audio
 

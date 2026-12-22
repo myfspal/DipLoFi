@@ -71,7 +71,7 @@ async function logic(browser) {
     ['crown', 'snowLeopard', 'exchange'].forEach((k) => pp.encountered('rare:' + k));
     res.rareStamps = ['crown', 'leopard'].every((k) => k in pp.get().endorsed) && !('exchange' in pp.get().endorsed) && 'rare:exchange' in pp.get().encounters;
     const code = pp.exportCode(); localStorage.clear();
-    const other = new P.Passport({ stationsHeard: [], lifetimeSprints: 0 }); other.restoreCode(code);
+    const other = new P.Passport({ stationsHeard: [], lifetimeSprints: 0 }); const counted = []; other.onEarned = (id) => counted.push(id); other.restoreCode(code); const quiet = counted.length === 0; other.endorse('rnr'); other.endorse('rnr'); res.counted = quiet && counted.join() === 'rnr';
     res.restored = ['logbook', 'crown', 'leopard'].filter((k) => k in other.get().endorsed);
     res.wide = Object.entries(P.ENDORSEMENTS).filter(([, e]) => e.lines.some((l) => l.length > 24)).map(([k]) => k);
     // the dispatches
@@ -107,6 +107,7 @@ async function logic(browser) {
   ok(r.rearmed === 'crown', 'a very rare one cut short comes round again', r.rearmed);
   ok(!r.logbookEarly && r.logbook && r.rareStamps, 'LOGBOOK FULL after the last regular one; the rare ones have their stamps, and the exchange none', r);
   ok(r.restored.length === 3, 'a passport code carries them to another browser', r.restored);
+  ok(r.counted, 'restored stamps are not counted, and one earned here is counted once');
   ok(r.wide.length === 0, 'the stamps\' lines are short enough for their frames', r.wide);
   const post = /^(Border guard reporting|Purpose of visit: focus|The arm goes up|The logbook has a column)/, snow = /^(Snow on the pass|Road closed\. The drivers|The fire barrel|Snow day at the border)/;
   ok(r.said.clear.some((l) => post.test(l)) && !r.said.clear.some((l) => snow.test(l)), 'the crossing has its own dispatches, the snow ones only in snow');
