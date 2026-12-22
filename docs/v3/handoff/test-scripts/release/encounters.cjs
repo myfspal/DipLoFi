@@ -63,6 +63,7 @@ const OLD = { since: 1700000000000, seen: 1700000000000, listenedMin: 321, hourM
     const { ctx, page } = await open('', null);
     const r = await page.evaluate(async () => {
       const E = await import('/src/encounters.ts');
+      const all = (but) => Object.fromEntries(Object.keys(E.RARE).filter((k) => k !== but).map((k) => ['rare:' + k, 1]));
       const seq = (xs) => { let i = 0; return () => xs[i++ % xs.length]; };
       let hits = 0;
       const N = 20000;
@@ -74,8 +75,8 @@ const OLD = { since: 1700000000000, seen: 1700000000000, listenedMin: 321, hourM
         rate: hits / N,
         miss: E.rollRare({}, seq([0.5])),
         edge: E.rollRare({}, seq([1 / 25])),
-        unseen: E.rollRare({ 'rare:pigeon': 1, 'rare:motorcade': 1, 'rare:inboxBurnBag': 1, 'rare:bottle': 1 }, seq([0.01, 0.99])),
-        allSeen: E.rollRare({ 'rare:pigeon': 1, 'rare:motorcade': 1, 'rare:visaCourier': 1, 'rare:inboxBurnBag': 1, 'rare:bottle': 1 }, seq([0.01, 0])),
+        unseen: E.rollRare(all('visaCourier'), seq([0.01, 0.99])),
+        allSeen: E.rollRare(all(), seq([0.01, 0])),
         ids: E.ENCOUNTER_IDS.length,
       };
     });
@@ -85,7 +86,7 @@ const OLD = { since: 1700000000000, seen: 1700000000000, listenedMin: 321, hourM
     ok(r.edge === null, 'the odds are an open bound', r.edge);
     ok(r.unseen === 'visaCourier', 'a hit picks a rare not yet seen', r.unseen);
     ok(r.allSeen === 'pigeon', 'with every rare seen, any can come round again', r.allSeen);
-    ok(r.ids === 20 + 9 + 2 + 3 + 5 + 1, 'every encounter has an id', r.ids); // woods (with the brook's six), space, range, pool, rare (with the burn bag and the bottle), neon
+    ok(r.ids === 20 + 9 + 2 + 3 + 1 + 12 + 13 + 11 + 13, 'every encounter has an id', r.ids); // woods (with the brook's six), space, range, pool, neon, The Border, the window, the train and the Residence, Far Station, rare
     await ctx.close();
   }
 

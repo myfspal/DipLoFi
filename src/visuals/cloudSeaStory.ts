@@ -68,6 +68,9 @@ function rng(seed: number): () => number {
 
 
 export class CloudSeaStory {
+  /** Every kind of chapter (coast, front, mountains, dawn) has been flown through this visit. Called once. */
+  onAllSeen: (() => void) | null = null;
+  private readonly flown = new Set<number>();
   /** Seconds this flight has been on screen. */
   sessionSec = 0;
   readonly a = new Float32Array(4); // window start z, end z (cells ahead), lateral shift, global weight
@@ -186,6 +189,12 @@ export class CloudSeaStory {
     return this.list[i];
   }
 
+  private through(kind: number): void {
+    const had = this.flown.size;
+    this.flown.add(kind);
+    if (had === 3 && this.flown.size === 4) this.onAllSeen?.();
+  }
+
   /** Once per frame while the flight is on screen. */
   update(nowMs: number, cloudZ: number, reduced: boolean, seed: string, seedF1: number, lowPower = false): void {
     const dt = this.lastMs < 0 ? 0 : Math.min(0.5, Math.max(0, (nowMs - this.lastMs) / 1000));
@@ -225,6 +234,7 @@ export class CloudSeaStory {
     if (ch.kind === 4) {
       this.c[0] = smooth(0, 6 * MIN, t) * smooth(ch.dur, ch.dur - 7 * MIN, t);
       this.c[1] = ch.v[0];
+      if (t > 7 * MIN) this.through(4); // the glow is full: no need to sit out the slow fade
       if (t > ch.dur) {
         this.act = -1;
         this.idx++;
@@ -239,6 +249,7 @@ export class CloudSeaStory {
     const passed = relE + RAMP < -12; // well behind, even for a phone turned toward the sun
     const unseen = relS > 46;
     if (this.glob < 0.002 && (passed || (unseen && !inTime))) {
+      this.through(ch.kind);
       this.act = -1;
       this.idx++;
       this.glob = 0;

@@ -92,16 +92,18 @@ function bootstrap(): void {
   const passport = initPassport(store, view, appRoot, prefs, { fromLink: !!fromHash && !resumed });
   // Encounters seen go in the Passport; one roll per load may arm a very rare one (encounters.ts).
   renderer.onEncounter((id) => passport.encountered(id));
+  renderer.onWholeStory((w) => { passport.endorse(w === 'cloudSea' ? 'weathered' : 'inboxzero'); });
   const rare = rollRare(passport.get().encounters);
   if (rare) renderer.armRare(rare);
   renderer.deskSetQuiet(store.get().quietHours.active); // deskInbox: no courier visit in Quiet hours
   renderer.fsSetQuiet(store.get().quietHours.active); // farStation
   renderer.fsOnShadow((sec) => audio.fsShadow(sec)); // farStation: the music darkens while the shadow passes
   renderer.bpOnStorm((sec) => audio.bpStorm(sec)); // borderPost: the dust storm's wind, heard from inside the booth
-  // farStation: the first arrival stamps the Passport and says where you are (once, ever)
+  // farStation, borderPost: the first arrival stamps the Passport and says where you are (once, ever)
   const fsArrive = (): void => {
     const s = store.get();
     if (s.hasEntered && !s.audioOnly && s.config.world === 'farStation' && passport.endorse('farstation')) view.showToast('Embassy Far Station. Outer Rim. No POVs.', 6000);
+    if (s.hasEntered && !s.audioOnly && s.config.world === 'borderPost' && passport.endorse('borderpost')) view.showToast('Welcome to The Border. Please have your papers ready.', 6000); // borderPost
   };
   fsArrive();
   store.subscribe((_s, changed) => { if (changed.has('config.world') || changed.has('hasEntered') || changed.has('audioOnly')) fsArrive(); });
@@ -126,6 +128,8 @@ function bootstrap(): void {
   renderer.pfOnEncounter((line) => { if (store.get().isPlaying && !document.hidden) store.updateUI({ dispatchLine: line }); }); // pfEncounter
   renderer.poolOnEncounter((line) => { if (store.get().isPlaying && !document.hidden) store.updateUI({ dispatchLine: line }); }); // poolside
   renderer.bpOnEncounter((line) => { if (store.get().isPlaying && !document.hidden) store.updateUI({ dispatchLine: line }); }); // borderPost
+  renderer.evOnEncounter((line) => { if (store.get().isPlaying && !document.hidden) store.updateUI({ dispatchLine: line }); }); // sceneEvents
+  renderer.rangeOnEncounter((line) => { if (store.get().isPlaying && !document.hidden) store.updateUI({ dispatchLine: line }); }); // rangeSky
   renderer.neonOnEncounter((line) => { if (store.get().isPlaying && !document.hidden) store.updateUI({ dispatchLine: line }); }); // neonCity
   let cloudSeaSprints = store.get().timer.completedSprints; // cloudSea
   let dfSprints = store.get().timer.completedSprints; // deepField

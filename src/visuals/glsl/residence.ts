@@ -10,7 +10,9 @@
  *         z toast lift 0..1 (0 under reduced motion), w music playing 0..1 (sway itself stops under reduced motion).
  * u_resC: x camera-drift clock (s), y toast 0..1 (also under reduced motion: light only), z motion 0/1.
  */
-export const RESIDENCE = `
+import { RESIDENCE_EVENTS } from './sceneEvents';
+
+export const RESIDENCE = `${RESIDENCE_EVENTS}
 uniform vec4 u_resA;
 uniform vec4 u_resB;
 uniform vec4 u_resC;
@@ -911,6 +913,11 @@ vec3 renderResidence(vec2 uv) {
   float after = u_resA.x, setup = u_resA.y, party = u_resA.z, late = u_resA.w;
   float social = clamp(party + late, 0.0, 1.0);
   gLit = clamp(setup * 0.55 + party + late * 0.9, 0.0, 1.0) * (1.0 + 0.12 * u_resC.y);
+  if (u_evE.x > 4.5) { // the lights dip: twice, briefly, then up again as if nothing had happened
+    float et = u_evE.y;
+    float dip = smoothstep(4.0, 4.8, et) * (1.0 - smoothstep(6.2, 7.0, et)) * 0.6 + smoothstep(7.6, 8.6, et) * (1.0 - smoothstep(17.0, 20.0, et));
+    gLit *= 1.0 - 0.8 * min(dip, 1.0) * u_evE.w;
+  }
   gDay = mix(u_horizon, vec3(0.86, 0.9, 0.96), 0.6) * 1.05 * clamp((1.0 - u_sky.x) * (after + setup * 0.75 + party * 0.2), 0.0, 1.0);
   gDay *= u_resB.y == 1.0 ? 0.75 : 1.0;
 
@@ -1001,6 +1008,118 @@ vec3 renderResidence(vec2 uv) {
   RS_HIT(8, -0.415, 0.64, 1.0, 0.79, 0.7, 0.62)
 #undef RS_HIT
   if (hb >= 0) rsDrawGuest(col, p, px, gb, tb, hb, social, late);
+
+  // now and then (visuals/sceneEvents.ts): in front of the guests, metres q as in rsGuest
+  if (u_evE.x > 0.5 && u_evE.x < 4.5) {
+    float et = u_evE.y, ea = u_evE.w;
+    vec3 before = col;
+    if (u_evE.x < 1.5) {
+      // the dog: in from the right, sits down in the middle of everything, and moves along
+      float z = 0.52, sit = smoothstep(15.0, 16.0, et) * (1.0 - smoothstep(29.0, 30.0, et));
+      float dx = et < 22.0 ? mix(0.95, 0.02, clamp(et / 15.0, 0.0, 1.0)) : mix(0.02, -1.0, clamp((et - 30.0) / 15.0, 0.0, 1.0));
+      vec2 q = (p - vec2(dx, FL / z)) * z * 10.0;
+      if (abs(q.x) < 0.9 && q.y > -0.1 && q.y < 1.2) {
+        col *= 1.0 - smoothstep(1.0, 0.3, length(q / vec2(0.45, 0.06))) * 0.45;
+        float ear;
+        float d = evDog(q, sit > 0.5 ? 0.0 : et * 7.0, sit, sin(et * 9.0), ear);
+        vec3 L = rsLight(vec2(dx, -0.1), z);
+        vec3 coat = vec3(0.62, 0.36, 0.16) * (0.6 + 0.5 * smoothstep(0.1, 0.7, q.y));
+        coat = mix(coat, vec3(0.86, 0.76, 0.6), smoothstep(0.12, 0.02, length(q - mix(vec2(-0.29, 0.4), vec2(-0.2, 0.42), sit)) - 0.03) * 0.8);
+        float aa = px * z * 14.0;
+        col = mix(col, coat * L + WARM * gLit * 0.16 * smoothstep(-0.05, 0.0, d) * step(0.3, q.y), rsFill(d, aa));
+        col = mix(col, vec3(0.3, 0.15, 0.07) * L, rsFill(ear, aa));
+        vec2 hd = mix(vec2(-0.44, 0.69), vec2(-0.24, 0.77), sit);
+        col = mix(col, vec3(0.02), rsFill(min(length(q - hd - vec2(-0.045, 0.022)) - 0.014, length(q - hd - vec2(-0.2, -0.03)) - 0.024), aa));
+        col = mix(col, vec3(0.5, 0.06, 0.08) * L * 1.3, rsFill(abs(dot(q - hd - vec2(0.08, -0.12), normalize(vec2(-0.55, 0.8)))) - 0.02 + step(0.1, length(q - hd - vec2(0.08, -0.12))), aa));
+      }
+    } else if (u_evE.x < 2.5) {
+      // the gift: a box with a ribbon, and somewhere behind it a member of staff
+      float z = 0.54;
+      float dx = et < 24.0 ? mix(-1.0, -0.02, smoothstep(0.0, 1.0, et / 15.0)) : mix(-0.02, 1.0, smoothstep(0.0, 1.0, (et - 26.0) / 16.0));
+      bool go = et < 14.5 || et > 27.0;
+      vec2 q = (p - vec2(dx, FL / z)) * z * 10.0;
+      if (abs(q.x) < 0.9 && q.y > -0.1 && q.y < 2.6) {
+        float aa = px * z * 14.0, wk = go ? et * 5.0 : 0.0;
+        col *= 1.0 - smoothstep(1.0, 0.3, length(q / vec2(0.62, 0.07))) * 0.45;
+        vec3 L = rsLight(vec2(dx, 0.0), z);
+        float lg = min(rsSeg(q, vec2(-0.09, 0.7), vec2(-0.09 + 0.17 * sin(wk), 0.04)), rsSeg(q, vec2(0.09, 0.7), vec2(0.09 - 0.17 * sin(wk), 0.04))) - 0.06;
+        col = mix(col, vec3(0.05, 0.05, 0.06) * L, rsFill(lg, aa));
+        vec2 b = rsRot(0.02 * sin(wk)) * (q - vec2(0.0, 1.32 + 0.015 * abs(sin(wk))));
+        float bx = rsBox(b, vec2(0.52, 0.76));
+        vec3 wrap = mix(vec3(0.1, 0.3, 0.32), vec3(0.13, 0.36, 0.37), step(0.5, fract((b.x + b.y) * 4.0)));
+        wrap = mix(wrap, vec3(0.85, 0.66, 0.3), step(length(fract(b * 4.0 + 0.25) - 0.5), 0.07) * 0.8);
+        wrap *= 0.8 + 0.25 * smoothstep(0.55, -0.5, b.x);
+        wrap = mix(wrap, vec3(0.72, 0.13, 0.14) * (0.85 + 0.25 * cos(min(abs(b.x), abs(b.y - 0.1)) * 40.0)), step(min(abs(b.x), abs(b.y - 0.1)), 0.06));
+        col = mix(col, wrap * L * 1.15, rsFill(bx, aa));
+        // the bow, two loops and tails; the tag; and the fingers that hold it all up
+        vec2 w = vec2(abs(b.x), b.y - 0.8);
+        float bow = min(abs(length(rsRot(0.5) * (w - vec2(0.15, 0.09)) * vec2(1.0, 1.7)) - 0.12) - 0.035, length(w) - 0.06);
+        col = mix(col, vec3(0.85, 0.17, 0.17) * L * 1.2, rsFill(bow, aa));
+        col = mix(col, vec3(0.92, 0.88, 0.76) * L, rsFill(rsBox(rsRot(0.25) * (b - vec2(0.26, 0.36)), vec2(0.1, 0.06)), aa));
+        float fg = 1.0;
+        for (int k = 0; k < 4; k++) fg = min(fg, rsSeg(vec2(abs(b.x), b.y), vec2(0.54, -0.32 - 0.045 * float(k)), vec2(0.45, -0.32 - 0.045 * float(k))) - 0.021);
+        col = mix(col, vec3(0.5, 0.34, 0.25) * L, rsFill(fg, aa));
+        // a pair of eyes round the side, now and then, to see where it is going
+        float pk = smoothstep(17.0, 18.0, et) * (1.0 - smoothstep(22.0, 23.0, et));
+        float hdD = max(length(q - vec2(0.44 + 0.2 * pk, 1.62)) - 0.115, -bx);
+        col = mix(col, INK * 2.2 * L, rsFill(min(hdD, max(rsBox(q - vec2(0.44 + 0.2 * pk, 1.72), vec2(0.115, 0.035)), -bx)), aa) * pk);
+      }
+    } else if (u_evE.x < 3.5) {
+      // two dancers, turning slowly down the middle of the carpet
+      float z = 0.56;
+      float cx = et < 36.0 ? mix(1.0, 0.08, smoothstep(0.0, 18.0, et)) : mix(0.08, -1.05, smoothstep(50.0, 71.0, et));
+      cx += 0.05 * sin(et * 0.35) * smoothstep(16.0, 22.0, et) * (1.0 - smoothstep(46.0, 52.0, et));
+      float an = et * 0.9, sway = 0.02 * sin(et * 1.8);
+      if (abs(p.x - cx) * z < 0.1) {
+        vec2 c0 = (p - vec2(cx, FL / z)) * z * 10.0;
+        col *= 1.0 - smoothstep(1.0, 0.3, length(c0 / vec2(0.5, 0.07))) * 0.45;
+        float aa = px * z * 16.0;
+        vec3 L = rsLight(vec2(cx, 0.0), z);
+        for (int pass = 0; pass < 2; pass++) {
+          // whoever is farther away is drawn first
+          bool lead = (sin(an) > 0.0) == (pass == 0);
+          float s = lead ? 1.0 : -1.0;
+          float off = 0.17 * cos(an) * s;
+          vec2 q = c0 - vec2(off + sway * c0.y, 0.012 * s * sin(an));
+          vec2 hnd;
+          float d = rsFig(q, lead ? 0.0 : 1.0, 0.0, 1.0, -1.0, hnd);
+          if (!lead) { // the skirt swings out as she turns, the hair is up
+            float fl = clamp((0.95 - q.y) / 0.95, 0.0, 1.0);
+            d = min(d, max(abs(q.x + 0.05 * fl * sin(an * 1.0 + 0.8)) - 0.14 - 0.2 * fl * fl, abs(q.y - 0.5) - 0.45));
+            d = min(d, length(q - vec2(0.05 * cos(an), 1.7)) - 0.055);
+          }
+          float o = sign(-off + 1e-4), w = clamp(abs(cos(an)) * 1.4, 0.0, 1.0);
+          d = min(d, rsSeg(q, vec2(0.13 * o, 1.36), vec2(o * (0.16 + 0.14 * w), lead ? 1.14 : 1.36)) - 0.042);                       // the hand at the waist, or the shoulder
+          float hx = 0.42 * sin(an + 0.7) ;                                                                                          // the joined hands, out to one side
+          vec2 J = vec2(hx - off, 1.42);
+          d = min(d, min(rsSeg(q, vec2(0.14 * sign(J.x), 1.36), mix(vec2(0.14 * sign(J.x), 1.36), J, 0.5) - vec2(0.0, 0.07)), rsSeg(q, mix(vec2(0.14 * sign(J.x), 1.36), J, 0.5) - vec2(0.0, 0.07), J)) - 0.036);
+          vec3 cloth = lead ? vec3(0.09, 0.1, 0.17) : vec3(0.62, 0.13, 0.12);
+          float fold = lead ? 1.0 : 0.82 + 0.18 * sin(q.x * 38.0 + sin(an) * 3.0) * smoothstep(0.95, 0.5, q.y);
+          float up = smoothstep(0.1, 1.6, q.y);
+          vec3 cc = mix(cloth * fold, INK * 1.3, smoothstep(1.45, 1.5, q.y)) * L * (0.6 + 0.4 * up);
+          cc += WARM * gLit * smoothstep(-0.05, -0.006, d) * (0.1 + 0.2 * up);
+          col = mix(col, cc, rsFill(d, aa));
+        }
+      }
+    } else {
+      // the balloon: up from the floor, and then along the ceiling with nowhere to be
+      float z = 0.7, up = smoothstep(0.0, 1.0, clamp(et / 22.0, 0.0, 1.0));
+      vec2 at = vec2(0.3 - 0.0045 * et + 0.02 * sin(et * 0.5), mix(FL / z + 0.1, CE / z - 0.045, up) + 0.004 * sin(et * 1.1) * step(22.0, et));
+      vec2 q = (p - at) * z * 10.0;
+      if (abs(q.x) < 0.5 && q.y < 0.3 && q.y > -1.5) {
+        float aa = px * z * 14.0;
+        float d = evEll(q - vec2(0.0, 0.03 * smoothstep(0.1, -0.25, q.y)), vec2(0.17 + 0.03 * q.y, 0.205));
+        float knot = evTri(q, vec2(0.0, -0.195), vec2(-0.022, -0.235), vec2(0.022, -0.235));
+        float st = max(abs(q.x - 0.03 * sin(q.y * 7.0 + et * 1.2) * smoothstep(-0.2, -0.8, q.y)) - 0.004, max(q.y + 0.23, -1.25 - q.y));
+        vec3 L = rsLight(at, z);
+        col = mix(col, vec3(0.75) * L, rsFill(st, aa) * 0.8);
+        vec3 rd = vec3(0.86, 0.16, 0.16) * (0.65 + 0.5 * smoothstep(0.2, -0.2, q.x + q.y * 0.4)) * min(L, vec3(1.3));
+        rd += vec3(1.0, 0.9, 0.8) * smoothstep(0.05, 0.02, length((q - vec2(-0.065, -0.05)) * vec2(1.3, 0.8))) * 0.45;
+        col = mix(col, rd, rsFill(min(d, knot), aa));
+      }
+    }
+    col = mix(before, col, ea);
+  }
 
   // the chandelier, and its glow in the room
   vec4 ch = rsChandelier(p, px);

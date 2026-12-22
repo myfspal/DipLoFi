@@ -416,6 +416,13 @@ const BY_GENRE: Record<GenreId, readonly string[]> = {
     'Sunlight off terracotta. Cables filed before maghrib.',
     'Distant canyon echo confirms your memo arrived intact.',
     'The generator is off. Tonight belongs to the wind.',
+    'Tea is poured from a height. So are the best opening statements.',
+    'The echo came back from the far wall with minor edits.',
+    'Sand found in the keyboard. Sand also found in the backup keyboard.',
+    'The caravan departs at dusk and arrives when it arrives. The memo may do the same.',
+    'The oud player has been tuning since Tuesday. Nobody wants it to stop.',
+    'The frame drum speaks softly. Everyone leans in.',
+    'There is one shaded parking spot. Taken up by a pallet.',
   ],
 };
 
@@ -629,13 +636,70 @@ const FAR_STATION: readonly string[] = [
   'CLO Field Trip: Space Walk. Suits limited. Space Unlimited.',
   'The transport shuttle was Fly America Act compliant.',
 ];
-/** How often Far Station's own lines come up there, of the lines not tied to the music or the hour. */
-const FAR_SHARE = 0.35;
+/**
+ * The Border (v6): lines from the crossing, shown only while it is the scene, on any station. Drafts for
+ * the owner. The second list is for when snow has closed the road (rain falls as snow up there).
+ */
+const BORDER_POST: readonly string[] = [
+  'Border guard reporting: one road, one lamp, many sudoku.',
+  'Purpose of visit: focus. Length of stay: until the paragraph is done.',
+  'Nothing to declare except a draft.',
+  'The arm goes up for anyone with the right form. The right form is on order.',
+  'That moth better have dual nationality.',
+  'The next town is four hours away. So is the last one.',
+  'Post report. Schools: none. Restaurants: none. Stars: all of them.',
+  'The radio reaches the capital whenever the capital is awake.',
+  'Country clearance required from both countries. Allow six weeks and stand on the line.',
+  'The logbook has a column for remarks. It is mostly goats.',
+  'Distractions turned back at the barrier today: eleven.',
+  'The stamp has worn smooth. Everyone here knows what it says.',
+  'The boundary commission meets every spring to confirm that the line is still there.',
+  'Hardship differential: under review.',
+  'The queue is one truck long. It is a patient truck.',
+];
+const BORDER_SNOW: readonly string[] = [
+  'Snow on the pass. Nobody is late, because nobody is going anywhere.',
+  'Road closed. The drivers have started a card game with rules of procedure.',
+  'Travel advisory: stay where you are. Finish the memo.',
+  'The burn bag is now used for heat.',
+  'Snow day at the border. Both countries have been informed by the same guard.',
+];
+/** Embassy Window, Night Train and The Residence (v6): lines shown only while each is the scene. Drafts for the owner. */
+const SCENE_LINES: Partial<Record<WorldId, readonly string[]>> = {
+  studyWindow: [
+    'Every light across the avenue is somebody else’s deadline.',
+    'The dome is floodlit until midnight. The budget line for it is older than the dome.',
+    'The plant on the sill has served under four ambassadors.',
+    'Reporting from the window: the city is fine. Classified: nothing.',
+    'The tram is on time. Request permission to report good news.',
+    'Third floor, second window: still drafting.',
+  ],
+  nightTrain: [
+    'The sleeper crosses two borders tonight. You may stay asleep for both.',
+    'Overnight pouch run. The pouch has the lower berth.',
+    'No signal until the next valley. The memo can wait there too.',
+    'The kettle at the end of the car is under shared administration.',
+    'Arriving at dawn. Talking points due at breakfast.',
+    'The timetable is a treaty. It has been signed by everyone and read by one.',
+  ],
+  residence: [
+    'The quartet knows eleven anthems and one request.',
+    'Name tags at the door. Nobody will wear them.',
+    'Canapés are circulating faster than the talking points.',
+    'The guest list was final on Monday, and again on Thursday.',
+    'Somebody important is by the window. Everyone is pretending not to know.',
+    'The toast will be brief. This has been said before every toast.',
+  ],
+};
+/** ...and how often: these scenes open for several stations, so less than the two below. */
+const SCENE_LINES_SHARE = 0.18;
+/** How often a scene's own lines come up there (Far Station, The Border), of those not tied to the music or the hour. */
+const SCENE_SHARE = 0.35;
 
 export interface DispatchContext {
   genre: GenreId;
   /** The mix the line is for. Without it, lines that depend on the mix (see WHEN) are skipped. */
-  config?: Pick<DipLoFiConfig, 'drumsLevel' | 'rain' | 'ambienceMode' | 'pianoVoice'> & { world?: WorldId };
+  config?: Pick<DipLoFiConfig, 'drumsLevel' | 'rain' | 'ambienceMode' | 'pianoVoice'> & { world?: WorldId; weather?: DipLoFiConfig['weather'] };
   /** A focus sprint is running. */
   sprint?: boolean;
   /** Arrangement section that just started, if the line should react to the music. */
@@ -644,11 +708,11 @@ export interface DispatchContext {
 }
 
 /** Stations with no drop to speak of (no build-and-release in the electronic sense). */
-const NO_DROP: readonly GenreId[] = ['lofi', 'piano', 'bossa', 'zen', 'ambient', 'jazz', 'packout'];
+const NO_DROP: readonly GenreId[] = ['lofi', 'piano', 'bossa', 'zen', 'ambient', 'jazz', 'packout', 'desert'];
 /** Stations whose bass comes in late (at the peaks), not first. */
 const LATE_BASS: readonly GenreId[] = ['piano', 'zen'];
 
-type Need = 'kit' | 'drop' | 'bassFirst' | 'sprint' | 'rainSound' | 'feltPiano';
+type Need = 'kit' | 'drums' | 'drop' | 'bassFirst' | 'sprint' | 'rainSound' | 'feltPiano';
 /** Lines that are only true some of the time, and when. Every other line is true on every station. */
 const WHEN: ReadonlyMap<string, Need> = new Map<string, Need>([
   ['A frank and candid exchange between kick and snare.', 'kit'],
@@ -661,6 +725,7 @@ const WHEN: ReadonlyMap<string, Need> = new Map<string, Need>([
   ['The motor pool runs on time. So does this hi-hat.', 'kit'],
   ['Sources close to the hi-hat say something is coming.', 'kit'],
   ['The meeting has been called to order. By a kick drum.', 'kit'],
+  ['The frame drum speaks softly. Everyone leans in.', 'drums'],
   ['A joint communiqué will follow the next drop.', 'drop'],
   ['Protocol dictates that the bass enters first.', 'bassFirst'],
   ['Embassy softball game rained out. Rain sound left on.', 'rainSound'],
@@ -674,7 +739,8 @@ const WHEN: ReadonlyMap<string, Need> = new Map<string, Need>([
 function holds(need: Need, ctx: DispatchContext): boolean {
   const c = ctx.config;
   switch (need) {
-    case 'kit': return !!c && c.drumsLevel >= 0.1 && ctx.genre !== 'zen'; // Zen's percussion is taiko and wood, not a kit
+    case 'kit': return !!c && c.drumsLevel >= 0.1 && ctx.genre !== 'zen' && ctx.genre !== 'desert'; // Zen's percussion is taiko and wood, Desert's a frame drum: not a kit
+    case 'drums': return !!c && c.drumsLevel >= 0.1;
     case 'drop': return !NO_DROP.includes(ctx.genre);
     case 'bassFirst': return !LATE_BASS.includes(ctx.genre);
     case 'sprint': return !!ctx.sprint;
@@ -712,13 +778,17 @@ export function pickDispatch(ctx: DispatchContext): string {
     if (day === 1 && hour >= 8 && hour < 12) return draw(MONDAY);
     if (hour === 12) return draw(LUNCH);
   }
-  if (ctx.config?.world === 'farStation' && Math.random() < FAR_SHARE) return draw(FAR_STATION);
+  if (ctx.config?.world === 'farStation' && Math.random() < SCENE_SHARE) return draw(FAR_STATION);
+  if (ctx.config?.world === 'borderPost' && Math.random() < SCENE_SHARE) return draw(ctx.config.weather === 'rain' && Math.random() < 0.6 ? BORDER_SNOW : BORDER_POST);
+  const own = ctx.config?.world && SCENE_LINES[ctx.config.world];
+  if (own && Math.random() < SCENE_LINES_SHARE) return draw(own);
   if (roll < 0.34) return drawFor(BY_GENRE[ctx.genre], ctx);
   return drawFor(GENERAL, ctx);
 }
 
 export const DISPATCH_COUNT =
-  GENERAL.length + FAR_STATION.length +
+  GENERAL.length + FAR_STATION.length + BORDER_POST.length + BORDER_SNOW.length +
+  Object.values(SCENE_LINES).reduce((n, a) => n + a.length, 0) +
   Object.values(BY_GENRE).reduce((n, a) => n + a.length, 0) +
   Object.values(BY_SECTION).reduce((n, a) => n + a.length, 0) +
   LATE.length + EARLY.length + FRIDAY.length + MONDAY.length + LUNCH.length + WEEKEND.length +

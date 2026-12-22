@@ -3,8 +3,9 @@
  *
  * Kept under its own localStorage key, beside `diplofi:v2` and never inside it, so the existing prefs are
  * neither renamed nor repurposed, and "Burn bag" can erase the passport without touching saved mixes or
- * settings. Read back defensively: anything malformed is dropped, never thrown. Nothing here is ever sent
- * anywhere; analytics never see it.
+ * settings. Read back defensively: anything malformed is dropped, never thrown. The record itself is never sent
+ * anywhere. The copy on www.myfspal.com counts stamps as they are earned, by id and without saying whose (owner,
+ * 22 Dec 2026; see trackStamp in analytics.ts): not hours, cities, dates, encounters or the passport's number.
  *
  * There are no streaks: nothing counts days in a row, and nothing asks the listener to come back.
  */
@@ -68,13 +69,32 @@ export const ENDORSEMENTS = {
   // An unidentified vessel. The stamp is in a script nobody at post can read (passportView draws its glyphs).
   alien: { lines: ['VAEL THURIN', 'OSK NAERA'], ink: 'violet', note: 'A vessel on no manifest. Nobody here stamped this.' },
   answered: { lines: ['BEACON ANSWERED', 'ORIGIN UNKNOWN'], ink: 'green', note: 'Another post blinked back at ours.' }, // the owner's copy, 19 Dec 2026
+  // The Border (v6). The owner's copy, 22 Dec 2026. The exchange has no stamp: it did not occur.
+  borderpost: { lines: ['THE BORDER', 'ENTRY PERMITTED'], ink: 'green', note: 'Arrived at The Border.' },
+  roadclosed: { lines: ['ROAD CLOSED', 'SNOW DAY'], ink: 'blue', note: 'A quarter of an hour snowed in at The Border.' },
+  logbook: { lines: ['LOGBOOK FULL', 'NEW ONE ON ORDER'], ink: 'violet', note: 'Saw all the regular traffic at The Border.' },
+  crown: { lines: ['NOTHING TO DECLARE', 'BUT A CROWN'], ink: 'red', note: 'One of the two gentlemen came back over the pass.' },
+  leopard: { lines: ['ADMITTED', 'ON FOUR FEET'], ink: 'grey', note: 'A snow leopard used the crossing.' },
+  // Embassy Window, Night Train and The Residence: everything seen there (v6). The owner's copy, 22 Dec 2026.
+  window: { lines: ['VIEW FROM POST', 'FULLY REPORTED'], ink: 'blue', note: 'Saw everything that goes by the Embassy Window.' },
+  train: { lines: ['ALL STATIONS', 'NO DELAYS NOTED'], ink: 'green', note: 'Saw everything there is to see from the Night Train.' },
+  residence: { lines: ['GUEST OF HONOR', 'LAST TO LEAVE'], ink: 'red', note: 'Stayed for all of it at The Residence.' },
+  // Asked for by the owner, 22 Dec 2026: WEATHERED / TOGETHER and INBOX ZERO are the owner's words, the rest is draft copy.
+  weathered: { lines: ['WEATHERED', 'TOGETHER'], ink: 'blue', note: 'Flew through every chapter Above the Weather.' },
+  inboxzero: { lines: ['INBOX ZERO'], ink: 'green', note: 'Made it through the whole day at the Inbox Desk.' },
+  windowcourier: { lines: ['DELIVERED', 'BY ANOTHER ENTRANCE'], ink: 'red', note: 'The courier went up the building across from the Embassy Window.' },
+  traincourier: { lines: ['POUCH ACCOMPANIED', 'COURIER ASLEEP'], ink: 'violet', note: 'A tunnel showed who else was in the compartment.' },
 } as const;
 export type EndorsementId = keyof typeof ENDORSEMENTS;
 
-/** Each very rare encounter's own stamp. */
-const RARE_STAMP: Record<RareId, EndorsementId> = { pigeon: 'pigeon', visaCourier: 'visacourier', motorcade: 'motorcade', inboxBurnBag: 'burnbag', bottle: 'bottle', oldStation: 'postclosed', alien: 'alien', answer: 'answered' };
+/** Each very rare encounter's own stamp. The exchange has none, on purpose: officially it did not occur. */
+const RARE_STAMP: Partial<Record<RareId, EndorsementId>> = { pigeon: 'pigeon', visaCourier: 'visacourier', motorcade: 'motorcade', inboxBurnBag: 'burnbag', bottle: 'bottle', oldStation: 'postclosed', alien: 'alien', answer: 'answered', crown: 'crown', snowLeopard: 'leopard', windowCourier: 'windowcourier', trainTunnel: 'traincourier' };
 /** Every encounter on every road, the very rare ones apart (they have stamps of their own). */
 const REGULAR_IDS = ENCOUNTER_IDS.filter((k) => !k.startsWith('rare:'));
+/** Scenes with a stamp for having seen all of their regular encounters. */
+const SCENE_SETS: ReadonlyArray<[EndorsementId, readonly string[]]> = (
+  [['logbook', 'border:'], ['window', 'window:'], ['train', 'train:'], ['residence', 'residence:']] as const
+).map(([stamp, prefix]) => [stamp, REGULAR_IDS.filter((k) => k.startsWith(prefix))]);
 
 export interface PassportRecord {
   /** First visit this record knows of (epoch ms). */
@@ -154,6 +174,8 @@ export class Passport {
   /** Set once at load: the last visit was more than thirty days ago. */
   readonly backFromLeave: boolean;
   private listeners = new Set<() => void>();
+  /** A stamp was earned just now, here: not one restored from another browser. For the anonymous count. */
+  onEarned: ((id: EndorsementId) => void) | null = null;
 
   constructor(known: Known, now = Date.now()) {
     // Storage can be blocked outright (site data switched off, some locked-down browsers): reading it then
@@ -254,8 +276,10 @@ export class Passport {
     this.rec.encounters[id] = now;
     if (id.startsWith('woods:')) this.endorse('sighting', false);
     const rare = id.startsWith('rare:') ? (id.slice(5) as RareId) : null;
-    if (rare && rare in RARE) this.endorse(RARE_STAMP[rare], false);
+    const own = rare && rare in RARE ? RARE_STAMP[rare] : undefined;
+    if (own) this.endorse(own, false);
     if (REGULAR_IDS.every((k) => k in this.rec.encounters)) this.endorse('everything', false);
+    for (const [stamp, ids] of SCENE_SETS) if (ids.every((k) => k in this.rec.encounters)) this.endorse(stamp, false);
     this.changed();
     return true;
   }
@@ -269,6 +293,7 @@ export class Passport {
   endorse(id: EndorsementId, notify = true): boolean {
     if (this.rec.endorsed[id] !== undefined) return false;
     this.rec.endorsed[id] = Date.now();
+    this.onEarned?.(id);
     if (notify) this.changed();
     return true;
   }
@@ -336,7 +361,12 @@ export class Passport {
     keep(r.endorsed, other.endorsed);
     keep(r.encounters, other.encounters);
     // Two browsers can each hold half of the encounters: together they may now have them all.
+    // (Those stamps come from the merge, not from something seen now, so they are not counted.)
+    const earned = this.onEarned;
+    this.onEarned = null;
     if (REGULAR_IDS.every((k) => k in r.encounters)) this.endorse('everything', false);
+    for (const [stamp, ids] of SCENE_SETS) if (ids.every((k) => k in r.encounters)) this.endorse(stamp, false);
+    this.onEarned = earned;
     this.changed();
     this.flush();
     return true;

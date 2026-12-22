@@ -21,11 +21,12 @@
  */
 
 import { TRAIN_LAYERS } from './layers';
+import { TRAIN_EVENTS } from './sceneEvents';
 
 const F = (i: number) => TRAIN_LAYERS[i].freq.toFixed(2);
 const P = (i: number) => (TRAIN_LAYERS[i].parallax * 0.014).toFixed(5);
 
-export const NIGHT_TRAIN = `
+export const NIGHT_TRAIN = `${TRAIN_EVENTS}
 uniform int u_ntHalt;   // block id of the halt called at when a focus sprint ends (-1: none)
 uniform float u_ntLow;  // 1 in Low-Power mode: fewer octaves, no second star / cloud layer
 uniform float u_ntDate; // month (0..11) + day / 32, for the seasons
@@ -282,6 +283,8 @@ vec3 renderNightTrain(vec2 uv) {
     c = mix(c, snowC * 0.9, winter * 0.4 * (1.0 - wood));
     col = mix(col, mix(c, haze, 0.27), m);
   }
+
+  if (u_evE.x > 2.5 && u_evE.x < 3.5) col += evLanterns(vec2(x, y), asp, u_evE.y) * u_evE.w * mix(0.55, 1.0, lamps); // lanterns, behind the near village
 
   // --- 3: villages ---------------------------------------------------------
   float X3 = (x + ptr * ${P(3)}) * ${F(3)} + u_layerFrac[3];
@@ -573,6 +576,12 @@ vec3 renderNightTrain(vec2 uv) {
     col = mix(col, ink + warm * ntPool(x, y) * 0.5, max(max(pole, arm), wire * 0.9));
   }
 
+  // the other train, on the next track
+  if (u_evE.x > 1.5 && u_evE.x < 2.5) {
+    vec4 dn = evDiner(vec2(x, y), u_evE.y, light, warm, lamps, aa * 1.6);
+    col = mix(col, dn.rgb, dn.a * u_evE.w);
+  }
+
   // --- 6: embankment --------------------------------------------------------
   float X6 = (x + ptr * ${P(6)}) * ${F(6)} + u_layerFrac[6];
   int C6 = u_layerCell[6];
@@ -603,6 +612,26 @@ vec3 renderNightTrain(vec2 uv) {
   // and the cabin's own reading lamp, faintly mirrored in the top corner of the glass
   vec2 rl = vec2(x - asp * 0.5 + 0.16, y - 0.88);
   col += warm * (exp(-dot(rl, rl * vec2(1.0, 3.0)) * 60.0) * 0.05 + exp(-dot(rl, rl) * 2600.0) * 0.1) * smoothstep(0.35, 0.85, night);
+
+  // the tunnel: a dark wall comes along the glass, its lamps go by, and the glass gives back the compartment
+  if (u_evE.x > 3.5) {
+    float et = u_evE.y;
+    float k = smoothstep(-0.12, 0.12, x + asp * 0.7 - (asp * 1.4) * clamp((et - 2.0) / 1.3, 0.0, 1.0)); // 1: still open sky
+    k = max(1.0 - k, 0.0) * (1.0 - smoothstep(-0.12, 0.12, asp * 1.4 * clamp((et - 27.0) / 1.3, 0.0, 1.0) - asp * 0.7 - x)) * u_evE.w;
+    if (k > 0.0) {
+      vec3 wall = vec3(0.016, 0.015, 0.018) * (0.7 + 0.6 * noise(vec2(x * 1.5 - et * 9.0, y * 34.0)));
+      vec3 room = evCompartment(vec2(x, y), et, warm, aa);
+      vec3 tn = wall + room * smoothstep(4.0, 6.5, et) * (1.0 - smoothstep(25.0, 27.0, et));
+      float lx = mod(et, 4.4) / 4.4 * 3.4 * max(asp, 1.0) - 1.7 * max(asp, 1.0);
+      tn += warm * exp(-abs(y - 0.77) * 26.0) * exp(-(x - lx) * (x - lx) * 5.0) * 0.16; // a lamp on the wall, smeared by the speed
+      col = mix(col, tn, k);
+    }
+  }
+  // the conductor, mirrored in the glass: clearer after dark
+  if (u_evE.x > 0.5 && u_evE.x < 1.5) {
+    vec4 cd = evConductor(vec2(x, y), asp, u_evE.y, warm, aa * 1.5);
+    col = mix(col, col * 0.35 + cd.rgb * 0.85, cd.a * u_evE.w * mix(0.5, 0.78, smoothstep(0.2, 0.7, night)));
+  }
 
   // rain on the glass softens the far layers
   col = mix(col, haze * 0.8, u_rain * 0.12 * smoothstep(0.1, 0.5, y));

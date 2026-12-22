@@ -20,7 +20,7 @@ const T0 = Date.now(); const log = (m) => process.env.TRACE && console.log(((Dat
 (async () => {
   if (process.env.STD) {
     const js = fs.readdirSync(path.join(process.env.STD, 'assets')).filter((f) => f.endsWith('.js')).map((f) => fs.readFileSync(path.join(process.env.STD, 'assets', f), 'utf8')).join('\n');
-    ok(!/diplofi_(play|station|listen|setting|world)|gtag|data-mfp-cookie-settings|myfspal\.com\/privacy/.test(js), 'the standalone bundle has no analytics code');
+    ok(!/diplofi_(play|station|listen|setting|world|stamp|passport_open)|gtag|data-mfp-cookie-settings|myfspal\.com\/privacy/.test(js), 'the standalone bundle has no analytics code');
   }
 
   const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] });
@@ -190,6 +190,26 @@ const T0 = Date.now(); const log = (m) => process.env.TRACE && console.log(((Dat
     await sleep(1500);
     const playing = await page.evaluate(() => document.documentElement.className + ' ' + !!document.querySelector('#btn-station-list'));
     ok(/true/.test(playing), 'without a tag the app plays as usual', playing);
+    await ctx.close();
+  }
+
+  // ---- 5. The Passport (6.0): a stamp as it is earned, and an opening, with nothing of the record itself ----
+  log('part 5');
+  {
+    const { ctx, page } = await open();
+    await click(page, '#btn-tune-in');
+    await sleep(1500);
+    await page.keyboard.press('2'); await sleep(700);
+    await page.keyboard.press('3'); await sleep(700); // left a station within ten seconds: CANCELLED
+    const st = (await events(page, 'diplofi_stamp')).map((c) => c[2]);
+    ok(st.length === 1 && st[0].stamp === 'cancelled' && typeof st[0].world === 'string' && own(st[0]) === 'page_location,stamp,world', 'a stamp is counted once, by id, with the scene showing', st);
+    await page.evaluate(() => (document.getElementById('btn-bar-passport').hidden ? document.getElementById('btn-passport') : document.getElementById('btn-bar-passport')).click());
+    await sleep(600);
+    const op = (await events(page, 'diplofi_passport_open')).map((c) => c[2]);
+    ok(op.length === 1 && op[0].stamps === 1 && own(op[0]) === 'page_location,stamps', 'opening the Passport is counted, with how many stamps are in it', op);
+    ok(await page.evaluate(() => /Stamps are counted, without names/.test(document.querySelector('.pp-root')?.textContent || '')), 'and the Passport says so');
+    const all = await calls(page);
+    ok(everyParamClean(all) && noSecrets(all), 'and no code or name goes with them');
     await ctx.close();
   }
 

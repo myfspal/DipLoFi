@@ -518,11 +518,23 @@ export class DeskInbox {
     this.q('.dkx-search-t').textContent = `Search: “${SEARCHES[this.chapter % SEARCHES.length]}”`;
   }
 
+  /** Every chapter of the day has been sat through, start to finish, this visit. Called once. */
+  onWholeDay: (() => void) | null = null;
+  private readonly satThrough = new Set<number>();
+
   private step = (): void => {
     this.commit();
     let due = 0;
     while (this.ei < this.story.events.length && this.story.events[this.ei].t <= this.t) {
-      this.apply(this.story.events[this.ei++]);
+      const e = this.story.events[this.ei++];
+      // a chapter begins, so the one before it is done; seek() always lands on a chapter's start, so it was a whole one
+      if (e.k === 'chapter' && this.t > 0 && e.i !== this.chapter) {
+        const had = this.satThrough.size;
+        this.satThrough.add(this.chapter);
+        const all = this.story.chapters.length;
+        if (had === all - 1 && this.satThrough.size === all) this.onWholeDay?.();
+      }
+      this.apply(e);
       due++;
     }
     if (this.ei >= this.story.events.length && this.t >= this.story.loop) {

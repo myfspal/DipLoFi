@@ -1,5 +1,5 @@
 /**
- * The Border Post's dust storm (v6.0, BP_SANDSTORM): while the storm sits on the pass, a warm band of wind
+ * The Border's dust storm (v6.0, BP_SANDSTORM): while the storm sits on the pass, a warm band of wind
  * rises around the booth and the mix is tucked under a mild high cut, as if heard from inside with the door
  * shut. Built like Far Station's shadow (shadow.ts) and sharing its shade:
  *
@@ -32,7 +32,7 @@ export class Shelter {
   /** How many nodes the running storm holds (tests: 0 once it has been torn down). */
   get liveNodes(): number { return this.all.length; }
 
-  /** The storm, `sec` seconds long (85 at the Border Post). */
+  /** The storm, `sec` seconds long (85 at The Border). */
   start(sec: number): void {
     this.cut(0.5);
     const ctx = this.ctx;
@@ -107,7 +107,7 @@ export class Shelter {
     shLp.Q.setValueAtTime(0.9, t1);
   }
 
-  /** End it now, over `fade` seconds: the storm cleared early, or the listener left the Border Post. */
+  /** End it now, over `fade` seconds: the storm cleared early, or the listener left The Border. */
   cut(fade = 1.5): void {
     const ctx = this.ctx;
     const t = ctx.currentTime;

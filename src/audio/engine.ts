@@ -430,7 +430,7 @@ export class DipLoFiAudioEngine {
   }
 
   /**
-   * The Border Post's dust storm (audio/shelter.ts): a warm wind and a mild high cut for `sec` seconds; 0 ends
+   * The Border's dust storm (audio/shelter.ts): a warm wind and a mild high cut for `sec` seconds; 0 ends
    * it (over 1.5 s): the storm cleared early or the listener left the scene. Only while playing.
    */
   bpStorm(sec: number): void {

@@ -19,6 +19,8 @@ Cable codes (seeds), share links or their `#v=…` part, pouch names, anything t
 
 Usage (unchanged from v4, plus the common block): `diplofi_play`, `diplofi_station`, `diplofi_tasking`, `diplofi_world`, `diplofi_setting`, `diplofi_listen`, `diplofi_sprint_start`, `diplofi_sprint_complete`, `diplofi_share_copy`, `diplofi_favorite_save`, `diplofi_link_open`. See the README for their parameters.
 
+Passport (new in 6.0): `diplofi_stamp` (`stamp`, `world`) when a stamp is earned, and `diplofi_passport_open` (`stamps`, how many are in it). A stamp restored from another browser is not counted. Nothing says whose they are.
+
 Health (new in 5.1.0):
 
 | Event | Parameters | When |
@@ -42,7 +44,7 @@ Health (new in 5.1.0):
 
 ## GA4 setup (owner)
 
-Register these as event-scoped custom dimensions (Admin → Custom definitions), all text unless marked: `app_version`, `build`, `platform`, `display`, `kind`, `ms` (metric), `state`, `reason`, `after_s` (metric), `hidden`, `recovered`, `count` (metric), `max_ms` (metric), `code`, `where`, `status`, `renderer_class`, `result`, `from`, `to`, `applied`. Together with the v4 ones (`station`, `via`, `tasking`, `world`, `setting`, `setting_value`, `minutes`) that is 28 of the 50 allowed. New dimensions take 24 to 48 hours to show in reports; DebugView shows them at once.
+Register these as event-scoped custom dimensions (Admin → Custom definitions), all text unless marked: `app_version`, `build`, `platform`, `display`, `kind`, `ms` (metric), `state`, `reason`, `after_s` (metric), `hidden`, `recovered`, `count` (metric), `max_ms` (metric), `code`, `where`, `status`, `renderer_class`, `result`, `from`, `to`, `applied`, `stamp`, `stamps` (metric). Together with the v4 ones (`station`, `via`, `tasking`, `world`, `setting`, `setting_value`, `minutes`) that is 30 of the 50 allowed. New dimensions take 24 to 48 hours to show in reports; DebugView shows them at once.
 
 Turn on the BigQuery export now: GA4 keeps event data for 2 or 14 months, and medians and percentiles need the raw events.
 
@@ -54,6 +56,9 @@ Turn on the BigQuery export now: GA4 keeps event data for 2 or 14 months, and me
 - **Activation:** `page_view` → `diplofi_play` within 60 s.
 - **Station share:** listening minutes by `station`.
 - **Sprint completion:** `diplofi_sprint_complete` / `diplofi_sprint_start`.
+- **Passport reach:** users with `diplofi_passport_open` ÷ users with `diplofi_play`, over a month.
+- **Passport and return:** Return D7 / D30 for users who opened the Passport against those who did not. Regulars are likelier to find it anyway, so read a gap as a hint, not a cause.
+- **Stamp reach:** users with `diplofi_stamp`, by `stamp`, ÷ users with `diplofi_play`.
 - **Errors per 100 listening hours:** `diplofi_error` count ÷ (listening minutes ÷ 6000), by `app_version` × `platform`.
 - **Time to first note:** p50 / p95 of `ms` where `kind = play`; **switch time:** the same where `kind = switch`.
 - **iOS interrupted rate:** `diplofi_interrupted` (`recovered` 0) per 100 listening hours where `platform = ios`; **recovery rate:** `recovered` 1 ÷ `recovered` 0.

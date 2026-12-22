@@ -16,7 +16,7 @@ The record is kept under its own `localStorage` key, `diplofi:passport`, beside 
 | `endorsed` (id → date) | Endorsements earned |
 | `languageMin`, `sprints`, `firstCode`, `seen` | Language Study minutes, sprints filed, the passport's number, last visit (for Home leave) |
 
-Listening time counts only while music is actually playing and not muted, measured in short ticks and capped so a sleeping laptop does not count. Nothing is sent anywhere; analytics never see any of it.
+Listening time counts only while music is actually playing and not muted, measured in short ticks and capped so a sleeping laptop does not count. The record is never sent anywhere. Since 6.0 the copy on myfspal.com counts stamps earned and Passport opens anonymously (docs/metrics.md).
 
 ## Bearer page
 

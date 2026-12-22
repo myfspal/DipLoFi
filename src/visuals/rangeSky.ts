@@ -16,11 +16,14 @@ export const RANGE_FIREWORKS = 2;
 const DURATION = [0, 72, 42];
 /** When the encounter counts as seen (it has cleared the ridges by then). */
 const SEEN_AT = [0, 18, 6];
+/** One short caption each, as it is seen (approved by the owner, 22 Dec 2026). */
+const LINES = ['', 'A launch, far off. Not ours.', 'Fireworks beyond the ridge.'];
 
 export class RangeSky {
   /** kind, seconds since it began, azimuth (radians, world), seed: the shader's u_rangeE. */
   readonly uni = new Float32Array(4);
   onSeen: ((id: string) => void) | null = null;
+  onLine: ((line: string) => void) | null = null;
   private sceneSec = 0;
   private nextAt = 240 + Math.random() * 180;
   private kind = RANGE_NONE;
@@ -38,6 +41,7 @@ export class RangeSky {
       if (!this.reported && this.t >= SEEN_AT[this.kind]) {
         this.reported = true;
         this.onSeen?.(this.kind === RANGE_LAUNCH ? 'range:launch' : 'range:fireworks');
+        this.onLine?.(LINES[this.kind]);
       }
       // rain moving in, or reduced motion switched on: end it here (the shader fades it out quickly)
       if (this.t >= DURATION[this.kind] || ((rain || reducedMotion) && this.t < DURATION[this.kind] - 3)) {

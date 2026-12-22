@@ -16,8 +16,9 @@ import { VisaWindowDesk } from './visaWindowDesk'; // visaWindow
 import { DeskInboxHost } from './deskInboxHost'; // deskInbox
 import { PackoutState } from './packoutState'; // packout
 import { PoolScene } from './poolside'; // poolside
-import { BorderScene } from './borderPost'; // borderPost
+import { BorderScene, BP_RARE, type BorderRare } from './borderPost'; // borderPost
 import { NeonSky } from './neonSky'; // neonCity
+import { SceneEvents, type EventWorld, type SceneRare } from './sceneEvents'; // studyWindow, nightTrain, residence
 import { RangeSky } from './rangeSky';
 import { FarStationState } from './farStation'; // farStation
 import { FsBoard, type FsTimer } from './fsBoard'; // farStation: the notice board on the shuttle's window
@@ -50,6 +51,8 @@ const WORLD_INDEX: Record<WorldId, number> = {
  * their windows, if anywhere), in space, and above the cloud sea (its shader draws the storms below).
  * Visa Window (11) and Inbox Desk (12) have their own handling.
  */
+/** The scenes whose events visuals/sceneEvents.ts deals. */
+const EVENT_WORLDS: Partial<Record<number, EventWorld>> = { 0: 'studyWindow', 7: 'nightTrain', 13: 'residence' };
 const SHELTERED_WORLDS = new Set([0, 4, 6, 8, 13, 14, 16, 17]); // studyWindow (its shader rains outside the glass), orbitalHorizon, cloudSea, deepField, residence, packout, farStation, borderPost (its own snow)
 
 /** Raymarched worlds: rendered at 30 FPS and a conservative starting resolution. */
@@ -141,6 +144,7 @@ const UNIFORM_NAMES = [
   'u_bpS', // borderPost
   'u_neonE', // neonCity
   'u_neonS', // neonCity
+  'u_evE', // sceneEvents
   'u_poA', // packout
   'u_fsA', // farStation
   'u_fsB', // farStation
@@ -325,6 +329,7 @@ export class WorldRenderer {
   } // farStation
   private bp = new BorderScene(); // borderPost: time of day, the flags and the crossing's encounters
   private pool = new PoolScene(); // poolside: its own time-of-day palette, and the encounters on and over the pool
+  private ev = new SceneEvents(); // studyWindow, nightTrain, residence: what happens there now and then
   private neon = new NeonSky(); // neonCity: the airship now and then, and the wet grid in rain
   // neonCity: the rooftop beacons flash with the kick
   private nkEnv = 0;
@@ -378,6 +383,7 @@ export class WorldRenderer {
     this.activeWeather = initialConfig.weather;
     this.getMetrics = getMetrics;
     this.activeWorld = WORLD_INDEX[initialConfig.world] ?? 0;
+    this.ev.enter(EVENT_WORLDS[this.activeWorld] ?? null); // sceneEvents
     this.desk = new DeskInboxHost(initialConfig, audioOnly); // deskInbox
     this.desk.setActive(this.activeWorld === 12 && !audioOnly); // deskInbox
     this.sky = skyAt(TOD_INDEX[initialConfig.timeOfDay] ?? 3);
@@ -527,6 +533,7 @@ export class WorldRenderer {
     if (world === 15) this.pool.resettle(this.poTod()); // poolside: the palette snaps to the time of day
     if (world === 17) this.bp.resettle(this.poTod()); // borderPost
     else this.bp.cancel(); // borderPost: a dust storm's shelter audio goes with the scene
+    this.ev.enter(EVENT_WORLDS[world] ?? null); // sceneEvents
     if (world === 3) this.neon.resettle(this.config.weather === 'rain'); // neonCity: the grid is wet at once if it is raining
     if (profileChanged) this.resetScale();
   }
@@ -548,10 +555,10 @@ export class WorldRenderer {
   poolOnEncounter(fn: (line: string) => void): void { this.pool.onLine = fn; } // poolside: one quiet caption when something drifts by
   poolForce(kind: number): void { this.pool.force(kind); } // poolside: tests
   bpOnEncounter(fn: (line: string) => void): void { this.bp.onLine = fn; } // borderPost: one quiet caption
-  bpForce(kind: number): void { this.bp.force(kind); } // borderPost: tests
-  /** Border Post: the dust storm begins (its seconds) or ends (0). main.ts gives the music its shelter. */ // borderPost
+  bpForce(kind: number, at = 0): void { this.bp.force(kind, at); } // borderPost: tests
+  /** The Border: the dust storm begins (its seconds) or ends (0). main.ts gives the music its shelter. */ // borderPost
   bpOnStorm(fn: (sec: number) => void): void { this.bp.onStorm = fn; } // borderPost
-  /** Border Post: the encounter on now and seconds into it (tests). */ // borderPost
+  /** The Border: the encounter on now and seconds into it (tests). */ // borderPost
   get bpActive(): { kind: number; t: number } { return this.bp.active; } // borderPost
   /** Poolside: a focus sprint ran to its end: the pool lights swell and a ripple spreads (owner, 16 Dec 2026). */
   poolSprintDone(): void { this.poolDoneAt = performance.now(); } // poolside
@@ -609,6 +616,9 @@ export class WorldRenderer {
     if (sec <= 0 || sec >= 32) return 0;
     return this.reducedMotion ? 12 : sec;
   }
+  evOnEncounter(fn: (line: string) => void): void { this.ev.onLine = fn; } // sceneEvents: one quiet caption
+  evForce(kind: number, at = 0): void { this.ev.force(kind, at); } // sceneEvents: tests
+  rangeOnEncounter(fn: (line: string) => void): void { this.rangeEv.onLine = fn; } // rangeSky: one short caption
   neonOnEncounter(fn: (line: string) => void): void { this.neon.onLine = fn; } // neonCity: a caption when the airship comes over
   neonForce(): void { this.neon.force(); } // neonCity: tests
 
@@ -624,7 +634,15 @@ export class WorldRenderer {
     this.pool.onSeen = fn; // poolside
     this.bp.onSeen = fn; // borderPost
     this.neon.onSeen = fn; // neonCity
+    this.ev.onSeen = fn; // sceneEvents
     this.desk.onSeen = fn; // deskInbox: the courier's burn bag
+  }
+
+  private wholeFn: ((world: 'cloudSea' | 'deskInbox') => void) | null = null;
+  /** A scene that tells one long story has been seen from end to end (Above the Weather, the Inbox Desk). */
+  onWholeStory(fn: (world: 'cloudSea' | 'deskInbox') => void): void {
+    this.wholeFn = fn;
+    this.desk.onWholeDay = () => fn('deskInbox');
   }
 
   /** A very rare encounter armed at load: its scene plays it the next time it would show something. */
@@ -634,6 +652,8 @@ export class WorldRenderer {
     if (id === 'motorcade') this.rcMot.arm();
     if (id === 'inboxBurnBag') this.desk.armCourier(); // deskInbox
     if ((FAR_RARE as readonly string[]).includes(id)) this.fsEnc.armRare(id as FarRare); // farStation
+    if (id in BP_RARE) this.bp.armRare(id as BorderRare); // borderPost
+    if (id === 'windowCourier' || id === 'trainTunnel') this.ev.armRare(id satisfies SceneRare); // sceneEvents
   }
   /**
    * Optional: tie the sky to a focus sprint. Pass 0..1 as the sprint elapses and
@@ -1042,7 +1062,7 @@ export class WorldRenderer {
         done();
       }, fail);
     } else if (world === 6) {
-      import('./cloudSeaStory').then((m) => { this.csStory = new m.CloudSeaStory(); done(); }, fail);
+      import('./cloudSeaStory').then((m) => { this.csStory = new m.CloudSeaStory(); this.csStory.onAllSeen = () => this.wholeFn?.('cloudSea'); done(); }, fail);
     } else done();
   }
 
@@ -1371,6 +1391,7 @@ export class WorldRenderer {
     if (this.activeWorld === 16) this.fs.update(dt, this.poTod(), this.sprintProgress, intensity, this.reducedMotion, this.config.lowPower); // farStation
     if (this.activeWorld === 15) this.pool.update(dt, this.poTod(), this.config.weather === 'rain', this.reducedMotion); // poolside
     if (this.activeWorld === 17) this.bp.update(dt, this.poTod(), this.config.weather === 'rain', this.reducedMotion, this.config.weather === 'mist'); // borderPost: rain falls as snow and closes the road
+    this.ev.update(dt, this.poTod(), this.config.weather === 'rain', this.reducedMotion); // sceneEvents: does nothing in any other scene
     if (this.activeWorld === 3) this.neon.update(dt, this.config.weather === 'rain', this.reducedMotion); // neonCity
     if (this.activeWorld === 14) this.po.update(this.poTod(), k, dt, this.reducedMotion, this.config.weather); // packout: the weather shows through its window
     if ((this.activeWorld === 4 || this.activeWorld === 8) && !this.sd) this.sdLoad(); // spaceDrift
@@ -1450,6 +1471,7 @@ export class WorldRenderer {
 
     gl.uniform2f(u.u_resolution, w, h);
     gl.uniform1f(u.u_time, this.simTime);
+    gl.uniform4fv(u.u_evE, this.ev.uni); // sceneEvents (no such uniform in the other scenes)
     gl.uniform1f(u.u_bass, metrics.bass * calm);
     gl.uniform1f(u.u_energy, metrics.energy * calm);
     gl.uniform1f(u.u_highs, metrics.highs * calm);

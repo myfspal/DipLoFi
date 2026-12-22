@@ -11,7 +11,7 @@ const DURATION = 80;
 /** When it counts as seen: well into the frame by then. */
 const SEEN_AT = 22;
 export const AIRSHIP_ID = 'neon:airship';
-/** Its caption (a draft for the owner). */
+/** Its caption (approved by the owner, 22 Dec 2026). */
 export const AIRSHIP_LINE = 'An airship drifts over the city. Even the sky has a notice board.';
 
 export class NeonSky {
