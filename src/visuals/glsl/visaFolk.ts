@@ -228,10 +228,10 @@ float vvDepth(float ev, float t, float lay, vec2 door) {
   return 8.9;
 }
 
-void vvCello(inout vec3 col, inout float cov, vec2 r, float cam, float pm, float t, float a, vec2 door, float lay) {
+void vvCello(inout vec3 col, inout float cov, vec2 r, float cam, float pm, float t, float a, vec2 door, float lay, float low) {
   vec4 w = vvWay(t, 48.0, door, vec2(0.0, 9.35), mix(vec2(-1.05, 6.9), vec2(-1.75, 7.0), lay));
   vec2 m = vec2(r.x * w.y + cam - w.x, r.y * w.y + VW_EYE);
-  if (abs(m.x) > 0.95 || m.y > 2.2 || m.y < -0.9) return;
+  if (abs(m.x) > 0.95 || m.y > 2.2 || m.y < -0.9 || (low > 0.5 && m.y < 0.0)) return;
   float mir = m.y < 0.0 ? 0.2 * exp(m.y * 2.2) : 1.0;
   m.y = abs(m.y);
   float aa = pm * w.y * (mir < 1.0 ? 4.0 : 1.0);
@@ -265,10 +265,10 @@ void vvCello(inout vec3 col, inout float cov, vec2 r, float cam, float pm, float
   vvLay(col, cov, o, L, mir, a);
 }
 
-void vvWedding(inout vec3 col, inout float cov, vec2 r, float cam, float pm, float t, float a, vec2 door, float lay) {
+void vvWedding(inout vec3 col, inout float cov, vec2 r, float cam, float pm, float t, float a, vec2 door, float lay, float low) {
   vec4 w = vvWay(t, 47.0, door, vec2(0.0, 9.35), mix(vec2(-1.05, 6.9), vec2(-1.75, 7.0), lay));
   vec2 m = vec2(r.x * w.y + cam - w.x, r.y * w.y + VW_EYE);
-  if (abs(m.x) > 1.15 || m.y > 2.7 || m.y < -0.9) return;
+  if (abs(m.x) > 1.15 || m.y > 2.7 || m.y < -0.9 || (low > 0.5 && m.y < 0.0)) return;
   float mir = m.y < 0.0 ? 0.2 * exp(m.y * 2.2) : 1.0;
   m.y = abs(m.y);
   float aa = pm * w.y * (mir < 1.0 ? 4.0 : 1.0);
@@ -320,10 +320,10 @@ void vvWedding(inout vec3 col, inout float cov, vec2 r, float cam, float pm, flo
 }
 
 // A football team, five abreast for the photograph under the number display.
-void vvTeam(inout vec3 col, inout float cov, vec2 r, float cam, float pm, float t, float a, vec2 door, float lay) {
+void vvTeam(inout vec3 col, inout float cov, vec2 r, float cam, float pm, float t, float a, vec2 door, float lay, float low) {
   const float Z = 9.3;
   vec2 m0 = vec2(r.x * Z + cam, r.y * Z + VW_EYE);
-  if (m0.y > 2.1 || m0.y < -0.8) return;
+  if (m0.y > 2.1 || m0.y < -0.8 || (low > 0.5 && m0.y < 0.0)) return;
   float mir = m0.y < 0.0 ? 0.2 * exp(m0.y * 2.2) : 1.0;
   m0.y = abs(m0.y);
   float aa = pm * Z * (mir < 1.0 ? 4.0 : 1.0);
@@ -415,13 +415,14 @@ void vvChild(inout vec3 col, vec2 P, float px, float t, float a) {
 }
 
 // A pigeon: walks in, stops at the yellow line as the sign asks, waits, and flies out when nobody calls it.
-void vvPigeon(inout vec3 col, inout float cov, vec2 r, float cam, float pm, float t, float a, float lay) {
+void vvPigeon(inout vec3 col, inout float cov, vec2 r, float cam, float pm, float t, float a, float lay, float low) {
   const float Z = 5.72;
   float stopX = mix(0.45, 0.75, lay), from = mix(1.9, 4.9, lay);
   float w = clamp((t - 0.5) / 15.0, 0.0, 1.0);
   float fly = max(0.0, t - 40.0);
   vec2 at = vec2(mix(from, stopX, w) + fly * fly * 0.5 + fly * 0.3, fly * fly * 0.42);
   vec2 m = vec2(r.x * Z + cam, r.y * Z + VW_EYE) - vec2(at.x, 0.0);
+  if (low > 0.5 && m.y < 0.0) return;
   float mir = m.y < 0.0 ? 0.22 * exp(m.y * 3.0) : 1.0;
   m.y = abs(m.y) - at.y;
   if (abs(m.x) > 0.55 || m.y > 0.75 || m.y < -0.35) return;
@@ -471,11 +472,11 @@ float vvPolishX(float t, float lay) {
   float u = clamp((t - 1.0) / 60.0, 0.0, 1.0);
   return mix(w + 1.6, -w - 1.6, u) + 0.12 * sin(t * 0.9);
 }
-void vvPolisher(inout vec3 col, inout float cov, vec2 r, float cam, float pm, float t, float a, float lay) {
+void vvPolisher(inout vec3 col, inout float cov, vec2 r, float cam, float pm, float t, float a, float lay, float low) {
   const float Z = 6.2;
   float x = vvPolishX(t, lay), sw = 0.16 * sin(t * 1.5);
   vec2 m = vec2(r.x * Z + cam - x, r.y * Z + VW_EYE);
-  if (abs(m.x) > 1.3 || m.y > 1.95 || m.y < -0.9) return;
+  if (abs(m.x) > 1.3 || m.y > 1.95 || m.y < -0.9 || (low > 0.5 && m.y < 0.0)) return;
   float mir = m.y < 0.0 ? 0.3 * exp(m.y * 1.8) : 1.0;
   m.y = abs(m.y);
   float aa = pm * Z * (mir < 1.0 ? 3.0 : 1.0);
@@ -507,7 +508,7 @@ vec2 vvAim(float t, float x, float lay) {
   vec2 roam = vec2(mix(-0.9, -2.6, lay) + mix(1.3, 3.2, lay) * sin(t * 0.36), 0.25 + 0.55 * sin(t * 0.53 + 1.0));
   return mix(vec2(x - 1.6, -1.1), roam, s);
 }
-void vvGuard(inout vec3 col, inout float cov, vec2 r, float cam, float pm, float t, float a, vec2 door, float lay) {
+void vvGuard(inout vec3 col, inout float cov, vec2 r, float cam, float pm, float t, float a, vec2 door, float lay, float low) {
   vec4 w = vvGuardWay(t, door, lay);
   vec2 m = vec2(r.x * w.y + cam - w.x, r.y * w.y + VW_EYE);
   float vis = a * smoothstep(0.0, 0.05, w.w);
@@ -519,7 +520,7 @@ void vvGuard(inout vec3 col, inout float cov, vec2 r, float cam, float pm, float
     float al = dot(e, d), ac = abs(dot(e, vec2(-d.y, d.x)));
     if (al > 0.0) col += vec3(1.0, 0.94, 0.8) * 0.2 * vis * smoothstep(1.0, 0.0, ac / (0.03 + al * 0.17)) * exp(-al * 0.55);
   }
-  if (abs(m.x) > 0.5 || m.y > 1.95 || m.y < -0.8) return;
+  if (abs(m.x) > 0.5 || m.y > 1.95 || m.y < -0.8 || (low > 0.5 && m.y < 0.0)) return;
   float mir = m.y < 0.0 ? 0.2 * exp(m.y * 2.2) : 1.0;
   m.y = abs(m.y);
   float aa = pm * w.y * (mir < 1.0 ? 4.0 : 1.0);
@@ -550,14 +551,14 @@ float vvShadow(vec2 P, float lay, vec2 door) {
   return smoothstep(1.0, 0.2, length((P - at) / max(rad, vec2(1e-3)))) * u_evE.w;
 }
 
-void vvDraw(inout vec3 col, inout float cov, vec2 r, float cam, float pm, float lay, vec2 door) {
+void vvDraw(inout vec3 col, inout float cov, vec2 r, float cam, float pm, float lay, vec2 door, float low) {
   float ev = u_evE.x, t = u_evE.y, a = u_evE.w;
-  if (ev < 1.5) vvCello(col, cov, r, cam, pm, t, a, door, lay);
-  else if (ev < 2.5) vvWedding(col, cov, r, cam, pm, t, a, door, lay);
-  else if (ev < 3.5) vvTeam(col, cov, r, cam, pm, t, a, door, lay);
+  if (ev < 1.5) vvCello(col, cov, r, cam, pm, t, a, door, lay, low);
+  else if (ev < 2.5) vvWedding(col, cov, r, cam, pm, t, a, door, lay, low);
+  else if (ev < 3.5) vvTeam(col, cov, r, cam, pm, t, a, door, lay, low);
   else if (ev < 4.5) return;
-  else if (ev < 5.5) vvPigeon(col, cov, r, cam, pm, t, a, lay);
-  else if (ev < 6.5) vvPolisher(col, cov, r, cam, pm, t, a, lay);
-  else vvGuard(col, cov, r, cam, pm, t, a, door, lay);
+  else if (ev < 5.5) vvPigeon(col, cov, r, cam, pm, t, a, lay, low);
+  else if (ev < 6.5) vvPolisher(col, cov, r, cam, pm, t, a, lay, low);
+  else vvGuard(col, cov, r, cam, pm, t, a, door, lay, low);
 }
 `;

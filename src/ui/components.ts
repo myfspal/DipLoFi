@@ -616,11 +616,26 @@ export class DipLoFiUI {
     $('shortcuts-modal').addEventListener('click', (e) => {
       if (e.target === $('shortcuts-modal')) this.store.updateUI({ shortcutsOpen: false });
     });
-    // One control and one scrolling page inside: Tab stays between the two.
+    // Keep Tab inside the guide modal while allowing keyboard access to all links, checkboxes, and buttons inside it.
     $('shortcuts-modal').addEventListener('keydown', (e) => {
       if (e.key !== 'Tab') return;
-      e.preventDefault();
-      (document.activeElement === $('btn-close-shortcuts') ? $('shortcuts-card') : $('btn-close-shortcuts')).focus();
+      const modal = $('shortcuts-modal');
+      const focusable = Array.from(
+        modal.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]):not([hidden]), input:not([disabled]):not([hidden]), [tabindex]:not([tabindex="-1"])'
+        )
+      ).filter((el) => el.getClientRects().length > 0);
+      if (!focusable.length) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const active = document.activeElement as HTMLElement | null;
+      if (e.shiftKey && (active === first || !modal.contains(active))) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && (active === last || !modal.contains(active))) {
+        e.preventDefault();
+        first.focus();
+      }
     });
 
     // ---- Toast
@@ -1111,7 +1126,7 @@ export class DipLoFiUI {
   /** The bar may dim to the resting line only while music plays and nothing is open. */
   private mayRest(): boolean {
     const s = this.store.get();
-    return s.hasEntered && s.isPlaying && !s.zenMode && !s.drawerOpen && !s.stationsOpen && !s.menuOpen && !s.shortcutsOpen;
+    return s.hasEntered && s.isPlaying && !s.zenMode && !s.drawerOpen && !s.stationsOpen && !s.menuOpen && !s.shortcutsOpen && !this.palette.isOpen;
   }
 
   private syncTimerUI(state: AppState): void {

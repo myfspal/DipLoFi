@@ -307,7 +307,8 @@ export class PassportView {
     const scroller = this.root.querySelector<HTMLElement>('.pp');
     const top = scroller?.scrollTop ?? 0;
     const active = document.activeElement as HTMLElement | null;
-    const focusClass = active && this.root.contains(active) ? [...active.classList].find((c) => c.startsWith('pp-') || c.startsWith('burn')) ?? '' : '';
+    const bidGenre = active && this.root.contains(active) ? active.dataset.bidGenre ?? '' : '';
+    const focusClass = active && this.root.contains(active) && !bidGenre ? [...active.classList].find((c) => c.startsWith('pp-') || c.startsWith('burn')) ?? '' : '';
     const note = this.root.querySelector<HTMLElement>('.pp-move-note')?.textContent ?? '';
     const codeOut = this.root.querySelector<HTMLTextAreaElement>('.pp-code-out:not([hidden])')?.value ?? '';
     this.render();
@@ -315,7 +316,8 @@ export class PassportView {
     if (sc) sc.scrollTop = top;
     if (note) this.say(note);
     if (codeOut) this.root.querySelectorAll<HTMLTextAreaElement>('.pp-code-out').forEach((t) => { t.value = codeOut; t.hidden = false; });
-    if (focusClass) [...this.root.querySelectorAll<HTMLElement>(`.${focusClass}`)].find((el) => el.getClientRects().length > 0)?.focus({ preventScroll: true });
+    if (bidGenre) this.root.querySelector<HTMLElement>(`[data-bid-genre="${bidGenre}"]`)?.focus({ preventScroll: true });
+    else if (focusClass) [...this.root.querySelectorAll<HTMLElement>(`.${focusClass}`)].find((el) => el.getClientRects().length > 0)?.focus({ preventScroll: true });
   }
 
   get isOpen(): boolean {
@@ -426,7 +428,7 @@ export class PassportView {
         })
         .join('') +
       (blanks
-        ? `<ul class="endorse-blanks" aria-label="${blanks} ${blanks === 1 ? 'space' : 'spaces'} not yet stamped">${'<li class="endorse-blank"></li>'.repeat(blanks)}</ul>`
+        ? `<p class="endorse-more">${blanks} more ${blanks === 1 ? 'endorsement' : 'endorsements'} on file to earn.</p>`
         : '');
 
     const burn = `

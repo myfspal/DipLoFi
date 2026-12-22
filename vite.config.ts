@@ -109,7 +109,7 @@ function offlineServiceWorker(): Plugin {
       const lazy = (name: string): boolean => {
         const c = bundle[name];
         const id = c.type === 'chunk' ? c.facadeModuleId ?? '' : '';
-        return c.type === 'chunk' && c.isDynamicEntry && !c.isEntry && !/glsl\/postcards\.ts$/.test(id) && !/audio\/stations\//.test(id);
+        return c.type === 'chunk' && c.isDynamicEntry && !c.isEntry && !/glsl[\\/]postcards\.ts$/.test(id) && !/audio[\\/]stations[\\/]/.test(id);
       };
       const staticAssets = ['manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];
       const precache = [

@@ -334,8 +334,10 @@ export class Passport {
    */
   restoreCode(code: string): boolean {
     const t = code.replace(/\s+/g, '');
-    if (!t.startsWith(CODE_PREFIX)) return false;
-    const [b64, sum] = t.slice(CODE_PREFIX.length).split('.');
+    if (t.length > 16384 || !t.startsWith(CODE_PREFIX)) return false;
+    const parts = t.slice(CODE_PREFIX.length).split('.');
+    if (parts.length !== 2) return false;
+    const [b64, sum] = parts;
     if (!b64 || sum !== check(b64)) return false;
     let o: Record<string, unknown>;
     try {
@@ -343,7 +345,7 @@ export class Passport {
     } catch {
       return false;
     }
-    if (!o || typeof o !== 'object') return false;
+    if (!o || typeof o !== 'object' || Array.isArray(o)) return false;
     const ms = (x: unknown): unknown => (typeof x === 'number' ? x * 60000 : x);
     const msMap = (x: unknown): unknown => (x && typeof x === 'object' ? Object.fromEntries(Object.entries(x as Record<string, unknown>).map(([k, v]) => [k, ms(v)])) : {});
     // through the same defensive reader as the stored record: anything malformed or unknown is dropped
@@ -367,10 +369,12 @@ export class Passport {
     keep(r.cities, other.cities);
     keep(r.endorsed, other.endorsed);
     keep(r.encounters, other.encounters);
-    // Two browsers can each hold half of the encounters: together they may now have them all.
+    // Two browsers can each hold half of the encounters or hours: together they may now have them all.
     // (Those stamps come from the merge, not from something seen now, so they are not counted.)
     const earned = this.onEarned;
     this.onEarned = null;
+    if (this.lateMinutes() >= 600) this.endorse('night', false);
+    if (r.languageMin >= 180) this.endorse('language', false);
     if (REGULAR_IDS.every((k) => k in r.encounters)) this.endorse('everything', false);
     for (const [stamp, ids] of SCENE_SETS) if (ids.every((k) => k in r.encounters)) this.endorse(stamp, false);
     this.onEarned = earned;

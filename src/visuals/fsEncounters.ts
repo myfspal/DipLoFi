@@ -205,6 +205,7 @@ export class FsEncounters {
       if (s >= SHADOW_S) {
         this.shadeT0 = -1;
         this.shadeSkip = 0;
+        this.onShadow?.(0);
         this.shadeAt = this.sec + 960 + this.rnd() * 480;
         this.nextAt = Math.max(this.nextAt, this.sec + 45);
       } else {

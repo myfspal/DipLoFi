@@ -1,5 +1,5 @@
 import { compositionChanged, effectiveSeeds } from '../state';
-import type { DipLoFiConfig, DrumPatternId } from '../state';
+import type { DipLoFiConfig, DrumPatternId, GenreId } from '../state';
 import {
   approachNote,
   buildChapter,
@@ -186,6 +186,7 @@ interface BarState {
 export interface SequencerEvents {
   onChord?: (label: string, time: number) => void;
   onSection?: (type: SectionType, chapter: number, time: number) => void;
+  onStationError?: (genre: GenreId) => void;
 }
 
 /** Which builds (of every three) Melodic House rolls into: 0, 1 or 2, from the drums seed. */
@@ -308,9 +309,29 @@ export class Sequencer {
    * meanwhile, so the first bar starts a moment later instead of stalling the scheduler and
    * starting late. Gives up after `GRAND_HOLD_MS`.
    */
+  private stationFailed = false;
+
+  /** Retry loading the current lazy station chunk after a transient failure (e.g. Pause -> Play back online). */
+  retryStation(): void {
+    const g = this.cfg.genre;
+    if (stationReady(g)) return;
+    this.stationFailed = false;
+    this.stationUntil = performance.now() + STATION_HOLD_MS;
+    void loadStation(g).then(() => {
+      if (this.cfg.genre !== g) return;
+      this.style.station?.layers?.(this.ctx, this.cfg);
+      if (this.comboReady) this.openingUntil = performance.now() + GRAND_HOLD_MS;
+    }).catch(() => {
+      if (this.cfg.genre !== g) return;
+      this.stationFailed = true;
+      this.stationUntil = 0;
+      this.events.onStationError?.(g);
+    });
+  }
+
   holding(): boolean {
     // v6: a station whose engine is its own chunk (stations/lazy.ts) waits for it, up to STATION_HOLD_MS.
-    if (!stationReady(this.cfg.genre) && performance.now() < this.stationUntil) return true;
+    if (!stationReady(this.cfg.genre) && !this.stationFailed && performance.now() < this.stationUntil) return true;
     if (!this.opening.length && !this.comboReady) return false;
     const ready = (!this.opening.length || grandReady(this.ctx, this.opening)) && (!this.comboReady || this.comboReady());
     if (ready || performance.now() > this.openingUntil) {
@@ -347,13 +368,24 @@ export class Sequencer {
     // Grand piano keys another station was still waiting for are dropped; this one asks for its own.
     grandForget(this.ctx);
     stationModule('jazz')?.jazzForget(this.ctx); // jazz: so are the sounds Café Jazz was still making for its own band
+    stationModule('packout')?.packoutForget(this.ctx); // packout: drop queued background string renders
     this.opening = [];
     this.comboReady = null;
+    this.stationFailed = false;
     // v6: a station whose engine is its own chunk: fetch it now; the first bar waits for it (holding).
     if (!stationReady(this.cfg.genre)) {
       const g = this.cfg.genre;
       // once the chunk is in, tell it the listener's layers and style again: the call below reached nobody (v6 cold-load fix)
-      void loadStation(g).then(() => { if (this.cfg.genre === g) this.style.station?.layers?.(this.ctx, this.cfg); }).catch(() => undefined);
+      void loadStation(g).then(() => {
+        if (this.cfg.genre !== g) return;
+        this.style.station?.layers?.(this.ctx, this.cfg);
+        if (this.comboReady) this.openingUntil = performance.now() + GRAND_HOLD_MS;
+      }).catch(() => {
+        if (this.cfg.genre !== g) return;
+        this.stationFailed = true;
+        this.stationUntil = 0;
+        this.events.onStationError?.(g);
+      });
       this.stationUntil = performance.now() + STATION_HOLD_MS;
     }
     this.style.station?.layers?.(this.ctx, this.cfg); // v6
@@ -736,6 +768,7 @@ export class Sequencer {
       ctx: this.ctx, mix: this.mix, buffers: this.buffers, bank: this.bank, cfg: this.cfg, time, barSec, key: chapter.key, chord,
       barInPhrase, phraseBars: chapter.phraseBars, barInSection, section: section.type, absBar: this.absBar, I, contrast,
       chapterBarsLeft: chapter.totalBars - this.bar,
+      scale: this.barState.prog.scale,
     });
   }
 
@@ -1027,8 +1060,11 @@ export class Sequencer {
             release: sustainedForm(style.form) ? 2.6 : 0.7,
           };
           if (step === 0 && b.isChordStart) {
-            // Space Ambient: in the breakdown and the second groove the same chord is voiced open and cold
-            const cold = cfg.genre === 'ambient' && (sec === 'breakdown' || sec === 'grooveB') ? openVoicing(b.chord) : voicing;
+            // Space Ambient: in the breakdown and the second groove the same chord is voiced open and cold,
+            // except open5 / maj7no3 / lyd whose intervals are already austere (openVoicing would overwrite them).
+            const q = b.chord.quality;
+            const keepAsIs = q === 'open5' || q === 'maj7no3' || q === 'lyd';
+            const cold = cfg.genre === 'ambient' && !keepAsIs && (sec === 'breakdown' || sec === 'grooveB') ? openVoicing(b.chord) : voicing;
             playPad(ctx, out, this.bank, cold.map((n) => n + oct), time, (hc ? barSec * 0.5 : chordSec) * 0.98, gain, padOpts);
           } else if (step === 8 && hc) {
             playPad(ctx, out, this.bank, hc.voicing.map((n) => n + oct), time, barSec * 0.5 * 0.98, gain, padOpts);

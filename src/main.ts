@@ -58,6 +58,9 @@ function bootstrap(): void {
       store.updateUI({ isPlaying: false });
       ui?.showToast('Your device paused the audio. A higher authority, apparently. Press play to resume.', 5000);
     },
+    onStationError: () => {
+      ui?.showToast('Station couldn’t load offline. Try again when connected.', 6000);
+    },
   });
   // The hallway knock: D turns the music down to this share of the slider (its taper makes it about -18 dB).
   const DUCK = 0.35;
@@ -91,9 +94,9 @@ function bootstrap(): void {
   const mini = initMiniPlayer(store, view);
   const passport = initPassport(store, view, appRoot, prefs, { fromLink: !!fromHash && !resumed });
   // Encounters seen go in the Passport; one roll per load may arm a very rare one (encounters.ts).
-  renderer.onEncounter((id) => passport.encountered(id));
+  renderer.onEncounter((id) => { if (store.get().hasEntered && !store.get().audioOnly) passport.encountered(id); });
   renderer.rainCorridorOnTurn(() => { if (store.get().hasEntered && !store.get().audioOnly) passport.endorse('detour'); }); // rainCorridor
-  renderer.onWholeStory((w) => { passport.endorse(w === 'cloudSea' ? 'weathered' : 'inboxzero'); });
+  renderer.onWholeStory((w) => { if (store.get().hasEntered && !store.get().audioOnly) passport.endorse(w === 'cloudSea' ? 'weathered' : 'inboxzero'); });
   const rare = rollRare(passport.get().encounters);
   if (rare) renderer.armRare(rare);
   renderer.deskSetQuiet(store.get().quietHours.active); // deskInbox: no courier visit in Quiet hours
@@ -236,7 +239,8 @@ function bootstrap(): void {
 
     const state = store.get();
     if (e.key === 'Escape') {
-      // The ladder: guide, small prompts, text field, menu, stations, settings, hidden controls.
+      // The ladder: palette, guide, small prompts, text field, menu, stations, settings, hidden controls.
+      if (view.palette.isOpen) { view.palette.close(); return; }
       if (view.dismissTransient()) return;
       else if (renderer.deskDismissCourier()) return; // the courier on the Inbox Desk goes on his way
       else if (renderer.pfDismissNote()) return; // 8-Bit Woods: the message in a bottle closes

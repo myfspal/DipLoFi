@@ -31,6 +31,14 @@ export class CommandPalette {
   private shown: Item[] = [];
   private active = 0;
   private returnTo: HTMLElement | null = null;
+  private onWinKey = (e: KeyboardEvent): void => {
+    if (!this.isOpen) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      this.close();
+    }
+  };
 
   constructor(private readonly host: HTMLElement, private readonly store: Store, private readonly beforeOpen: () => void) {
     this.root = document.createElement('div');
@@ -76,12 +84,14 @@ export class CommandPalette {
     this.active = 0;
     this.root.hidden = false;
     document.body.classList.add('palette-is-open');
+    window.addEventListener('keydown', this.onWinKey, true);
     this.render();
     this.input.focus();
   }
 
   close(): void {
     if (!this.isOpen) return;
+    window.removeEventListener('keydown', this.onWinKey, true);
     this.root.hidden = true;
     document.body.classList.remove('palette-is-open');
     this.input.removeAttribute('aria-activedescendant');
@@ -134,6 +144,8 @@ export class CommandPalette {
     if (!this.shown.length) {
       const li = document.createElement('li');
       li.className = 'palette-empty';
+      li.setAttribute('role', 'status');
+      li.setAttribute('aria-live', 'polite');
       li.textContent = 'Nothing matches. Try a station, a place or a tasking.';
       this.list.append(li);
       this.input.removeAttribute('aria-activedescendant');
@@ -200,8 +212,13 @@ export class CommandPalette {
     const it = this.shown[i];
     if (!it) return;
     const btn = this.host.querySelector<HTMLButtonElement>(it.target);
+    const back = this.returnTo;
     this.returnTo = null;
     this.close();
     btn?.click();
+    if (!document.activeElement || document.activeElement === document.body) {
+      if (back && document.contains(back) && !back.closest('[inert]')) back.focus();
+      else document.getElementById('btn-station-list')?.focus();
+    }
   }
 }

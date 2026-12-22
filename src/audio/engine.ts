@@ -41,6 +41,8 @@ export interface EngineEvents {
   onInterrupted?: () => void;
   /** v5 WO-0.4: the AudioContext changed state (running, suspended, interrupted, closed). For telemetry only. */
   onAudioState?: (state: string) => void;
+  /** v6.0: a lazy-loaded station chunk failed to load (e.g. offline before caching). */
+  onStationError?: (genre: GenreId) => void;
 }
 
 /** Layer loudness at slider = 100%, calibrated with the offline audit so no layer buries another. */
@@ -172,6 +174,7 @@ export class DipLoFiAudioEngine {
     this.sequencer = new Sequencer(ctx, this.bus, this.buffers, this.bank, this.config, {
       onChord: (label, time) => this.atAudioTime(time, () => this.events.onChord?.(label)),
       onSection: (type, chapter, time) => this.atAudioTime(time, () => this.events.onSection?.(type, chapter)),
+      onStationError: (genre) => this.events.onStationError?.(genre),
     });
     this.sequencer.sprintEndsAt = this.sprintEndsAt;
     this.chimeOut = ctx.createGain();
@@ -372,6 +375,7 @@ export class DipLoFiAudioEngine {
     }
     if (this.isPlaying) return;
     this.isPlaying = true;
+    this.sequencer.retryStation();
     this.sequencer.nextTime = ctx.currentTime + 0.08;
     this.applyRealtimeParams();
     this.startClock();
@@ -383,6 +387,8 @@ export class DipLoFiAudioEngine {
     this.isPlaying = false;
     this.stopClock();
     this.clearPendingUiTimers();
+    this.shadow?.cut(0.5);
+    this.shelter?.cut(0.5);
     const ctx = this.ctx;
     if (ctx && this.bus && this.ambience) {
       this.bus.setMasterVolume(0, true, 0.06);

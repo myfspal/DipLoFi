@@ -449,7 +449,7 @@ vec3 renderStudyWindow(vec2 uv) {
   if (ev > 0.5 && ev < 1.5) col = mix(col, evMotorcade(col, (uv.x - 0.5) * asp, uv.y, asp * 0.5, et, night, 1.5 / u_resolution.y), evA);
   if (ev > 5.5) {
     // the courier goes up the tallest building opposite the middle of the window
-    float midB = floor((0.5 + u_pointer.x * 0.026) * 12.5), tall = -1.0, at = midB;
+    float midB = 6.0, tall = -1.0, at = midB;
     for (int i = -1; i <= 1; i++) { if (asp < 0.8 && i != 0) continue; float r = hash11((midB + float(i)) * 3.17 + 11.4); if (r > tall) { tall = r; at = midB + float(i); } }
     if (bxNear == at) {
       vec4 lc = evLift(vec2((fxNear - 0.5) / 12.5 * asp / aw, uv.y), eaveY, nearTop, et, vec3(1.0, 0.72, 0.42), skyMid, 1.5 / u_resolution.y);

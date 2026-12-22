@@ -56,6 +56,10 @@ export class RcMotorcade {
       this.onSeen = null;
     }
     if (this.t > (this.still ? STILL_S : END_T) || reducedMotion !== this.still) {
+      if (reducedMotion !== this.still && this.onSeen) {
+        this.armed = true;
+        this.at = this.sceneSec + 5;
+      }
       this.t = -1;
       this.uni[0] = 0;
       return;

@@ -742,6 +742,7 @@ const WHEN: ReadonlyMap<string, Need> = new Map<string, Need>([
   ['Sources close to the hi-hat say something is coming.', 'kit'],
   ['The meeting has been called to order. By a kick drum.', 'kit'],
   ['The frame drum speaks softly. Everyone leans in.', 'drums'],
+  ['One frame drum, one oud, zero emergency taskers.', 'drums'],
   ['A joint communiqué will follow the next drop.', 'drop'],
   ['Protocol dictates that the bass enters first.', 'bassFirst'],
   ['Embassy softball game rained out. Rain sound left on.', 'rainSound'],

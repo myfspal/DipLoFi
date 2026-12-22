@@ -78,9 +78,12 @@ function retireHall(ctx: Ctx, h: HallEntry): void {
   }
   const timer = ctx.createConstantSource();
   timer.offset.value = 0;
-  timer.connect(h.input);
+  const sink = ctx.createGain();
+  sink.gain.value = 0;
+  timer.connect(sink).connect(ctx.destination);
   timer.onended = () => {
     timer.disconnect();
+    sink.disconnect();
     for (const n of h.nodes) n.disconnect();
   };
   timer.start(now);
@@ -312,7 +315,7 @@ export function ambientBusLevels(ctx: Ctx): Array<{ id: SpaceLayerId; gain: numb
  * One drone a phrase, cross-fading into the next. `until` caps its end (the chapter's end plus a short
  * crossfade): the whole shape, bloom and fade, is then drawn in proportion over the shorter life.
  */
-function playNebula(ctx: Ctx, out: AudioNode, root: number, time: number, phraseSec: number, level: number, seedPhase: number, until: number): void {
+function playNebula(ctx: Ctx, out: AudioNode, root: number, time: number, phraseSec: number, level: number, seedPhase: number, until: number, phrygian = false): void {
   const sinks: AudioNode[] = [];
   const track = lifetime(sinks);
   const full = phraseSec * 1.55;
@@ -383,7 +386,8 @@ function playNebula(ctx: Ctx, out: AudioNode, root: number, time: number, phrase
   halo.gain.linearRampToValueAtTime(0.0001, stop - 0.05);
   halo.connect(amp);
   sinks.push(halo);
-  for (const [semi, cents] of [[24, 3], [26, -4], [31, 2]] as const) {
+  const haloNotes = phrygian ? ([[24, 3], [31, 2]] as const) : ([[24, 3], [26, -4], [31, 2]] as const);
+  for (const [semi, cents] of haloNotes) {
     const o = ctx.createOscillator();
     o.frequency.value = midiToFreq(root + semi);
     o.detune.value = cents;
@@ -729,7 +733,7 @@ function onBar(b: StationBarInfo): void {
 
   if (b.barInPhrase === 0) {
     const phase = (b.absBar * 0.618) % 1;
-    playNebula(ctx, nebula, pedal, b.time, phraseSec, 0.13 + I.chords * 0.16, phase, chapterEnd + 8);
+    playNebula(ctx, nebula, pedal, b.time, phraseSec, 0.13 + I.chords * 0.16, phase, chapterEnd + 8, !!b.scale?.includes(1) && !b.scale.includes(2));
     playSub(ctx, nebula, pedal - 12, b.time, Math.min(phraseSec * 1.55, chapterEnd + 8 - b.time), 0.07 + I.chords * 0.05);
     const windDur = Math.min(phraseSec * 0.7, chapterEnd + 4 - (b.time + b.barSec));
     if (I.chords > 0.5 && windDur > 8) playSolarWind(ctx, nebula, b.buffers.pink, b.time + b.barSec, windDur, 0.1 * I.chords, phase > 0.5);

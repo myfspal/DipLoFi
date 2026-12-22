@@ -49,6 +49,7 @@
   line-height: 0.96;
   letter-spacing: -0.022em;
   font-variation-settings: 'opsz' 144;
+  text-shadow: 0 1px 10px rgba(8, 12, 18, 0.72);
 }
 
 .landing-line {
@@ -330,7 +331,7 @@
 /* v6.0: back to your own last post, when you arrived on someone else's link */
 .pill-btn.is-resume {
   border-color: var(--brass-line);
-  background: var(--brass-wash);
+  background: #262521; /* brass wash over night, kept solid for contrast over bright scenes */
   color: var(--brass-bright);
 }
 

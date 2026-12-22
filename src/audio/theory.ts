@@ -134,7 +134,7 @@ const HARMONY: Record<GenreId, HarmonySpec> = {
       [[2, 'min11'], [2, 'min11'], [7, 'dom9'], [7, 'dom9']],
       [[0, 'maj9'], [5, 'maj9'], [0, 'maj9'], [5, 'maj9']],
       [[5, 'maj9'], [5, 'min6'], [0, 'maj9'], [9, 'dom7b9']],
-      [[2, 'min9'], [1, 'dom9'], [0, 'maj9'], [0, 'six9']],
+      [[2, 'min9'], [7, 'dom13'], [0, 'maj9'], [0, 'six9']],
       [[2, 'min11'], [7, 'sus7'], [0, 'maj9'], [5, 'lyd']],
     ],
   },
@@ -232,6 +232,7 @@ const HARMONY: Record<GenreId, HarmonySpec> = {
     // bVI to bII. This changes the chords of existing Space Ambient cable codes, by the owner's choice.
     austereB: {
       scale: 'phrygian',
+      lead: true,
       patterns: [
         [[0, 'madd9'], [8, 'maj7no3']],
         [[1, 'lyd'], [0, 'open5']],
@@ -432,14 +433,14 @@ const HARMONY: Record<GenreId, HarmonySpec> = {
     // last chord is a sus for the turn back to the drone.
     scale: 'phrygian', melodyScale: 'phrygian', keys: [2, 4, 7, 9, 0], barsPerChord: 2,
     A: [
-      [[0, 'min'], [1, 'maj'], [0, 'min'], [10, 'maj']],
+      [[0, 'min'], [1, 'maj'], [0, 'min'], [10, 'min']],
       [[0, 'min'], [0, 'min'], [1, 'maj'], [0, 'min']],
-      [[0, 'min'], [10, 'maj'], [8, 'maj'], [1, 'maj']],
+      [[0, 'min'], [10, 'min'], [8, 'maj'], [1, 'maj']],
       [[0, 'sus4'], [0, 'min'], [1, 'maj7'], [0, 'min']],
     ],
     B: [
       [[1, 'maj7'], [3, 'maj'], [1, 'maj'], [0, 'sus4']],
-      [[8, 'maj'], [1, 'maj'], [10, 'maj'], [0, 'sus4']],
+      [[8, 'maj'], [1, 'maj'], [10, 'min'], [0, 'sus4']],
       [[1, 'maj'], [0, 'min'], [3, 'maj'], [0, 'sus4']],
     ],
     // True Hijaz (Phrygian dominant, the raised third): the tonic turns major and the lead sings the major

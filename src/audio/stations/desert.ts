@@ -1,5 +1,5 @@
 import { StationVoice as Voice } from '../instruments';
-import { midiToFreq } from '../theory';
+import { midiToFreq, SCALES } from '../theory';
 import type { StationHooks, Tone } from '../styles';
 import type { StationStep } from './bossa';
 import type { StationModule } from './lazy';
@@ -314,8 +314,19 @@ function tek(ctx: Ctx, out: AudioNode, pink: AudioBuffer, time: number, level: n
 }
 
 /** Where the band is (per audio context): the lead's ornaments are placed from it, so they follow the cable code. */
-interface Pos { seed: string; absBar: number; st: number; key: number; six: number }
+interface Pos { seed: string; absBar: number; st: number; key: number; six: number; scale: readonly number[] }
 const pos = new WeakMap<Ctx, Pos>();
+
+function graceAbove(midi: number, key: number, pcs: readonly number[]): number {
+  const deg = (((midi - key) % 12) + 12) % 12;
+  const idx = pcs.indexOf(deg);
+  if (idx >= 0) {
+    const next = pcs[(idx + 1) % pcs.length];
+    const step = (next - deg + 12) % 12;
+    return midi + (step || 2);
+  }
+  return midi + (deg === 0 || deg === 7 ? 1 : 2);
+}
 
 function tone(ctx: Ctx, t: Tone, out: AudioNode, midi: number, time: number, dur: number, vel: number, pan: number): boolean {
   if (t !== 'oud' && t !== 'desertGuitar') return false;
@@ -324,14 +335,12 @@ function tone(ctx: Ctx, t: Tone, out: AudioNode, midi: number, time: number, dur
   const p = pan * 0.5 + 0.08;
   const at = pos.get(ctx);
   // Now and then on a held note, an ornament just ahead of it (45-65 ms): a risha (the plectrum's quick
-  // double stroke on the same course) or a grace note from the step above. Above the tonic and the fifth
-  // that step is the Phrygian half step (b2 to 1, b6 to 5), so the line leans home.
+  // double stroke on the same course) or a grace note from the scale step above.
   if (at && dur >= 0.22 && vel > 0.1) {
     const r = pick(at.seed, at.absBar, at.st, midi + 40);
     const lead = 0.045 + 0.02 * pick(at.seed, at.absBar, at.st, 3);
     if (r < 0.24 && time - lead > ctx.currentTime + 0.005) {
-      const deg = (((midi - at.key) % 12) + 12) % 12;
-      const grace = r < 0.11 ? midi : midi + (deg === 0 || deg === 7 ? 1 : 2);
+      const grace = r < 0.11 ? midi : graceAbove(midi, at.key, at.scale);
       pluck(ctx, out, grace, time - lead, 0.06, vel * (g ? 0.85 : 1) * (grace === midi ? 0.4 : 0.5), p, kind);
     }
   }
@@ -360,7 +369,8 @@ export function step(s: StationStep): void {
   const isGuitar = s.cfg.stationStyle === 'alt';
   // the lead's voice follows the style the band is playing in, even if the listener's choice reached us late
   if (guitar.get(ctx) !== isGuitar) guitar.set(ctx, isGuitar);
-  pos.set(ctx, { seed, absBar: s.absBar, st, key: ((s.key ?? chord.rootPc) % 12 + 12) % 12, six });
+  const scale: readonly number[] = s.scale && s.scale.length ? s.scale : SCALES.phrygian;
+  pos.set(ctx, { seed, absBar: s.absBar, st, key: ((s.key ?? chord.rootPc) % 12 + 12) % 12, six, scale });
   const chords = withEcho(ctx, mix.chords);
 
   // The drone, on each chord, and a breeze through each phrase.

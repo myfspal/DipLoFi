@@ -343,6 +343,8 @@ export interface StationBarInfo { // ambient
   absBar: number; I: Intensities; contrast: number;
   /** Bars left in this chapter, this one included: a long tail can end with the chapter (the next may change key). */
   chapterBarsLeft: number;
+  /** Current progression's scale pitch-class offsets (e.g. [0,1,3,5,7,8,10] in Phrygian). */
+  scale?: number[];
 }
 
 export interface StationHooks { // ambient
@@ -418,7 +420,7 @@ export const STYLES: Record<GenreId, StyleSpec> = {
     // bass, and sparse mellow leads (vibes, muted trumpet, flute, archtop, piano).
     grid: 'lofiBap',
     kit: { kick: 'lofiDusty', snare: 'lofiDusty', hat: 'dusty', open: 'open', p: 'rim', q: 'wood', clapTail: 0.1 },
-    swing: 0.2, humanize: 0.012, lateSnare: 0.014, form: 'song', fill: 'drop', riser: false, duck: 0.35, delayFeel: 'dotted',
+    swing: 0.2, humanize: 0.012, lateSnare: 0.014, form: 'lofi', fill: 'drop', riser: false, duck: 0.35, delayFeel: 'dotted',
     // Per lane (V4-25): hats at 57 %, the kick nearly straight at 53 %, the snare 14-19 ms late.
     laneSwing: { h: { mpc: 57 }, o: { mpc: 57 }, k: { mpc: 53 }, s: { mpc: 57 } },
     routing: route([0.05, 0, 0], [0, 0, 0.5], [0.22, 0.04, 0.5], [0.3, 0.22, 0.15], [0.5, 0.3, 0.2]),

@@ -350,6 +350,12 @@ export function packoutRendering(ctx: Ctx): boolean {
   return !c || !c.started || c.queue.length > 0;
 }
 
+/** Drops queued string renders when switching to another station so idle CPU isn't spent on Packout. */
+export function packoutForget(ctx: Ctx): void {
+  const c = CACHE.get(ctx);
+  if (c) c.queue.length = 0;
+}
+
 /**
  * The strings this chapter will reach, queued for idle rendering (V4-16): every strike of the
  * chord shapes' notes first, then the chapter's bass, then the tune's pitches and the notes a

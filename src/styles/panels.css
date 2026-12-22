@@ -734,6 +734,7 @@ body.has-entered .sheet {
   align-items: flex-start;
   padding: min(14vh, 120px) 12px 12px;
   background: rgba(5, 8, 12, 0.55);
+  pointer-events: auto;
 }
 
 .palette-backdrop[hidden] {

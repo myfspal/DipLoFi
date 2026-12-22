@@ -913,7 +913,7 @@ vec3 renderVisaWindow(vec2 uv) {
       vec4 fg = u_vwFig[i];
       if (vDue && vZ >= fg.y) {
         float vc = 0.0;
-        vvDraw(col, vc, r, cam, pm, lay, vDoor);
+        vvDraw(col, vc, r, cam, pm, lay, vDoor, low);
         if (vZ < ropeD) nearCov = max(nearCov, vc);
         vDue = false;
       }

@@ -234,6 +234,7 @@ export class WorldRenderer {
   private governHoldUntil = 0;
   /** Worlds whose shader chunk could not be fetched (offline before it was ever cached): drawn by the fallback. */
   private srcFailed = new Set<number>();
+  private sdFailed = false;
   private skySettled = false; // deskInbox idle rate
   private wakeAt = 0;
   private wasIdle = false;
@@ -494,6 +495,7 @@ export class WorldRenderer {
       return;
     }
     if (worldChanged && !this.programs.has(nextWorld)) {
+      if (this.pendingWorld !== null && this.pendingWorld !== nextWorld) this.dropBuild(this.pendingWorld);
       // Build the new world's program in the background. A plain world change keeps the old world
       // moving until it is ready, then dissolves; with a new seed too, the last frame is held instead
       // (the old world would otherwise jump to the new seed).
@@ -508,6 +510,7 @@ export class WorldRenderer {
       }
       if (seedChanged) this.journey.setSeed(next.seed);
     } else {
+      if (this.pendingWorld !== null) this.dropBuild(this.pendingWorld);
       this.pendingWorld = null;
       this.holdSnapshot = false;
       // Capture the frame on screen (old world, old seed) and dissolve it into the new one.
@@ -524,6 +527,7 @@ export class WorldRenderer {
   private switchWorld(world: number): void {
     const profileChanged = HEAVY_WORLDS.has(world) !== HEAVY_WORLDS.has(this.activeWorld);
     this.activeWorld = world;
+    this.sdFailed = false;
     if (world !== 10) this.pfNote?.stop(); // pfEncounter: the bottle's message goes with the woods
     if (world !== 16) { this.fsBoardEl?.stop(); this.fsLogEl?.stop(); this.fsEnc.cancelShadow(); } // farStation: the board goes with the shuttle
     this.governHoldUntil = performance.now() + 1500;
@@ -794,6 +798,7 @@ export class WorldRenderer {
     if (!entry) return; // rainCorridor: the variant would not build (logged): better the other variant than no corridor
     if (old) gl.deleteProgram(old.program); // rainCorridor
     this.programs.set(9, entry); // rainCorridor
+    this.governHoldUntil = Math.max(this.governHoldUntil, performance.now() + 800);
   } // rainCorridor
   /** Above the Weather: a focus sprint just ran to its end (not paused or stopped). */ // cloudSea
   cloudSeaSprintDone(): void { this.cloudSeaSprintDoneMs = performance.now(); } // cloudSea
@@ -855,6 +860,18 @@ export class WorldRenderer {
     // release the GPU's copies too, rather than waiting for the context to be collected
     const gl = this.gl;
     if (gl && !this.contextLost) {
+      for (const b of this.building.values()) {
+        gl.deleteProgram(b.program);
+        gl.deleteShader(b.vs);
+        gl.deleteShader(b.fs);
+      }
+      this.building.clear();
+      if (this.rcSwap) {
+        gl.deleteProgram(this.rcSwap.program);
+        gl.deleteShader(this.rcSwap.vs);
+        gl.deleteShader(this.rcSwap.fs);
+        this.rcSwap = null;
+      }
       for (const p of this.programs.values()) if (p) gl.deleteProgram(p.program);
       this.programs.clear();
       if (this.blit) gl.deleteProgram(this.blit.program);
@@ -1072,13 +1089,30 @@ export class WorldRenderer {
 
   /** Space drift (Orbital Horizon, Deep Field): fetched on the first visit; until then nothing drifts past. */
   private sdLoad(): void {
-    if (this.sd || this.sdLoading || this.audioOnly) return;
+    if (this.sd || this.sdLoading || this.sdFailed || this.audioOnly) return;
     this.sdLoading = true;
     import('./spaceDrift').then((m) => {
       const d = new m.SpaceDrift();
       if (this.seenFn) d.onSeen = this.seenFn;
       this.sd = d;
-    }, () => { this.sdLoading = false; });
+      this.governHoldUntil = Math.max(this.governHoldUntil, performance.now() + 800);
+    }, () => {
+      this.sdLoading = false;
+      this.sdFailed = true;
+    });
+  }
+
+  /** Drops an abandoned background program build so it never leaks or paralyzes the resolution governor. */
+  private dropBuild(world: number): void {
+    const b = this.building.get(world);
+    if (!b) return;
+    this.building.delete(world);
+    const gl = this.gl;
+    if (gl && !this.contextLost) {
+      gl.deleteProgram(b.program);
+      gl.deleteShader(b.vs);
+      gl.deleteShader(b.fs);
+    }
   }
 
   /** True once a world's program can be drawn without a wait (built, failed, or nothing to build). */
@@ -1105,9 +1139,10 @@ export class WorldRenderer {
   private programFor(world: number): WorldProgram | null {
     const gl = this.gl;
     if (!gl || this.contextLost) return null;
-    if (world === 6 && this.csStory?.need) { const p = this.csStory.program(gl, VERTEX_SHADER, () => buildFragmentShader(6), UNIFORM_NAMES); if (p) return p; } // cloudSea: a chapter's build of the program
+    if (world === 6 && this.csStory?.need) { const p = this.csStory.program(gl, VERTEX_SHADER, () => buildFragmentShader(6), UNIFORM_NAMES); if (p) { this.governHoldUntil = Math.max(this.governHoldUntil, performance.now() + 800); return p; } } // cloudSea: a chapter's build of the program
     if (this.programs.has(world)) return this.programs.get(world) ?? null;
     if (!this.needSource(world)) return null; // the chunk is on its way (see sourcePending)
+    if (this.building.has(world)) this.dropBuild(world);
     const program = this.link(gl, VERTEX_SHADER, buildFragmentShader(world), `world ${world}`);
     let entry: WorldProgram | null = null;
     if (program) {
@@ -1283,11 +1318,17 @@ export class WorldRenderer {
         this.nextProbeMs = now + this.probeBackoffMs;
         this.setScale(this.scale * Math.max(0.6, Math.min(0.92, ratio)), now);
       }
-    } else if (this.emaMs < target * 1.12 && now >= this.nextProbeMs && this.scale < b.max - 0.01) {
-      this.scaleBeforeProbe = this.scale;
-      this.probedAtMs = now;
-      this.nextProbeMs = now + this.probeBackoffMs;
-      this.setScale(this.scale * 1.15, now);
+    } else if (this.emaMs < target * 1.12) {
+      if (this.probedAtMs > 0 && now - this.probedAtMs >= 6000) {
+        this.probedAtMs = -1;
+        this.probeBackoffMs = Math.max(8000, Math.round(this.probeBackoffMs * 0.5));
+      }
+      if (now >= this.nextProbeMs && this.scale < b.max - 0.01) {
+        this.scaleBeforeProbe = this.scale;
+        this.probedAtMs = now;
+        this.nextProbeMs = now + this.probeBackoffMs;
+        this.setScale(this.scale * 1.15, now);
+      }
     }
   }
 
@@ -1413,7 +1454,8 @@ export class WorldRenderer {
     if (this.activeWorld === 3) this.neonKick(metrics.kick ?? 0); // neonCity
     if (this.activeWorld === 9) {
       this.rcState.tick(dt, { weather: this.config.weather, lowPower: this.config.lowPower, reducedMotion: this.reducedMotion, journey: this.config.journey, aspect: this.worldCanvas.width / Math.max(1, this.worldCanvas.height) }); // rainCorridor
-      this.rcMot.update(dt, this.reducedMotion, this.ev.active.id !== null); // rcMotorcade
+      this.rcMot.update(dt, this.reducedMotion, this.ev.active.id !== null || this.journey.rcTurns.planned); // rcMotorcade
+      this.journey.rcHold = this.rcMot.uni[0] > 0 || this.ev.active.id !== null; // rcTurns: updated before rainCorridor() reads it
     }
 
     this.pointerX += (this.targetPointerX - this.pointerX) * 0.04;
@@ -1575,7 +1617,6 @@ export class WorldRenderer {
       this.rainCorridorUniforms(u); // rainCorridor
       this.rcState.upload(gl, u, { zc: j.cell[1], zf: j.frac[1], pA: j.pA, lowPower: this.config.lowPower }); // rainCorridor
       gl.uniform4fv(u.u_rcMot, this.rcMot.uni); // rcMotorcade
-      this.journey.rcHold = this.rcMot.uni[0] > 0 || this.ev.active.id !== null; // rcTurns: no corner is laid while the motorcade or an event is on
       this.journey.rcTurns.uniform(j.cell[1], this.rcTurnU); // rcTurns
       gl.uniform4fv(u.u_rcTurn, this.rcTurnU); // rcTurns
       gl.uniform4iv(u.u_rcFA, this.journey.rcTurns.A); // rcTurns

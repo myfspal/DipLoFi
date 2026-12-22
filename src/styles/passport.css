@@ -478,6 +478,14 @@
   border-radius: 4px;
 }
 
+.endorse-more {
+  grid-column: 1 / -1;
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--paper-ink-2);
+  font-style: italic;
+}
+
 .endorse-cell svg {
   display: block;
   max-width: 100%;

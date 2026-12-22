@@ -36,7 +36,7 @@ export interface Section {
   motif: 'A' | 'B';
 }
 
-export type FormId = 'song' | 'house' | 'drift'
+export type FormId = 'song' | 'lofi' | 'house' | 'drift'
   | 'tropical' // tropical
   | 'packout' // packout
   | 'scene' // downtempo
@@ -50,6 +50,10 @@ export type FormId = 'song' | 'house' | 'drift'
 /** Section lengths in seconds at Journey = 0.5; they are rounded to whole phrases. */
 const FORMS: Record<FormId, Array<[SectionType, number]>> = {
   song: [
+    ['intro', 13], ['grooveA', 28], ['build', 13], ['peak', 30], ['breakdown', 18],
+    ['grooveB', 28], ['build2', 10], ['peak2', 36], ['outro', 12],
+  ],
+  lofi: [
     ['intro', 13], ['grooveA', 28], ['build', 13], ['peak', 30], ['breakdown', 18],
     ['grooveB', 28], ['build2', 10], ['peak2', 36], ['outro', 12],
   ],
@@ -152,6 +156,12 @@ const TARGETS: Record<SectionType, Intensities> = {
 
 /** Per-form target overrides so acoustic/dub/dnb genres never get forced into EDM cutouts. */
 const FORM_OVERRIDES: Partial<Record<FormId, Partial<Record<SectionType, Partial<Intensities>>>>> = {
+  // Lo-Fi Study (v6.0): keep bass and soft drums present in intro/breakdown/outro so the gap stays <= 5 dB for focus.
+  lofi: {
+    intro: { drums: 0.28, bass: 0.34, chords: 0.68, melody: 0.36, vocals: 0.22 },
+    breakdown: { drums: 0.32, bass: 0.38, chords: 0.72, melody: 0.44, vocals: 0.45 },
+    outro: { drums: 0.28, bass: 0.36, chords: 0.60, melody: 0.30, vocals: 0.22 },
+  },
   // Tropical House (V4-09): the breakdown strips kick and bass and thins the pads, so the drop
   // (kick, a sine sub and the hook an octave up) lands about 3-4.5 dB above it, no more.
   tropical: {

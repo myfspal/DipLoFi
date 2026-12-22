@@ -93,6 +93,7 @@ export class VisaWindowDesk {
   private nextId = Math.floor(Math.random() * 40);
   private phase: Phase = 'serving';
   private timer = 0;
+  private stillCourierSec = 0;
   private arriveIn = 0;
   private num = 24 + Math.floor(Math.random() * 150);
   private numOld = this.num;
@@ -375,12 +376,25 @@ export class VisaWindowDesk {
       if (!atWindow) this.people.push({ ...this.person(0, 0), alpha: 0 });
       for (let s = inLine.length + 1; s <= want; s++) this.people.push({ ...this.person(s, this.metres(s)), alpha: 0 });
       for (const p of inLine) if (p.slot > want) p.gone = true;
+      if (!closed && this.courierArmed) {
+        this.stillCourierSec += realDt;
+        if (this.stillCourierSec >= 12) {
+          this.courierArmed = false;
+          this.stillCourierSec = 0;
+          const cur = this.people.find((p) => !p.leaving && !p.gone && p.slot === 0);
+          if (cur) cur.gone = true;
+          const c = this.person(0, 0);
+          c.courier = true;
+          c.alpha = 0;
+          this.people.push(c);
+        }
+      }
     }
 
     for (const p of this.people) {
       if (p.wait > 0) p.wait -= dt;
       else if (p.t < p.dur) p.t = Math.min(p.dur, p.t + dt);
-      if (p.courier && p.slot === 0 && !p.leaving && p.t >= p.dur && this.onSeen) {
+      if (p.courier && p.slot === 0 && !p.leaving && p.t >= p.dur && (dt > 0 || p.alpha > 0.7) && this.onSeen) {
         this.onSeen('rare:visaCourier');
         this.onSeen = null; // once a load
       }

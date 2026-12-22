@@ -647,6 +647,7 @@ function helpSheet(): string {
           ${row('Mix, backdrop and sprint settings', '<kbd>C</kbd>')}
           ${row('Hide controls', '<kbd>H</kbd>')}
           ${row('Replay the opening (on 8-Bit Quest)', '<kbd>Q</kbd>')}<!-- questIntro -->
+          ${row('Quick switcher', '<kbd>/</kbd> or <kbd>Ctrl</kbd> + <kbd>K</kbd>')}
           ${row('This guide', '<kbd>?</kbd>')}
         </div>
 

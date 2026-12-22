@@ -23,7 +23,8 @@ export class Shelter {
   private all: AudioNode[] = [];
   private srcs: AudioScheduledSourceNode[] = [];
   private gains: GainNode[] = [];
-  private cleanup: number | null = null;
+  private cleanupTimer: ConstantSourceNode | null = null;
+  private cleanupSink: GainNode | null = null;
   private stopAt = 0;
 
   constructor(private readonly ctx: AudioContext, private readonly shade: ShadePath, private readonly out: AudioNode, private readonly pink: AudioBuffer) {}
@@ -45,7 +46,7 @@ export class Shelter {
     this.stopAt = t1 + 1;
     const all = this.all;
     const keep = <T extends AudioNode>(n: T): T => { all.push(n); return n; };
-    this.cleanup = window.setTimeout(() => this.unplug(all), Math.max(0, (t1 + 1.5 - ctx.currentTime) * 1000));
+    this.scheduleUnplug(all, t1 + 1.5);
 
     // the wind: pink noise through a warm band (280-650 Hz) that wanders slowly, in gusts
     const src = keep(ctx.createBufferSource());
@@ -111,16 +112,15 @@ export class Shelter {
   cut(fade = 1.5): void {
     const ctx = this.ctx;
     const t = ctx.currentTime;
-    const wasRunning = this.all.length > 0;
+    const wasRunning = this.all.length > 0 || this.running;
     for (const g of this.gains) { g.gain.cancelScheduledValues(t); g.gain.setValueAtTime(g.gain.value, t); g.gain.setTargetAtTime(0, t, fade / 3); }
     for (const s of this.srcs) { try { s.stop(t + fade + 0.2); } catch { /* already stopped */ } }
     this.srcs = [];
     this.gains = [];
     const all = this.all;
     this.all = [];
-    if (this.cleanup !== null) window.clearTimeout(this.cleanup);
-    this.cleanup = null;
-    if (all.length) window.setTimeout(() => this.unplug(all), (fade + 0.4) * 1000);
+    this.cancelCleanup();
+    if (all.length) this.scheduleUnplug(all, t + fade + 0.4);
     this.stopAt = 0;
     if (!wasRunning) return;
     const { dry, wet, lp } = this.shade;
@@ -132,6 +132,38 @@ export class Shelter {
     lp.Q.setValueAtTime(0.9, t + fade * 2);
     dry.gain.setValueAtTime(1, t + fade * 2);
     wet.gain.setValueAtTime(0, t + fade * 2);
+  }
+
+  private scheduleUnplug(nodes: AudioNode[], stopAt: number): void {
+    const ctx = this.ctx;
+    const timer = ctx.createConstantSource();
+    timer.offset.value = 0;
+    const sink = ctx.createGain();
+    sink.gain.value = 0;
+    timer.connect(sink).connect(ctx.destination);
+    timer.onended = () => {
+      timer.disconnect();
+      sink.disconnect();
+      if (this.cleanupTimer === timer) { this.cleanupTimer = null; this.cleanupSink = null; }
+      this.unplug(nodes);
+    };
+    this.cleanupTimer = timer;
+    this.cleanupSink = sink;
+    timer.start(ctx.currentTime);
+    timer.stop(Math.max(ctx.currentTime + 0.05, stopAt));
+  }
+
+  private cancelCleanup(): void {
+    if (this.cleanupTimer) {
+      this.cleanupTimer.onended = null;
+      try { this.cleanupTimer.stop(); } catch { /* already stopped */ }
+      try { this.cleanupTimer.disconnect(); } catch { /* already disconnected */ }
+      this.cleanupTimer = null;
+    }
+    if (this.cleanupSink) {
+      try { this.cleanupSink.disconnect(); } catch { /* already disconnected */ }
+      this.cleanupSink = null;
+    }
   }
 
   private unplug(nodes: AudioNode[]): void {
