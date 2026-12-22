@@ -22,7 +22,7 @@ const DURATION = [0, 80, 55, 42];
 /** When it counts as seen: well into the frame by then. */
 const SEEN_AT = [0, 20, 14, 6];
 const IDS = ['', 'pool:sunbather', 'pool:box', 'pool:fireworks'];
-/** One quiet caption each (drafts for the owner). */
+/** One quiet caption each (the owner's copy, 22 Dec 2026). */
 const LINES = [
   '',
   'The courier is out on a paddle board, working on his tan. The pouch stays dry.',

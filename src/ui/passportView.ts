@@ -430,7 +430,7 @@ export class PassportView {
         : '');
 
     const burn = `
-      <p class="pp-kept">Kept only in this browser.</p>
+      <p class="pp-kept">Kept only in this browser.${__DIPLOFI_ANALYTICS__ ? ' Stamps are counted, without names.' : ''}</p>
       <div class="pp-move">
         <div class="pp-move-btns"${this.restoring ? ' hidden' : ''}><button type="button" class="pp-copy">Copy passport</button><button type="button" class="pp-restore">Restore passport</button></div>
         <div class="pp-restore-form"${this.restoring ? '' : ' hidden'}>

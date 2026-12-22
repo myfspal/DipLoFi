@@ -1422,7 +1422,7 @@ const KINDS: Record<EncKind, KindDef> = {
     },
   },
 
-  // ---- On the brook (owner, 16 Dec 2026). Their lines are drafts for the owner. ----
+  // ---- On the brook (owner, 16 Dec 2026). Their lines are the owner's copy, 22 Dec 2026. ----
 
   // A pouch floats down; the courier hooks it out with a pole, checks the seal and takes it on
   pouchOverboard: {
@@ -1551,7 +1551,7 @@ const KINDS: Record<EncKind, KindDef> = {
   // At night: paper lanterns float past, lit, their light broken in the water
   paperLanterns: {
     minX: 40, maxX: 112, fps: 12, ok: (env) => env.night > 0.55, stillT: 8,
-    line: 'Paper lanterns floated past, each one a wish sent down from a post upstream.', lineT: 7,
+    line: 'Paper lanterns floated past, each one a wish from the ICASS Survey.', lineT: 7,
     act: (e) => {
       const t = e.t;
       if (t < 3) return { pose: 'stand' };
