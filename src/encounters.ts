@@ -28,10 +28,12 @@ export const RESIDENCE_KINDS = ['dog', 'gift', 'dance', 'balloon', 'flicker'] as
 export const CORRIDOR_KINDS = ['courier', 'whale', 'noodles', 'drones', 'nationalday', 'umbrellas'] as const;
 /** Visa Window's visitors (v6): see visuals/sceneEvents.ts. */
 export const VISA_KINDS = ['cello', 'wedding', 'team', 'child', 'pigeon', 'polisher', 'guard'] as const;
+/** Packout Day (v6): see visuals/sceneEvents.ts. */
+export const PACKOUT_KINDS = ['cat', 'movers', 'kite', 'moth', 'card'] as const;
 /** Far Station (v5 WO-1.4, step 4): see visuals/fsEncounters.ts. */
 export const FAR_KINDS = ['pouch', 'courier', 'cable', 'relief', 'queue', 'reception', 'codel', 'aurora', 'ringglint', 'comet', 'lights'] as const;
 
-export type RareId = 'pigeon' | 'visaCourier' | 'motorcade' | 'inboxBurnBag' | 'bottle' | 'oldStation' | 'alien' | 'answer' | 'crown' | 'snowLeopard' | 'exchange' | 'windowCourier' | 'trainTunnel';
+export type RareId = 'pigeon' | 'visaCourier' | 'motorcade' | 'inboxBurnBag' | 'bottle' | 'oldStation' | 'alien' | 'answer' | 'crown' | 'snowLeopard' | 'exchange' | 'windowCourier' | 'trainTunnel' | 'packoutCourier';
 /** Each rare encounter and the world that shows it. */
 export const RARE: Record<RareId, WorldId> = {
   pigeon: 'pixelForest',
@@ -46,6 +48,7 @@ export const RARE: Record<RareId, WorldId> = {
   snowLeopard: 'borderPost', // it uses the crossing at its own convenience (v6)
   windowCourier: 'studyWindow', // the courier goes up the building across from the Embassy Window (owner, 22 Dec 2026)
   trainTunnel: 'nightTrain', // a tunnel, and the glass shows who else is in the compartment (owner, 22 Dec 2026)
+  packoutCourier: 'packout', // the courier comes in about box 47 (v6)
   exchange: 'borderPost', // two people cross at once, in opposite directions, and nothing is logged (v6)
 };
 export const RARE_ODDS = 1 / 25;
@@ -65,6 +68,7 @@ export const ENCOUNTER_IDS: readonly string[] = [
   ...RESIDENCE_KINDS.map((k) => `residence:${k}`),
   ...CORRIDOR_KINDS.map((k) => `corridor:${k}`),
   ...VISA_KINDS.map((k) => `visa:${k}`),
+  ...PACKOUT_KINDS.map((k) => `packout:${k}`),
   ...(Object.keys(RARE) as RareId[]).map((k) => `rare:${k}`),
 ];
 

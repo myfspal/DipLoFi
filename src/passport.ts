@@ -88,16 +88,19 @@ export const ENDORSEMENTS = {
   // Rain Corridor (v6). Draft copy for the owner.
   corridor: { lines: ['WET SIGNATURE', 'DO NOT SMUDGE'], ink: 'violet', note: 'Saw everything that goes by in Rain Corridor.' },
   detour: { lines: ['DETOUR', 'APPROVED IN TRANSIT'], ink: 'blue', note: 'Turned a corner in Rain Corridor.' },
+  // Packout Day (v6): draft copy.
+  packout: { lines: ['HOUSE CLEARED', 'KEYS RETURNED'], ink: 'green', note: 'Saw everything that happens on Packout Day.' },
+  packoutcourier: { lines: ['BOX 47', 'NOT A POUCH'], ink: 'red', note: 'The courier came by about a box that was not his.' },
 } as const;
 export type EndorsementId = keyof typeof ENDORSEMENTS;
 
 /** Each very rare encounter's own stamp. The exchange has none, on purpose: officially it did not occur. */
-const RARE_STAMP: Partial<Record<RareId, EndorsementId>> = { pigeon: 'pigeon', visaCourier: 'visacourier', motorcade: 'motorcade', inboxBurnBag: 'burnbag', bottle: 'bottle', oldStation: 'postclosed', alien: 'alien', answer: 'answered', crown: 'crown', snowLeopard: 'leopard', windowCourier: 'windowcourier', trainTunnel: 'traincourier' };
+const RARE_STAMP: Partial<Record<RareId, EndorsementId>> = { pigeon: 'pigeon', visaCourier: 'visacourier', motorcade: 'motorcade', inboxBurnBag: 'burnbag', bottle: 'bottle', oldStation: 'postclosed', alien: 'alien', answer: 'answered', crown: 'crown', snowLeopard: 'leopard', windowCourier: 'windowcourier', trainTunnel: 'traincourier', packoutCourier: 'packoutcourier' };
 /** Every encounter on every road, the very rare ones apart (they have stamps of their own). */
 const REGULAR_IDS = ENCOUNTER_IDS.filter((k) => !k.startsWith('rare:'));
 /** Scenes with a stamp for having seen all of their regular encounters. */
 const SCENE_SETS: ReadonlyArray<[EndorsementId, readonly string[]]> = (
-  [['logbook', 'border:'], ['window', 'window:'], ['train', 'train:'], ['residence', 'residence:'], ['corridor', 'corridor:'], ['visaroom', 'visa:']] as const
+  [['logbook', 'border:'], ['window', 'window:'], ['train', 'train:'], ['residence', 'residence:'], ['corridor', 'corridor:'], ['visaroom', 'visa:'], ['packout', 'packout:']] as const
 ).map(([stamp, prefix]) => [stamp, REGULAR_IDS.filter((k) => k.startsWith(prefix))]);
 
 export interface PassportRecord {

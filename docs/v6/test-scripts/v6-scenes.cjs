@@ -1,4 +1,4 @@
-// v6 Embassy Window, Night Train, The Residence, Rain Corridor and Visa Window: what happens there and when (visuals/sceneEvents.ts, run by
+// v6 Embassy Window, Night Train, The Residence, Rain Corridor, Visa Window and Packout Day: what happens there and when (visuals/sceneEvents.ts, run by
 // hand on a fast clock), reduced motion, the Passport's ids and stamps and the dispatches; then each scene in the
 // running app, with every event drawn and no console or page errors.
 //   npm run dev -- --port 5173      (restart it after editing source)
@@ -8,7 +8,7 @@ const BASE = process.argv[2] || 'http://localhost:5173/';
 const ARGS = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'];
 let pass = 0, fail = 0;
 const ok = (c, m, d) => { if (c) { pass++; console.log('PASS', m); } else { fail++; console.log('FAIL', m, d === undefined ? '' : JSON.stringify(d).slice(0, 600)); } };
-const WORLDS = [['studyWindow', 0], ['nightTrain', 7], ['residence', 13], ['rainCorridor', 9], ['visaWindow', 11]];
+const WORLDS = [['studyWindow', 0], ['nightTrain', 7], ['residence', 13], ['rainCorridor', 9], ['visaWindow', 11], ['packout', 14]];
 
 function watch(page) {
   const errs = [];
@@ -45,10 +45,11 @@ async function logic(browser) {
     for (const [w, list] of Object.entries(S.SCENE_EVENTS)) {
       for (const e of list) if (!(e.seen < e.dur && e.pose < e.dur && e.lines.length && E.ENCOUNTER_IDS.includes(e.id))) res.bad.push(e.id);
       const rain = w === 'rainCorridor'; // its umbrellas need rain
-      res.worlds[w] = { ids: list.filter((e) => !e.rare && e.ok({ td: 2, rain })).map((e) => e.id), night: run(w, 5, { rain }), dayRain: run(w, 5, { tod: 0, rain: true }), still: run(w, 5, { still: true, rain }) };
+      res.worlds[w] = { ids: list.filter((e) => !e.rare && e.ok({ td: 2, rain })).map((e) => e.id), // what suits a clear evening (Rain Corridor: a wet one)
+        night: run(w, 5, { rain }), dayRain: run(w, 5, { tod: 0, rain: true }), still: run(w, 5, { still: true, rain }) };
       localStorage.clear();
       const pp = new P.Passport({ stationsHeard: [], lifetimeSprints: 0 });
-      const stamp = { studyWindow: 'window', nightTrain: 'train', residence: 'residence', rainCorridor: 'corridor', visaWindow: 'visaroom' }[w];
+      const stamp = { studyWindow: 'window', nightTrain: 'train', residence: 'residence', rainCorridor: 'corridor', visaWindow: 'visaroom', packout: 'packout' }[w];
       list.slice(1).filter((e) => !e.rare).forEach((e) => pp.encountered(e.id));
       const early = stamp in pp.get().endorsed;
       pp.encountered(list[0].id);
@@ -59,7 +60,7 @@ async function logic(browser) {
     }
     res.shut = [...new Set(run('visaWindow', 3, { tod: 3 }).starts)].sort(); // after hours
     // the very rare ones: only when armed, once, with a stamp of their own; and again if cut short
-    res.rares = [['studyWindow', 'windowCourier', 'windowcourier'], ['nightTrain', 'trainTunnel', 'traincourier']].map(([w, k, stamp]) => {
+    res.rares = [['studyWindow', 'windowCourier', 'windowcourier'], ['nightTrain', 'trainTunnel', 'traincourier'], ['packout', 'packoutCourier', 'packoutcourier']].map(([w, k, stamp]) => {
       const s = new S.SceneEvents(); const got = [];
       s.onSeen = (id) => got.push(id); s.armRare(k); s.enter(w);
       for (let t = 0; t < 7200; t += 0.25) s.update(0.25, 2, false, false);
@@ -104,7 +105,7 @@ async function logic(browser) {
     ok(new Set(x.night.starts.slice(0, n)).size === n, `${w}: of an evening each comes once before any comes twice`, x.night.starts.slice(0, n + 2));
     ok(x.night.starts.every((k, i, a) => !i || k !== a[i - 1]), `${w}: never the same twice running`);
     ok(x.night.gaps[0] >= 119 && x.night.gaps[0] <= 241 && x.night.gaps.slice(1).every((g) => g >= 359 && g <= 601), `${w}: the first in 2 to 4 minutes, then every 6 to 10`, x.night.gaps.slice(0, 5));
-    ok(!x.dayRain.starts.some((k) => /fireworks|plane|lanterns|dance|flicker/.test(k)) && x.dayRain.starts.length > 20, `${w}: a rainy dawn has only what suits it`, [...new Set(x.dayRain.starts)]);
+    ok(!x.dayRain.starts.some((k) => /fireworks|plane|lanterns|dance|flicker|kite/.test(k)) && x.dayRain.starts.length > 20, `${w}: a rainy dawn has only what suits it`, [...new Set(x.dayRain.starts)]);
     ok(new Set(x.still.starts).size === n && !x.still.moved && x.still.seen.length >= x.still.starts.length - 1, `${w}: reduced motion shows still pictures, filed all the same`);
     ok(x.stamp, `${w}: its stamp comes with the last one`);
   }

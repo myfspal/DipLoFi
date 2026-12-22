@@ -52,7 +52,7 @@ const WORLD_INDEX: Record<WorldId, number> = {
  * Visa Window (11) and Inbox Desk (12) have their own handling.
  */
 /** The scenes whose events visuals/sceneEvents.ts deals. */
-const EVENT_WORLDS: Partial<Record<number, EventWorld>> = { 0: 'studyWindow', 7: 'nightTrain', 9: 'rainCorridor', 11: 'visaWindow', 13: 'residence' };
+const EVENT_WORLDS: Partial<Record<number, EventWorld>> = { 0: 'studyWindow', 7: 'nightTrain', 9: 'rainCorridor', 11: 'visaWindow', 13: 'residence', 14: 'packout' };
 const SHELTERED_WORLDS = new Set([0, 4, 6, 8, 13, 14, 16, 17]); // studyWindow (its shader rains outside the glass), orbitalHorizon, cloudSea, deepField, residence, packout, farStation, borderPost (its own snow)
 
 /** Raymarched worlds: rendered at 30 FPS and a conservative starting resolution. */
@@ -657,7 +657,7 @@ export class WorldRenderer {
     if (id === 'inboxBurnBag') this.desk.armCourier(); // deskInbox
     if ((FAR_RARE as readonly string[]).includes(id)) this.fsEnc.armRare(id as FarRare); // farStation
     if (id in BP_RARE) this.bp.armRare(id as BorderRare); // borderPost
-    if (id === 'windowCourier' || id === 'trainTunnel') this.ev.armRare(id satisfies SceneRare); // sceneEvents
+    if (id === 'windowCourier' || id === 'trainTunnel' || id === 'packoutCourier') this.ev.armRare(id satisfies SceneRare); // sceneEvents
   }
   /**
    * Optional: tie the sky to a focus sprint. Pass 0..1 as the sprint elapses and

@@ -16,9 +16,11 @@ The first three lines of the newest version are what the "What's new" card shows
 - Things happen in Rain Corridor too, one every six to ten minutes: the courier in the next lane, a whale made of light that swims through the buildings, a noodle stall at anchor, deliveries in formation, umbrellas lost to the wind, and somebody's national day down the whole avenue. There is a Passport stamp for seeing them all, another for turning a corner, and dispatches from the avenue.
 - Visa Window has visitors beside the line: a cellist whose cello has its own ticket, newlyweds with confetti, a football team, a child with a drawing for the officer, and a pigeon that waits at the yellow line. After hours there is a floor polisher and a guard with a flashlight. There is a Passport stamp for seeing them all, and the scene has dispatches of its own.
 - Visa Window has been redrawn in more detail. Everyone in line has a face, a coat and a walk of their own, and there is a city in the window, daylight with dust in it, a polished terrazzo floor, travel posters, an information screen, and case files, passports and a stamp on the officer's desk.
+- Packout Day looks like a real room now. Sun comes through the leaves of a branch outside and lies across varnished boards that reflect the window, the lamp and the boxes. There is a proper hillside town in the window, a plant that is staying behind, a step-down transformer, everyone's heights in pencil on the door frame, and stickers on the hand-carry. After dark the lamp throws long shadows.
+- Things happen on Packout Day too: the cat packs itself, the movers pass the door, a neighbor's kite clears the rooftops, a moth finds the last lamp, and a card comes under the door. Each has its caption, there is a Passport stamp for seeing them all, and the courier has been known to ask about box 47.
 - The far-off launch and the fireworks over Endless Range each have a short caption.
 - Two stamps for staying to the end: one for flying through every chapter of Above the Weather, one for making it through the whole day at the Inbox Desk.
-- With reduced motion on, what happens at The Border and in these four scenes appears as still pictures, and still counts in the Passport.
+- With reduced motion on, what happens at The Border and in these scenes appears as still pictures, and still counts in the Passport.
 - Space Ambient's second half of each chapter can now turn colder: four new Phrygian progressions with open fifths and thirdless chords join its warm Dorian and Lydian ones. A Space Ambient cable code from before may play different chords now.
 - Space Ambient has a sound lab in the Mix tab: switch its five layers (the nebula drone, the analog pulse, the signal motif, the open-fifth swells and the beacon) on and off while it plays. A link keeps your choice.
 - Rain Corridor turns corners now. Every five to nine minutes the flight banks into a crossroads and flies on down a new avenue, forever. A maglev line runs low along each side, and now and then a train glides past.
@@ -28,6 +30,7 @@ The first three lines of the newest version are what the "What's new" card shows
 
 ### Changed
 
+- PCS Packout has tunes you can hum. Each chapter's melody is built on a short motif that comes back over the new chords, leaves room to breathe and ends at home. The guitar's thumb walks into some chord changes, the guitar keeps singing when the cello joins it, and the last peak adds a second guitar in harmony. A PCS Packout cable code keeps its chords, but plays a different tune than before.
 - The page loads faster on a slow connection: Café Jazz, PCS Packout and Desert Acoustic load the first time you tune in (and are kept for offline use), instead of with the page.
 - Levels are matched across all seventeen stations, so changing station never jumps or drops in loudness.
 
