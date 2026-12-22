@@ -42,7 +42,7 @@ export const RARE: Record<RareId, WorldId> = {
   answer: 'farStation', // the answering light: another post blinks back at our beacon (owner, 19 Dec 2026)
   crown: 'borderPost', // one of the two gentlemen comes back over the pass, alone (v6)
   snowLeopard: 'borderPost', // it uses the crossing at its own convenience (v6)
-  windowCourier: 'studyWindow', // the courier goes up past the Embassy Window (owner, 22 Dec 2026)
+  windowCourier: 'studyWindow', // the courier goes up the building across from the Embassy Window (owner, 22 Dec 2026)
   trainTunnel: 'nightTrain', // a tunnel, and the glass shows who else is in the compartment (owner, 22 Dec 2026)
   exchange: 'borderPost', // two people cross at once, in opposite directions, and nothing is logged (v6)
 };

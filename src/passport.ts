@@ -82,7 +82,7 @@ export const ENDORSEMENTS = {
   // Asked for by the owner, 22 Dec 2026: WEATHERED / TOGETHER and INBOX ZERO are the owner's words, the rest is draft copy.
   weathered: { lines: ['WEATHERED', 'TOGETHER'], ink: 'blue', note: 'Flew through every chapter Above the Weather.' },
   inboxzero: { lines: ['INBOX ZERO'], ink: 'green', note: 'Made it through the whole day at the Inbox Desk.' },
-  windowcourier: { lines: ['DELIVERED', 'BY ANOTHER ENTRANCE'], ink: 'red', note: 'The courier went up past the Embassy Window.' },
+  windowcourier: { lines: ['DELIVERED', 'BY ANOTHER ENTRANCE'], ink: 'red', note: 'The courier went up the building across from the Embassy Window.' },
   traincourier: { lines: ['POUCH ACCOMPANIED', 'COURIER ASLEEP'], ink: 'violet', note: 'A tunnel showed who else was in the compartment.' },
 } as const;
 export type EndorsementId = keyof typeof ENDORSEMENTS;
