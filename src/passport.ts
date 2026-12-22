@@ -3,8 +3,9 @@
  *
  * Kept under its own localStorage key, beside `diplofi:v2` and never inside it, so the existing prefs are
  * neither renamed nor repurposed, and "Burn bag" can erase the passport without touching saved mixes or
- * settings. Read back defensively: anything malformed is dropped, never thrown. Nothing here is ever sent
- * anywhere; analytics never see it.
+ * settings. Read back defensively: anything malformed is dropped, never thrown. The record itself is never sent
+ * anywhere. The copy on www.myfspal.com counts stamps as they are earned, by id and without saying whose (owner,
+ * 22 Dec 2026; see trackStamp in analytics.ts): not hours, cities, dates, encounters or the passport's number.
  *
  * There are no streaks: nothing counts days in a row, and nothing asks the listener to come back.
  */
@@ -174,6 +175,8 @@ export class Passport {
   /** Set once at load: the last visit was more than thirty days ago. */
   readonly backFromLeave: boolean;
   private listeners = new Set<() => void>();
+  /** A stamp was earned just now, here: not one restored from another browser. For the anonymous count. */
+  onEarned: ((id: EndorsementId) => void) | null = null;
 
   constructor(known: Known, now = Date.now()) {
     // Storage can be blocked outright (site data switched off, some locked-down browsers): reading it then
@@ -291,6 +294,7 @@ export class Passport {
   endorse(id: EndorsementId, notify = true): boolean {
     if (this.rec.endorsed[id] !== undefined) return false;
     this.rec.endorsed[id] = Date.now();
+    this.onEarned?.(id);
     if (notify) this.changed();
     return true;
   }
@@ -358,8 +362,12 @@ export class Passport {
     keep(r.endorsed, other.endorsed);
     keep(r.encounters, other.encounters);
     // Two browsers can each hold half of the encounters: together they may now have them all.
+    // (Those stamps come from the merge, not from something seen now, so they are not counted.)
+    const earned = this.onEarned;
+    this.onEarned = null;
     if (REGULAR_IDS.every((k) => k in r.encounters)) this.endorse('everything', false);
     for (const [stamp, ids] of SCENE_SETS) if (ids.every((k) => k in r.encounters)) this.endorse(stamp, false);
+    this.onEarned = earned;
     this.changed();
     this.flush();
     return true;
