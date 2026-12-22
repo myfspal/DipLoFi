@@ -68,22 +68,26 @@ export const ENDORSEMENTS = {
   // An unidentified vessel. The stamp is in a script nobody at post can read (passportView draws its glyphs).
   alien: { lines: ['VAEL THURIN', 'OSK NAERA'], ink: 'violet', note: 'A vessel on no manifest. Nobody here stamped this.' },
   answered: { lines: ['BEACON ANSWERED', 'ORIGIN UNKNOWN'], ink: 'green', note: 'Another post blinked back at ours.' }, // the owner's copy, 19 Dec 2026
-  // The Border Post (v6). Draft copy for the owner.
-  borderpost: { lines: ['THE BORDER POST', 'ENTRY PERMITTED'], ink: 'green', note: 'Arrived at the Border Post.' },
-  roadclosed: { lines: ['ROAD CLOSED', 'BEARER WAITED'], ink: 'blue', note: 'A quarter of an hour snowed in at the Border Post.' },
-  logbook: { lines: ['LOGBOOK FULL', 'NEW ONE ON ORDER'], ink: 'violet', note: 'Saw all the regular traffic at the Border Post.' },
+  // The Border (v6). The owner's copy, 22 Dec 2026. The exchange has no stamp: it did not occur.
+  borderpost: { lines: ['THE BORDER', 'ENTRY PERMITTED'], ink: 'green', note: 'Arrived at The Border.' },
+  roadclosed: { lines: ['ROAD CLOSED', 'SNOW DAY'], ink: 'blue', note: 'A quarter of an hour snowed in at The Border.' },
+  logbook: { lines: ['LOGBOOK FULL', 'NEW ONE ON ORDER'], ink: 'violet', note: 'Saw all the regular traffic at The Border.' },
   crown: { lines: ['NOTHING TO DECLARE', 'BUT A CROWN'], ink: 'red', note: 'One of the two gentlemen came back over the pass.' },
   leopard: { lines: ['ADMITTED', 'ON FOUR FEET'], ink: 'grey', note: 'A snow leopard used the crossing.' },
-  exchange: { lines: ['NOT LOGGED', 'DID NOT OCCUR'], ink: 'grey', note: 'Two people crossed at once. Nobody saw it, including you.' },
-  // Embassy Window, Night Train and The Residence: everything seen there (v6). Draft copy for the owner.
+  // Embassy Window, Night Train and The Residence: everything seen there (v6). The owner's copy, 22 Dec 2026.
   window: { lines: ['VIEW FROM POST', 'FULLY REPORTED'], ink: 'blue', note: 'Saw everything that goes by the Embassy Window.' },
   train: { lines: ['ALL STATIONS', 'NO DELAYS NOTED'], ink: 'green', note: 'Saw everything there is to see from the Night Train.' },
   residence: { lines: ['GUEST OF HONOR', 'LAST TO LEAVE'], ink: 'red', note: 'Stayed for all of it at The Residence.' },
+  // Asked for by the owner, 22 Dec 2026: WEATHERED / TOGETHER and INBOX ZERO are the owner's words, the rest is draft copy.
+  weathered: { lines: ['WEATHERED', 'TOGETHER'], ink: 'blue', note: 'Flew through every chapter Above the Weather.' },
+  inboxzero: { lines: ['INBOX ZERO'], ink: 'green', note: 'Made it through the whole day at the Inbox Desk.' },
+  windowcourier: { lines: ['DELIVERED', 'BY ANOTHER ENTRANCE'], ink: 'red', note: 'The courier went up past the Embassy Window.' },
+  traincourier: { lines: ['POUCH ACCOMPANIED', 'COURIER ASLEEP'], ink: 'violet', note: 'A tunnel showed who else was in the compartment.' },
 } as const;
 export type EndorsementId = keyof typeof ENDORSEMENTS;
 
-/** Each very rare encounter's own stamp. */
-const RARE_STAMP: Record<RareId, EndorsementId> = { pigeon: 'pigeon', visaCourier: 'visacourier', motorcade: 'motorcade', inboxBurnBag: 'burnbag', bottle: 'bottle', oldStation: 'postclosed', alien: 'alien', answer: 'answered', crown: 'crown', snowLeopard: 'leopard', exchange: 'exchange' };
+/** Each very rare encounter's own stamp. The exchange has none, on purpose: officially it did not occur. */
+const RARE_STAMP: Partial<Record<RareId, EndorsementId>> = { pigeon: 'pigeon', visaCourier: 'visacourier', motorcade: 'motorcade', inboxBurnBag: 'burnbag', bottle: 'bottle', oldStation: 'postclosed', alien: 'alien', answer: 'answered', crown: 'crown', snowLeopard: 'leopard', windowCourier: 'windowcourier', trainTunnel: 'traincourier' };
 /** Every encounter on every road, the very rare ones apart (they have stamps of their own). */
 const REGULAR_IDS = ENCOUNTER_IDS.filter((k) => !k.startsWith('rare:'));
 /** Scenes with a stamp for having seen all of their regular encounters. */
@@ -269,7 +273,8 @@ export class Passport {
     this.rec.encounters[id] = now;
     if (id.startsWith('woods:')) this.endorse('sighting', false);
     const rare = id.startsWith('rare:') ? (id.slice(5) as RareId) : null;
-    if (rare && rare in RARE) this.endorse(RARE_STAMP[rare], false);
+    const own = rare && rare in RARE ? RARE_STAMP[rare] : undefined;
+    if (own) this.endorse(own, false);
     if (REGULAR_IDS.every((k) => k in this.rec.encounters)) this.endorse('everything', false);
     for (const [stamp, ids] of SCENE_SETS) if (ids.every((k) => k in this.rec.encounters)) this.endorse(stamp, false);
     this.changed();

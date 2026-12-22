@@ -125,7 +125,7 @@ async function run(browser, viewport, tag) {
     text: document.querySelector('.stamps')?.textContent ?? '',
   }));
   ok(pp.open && /of 17 stations/.test(pp.head || ''), `${tag}: the Passport counts seventeen stations`, pp.head);
-  const want = ['THE CHANCERY DESK', 'NATIONAL DAY RECEPTION', 'ORBITAL ATTACHÉ', 'THE BORDER POST'];
+  const want = ['THE CHANCERY DESK', 'NATIONAL DAY RECEPTION', 'ORBITAL ATTACHÉ', 'THE BORDER'];
   const upper = pp.text.toUpperCase();
   ok(want.every((t) => upper.includes(t)), `${tag}: the old stamps are intact and the new stations are stamped`, { missing: want.filter((t) => !upper.includes(t)), stamps: pp.stamps });
   await page.screenshot({ path: path.join(SHOTS, `${tag}-passport.jpg`), quality: 70 });
@@ -196,17 +196,17 @@ async function run(browser, viewport, tag) {
     // a backdrop through the palette too
     await page.keyboard.press('/');
     await sleep(200);
-    await page.keyboard.type('border post backdrop');
+    await page.keyboard.type('the border backdrop');
     await page.keyboard.press('Enter');
     await sleep(600);
     const p7 = await page.evaluate(() => JSON.parse(atob(location.hash.slice(3).replace(/-/g, '+').replace(/_/g, '/'))).sc);
     ok(p1.open && p1.focus === 'palette-input' && p1.role === 'combobox' && p1.n > 20, `${tag}: / opens the quick switcher on a combobox`, p1);
     ok(p2.opts.length >= 2 && p2.opts.some((t) => /Desert Acoustic/.test(t)) && p2.opts.some((t) => /Backdrop/.test(t)) && p2.active === 'palette-opt-0' && p3 === 'palette-opt-1', `${tag}: it filters stations and backdrops, and the arrows move the highlight`, { p2, p3 });
     ok(!p4 && p5, `${tag}: Escape closes it and Ctrl+K opens it`, { p4, p5 });
-    ok(!p6.open && p6.genre === 'zen' && p7 === 'borderPost', `${tag}: Enter jumps to the station (Zen Garden) or the backdrop (The Border Post)`, { p6, p7 });
+    ok(!p6.open && p6.genre === 'zen' && p7 === 'borderPost', `${tag}: Enter jumps to the station (Zen Garden) or the backdrop (The Border)`, { p6, p7 });
   }
 
-  // v6.0: the dust storm at the Border Post: it plays, the Passport files it, and leaving the scene cuts its wind
+  // v6.0: the dust storm at The Border: it plays, the Passport files it, and leaving the scene cuts its wind
   {
     await page.evaluate(() => { document.querySelector('#panel-backdrop [data-weather="clear"]').click(); document.querySelector('#panel-backdrop [data-world="borderPost"]').click(); });
     await sleep(1500);
@@ -224,7 +224,7 @@ async function run(browser, viewport, tag) {
     const s3 = await page.evaluate(() => ({ act: window.__renderer.bpActive, storm: window.__audio.bpStormState }));
     ok(s1.act.kind === 5 && (!s1.playing || s1.storm.running), `${tag}: BorderScene.force(BP_SANDSTORM) starts the storm and its shelter audio`, s1);
     ok(s2.filed.includes('border:sandstorm'), `${tag}: the Passport files 'border:sandstorm'`, s2);
-    ok(s3.act.kind === 0 && !s3.storm.running && s3.storm.nodes === 0, `${tag}: leaving the Border Post ends the storm and unplugs its wind`, s3);
+    ok(s3.act.kind === 0 && !s3.storm.running && s3.storm.nodes === 0, `${tag}: leaving The Border ends the storm and unplugs its wind`, s3);
   }
 
   // v6.0: on Far Station the toast stays clear of the notice board (and of the stamp chip)

@@ -1,5 +1,5 @@
 /**
- * The Border Post (Desert Acoustic, v6): the time of day the shader paints, whether the flags are up,
+ * The Border (Desert Acoustic, v6): the time of day the shader paints, whether the flags are up,
  * and what comes and goes at the crossing. glsl/borderPost.ts draws and times each one from u_bpE.
  *
  * Every few minutes (the road's own rhythm):
@@ -16,6 +16,8 @@
  * - The bus from the pass: everyone off, everyone stamped, everyone back on.
  * - Goats (not at midnight): a flock and its herder go round the end of the barrier.
  * - Tea at the line: a guard from each side and a small table, half in each country.
+ * - The diplomatic courier: down from the pass on a camel. The pouch is not opened; the guard salutes.
+ * - The Milky Way (a clear night only): both guards agree to put the floodlight out, and look up.
  * - Snowplow (only while snow has closed the road): it clears exactly as far as the line and turns round.
  * Very rare, armed by the one roll per load (encounters.ts), each with a stamp of its own:
  * - The crown: one of the two gentlemen, back from the pass, alone.
@@ -41,6 +43,8 @@ export const BP_PLOW = 10;
 export const BP_CROWN = 11;
 export const BP_LEOPARD = 12;
 export const BP_EXCHANGE = 13;
+export const BP_COURIER = 14;
+export const BP_MILKYWAY = 15;
 
 /** The very rare ones (encounters.ts RARE) and their kinds here. */
 export const BP_RARE = { crown: BP_CROWN, snowLeopard: BP_LEOPARD, exchange: BP_EXCHANGE } as const;
@@ -60,7 +64,7 @@ interface Spec {
   pose: number;
   /** can it happen now? One under way winds down when this stops being true. */
   ok: (n: Now) => boolean;
-  /** Captions, dealt in turn, the first one first. All drafts for the owner except where marked. */
+  /** Captions, dealt in turn, the first one first. The owner's copy (22 Dec 2026) except where marked. */
   lines: readonly string[];
 }
 
@@ -71,38 +75,30 @@ export const BP_SPECS: Readonly<Record<number, Spec>> = {
   [BP_PAPERS]: {
     id: 'border:papers', dur: 56, seen: 26, pose: 32, ok: dry,
     lines: [
-      'A truck down from the pass. Papers, a stamp, and the arm goes up.',
-      'The driver knows the form number by heart. So does the guard.',
-      'Form in triplicate. The third copy goes in a drawer nobody has ever opened.',
-      'Cargo as declared. The guard seems slightly disappointed.',
-      'Papers in order, stamp applied, arm up. Not one word was exchanged.',
+      'Papers in order, stamp applied, cigarettes and bootleg movies handed off, arm up. Not one word was exchanged.',
     ],
   },
   [BP_FLAGS]: {
     id: 'border:flags', dur: 40, seen: 12, pose: 19, ok: always,
     lines: [
-      'Both flags come down together at dusk. Same time, same pace, every night.',
-      'Two flags, two ropes, one pace. Nobody has ever had to call the count.',
+      'Two flags, two ropes, one pace: protocol.',
     ],
   },
   [BP_CONSULAR]: {
     id: 'border:consular', dur: 100, seen: 40, pose: 78, ok: dry,
     lines: [
-      'A traveller with the wrong papers. The consulate’s duty officer is on the way.',
-      'Passport expired in March. The duty officer has seen worse, and brought a thermos.',
+      'ACS case just showed up barefoot at a remote border with an expired passport.',
     ],
   },
   [BP_TRAVELLERS]: {
     id: 'border:travellers', dur: 82, seen: 42, pose: 50, ok: dry,
     lines: [
-      'Two gentlemen down from the pass. Purpose of visit: treaty.',
-      'Two gentlemen, one crate, and a letter under a seal the guard has only seen in books.',
+      'Two gentlemen down from the pass. They have a sealed letter. Don’t ask questions.',
     ],
   },
   [BP_SANDSTORM]: {
     id: 'border:sandstorm', dur: 85, seen: 25, pose: 40, ok: (n) => !n.snow && !n.mist,
     lines: [
-      'Dust storm rolling through the pass. Barrier stays down until the air clears.',
       'Dust over the pass. The guard has shut the window and started on the crossword.',
     ],
   },
@@ -116,47 +112,64 @@ export const BP_SPECS: Readonly<Record<number, Spec>> = {
   [BP_BUS]: {
     id: 'border:bus', dur: 72, seen: 34, pose: 42, ok: dry,
     lines: [
-      'The bus from the pass. Everyone off, everyone stamped, everyone back in the wrong seat.',
+      'The bus from the pass. Everyone off, everyone stamped. Sorry, no bathrooms.',
       'The bus is four hours late, which the timetable describes as early.',
     ],
   },
   [BP_GOATS]: {
     id: 'border:goats', dur: 64, seen: 24, pose: 30, ok: (n) => !n.snow && (n.td < 2.5 || n.td > 3.5),
     lines: [
-      'A flock goes round the end of the barrier. No papers were presented. None were requested.',
-      'Goats, nine. Purpose of visit: grass.',
+      'The goats ate my BCL, for real this time.',
     ],
   },
   [BP_TEA]: {
     id: 'border:tea', dur: 66, seen: 22, pose: 30, ok: dry,
     lines: [
-      'Tea at the line. The table is exactly half in each country.',
-      'Bilateral talks, second glass. Both sides are agreed on the sugar.',
+      'Tea at the line. Bilateral talks: Both sides are agreed on the sugar.',
     ],
   },
   [BP_PLOW]: {
     id: 'border:plow', dur: 66, seen: 30, pose: 34, ok: (n) => n.snow,
     lines: [
-      'The snowplow clears the road as far as the line, to the inch, and turns round.',
-      'The other side has plowed its half. Ours is on order.',
+      'The procurement request for the plow on our side is still sitting with the supervisor on leave.',
+    ],
+  },
+  [BP_COURIER]: {
+    id: 'border:courier', dur: 82, seen: 46, pose: 51, ok: dry,
+    lines: [ // drafts
+      'The diplomatic courier, by camel. The pouch will not be opened. Neither will the camel.',
+      'Courier through, seals intact. The camel is travelling on its own papers.',
+    ],
+  },
+  [BP_MILKYWAY]: {
+    id: 'border:milkyway', dur: 84, seen: 26, pose: 38, ok: (n) => !n.snow && !n.mist && n.td > 2.6 && n.td < 3.5,
+    lines: [ // drafts
+      'Floodlight off, by mutual agreement. The Milky Way crossed without papers.',
+      'Both guards are looking up. Neither side has claimed it.',
     ],
   },
   [BP_CROWN]: {
     id: 'rare:crown', dur: 84, seen: 50, pose: 52, ok: always,
-    lines: ['One of the two gentlemen, back from the pass, alone. Nothing to declare but a crown.'],
+    lines: [
+      'One of the two gentlemen, back from the pass, alone. Nothing to declare but a crown.',
+    ],
   },
   [BP_LEOPARD]: {
     id: 'rare:snowLeopard', dur: 60, seen: 25, pose: 27, ok: always,
-    lines: ['A snow leopard used the crossing at its own convenience. The guard has decided not to log it.'],
+    lines: [
+      'A snow leopard used the crossing at its own convenience. The guard was asleep, working a double.',
+    ],
   },
   [BP_EXCHANGE]: {
     id: 'rare:exchange', dur: 76, seen: 37, pose: 36, ok: always,
-    lines: ['Two people crossed at the same moment, in opposite directions. The logbook has no entry for this hour.'],
+    lines: [
+      'Two people crossed at the same moment, in opposite directions. The logbook has no entry for this hour.',
+    ],
   },
 };
 
 /** What the bag deals. The plow only ever comes up in snow, the rest mostly out of it. */
-const BAG: readonly number[] = [BP_CONSULAR, BP_TRAVELLERS, BP_SANDSTORM, BP_SHIFT, BP_BUS, BP_GOATS, BP_TEA, BP_PLOW];
+const BAG: readonly number[] = [BP_CONSULAR, BP_TRAVELLERS, BP_SANDSTORM, BP_SHIFT, BP_BUS, BP_GOATS, BP_TEA, BP_PLOW, BP_COURIER, BP_MILKYWAY];
 /** Reduced motion: seconds a still picture stays, and its fade at each end. */
 const STILL_S = 34;
 const STILL_FADE = 3;
@@ -195,7 +208,7 @@ export class BorderScene {
   private rare: BorderRare | null = null;
   private rareWaited = 0;
 
-  /** The one roll per load armed a very rare encounter for the Border Post: it plays once the first arrival has gone. */
+  /** The one roll per load armed a very rare encounter for The Border: it plays once the first arrival has gone. */
   armRare(k: BorderRare): void { this.rare = k; this.rareWaited = 0; }
   /** The one armed and not yet shown. Tests. */
   get armed(): BorderRare | null { return this.rare; }
@@ -209,7 +222,7 @@ export class BorderScene {
     this.nextAt = 25 + Math.random() * 20;
   }
 
-  /** Call each frame while the Border Post is on screen. tod: 0 dawn .. 3 midnight, wrapping. */
+  /** Call each frame while The Border is on screen. tod: 0 dawn .. 3 midnight, wrapping. */
   update(dt: number, tod: number, snow: boolean, reducedMotion: boolean, mist = false): void {
     this.ease(tod, dt <= 0 ? 1 : 1 - Math.exp(-dt / 1.6));
     this.sceneSec += dt;

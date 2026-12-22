@@ -18,16 +18,16 @@ export const SPACE_KINDS = ['box', 'mold', 'suitcase', 'pouch', 'flag', 'satelli
 export const RANGE_KINDS = ['launch', 'fireworks'] as const;
 export const POOL_KINDS = ['sunbather', 'box', 'fireworks'] as const;
 export const NEON_KINDS = ['airship'] as const;
-/** The Border Post (v6, Desert Acoustic): see visuals/borderPost.ts. */
-export const BORDER_KINDS = ['papers', 'flags', 'consular', 'travellers', 'sandstorm', 'shift', 'bus', 'goats', 'tea', 'plow'] as const;
+/** The Border (v6, Desert Acoustic): see visuals/borderPost.ts. */
+export const BORDER_KINDS = ['papers', 'flags', 'consular', 'travellers', 'sandstorm', 'shift', 'bus', 'goats', 'tea', 'plow', 'courier', 'milkyway'] as const;
 /** Embassy Window, Night Train and The Residence (v6): see visuals/sceneEvents.ts. */
 export const WINDOW_KINDS = ['motorcade', 'fireworks', 'blackout', 'cat', 'plane'] as const;
-export const TRAIN_KINDS = ['conductor', 'diner', 'lanterns', 'tunnel'] as const;
+export const TRAIN_KINDS = ['conductor', 'diner', 'lanterns'] as const;
 export const RESIDENCE_KINDS = ['dog', 'gift', 'dance', 'balloon', 'flicker'] as const;
 /** Far Station (v5 WO-1.4, step 4): see visuals/fsEncounters.ts. */
 export const FAR_KINDS = ['pouch', 'courier', 'cable', 'relief', 'queue', 'reception', 'codel', 'aurora', 'ringglint', 'comet', 'lights'] as const;
 
-export type RareId = 'pigeon' | 'visaCourier' | 'motorcade' | 'inboxBurnBag' | 'bottle' | 'oldStation' | 'alien' | 'answer' | 'crown' | 'snowLeopard' | 'exchange';
+export type RareId = 'pigeon' | 'visaCourier' | 'motorcade' | 'inboxBurnBag' | 'bottle' | 'oldStation' | 'alien' | 'answer' | 'crown' | 'snowLeopard' | 'exchange' | 'windowCourier' | 'trainTunnel';
 /** Each rare encounter and the world that shows it. */
 export const RARE: Record<RareId, WorldId> = {
   pigeon: 'pixelForest',
@@ -40,6 +40,8 @@ export const RARE: Record<RareId, WorldId> = {
   answer: 'farStation', // the answering light: another post blinks back at our beacon (owner, 19 Dec 2026)
   crown: 'borderPost', // one of the two gentlemen comes back over the pass, alone (v6)
   snowLeopard: 'borderPost', // it uses the crossing at its own convenience (v6)
+  windowCourier: 'studyWindow', // the courier goes up past the Embassy Window (owner, 22 Dec 2026)
+  trainTunnel: 'nightTrain', // a tunnel, and the glass shows who else is in the compartment (owner, 22 Dec 2026)
   exchange: 'borderPost', // two people cross at once, in opposite directions, and nothing is logged (v6)
 };
 export const RARE_ODDS = 1 / 25;

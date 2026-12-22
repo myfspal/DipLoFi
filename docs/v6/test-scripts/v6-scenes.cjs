@@ -44,11 +44,11 @@ async function logic(browser) {
     const res = { worlds: {}, bad: [], said: {} };
     for (const [w, list] of Object.entries(S.SCENE_EVENTS)) {
       for (const e of list) if (!(e.seen < e.dur && e.pose < e.dur && e.lines.length && E.ENCOUNTER_IDS.includes(e.id))) res.bad.push(e.id);
-      res.worlds[w] = { ids: list.map((e) => e.id), night: run(w, 5), dayRain: run(w, 5, { tod: 0, rain: true }), still: run(w, 5, { still: true }) };
+      res.worlds[w] = { ids: list.filter((e) => !e.rare).map((e) => e.id), night: run(w, 5), dayRain: run(w, 5, { tod: 0, rain: true }), still: run(w, 5, { still: true }) };
       localStorage.clear();
       const pp = new P.Passport({ stationsHeard: [], lifetimeSprints: 0 });
       const stamp = { studyWindow: 'window', nightTrain: 'train', residence: 'residence' }[w];
-      list.slice(1).forEach((e) => pp.encountered(e.id));
+      list.slice(1).filter((e) => !e.rare).forEach((e) => pp.encountered(e.id));
       const early = stamp in pp.get().endorsed;
       pp.encountered(list[0].id);
       res.worlds[w].stamp = !early && stamp in pp.get().endorsed;
@@ -56,6 +56,33 @@ async function logic(browser) {
       for (let i = 0; i < 3000; i++) m.add(D.pickDispatch({ genre: 'lofi', config: { drumsLevel: 0.6, rain: 0, ambienceMode: 'off', pianoVoice: 'rhodes', world: w, weather: 'clear' } }));
       res.said[w] = [...m];
     }
+    // the very rare ones: only when armed, once, with a stamp of their own; and again if cut short
+    res.rares = [['studyWindow', 'windowCourier', 'windowcourier'], ['nightTrain', 'trainTunnel', 'traincourier']].map(([w, k, stamp]) => {
+      const s = new S.SceneEvents(); const got = [];
+      s.onSeen = (id) => got.push(id); s.armRare(k); s.enter(w);
+      for (let t = 0; t < 7200; t += 0.25) s.update(0.25, 2, false, false);
+      localStorage.clear();
+      const pp = new P.Passport({ stationsHeard: [], lifetimeSprints: 0 }); pp.encountered('rare:' + k);
+      const c = new S.SceneEvents(); c.enter(w); c.force(S.SCENE_EVENTS[w].find((e) => e.rare).kind); c.update(1, 2, false, false); c.enter(null);
+      return { k, first: got[0], times: got.filter((x) => x === 'rare:' + k).length, unarmed: res.worlds[w].night.seen.some((x) => x.startsWith('rare:')), stamp: stamp in pp.get().endorsed, again: c.armed };
+    });
+    // WEATHERED / TOGETHER: the flight's four kinds of chapter; INBOX ZERO: every chapter of the desk's day
+    const C = await import('/src/visuals/cloudSeaStory.ts');
+    const fly = (reduced) => {
+      const f = new C.CloudSeaStory(); let n = 0, at = 0, now = 0, z = 0; f.onAllSeen = () => { n++; at = f.sessionSec / 60; };
+      for (const k of [1, 2, 3, 9, 10, 11]) f.progs.set(k, {});
+      while (f.sessionSec < 5400) { now += 500; if (!reduced) z += 0.1; f.update(now, z, reduced, 'GENEVA-BRIEFING-042', 0.3); }
+      return { n, at };
+    };
+    res.fly = [fly(false), fly(true)];
+    const K = await import('/src/visuals/deskInbox.ts');
+    const d = new K.DeskInbox({ seed: 'GENEVA-BRIEFING-042', lowPower: false, weather: 'clear' });
+    let days = 0; d.onWholeDay = () => days++;
+    d.commit = () => {}; d.schedule = () => {}; d.renderAll = () => {}; // its clock, by hand
+    const loop = d.story.loop; const half = [];
+    for (let t = 0; t < loop * 2.2; t += 5) { d.t += 5; d.step(); if (Math.abs(t - loop * 0.8) < 2.5) half.push(days); }
+    res.desk = { days, half, loopMin: Math.round(loop / 60) };
+    d.root.remove();
     const cut = new S.SceneEvents(); const seen = []; cut.onSeen = (id) => seen.push(id);
     cut.enter('studyWindow'); cut.force(5); for (let i = 0; i < 30; i++) cut.update(0.1, 1, false, false);
     cut.update(0.1, 1, true, false); for (let i = 0; i < 30; i++) cut.update(0.1, 1, true, false);
@@ -74,6 +101,10 @@ async function logic(browser) {
     ok(new Set(x.still.starts).size === n && !x.still.moved && x.still.seen.length >= x.still.starts.length - 1, `${w}: reduced motion shows still pictures, filed all the same`);
     ok(x.stamp, `${w}: its stamp comes with the last one`);
   }
+  for (const x of r.rares) ok(x.first === `rare:${x.k}` && x.times === 1 && !x.unarmed && x.stamp && x.again === x.k, `${x.k}: only when armed, then first and once, with its stamp`, x);
+  ok(r.fly.every((f) => f.n === 1 && f.at < 75), 'Above the Weather: its stamp once all four chapters are flown, moving or still', r.fly);
+  ok(r.desk.days === 1 && r.desk.half.every((n) => n === 0), 'Inbox Desk: INBOX ZERO once every chapter of the day is sat through', r.desk);
+  console.log('    ', JSON.stringify(r.fly), JSON.stringify(r.desk));
   ok(r.cut.active === null && r.cut.seen.length === 0, 'rain stops the paper plane: it fades and is not filed', r.cut);
   ok(r.elsewhere === null, 'nothing happens in a scene without events here');
   ok(r.said.studyWindow.some((l) => /plant on the sill/.test(l)) && !r.said.nightTrain.some((l) => /plant on the sill/.test(l)), 'each scene has its own dispatches, and only there');

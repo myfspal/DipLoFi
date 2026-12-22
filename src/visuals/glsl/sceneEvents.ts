@@ -176,6 +176,65 @@ vec3 evPlane(vec3 col, vec2 Q, float edge, float et, vec3 sky, vec3 warm, float 
   col = mix(col, top, aaFill(nearW * 0.16, aa));
   return mix(col, paper * 0.3, aaFill((abs(sdSeg2(q, nose, tail)) - 0.004) * 0.16, aa) * 0.7);
 }
+// The diplomatic courier, outside, on a window cleaner's cradle: up past the glass, a pause, a salute, and on up.
+vec4 evLift(vec2 P, float asp, float et, vec3 warm, vec3 sky, float aa) {
+  float y0 = et < 25.0 ? mix(-0.85, 0.17, smoothstep(0.0, 15.0, et)) : mix(0.17, 1.15, smoothstep(33.0, 50.0, et));
+  float moving = (1.0 - smoothstep(13.0, 15.0, et)) + smoothstep(33.0, 35.0, et);
+  vec2 q = P - vec2(0.17 * min(1.0, asp), y0);
+  q.x += 0.006 * sin(et * 1.3) * (0.4 + 0.6 * moving);
+  float W = 0.27;
+  if (abs(q.x) > W + 0.03 || q.y < -0.09) return vec4(0.0);
+  float a = 0.0; vec3 c = vec3(0.0);
+  // two ropes, a rail and the plank
+  float rope = abs(abs(q.x) - W + 0.02) - 0.0026;
+  c = vec3(0.3, 0.26, 0.2) * (0.6 + 0.4 * step(0.5, fract((q.y + q.x) * 60.0))); a = aaFill(max(rope, -q.y - 0.03), aa);
+  float side = smoothstep(0.14, -0.14, q.x);        // the desk lamp's side
+  vec3 blue = vec3(0.1, 0.19, 0.37), skin = vec3(0.56, 0.37, 0.26) * (0.6 + 0.5 * side);
+  // boots, cloak, hood
+  float boots = min(sdRBox2(q - vec2(-0.045, 0.02), vec2(0.036, 0.02), 0.012), sdRBox2(q - vec2(0.05, 0.02), vec2(0.036, 0.02), 0.012));
+  c = mix(c, vec3(0.07, 0.045, 0.035), aaFill(boots, aa)); a = max(a, aaFill(boots, aa));
+  float hem = 0.105 + 0.05 * smoothstep(0.4, 0.05, q.y) + 0.004 * sin(q.x * 60.0 + et);
+  float cloak = sdRBox2(q - vec2(0.0, 0.235), vec2(hem, 0.2), 0.075);
+  vec3 cl = blue * (0.55 + 0.85 * side) * (0.9 + 0.1 * sin(q.x * 90.0 + q.y * 8.0));
+  c = mix(c, cl, aaFill(cloak, aa)); a = max(a, aaFill(cloak, aa));
+  vec2 hd = vec2(0.0, 0.5);
+  float hood = min(evEll(q - hd, vec2(0.1, 0.112)), evTri(q, hd + vec2(0.03, 0.09), hd + vec2(0.1, 0.0), hd + vec2(0.125, 0.085)));
+  c = mix(c, blue * (0.75 + 0.95 * side), aaFill(hood, aa)); a = max(a, aaFill(hood, aa));
+  vec2 fc = q - hd - vec2(-0.008, -0.014);
+  float face = evEll(fc, vec2(0.068, 0.077));
+  c = mix(c, vec3(0.03, 0.04, 0.08), aaFill(face - 0.009, aa));
+  c = mix(c, skin * (0.75 + 0.25 * smoothstep(0.07, 0.0, fc.y)), aaFill(face, aa));
+  float bl = 1.0 - smoothstep(0.06, 0.0, abs(fract(et / 5.3) - 0.5) * 5.3);
+  c = mix(c, vec3(0.05, 0.03, 0.03), aaFill(evEll(vec2(abs(fc.x) - 0.027, fc.y - 0.006), vec2(0.0075, 0.0095 * bl + 0.0012)), aa));
+  c = mix(c, vec3(0.05, 0.03, 0.03), aaFill(abs(sdSeg2(vec2(abs(fc.x), fc.y), vec2(0.0, -0.034), vec2(0.018, -0.029))) - 0.0022, aa));
+  c = mix(c, vec3(0.12, 0.07, 0.05), aaFill(sdSeg2(vec2(abs(fc.x), fc.y), vec2(0.018, 0.026), vec2(0.036, 0.027)) - 0.0028, aa));
+  // the pouch under one arm, seal outward
+  vec2 pq = rot2(0.08) * (q - vec2(0.075, 0.245));
+  float pouch = sdRBox2(pq, vec2(0.098, 0.074), 0.018);
+  vec3 can = vec3(0.62, 0.47, 0.25) * (0.65 + 0.5 * side) * (0.93 + 0.07 * sin(pq.x * 300.0) * sin(pq.y * 300.0));
+  can = mix(can, can * 0.5, aaFill(abs(pq.y - 0.034 + abs(pq.x) * 0.3) - 0.0024, aa));
+  can = mix(can, vec3(0.66, 0.08, 0.07), aaFill(length(pq - vec2(0.0, 0.014)) - 0.02, aa));
+  can = mix(can, vec3(0.86, 0.26, 0.2), aaFill(abs(length(pq - vec2(0.0, 0.014)) - 0.0115) - 0.0018, aa));
+  c = mix(c, can * 0.35, aaFill(pouch - 0.004, aa)); a = max(a, aaFill(pouch - 0.004, aa));
+  c = mix(c, can, aaFill(pouch, aa));
+  float arm2 = min(sdSeg2(q, vec2(0.1, 0.37), vec2(0.155, 0.25)), sdSeg2(q, vec2(0.155, 0.25), vec2(0.1, 0.185))) - 0.031;
+  c = mix(c, blue * (0.5 + 0.7 * side), aaFill(arm2, aa)); a = max(a, aaFill(arm2, aa));
+  c = mix(c, skin * 0.85, aaFill(length(q - vec2(0.082, 0.18)) - 0.021, aa));
+  // the other hand: on the rope, then a salute, then back
+  float sal = smoothstep(19.0, 20.0, et) * (1.0 - smoothstep(28.0, 29.0, et));
+  vec2 el = mix(vec2(-0.185, 0.33), vec2(-0.2, 0.42), sal), hn = mix(vec2(-0.246, 0.43), vec2(-0.088, 0.535), sal);
+  float arm1 = min(sdSeg2(q, vec2(-0.095, 0.375), el), sdSeg2(q, el, hn)) - 0.031;
+  c = mix(c, blue * (0.9 + 0.8 * side), aaFill(arm1, aa)); a = max(a, aaFill(arm1, aa));
+  float hand = sdSeg2(q, hn, hn + mix(vec2(0.0, 0.012), vec2(0.03, 0.012), sal)) - 0.017;
+  c = mix(c, skin, aaFill(hand, aa)); a = max(a, aaFill(hand, aa));
+  // the plank, a bucket, a rail across the front
+  float plank = sdRBox2(q - vec2(0.0, -0.018), vec2(W, 0.018), 0.004);
+  c = mix(c, vec3(0.36, 0.24, 0.13) * (0.6 + 0.5 * side) * (0.85 + 0.15 * noise(q * vec2(20.0, 200.0))), aaFill(plank, aa)); a = max(a, aaFill(plank, aa));
+  float bucket = max(sdRBox2(q - vec2(-0.17, 0.034), vec2(0.03 + 0.12 * (q.y - 0.034), 0.034), 0.003), -1.0);
+  c = mix(c, vec3(0.4, 0.44, 0.48) * (0.45 + 0.6 * smoothstep(-0.13, -0.2, q.x)), aaFill(bucket, aa)); a = max(a, aaFill(bucket, aa));
+  c += warm * 0.035 * side + sky * 0.05;
+  return vec4(c, a);
+}
 `;
 
 /** Night Train: the conductor in the glass, the other train's dining car, a village's lanterns, a tunnel. */

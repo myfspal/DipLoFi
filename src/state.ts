@@ -344,7 +344,7 @@ export const GENRES: Record<GenreId, GenreMeta> = {
     defaultMix: { vocals: 0.0, melody: 0.66, chords: 0.74, bass: 0.62, drumsLevel: 0.56, chiptune: 0, rain: 0, ambienceMode: 'rain', vinyl: 0.05, warmth: 0.6, energy: 0.5, journey: 0.6, drumPattern: 'auto' }, // packout
   }, // packout
   desert: { // v6
-    id: 'desert', name: 'Desert Acoustic', shortName: 'Desert', postTitle: 'The Border Post',
+    id: 'desert', name: 'Desert Acoustic', shortName: 'Desert', postTitle: 'The Border',
     tagline: 'Double-course oud, canyon slapback and a soft frame drum at dusk.',
     defaultBpm: 86, bpmMin: 72, bpmMax: 100,
     defaultWorld: 'borderPost', defaultTimeOfDay: 'twilight', defaultWeather: 'clear',
@@ -399,7 +399,7 @@ export const WORLDS: Record<WorldId, { name: string; subtitle: string; kind: Wor
   deskInbox: { name: 'Inbox Desk', subtitle: 'A very busy morning, forever', kind: 'postcard' }, // deskInbox
   packout: { name: 'Packout Day', subtitle: 'Boxes, tape, one last look', kind: 'postcard' }, // packout
   poolside: { name: 'Poolside', subtitle: 'Infinity pool, out of office', kind: 'postcard' }, // poolside
-  borderPost: { name: 'The Border Post', subtitle: 'A mountain crossing, one lit window', kind: 'postcard', view: 'The Border Post, where the desert meets the pass' }, // v6: Desert Acoustic
+  borderPost: { name: 'The Border', subtitle: 'A mountain crossing, one lit window', kind: 'postcard', view: 'The Border, where the desert meets the pass' }, // v6: Desert Acoustic
 };
 
 export const WORLD_ORDER: WorldId[] = [

@@ -5,7 +5,8 @@
  * The first comes 2-4 minutes into the scene, then one every 6-10 minutes, dealt from a shuffled bag so each
  * is seen before any repeats, and never the same twice running. When one is plainly happening it is filed in
  * the Passport and one quiet caption is shown. Under reduced motion it is a still picture that fades in and
- * out. If the weather, the hour or the motion setting stops one, it fades where it stands, and if it was not
+ * out. The very rare ones (`rare`) are never dealt: one armed by the roll at load (encounters.ts) takes the next
+ * turn in its scene. If the weather, the hour or the motion setting stops one, it fades where it stands, and if it was not
  * yet seen it does not count.
  */
 import type { WorldId } from '../state';
@@ -15,6 +16,9 @@ export type EventWorld = Extract<WorldId, 'studyWindow' | 'nightTrain' | 'reside
 
 /** What the scene is like now: the time of day (0 dawn .. 3 midnight, wrapping at 4), and rain. */
 interface Now { td: number; rain: boolean }
+
+/** The very rare ones here, as in encounters.ts RARE. */
+export type SceneRare = 'windowCourier' | 'trainTunnel';
 
 export interface EventSpec {
   /** Passport id (encounters.ts) */
@@ -28,8 +32,10 @@ export interface EventSpec {
   /** the second it rests at under reduced motion */
   pose: number;
   ok: (n: Now) => boolean;
-  /** Captions, dealt in turn. Drafts for the owner. */
+  /** Captions, dealt in turn. The owner's copy (22 Dec 2026) except where marked. */
   lines: readonly string[];
+  /** Very rare: only when armed. */
+  rare?: SceneRare;
 }
 
 const always = (): boolean => true;
@@ -57,6 +63,10 @@ export const SCENE_EVENTS: Readonly<Record<EventWorld, readonly EventSpec[]>> = 
       id: 'window:plane', kind: 5, dur: 34, seen: 12, pose: 15, ok: (n) => !n.rain,
       lines: ['A draft went past the window, folded into a plane. Cleared at every level.', 'A paper plane from the third floor. The Political Section calls it outreach.'],
     },
+    {
+      id: 'rare:windowCourier', kind: 6, dur: 50, seen: 17, pose: 25, ok: always, rare: 'windowCourier',
+      lines: ['The diplomatic courier, going up. The front desk asked for a second form of ID.'], // draft
+    },
   ],
   nightTrain: [
     {
@@ -72,8 +82,8 @@ export const SCENE_EVENTS: Readonly<Record<EventWorld, readonly EventSpec[]>> = 
       lines: ['A village is letting its lanterns go. Nobody asked for a permit.', 'Lanterns over the valley. The line slows down for this, unofficially.'],
     },
     {
-      id: 'train:tunnel', kind: 4, dur: 32, seen: 11, pose: 15, ok: always,
-      lines: ['A tunnel. For a moment the window shows the compartment: one courier, asleep, pouch on lap.', 'Tunnel. The courier sleeps sitting up. The pouch does not sleep.'],
+      id: 'rare:trainTunnel', kind: 4, dur: 32, seen: 11, pose: 15, ok: always, rare: 'trainTunnel',
+      lines: ['A tunnel. For a moment the window shows the compartment: one courier, asleep, pouch on lap.'],
     },
   ],
   residence: [
@@ -91,7 +101,7 @@ export const SCENE_EVENTS: Readonly<Record<EventWorld, readonly EventSpec[]>> = 
     },
     {
       id: 'residence:balloon', kind: 4, dur: 64, seen: 16, pose: 34, ok: always,
-      lines: ['A balloon from the children’s party has reached the ceiling. Facilities has been notified.', 'One balloon, at large. It will outlast this delegation.'],
+      lines: ['Balloon-at-large from the children’s party has reached the ceiling. Facilities has been notified.'],
     },
     {
       id: 'residence:flicker', kind: 5, dur: 26, seen: 8, pose: 10, ok: (n) => n.td > 0.6 && n.td < 3.6,
@@ -124,6 +134,12 @@ export class SceneEvents {
   private readonly bags: Partial<Record<EventWorld, EventSpec[]>> = {};
   private readonly last: Partial<Record<EventWorld, EventSpec>> = {};
   private readonly told: Record<string, number> = {};
+  private rare: SceneRare | null = null;
+
+  /** The one roll per load armed a very rare one: it takes the next turn in its scene. */
+  armRare(k: SceneRare): void { this.rare = k; }
+  /** The one armed and not yet shown. Tests. */
+  get armed(): SceneRare | null { return this.rare; }
 
   /** Arriving in a scene (null: one without events here). The wait starts afresh; the bags are kept. */
   enter(world: EventWorld | null): void {
@@ -169,17 +185,20 @@ export class SceneEvents {
   }
 
   cancel(): void {
+    if (this.cur?.rare && !this.reported) this.rare = this.cur.rare; // cut short before it was seen: it comes round again
     this.cur = null;
     this.t = 0;
     this.uni.fill(0);
   }
 
   private deal(w: EventWorld, now: Now): EventSpec | null {
+    const armed = SCENE_EVENTS[w].find((e) => e.rare && e.rare === this.rare && e.ok(now));
+    if (armed) { this.rare = null; return armed; }
     const fits = (e: EventSpec): boolean => e !== this.last[w] && e.ok(now);
     let bag = this.bags[w] ?? [];
     if (!bag.some(fits)) {
       // a fresh round; whatever the hour or the weather kept back stays at the front of it
-      const rest = SCENE_EVENTS[w].filter((e) => !bag.includes(e));
+      const rest = SCENE_EVENTS[w].filter((e) => !e.rare && !bag.includes(e));
       for (let a = rest.length - 1; a > 0; a--) { const b = Math.floor(Math.random() * (a + 1)); [rest[a], rest[b]] = [rest[b], rest[a]]; }
       bag = [...bag, ...rest];
     }

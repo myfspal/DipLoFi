@@ -447,7 +447,8 @@ vec3 renderStudyWindow(vec2 uv) {
   }
 
   if (ev > 0.5 && ev < 1.5) col = mix(col, evMotorcade(col, (uv.x - 0.5) * asp, uv.y, asp * 0.5, et, night, 1.5 / u_resolution.y), evA);
-  if (ev > 4.5) col = mix(col, evPlane(col, vec2((uv.x - 0.5) * asp, uv.y), asp * 0.5, et, skyMid, vec3(1.0, 0.72, 0.42), 1.5 / u_resolution.y), evA);
+  if (ev > 5.5) { vec4 lc = evLift(vec2((uv.x - 0.5) * asp, uv.y), asp, et, vec3(1.0, 0.72, 0.42), skyMid, 1.5 / u_resolution.y); col = mix(col, lc.rgb, lc.a * evA); }
+  if (ev > 4.5 && ev < 5.5) col = mix(col, evPlane(col, vec2((uv.x - 0.5) * asp, uv.y), asp * 0.5, et, skyMid, vec3(1.0, 0.72, 0.42), 1.5 / u_resolution.y), evA);
 
   // ---- Rain falling outside, beyond the glass (the room itself stays dry: the world is sheltered) ----
   if (damp > 0.10) {

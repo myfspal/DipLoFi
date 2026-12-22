@@ -417,13 +417,12 @@ const BY_GENRE: Record<GenreId, readonly string[]> = {
     'Distant canyon echo confirms your memo arrived intact.',
     'The generator is off. Tonight belongs to the wind.',
     'Tea is poured from a height. So are the best opening statements.',
-    'Shade has been requested, in triplicate, from the one tree.',
     'The echo came back from the far wall with minor edits.',
     'Sand found in the keyboard. Sand also found in the backup keyboard.',
     'The caravan departs at dusk and arrives when it arrives. The memo may do the same.',
     'The oud player has been tuning since Tuesday. Nobody wants it to stop.',
     'The frame drum speaks softly. Everyone leans in.',
-    'There is one shaded parking spot. It belongs to the RSO.',
+    'There is one shaded parking spot. Taken up by a pallet.',
   ],
 };
 
@@ -638,32 +637,31 @@ const FAR_STATION: readonly string[] = [
   'The transport shuttle was Fly America Act compliant.',
 ];
 /**
- * The Border Post (v6): lines from the crossing, shown only while it is the scene, on any station. Drafts for
+ * The Border (v6): lines from the crossing, shown only while it is the scene, on any station. Drafts for
  * the owner. The second list is for when snow has closed the road (rain falls as snow up there).
  */
 const BORDER_POST: readonly string[] = [
-  'Border Post reporting: one road, one lamp, one very thorough stamp.',
+  'Border guard reporting: one road, one lamp, many sudoku.',
   'Purpose of visit: focus. Length of stay: until the paragraph is done.',
   'Nothing to declare except a draft.',
   'The arm goes up for anyone with the right form. The right form is on order.',
-  'Two flags, one floodlight, and a moth with dual nationality.',
+  'That moth better have dual nationality.',
   'The next town is four hours away. So is the last one.',
   'Post report. Schools: none. Restaurants: none. Stars: all of them.',
-  'Your inbox was asked for its papers. They were not in order.',
   'The radio reaches the capital whenever the capital is awake.',
   'Country clearance required from both countries. Allow six weeks and stand on the line.',
   'The logbook has a column for remarks. It is mostly goats.',
   'Distractions turned back at the barrier today: eleven.',
   'The stamp has worn smooth. Everyone here knows what it says.',
   'The boundary commission meets every spring to confirm that the line is still there.',
-  'Hardship differential: under review. View: already paid.',
+  'Hardship differential: under review.',
   'The queue is one truck long. It is a patient truck.',
 ];
 const BORDER_SNOW: readonly string[] = [
   'Snow on the pass. Nobody is late, because nobody is going anywhere.',
   'Road closed. The drivers have started a card game with rules of procedure.',
   'Travel advisory: stay where you are. Finish the memo.',
-  'The fire barrel is now the most important office at post.',
+  'The burn bag is now used for heat.',
   'Snow day at the border. Both countries have been informed by the same guard.',
 ];
 /** Embassy Window, Night Train and The Residence (v6): lines shown only while each is the scene. Drafts for the owner. */
@@ -695,7 +693,7 @@ const SCENE_LINES: Partial<Record<WorldId, readonly string[]>> = {
 };
 /** ...and how often: these scenes open for several stations, so less than the two below. */
 const SCENE_LINES_SHARE = 0.18;
-/** How often a scene's own lines come up there (Far Station, the Border Post), of those not tied to the music or the hour. */
+/** How often a scene's own lines come up there (Far Station, The Border), of those not tied to the music or the hour. */
 const SCENE_SHARE = 0.35;
 
 export interface DispatchContext {

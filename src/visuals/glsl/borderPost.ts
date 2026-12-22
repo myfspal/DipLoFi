@@ -1,5 +1,5 @@
 /**
- * The Border Post (Desert Acoustic, v6): a remote crossing where the desert climbs into mountains. A
+ * The Border (Desert Acoustic, v6): a remote crossing where the desert climbs into mountains. A
  * booth with one lit window, a striped barrier arm, two flags, a floodlight full of moths, and a
  * switchback road that brings everything down from the pass, far to near.
  *
@@ -293,6 +293,29 @@ float bpLeopard(vec2 q, float walk) {
   tail = min(tail, sdSeg2(q, vec2(1.5, 0.26), vec2(1.78, 0.46)) - 0.1);
   return min(min(min(body, neck), min(head, ear)), min(legs, tail));
 }
+// A camel facing left, feet at the origin, about one unit to the top of its hump.
+float bpCamel(vec2 q, float walk) {
+  float body = length((q - vec2(0.05, 0.76)) * vec2(0.5, 1.0)) - 0.2;
+  body = min(body, length((q - vec2(0.1, 0.92)) * vec2(0.8, 1.0)) - 0.16);
+  // the neck: down out of the chest, and up to a head held level and unimpressed
+  float neck = min(sdSeg2(q, vec2(-0.3, 0.76), vec2(-0.54, 0.7)) - 0.1, sdSeg2(q, vec2(-0.54, 0.7), vec2(-0.71, 0.9)) - 0.08);
+  neck = min(neck, sdSeg2(q, vec2(-0.71, 0.9), vec2(-0.77, 1.18)) - 0.064);
+  float head = min(sdSeg2(q, vec2(-0.78, 1.22), vec2(-0.98, 1.17)) - 0.062, length(q - vec2(-0.8, 1.23)) - 0.08);
+  head = min(head, sdSeg2(q, vec2(-0.75, 1.28), vec2(-0.72, 1.34)) - 0.022);
+  float a = sin(walk) * 0.13;
+  float legs = 1e3;
+  for (int i = 0; i < 4; i++) {
+    // a camel paces: both legs of one side together
+    float x = i == 0 ? -0.27 : i == 1 ? -0.17 : i == 2 ? 0.31 : 0.4;
+    float s = i == 0 || i == 2 ? a : -a;
+    vec2 k = vec2(x + s * 0.4 - 0.01, 0.34), f = vec2(x + s, 0.03);
+    legs = min(legs, min(sdSeg2(q, vec2(x, 0.66), k) - 0.052, min(sdSeg2(q, k, f) - 0.032, length((q - f) * vec2(0.7, 1.2)) - 0.042)));
+  }
+  float tail = sdSeg2(q, vec2(0.45, 0.78), vec2(0.53, 0.5)) - 0.02;
+  return min(min(body, neck), min(min(head, legs), tail));
+}
+// The courier's cloak, seated: narrow shoulders, wide over the saddle.
+float bpCloak(vec2 q) { return bpBox(q - vec2(0.0, 0.14), vec2(0.1 + 0.05 * smoothstep(0.3, -0.05, q.y), 0.2), 0.08); }
 // A mule and its rider in colour: hide below, coat above, inked round.
 vec3 bpRider(vec3 col, vec2 P, vec2 f, float h, float walk, vec3 hide, vec3 coat, vec3 ink, float aa) {
   vec2 q = (P - f) / h;
@@ -326,11 +349,15 @@ vec3 renderBorderPost(vec2 uv) {
   float kind = u_bpE.x, et = u_bpE.y, eseed = u_bpE.z;
   // the dust storm: 0 -> 1 over its roll-in (0-20 s), held through the peak, back to 0 as it clears (65-85 s)
   float ef = kind > 0.5 ? u_bpE.w : 0.0;       // the encounter's opacity: it fades when it is a still picture or cut short
-  bool isStorm = kind > 4.5 && kind < 5.5, isPlow = kind > 9.5 && kind < 10.5, isSwap = kind > 12.5;
+  bool isStorm = kind > 4.5 && kind < 5.5, isPlow = kind > 9.5 && kind < 10.5, isSwap = kind > 12.5 && kind < 13.5;
+  bool isCamel = kind > 13.5 && kind < 14.5, isMilky = kind > 14.5;
   // the snowplow: how far down the road is clear (it stops dead at the line, y 0.236), snow drifting back over it later
   float plowed = isPlow ? smoothstep(20.0, 29.0, et) * (1.0 - smoothstep(56.0, 66.0, et)) * ef : 0.0;
   // the exchange: the booth's lights go out for it, and come back as if nothing had happened
   float hush = isSwap ? smoothstep(3.0, 8.0, et) * (1.0 - smoothstep(64.0, 71.0, et)) * ef : 0.0;
+  // the Milky Way: the floodlight goes out, eyes adjust, and it comes up over the pass
+  if (isMilky) hush = smoothstep(9.0, 12.0, et) * (1.0 - smoothstep(72.0, 77.0, et)) * ef;
+  float milky = isMilky ? smoothstep(12.0, 26.0, et) * (1.0 - smoothstep(66.0, 74.0, et)) * ef : 0.0;
   float storm = isStorm ? ef * smoothstep(0.0, 20.0, et) * (1.0 - smoothstep(65.0, 85.0, et)) : 0.0;
   float stormPeak = isStorm ? ef * smoothstep(14.0, 22.0, et) * (1.0 - smoothstep(62.0, 72.0, et)) : 0.0;
   float night = u_bpW.w + u_bpW.z * 0.45;
@@ -400,11 +427,27 @@ vec3 renderBorderPost(vec2 uv) {
     col += vec3(0.9, 0.93, 1.0) * st * smoothstep(0.25, 0.9, night) * smoothstep(0.2, 0.6, s) * 1.5 * (1.0 - mist * 0.6);
     // the evening star at twilight, the moon at midnight
     col += vec3(1.0, 0.97, 0.9) * (bpGlow(P, vec2(0.62, 0.8), 0.006) * 2.5 + bpGlow(P, vec2(0.62, 0.8), 0.03) * 0.15) * u_bpW.z;
-    float md = length(P - moonP);
-    col += vec3(0.85, 0.88, 1.0) * (exp(-md * 18.0) * 0.25) * u_bpW.w;
-    col = mix(col, vec3(1.05, 1.02, 0.95), bpFill(md - 0.026, aa) * u_bpW.w);
+    float md = length(P - moonP), moon = u_bpW.w * (1.0 - (kind > 14.5 ? smoothstep(10.0, 22.0, et) * (1.0 - smoothstep(68.0, 76.0, et)) * ef : 0.0)); // it steps aside for the Milky Way
+    col += vec3(0.85, 0.88, 1.0) * (exp(-md * 18.0) * 0.25) * moon;
+    col = mix(col, vec3(1.05, 1.02, 0.95), bpFill(md - 0.026, aa) * moon);
     // the sun's glow behind the western ranges
     col += bpLin(vec3(1.0, 0.7, 0.45)) * exp(-length(P - sunP) * 3.5) * (u_bpW.y * 0.5 + u_bpW.z * 0.4);
+  }
+  if (milky > 0.0) {
+    // a broad band leaning up out of the pass: ink-blue glow, a warmer heart, a dark rift, and fine star dust
+    vec2 m = rot2(-0.95) * (P - vec2(0.05, 0.55));      // x along the band, y across it
+    float bend = m.y + 0.05 * sin(m.x * 3.2 + 0.6);
+    float cl = smoothstep(0.22, 0.78, bpFbm(m * vec2(7.0, 12.0) + 61.0));
+    float fine = bpFbm(m * vec2(26.0, 38.0) + 7.0);
+    float wide = exp(-bend * bend / (0.018 + 0.03 * cl));
+    float core = exp(-bend * bend / (0.003 + 0.005 * cl)) * (0.55 + 0.45 * exp(-m.x * m.x * 6.0));
+    float rift = smoothstep(0.05, 0.0, abs(bend + 0.012 + (cl - 0.5) * 0.09)) * smoothstep(0.3, 0.55, bpFbm(m * vec2(4.0, 13.0) + 17.0));
+    vec3 mw = bpLin(vec3(0.34, 0.42, 0.62)) * wide * (0.35 + 0.9 * cl) + bpLin(vec3(0.72, 0.6, 0.6)) * core * (0.3 + 0.8 * cl);
+    mw *= (0.55 + 0.9 * fine) * (1.0 - 0.8 * rift);
+    float up = smoothstep(0.42, 0.62, P.y);
+    col += mw * milky * up * 0.62;
+    float dust = starCell(P * 1.3 + 3.1, 95.0, u_resolution.y / (95.0 * 1.3), 23.0) + starCell(P * 1.3 + 9.7, 140.0, u_resolution.y / (140.0 * 1.3), 41.0);
+    col += vec3(0.92, 0.94, 1.0) * dust * milky * up * (0.25 + 2.4 * wide) * (1.0 - 0.7 * rift);
   }
   // high thin cloud, catching the light at dusk
   {
@@ -749,7 +792,7 @@ vec3 renderBorderPost(vec2 uv) {
   // =====================================================================
   vec2 head = vec2(0.46, 0.6);
   float flick = 0.94 + 0.06 * sin(t * 37.0) * sin(t * 3.1 + 1.0) * motion;
-  float flood = lamps * flick * (1.0 - 0.72 * hush);
+  float flood = lamps * flick * (1.0 - (isMilky ? 1.0 : 0.72) * hush);
   {
     vec2 q = (P - vec2(0.2, 0.17)) * vec2(1.0, 3.2);
     float pool = exp(-dot(q, q) / 0.06);
@@ -775,7 +818,7 @@ vec3 renderBorderPost(vec2 uv) {
   float gArm = 0.0;                                        // the guard's salute 0..1
   float g2On = 0.0; vec2 g2F = vec2(0.0); float g2H = 0.1, g2Walk = 0.0, g2Lamp = 0.0, g2Arm = 0.0; bool g2Theirs = false;
   float offOn = 0.0; vec2 offF = vec2(0.0); float offWalk = 0.0; // the consulate's duty officer, on foot
-  float busOn = 0.0, plowOn = 0.0, goatsOn = 0.0, teaOn = 0.0, crownOn = 0.0, leoOn = 0.0;
+  float busOn = 0.0, plowOn = 0.0, goatsOn = 0.0, teaOn = 0.0, crownOn = 0.0, leoOn = 0.0, camelOn = 0.0;
   float gLamp = 1.0;                                       // the guard carries the lamp
   vec3 coatOurs = bpLin(vec3(0.16, 0.44, 0.44)), coatTheirs = bpLin(vec3(0.55, 0.2, 0.26));
   if (kind > 0.5 && kind < 1.5) {
@@ -905,6 +948,32 @@ vec3 renderBorderPost(vec2 uv) {
     arm = smoothstep(58.0, 62.0, et) * (1.0 - smoothstep(78.0, 82.0, et));
   } else if (kind > 11.5 && kind < 12.5) {
     leoOn = 1.0;
+  } else if (isCamel) {
+    // the diplomatic courier, by camel: a salute, the arm up, and the pouch goes through unopened
+    roadLamp = et < 30.0 ? et / 30.0 : -1.0;
+    float app = smoothstep(30.0, 41.0, et), go = smoothstep(60.0, 78.0, et);
+    camelOn = step(30.0, et) * (1.0 - step(78.0, et));
+    muleS = mix(mix(0.3, 1.15, app), 2.8, go * go);
+    muleC = mix(mix(vec2(0.0, 0.33), vec2(0.11, 0.205), app), vec2(-0.42, -0.5), go);
+    float o = smoothstep(39.0, 45.0, et) * (1.0 - smoothstep(66.0, 72.0, et));
+    guardOut = step(39.0, et) * (1.0 - step(72.0, et));
+    guardF = vec2(mix(-0.33, -0.1, o), 0.185);
+    guardWalk = (et > 39.0 && et < 45.0) || et > 66.0 ? et * 7.0 : 0.0;
+    gArm = smoothstep(47.0, 48.0, et) * (1.0 - smoothstep(64.0, 65.0, et));
+    arm = smoothstep(52.0, 57.0, et) * (1.0 - smoothstep(76.0, 80.0, et));
+  } else if (isMilky) {
+    // a guard from each side, out from under the lights, looking up
+    float o = smoothstep(2.0, 10.0, et) * (1.0 - smoothstep(72.0, 81.0, et));
+    guardOut = step(2.0, et) * (1.0 - step(81.0, et));
+    guardF = mix(vec2(-0.33, 0.185), vec2(-0.06, 0.18), o);
+    guardWalk = et < 10.0 || et > 72.0 ? et * 7.0 : 0.0;
+    float q2 = smoothstep(0.0, 13.0, et) * (1.0 - smoothstep(71.0, 84.0, et));
+    g2On = 1.0; g2Theirs = true;
+    g2F = mix(vec2(0.02, 0.328), vec2(0.13, 0.19), q2); g2H = mix(0.03, 0.1, q2);
+    g2Walk = et < 13.0 || et > 71.0 ? et * 7.0 : 0.0;
+    gLamp = 1.0 - hush; g2Lamp = 1.0 - hush;
+    // one of them points something out
+    gArm = 0.75 * smoothstep(32.0, 33.0, et) * (1.0 - smoothstep(41.0, 42.0, et));
   } else if (isSwap) {
     // the exchange: the arm goes up for nobody in particular
     arm = smoothstep(16.0, 21.0, et) * (1.0 - smoothstep(52.0, 57.0, et));
@@ -1271,6 +1340,50 @@ vec3 renderBorderPost(vec2 uv) {
     float wink = pow(max(0.0, sin(tm * 1.3)), 24.0);
     col += bpLin(vec3(1.0, 0.8, 0.35)) * (bpGlow(P, gp, 0.035 * muleS) * 0.1 * look + bpGlow(P, gp, 0.004 * muleS) * wink * 1.2);
     col += warm * bpGlow(P, muleC + vec2(-0.05, 0.062) * muleS, 0.006 * muleS) * 1.4 * max(lamps, 0.5);
+  }
+  // the diplomatic courier on a camel, the pouch strapped on behind, sealed
+  if (camelOn > 0.5) {
+    bool moving = et < 41.0 || et > 60.0;
+    float ml = figL + 0.5 * lamps;
+    float sz = 0.1 * muleS;
+    vec2 q = (P - muleC) / sz;
+    if (abs(q.x) < 1.3 && q.y > -0.2 && q.y < 1.9) {
+      float walk = moving ? tm * 3.4 : 0.0;
+      col *= 1.0 - 0.32 * bpShadow(q, vec2(0.12, 0.0), vec2(0.75, 0.08));
+      q.y -= 0.015 * sin(walk * 2.0) * step(0.3, q.y);
+      float d = bpCamel(q, walk);
+      vec3 hide = bpLin(vec3(0.66, 0.46, 0.3)) * ml * (0.72 + 0.4 * smoothstep(0.45, 1.05, q.y)) * (0.9 + 0.2 * noise(q * 9.0));
+      col = mix(col, hide, bpFill(d * sz, aa));
+      col = bpInk(col, inkC, d * sz, aa, P, 0.65);
+      vec2 eye = q - vec2(-0.86, 1.235);
+      col = mix(col, figD, bpFill((length(eye) - 0.022) * sz, aa));
+      // the saddle rug, its stripes and its tassels
+      float rug = max(bpBox(q - vec2(0.06, 0.84), vec2(0.25, 0.17), 0.05), -(q.y - 0.7 - 0.02 * sin(q.x * 60.0)));
+      vec3 rc = mix(bpLin(vec3(0.62, 0.17, 0.15)), bpLin(vec3(0.9, 0.7, 0.36)), step(0.72, fract(q.y * 8.5)));
+      col = mix(col, rc * ml, bpFill(rug * sz, aa));
+      col = bpInk(col, inkC, rug * sz, aa, P + 2.0, 0.5);
+      // the pouch: canvas, a flap, and a red seal the size of a promise
+      vec2 pq = rot2(0.12) * (q - vec2(0.33, 0.95));
+      float pd = bpBox(pq, vec2(0.15, 0.13), 0.04);
+      vec3 can = bpLin(vec3(0.86, 0.74, 0.5)) * ml;
+      can = mix(can, can * 0.55, bpFill((abs(pq.y - 0.045 + abs(pq.x) * 0.25) - 0.007) * sz, aa));
+      can = mix(can, bpLin(vec3(0.8, 0.12, 0.1)) * max(ml, 0.5), bpFill((length(pq - vec2(0.0, 0.0)) - 0.036) * sz, aa));
+      col = mix(col, can, bpFill(pd * sz, aa));
+      col = bpInk(col, inkC, pd * sz, aa, P + 5.0, 0.7);
+      // the courier: the blue hood and cloak known on every road, one hand on the rein
+      vec3 blue = bpLin(vec3(0.2, 0.36, 0.62)) * ml;
+      vec2 cq = q - vec2(0.0, 1.0);
+      float cloak = min(bpCloak(cq), sdSeg2(cq, vec2(-0.04, 0.16), vec2(-0.2, 0.08)) - 0.045);
+      cloak = min(cloak, sdSeg2(cq, vec2(-0.03, 0.0), vec2(-0.1, -0.26)) - 0.055);
+      col = mix(col, blue * mix(1.15, 0.7, smoothstep(-0.12, 0.14, cq.x)), bpFill(cloak * sz, aa));
+      col = bpInk(col, inkC, cloak * sz, aa, P + 7.0, 0.6);
+      float hood = length((cq - vec2(-0.01, 0.42)) * vec2(1.0, 0.92)) - 0.115;
+      col = mix(col, blue * 1.1, bpFill(hood * sz, aa));
+      col = bpInk(col, inkC, hood * sz, aa, P + 9.0, 0.6);
+      col = mix(col, bpLin(vec3(0.6, 0.42, 0.32)) * ml, bpFill((length((cq - vec2(-0.055, 0.405)) * vec2(1.1, 0.9)) - 0.062) * sz, aa));
+      col = mix(col, figD * 1.3, bpFill((sdSeg2(q, vec2(-0.2, 1.08), vec2(-0.93, 1.17)) - 0.007) * sz, aa));
+    }
+    col += warm * bpGlow(P, muleC + vec2(-0.04, 0.062) * muleS, 0.006 * muleS) * 1.5 * lamps;
   }
   // the snow leopard: down out of the rocks, under the arm, one long look at whoever is watching, and gone
   // (painted once, then laid behind the arm until it is through and in front of it after)

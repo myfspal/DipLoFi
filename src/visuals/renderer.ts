@@ -18,7 +18,7 @@ import { PackoutState } from './packoutState'; // packout
 import { PoolScene } from './poolside'; // poolside
 import { BorderScene, BP_RARE, type BorderRare } from './borderPost'; // borderPost
 import { NeonSky } from './neonSky'; // neonCity
-import { SceneEvents, type EventWorld } from './sceneEvents'; // studyWindow, nightTrain, residence
+import { SceneEvents, type EventWorld, type SceneRare } from './sceneEvents'; // studyWindow, nightTrain, residence
 import { RangeSky } from './rangeSky';
 import { FarStationState } from './farStation'; // farStation
 import { FsBoard, type FsTimer } from './fsBoard'; // farStation: the notice board on the shuttle's window
@@ -556,9 +556,9 @@ export class WorldRenderer {
   poolForce(kind: number): void { this.pool.force(kind); } // poolside: tests
   bpOnEncounter(fn: (line: string) => void): void { this.bp.onLine = fn; } // borderPost: one quiet caption
   bpForce(kind: number, at = 0): void { this.bp.force(kind, at); } // borderPost: tests
-  /** Border Post: the dust storm begins (its seconds) or ends (0). main.ts gives the music its shelter. */ // borderPost
+  /** The Border: the dust storm begins (its seconds) or ends (0). main.ts gives the music its shelter. */ // borderPost
   bpOnStorm(fn: (sec: number) => void): void { this.bp.onStorm = fn; } // borderPost
-  /** Border Post: the encounter on now and seconds into it (tests). */ // borderPost
+  /** The Border: the encounter on now and seconds into it (tests). */ // borderPost
   get bpActive(): { kind: number; t: number } { return this.bp.active; } // borderPost
   /** Poolside: a focus sprint ran to its end: the pool lights swell and a ripple spreads (owner, 16 Dec 2026). */
   poolSprintDone(): void { this.poolDoneAt = performance.now(); } // poolside
@@ -637,6 +637,13 @@ export class WorldRenderer {
     this.desk.onSeen = fn; // deskInbox: the courier's burn bag
   }
 
+  private wholeFn: ((world: 'cloudSea' | 'deskInbox') => void) | null = null;
+  /** A scene that tells one long story has been seen from end to end (Above the Weather, the Inbox Desk). */
+  onWholeStory(fn: (world: 'cloudSea' | 'deskInbox') => void): void {
+    this.wholeFn = fn;
+    this.desk.onWholeDay = () => fn('deskInbox');
+  }
+
   /** A very rare encounter armed at load: its scene plays it the next time it would show something. */
   armRare(id: RareId): void {
     if (id === 'pigeon' || id === 'bottle') { this.pfRare = id; this.pfWalker?.enc.armRare(id); }
@@ -645,6 +652,7 @@ export class WorldRenderer {
     if (id === 'inboxBurnBag') this.desk.armCourier(); // deskInbox
     if ((FAR_RARE as readonly string[]).includes(id)) this.fsEnc.armRare(id as FarRare); // farStation
     if (id in BP_RARE) this.bp.armRare(id as BorderRare); // borderPost
+    if (id === 'windowCourier' || id === 'trainTunnel') this.ev.armRare(id satisfies SceneRare); // sceneEvents
   }
   /**
    * Optional: tie the sky to a focus sprint. Pass 0..1 as the sprint elapses and
@@ -1053,7 +1061,7 @@ export class WorldRenderer {
         done();
       }, fail);
     } else if (world === 6) {
-      import('./cloudSeaStory').then((m) => { this.csStory = new m.CloudSeaStory(); done(); }, fail);
+      import('./cloudSeaStory').then((m) => { this.csStory = new m.CloudSeaStory(); this.csStory.onAllSeen = () => this.wholeFn?.('cloudSea'); done(); }, fail);
     } else done();
   }
 

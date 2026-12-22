@@ -63,7 +63,7 @@ export function initPassport(store: Store, view: DipLoFiUI, app: HTMLElement, pr
         sceneMs[s.config.world] = ms;
         if (ms >= 15 * 60_000) passport.endorse(stampFor);
       }
-      // the same at the Border Post, for the minutes snow has the road closed (rain falls as snow up there)
+      // the same at The Border, for the minutes snow has the road closed (rain falls as snow up there)
       if (s.config.world === 'borderPost' && s.config.weather === 'rain' && !s.audioOnly && seen) {
         snowedInMs += now - from;
         if (snowedInMs >= 15 * 60_000) passport.endorse('roadclosed');
