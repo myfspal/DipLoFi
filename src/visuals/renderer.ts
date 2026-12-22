@@ -16,7 +16,7 @@ import { VisaWindowDesk } from './visaWindowDesk'; // visaWindow
 import { DeskInboxHost } from './deskInboxHost'; // deskInbox
 import { PackoutState } from './packoutState'; // packout
 import { PoolScene } from './poolside'; // poolside
-import { BorderScene } from './borderPost'; // borderPost
+import { BorderScene, BP_RARE, type BorderRare } from './borderPost'; // borderPost
 import { NeonSky } from './neonSky'; // neonCity
 import { RangeSky } from './rangeSky';
 import { FarStationState } from './farStation'; // farStation
@@ -548,7 +548,7 @@ export class WorldRenderer {
   poolOnEncounter(fn: (line: string) => void): void { this.pool.onLine = fn; } // poolside: one quiet caption when something drifts by
   poolForce(kind: number): void { this.pool.force(kind); } // poolside: tests
   bpOnEncounter(fn: (line: string) => void): void { this.bp.onLine = fn; } // borderPost: one quiet caption
-  bpForce(kind: number): void { this.bp.force(kind); } // borderPost: tests
+  bpForce(kind: number, at = 0): void { this.bp.force(kind, at); } // borderPost: tests
   /** Border Post: the dust storm begins (its seconds) or ends (0). main.ts gives the music its shelter. */ // borderPost
   bpOnStorm(fn: (sec: number) => void): void { this.bp.onStorm = fn; } // borderPost
   /** Border Post: the encounter on now and seconds into it (tests). */ // borderPost
@@ -634,6 +634,7 @@ export class WorldRenderer {
     if (id === 'motorcade') this.rcMot.arm();
     if (id === 'inboxBurnBag') this.desk.armCourier(); // deskInbox
     if ((FAR_RARE as readonly string[]).includes(id)) this.fsEnc.armRare(id as FarRare); // farStation
+    if (id in BP_RARE) this.bp.armRare(id as BorderRare); // borderPost
   }
   /**
    * Optional: tie the sky to a focus sprint. Pass 0..1 as the sprint elapses and

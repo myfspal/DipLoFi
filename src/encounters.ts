@@ -19,11 +19,11 @@ export const RANGE_KINDS = ['launch', 'fireworks'] as const;
 export const POOL_KINDS = ['sunbather', 'box', 'fireworks'] as const;
 export const NEON_KINDS = ['airship'] as const;
 /** The Border Post (v6, Desert Acoustic): see visuals/borderPost.ts. */
-export const BORDER_KINDS = ['papers', 'flags', 'consular', 'travellers', 'sandstorm'] as const;
+export const BORDER_KINDS = ['papers', 'flags', 'consular', 'travellers', 'sandstorm', 'shift', 'bus', 'goats', 'tea', 'plow'] as const;
 /** Far Station (v5 WO-1.4, step 4): see visuals/fsEncounters.ts. */
 export const FAR_KINDS = ['pouch', 'courier', 'cable', 'relief', 'queue', 'reception', 'codel', 'aurora', 'ringglint', 'comet', 'lights'] as const;
 
-export type RareId = 'pigeon' | 'visaCourier' | 'motorcade' | 'inboxBurnBag' | 'bottle' | 'oldStation' | 'alien' | 'answer';
+export type RareId = 'pigeon' | 'visaCourier' | 'motorcade' | 'inboxBurnBag' | 'bottle' | 'oldStation' | 'alien' | 'answer' | 'crown' | 'snowLeopard' | 'exchange';
 /** Each rare encounter and the world that shows it. */
 export const RARE: Record<RareId, WorldId> = {
   pigeon: 'pixelForest',
@@ -34,6 +34,9 @@ export const RARE: Record<RareId, WorldId> = {
   oldStation: 'farStation', // the old chancery passes close (v5 WO-1.4)
   alien: 'farStation', // an unidentified vessel: the rarest of all (owner, 19 Dec 2026)
   answer: 'farStation', // the answering light: another post blinks back at our beacon (owner, 19 Dec 2026)
+  crown: 'borderPost', // one of the two gentlemen comes back over the pass, alone (v6)
+  snowLeopard: 'borderPost', // it uses the crossing at its own convenience (v6)
+  exchange: 'borderPost', // two people cross at once, in opposite directions, and nothing is logged (v6)
 };
 export const RARE_ODDS = 1 / 25;
 /** The unidentified vessel is rarer still: on a hit it is in the running only one time in four. */

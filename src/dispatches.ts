@@ -416,6 +416,14 @@ const BY_GENRE: Record<GenreId, readonly string[]> = {
     'Sunlight off terracotta. Cables filed before maghrib.',
     'Distant canyon echo confirms your memo arrived intact.',
     'The generator is off. Tonight belongs to the wind.',
+    'Tea is poured from a height. So are the best opening statements.',
+    'Shade has been requested, in triplicate, from the one tree.',
+    'The echo came back from the far wall with minor edits.',
+    'Sand found in the keyboard. Sand also found in the backup keyboard.',
+    'The caravan departs at dusk and arrives when it arrives. The memo may do the same.',
+    'The oud player has been tuning since Tuesday. Nobody wants it to stop.',
+    'The frame drum speaks softly. Everyone leans in.',
+    'There is one shaded parking spot. It belongs to the RSO.',
   ],
 };
 
@@ -629,13 +637,42 @@ const FAR_STATION: readonly string[] = [
   'CLO Field Trip: Space Walk. Suits limited. Space Unlimited.',
   'The transport shuttle was Fly America Act compliant.',
 ];
-/** How often Far Station's own lines come up there, of the lines not tied to the music or the hour. */
-const FAR_SHARE = 0.35;
+/**
+ * The Border Post (v6): lines from the crossing, shown only while it is the scene, on any station. Drafts for
+ * the owner. The second list is for when snow has closed the road (rain falls as snow up there).
+ */
+const BORDER_POST: readonly string[] = [
+  'Border Post reporting: one road, one lamp, one very thorough stamp.',
+  'Purpose of visit: focus. Length of stay: until the paragraph is done.',
+  'Nothing to declare except a draft.',
+  'The arm goes up for anyone with the right form. The right form is on order.',
+  'Two flags, one floodlight, and a moth with dual nationality.',
+  'The next town is four hours away. So is the last one.',
+  'Post report. Schools: none. Restaurants: none. Stars: all of them.',
+  'Your inbox was asked for its papers. They were not in order.',
+  'The radio reaches the capital whenever the capital is awake.',
+  'Country clearance required from both countries. Allow six weeks and stand on the line.',
+  'The logbook has a column for remarks. It is mostly goats.',
+  'Distractions turned back at the barrier today: eleven.',
+  'The stamp has worn smooth. Everyone here knows what it says.',
+  'The boundary commission meets every spring to confirm that the line is still there.',
+  'Hardship differential: under review. View: already paid.',
+  'The queue is one truck long. It is a patient truck.',
+];
+const BORDER_SNOW: readonly string[] = [
+  'Snow on the pass. Nobody is late, because nobody is going anywhere.',
+  'Road closed. The drivers have started a card game with rules of procedure.',
+  'Travel advisory: stay where you are. Finish the memo.',
+  'The fire barrel is now the most important office at post.',
+  'Snow day at the border. Both countries have been informed by the same guard.',
+];
+/** How often a scene's own lines come up there (Far Station, the Border Post), of those not tied to the music or the hour. */
+const SCENE_SHARE = 0.35;
 
 export interface DispatchContext {
   genre: GenreId;
   /** The mix the line is for. Without it, lines that depend on the mix (see WHEN) are skipped. */
-  config?: Pick<DipLoFiConfig, 'drumsLevel' | 'rain' | 'ambienceMode' | 'pianoVoice'> & { world?: WorldId };
+  config?: Pick<DipLoFiConfig, 'drumsLevel' | 'rain' | 'ambienceMode' | 'pianoVoice'> & { world?: WorldId; weather?: DipLoFiConfig['weather'] };
   /** A focus sprint is running. */
   sprint?: boolean;
   /** Arrangement section that just started, if the line should react to the music. */
@@ -644,11 +681,11 @@ export interface DispatchContext {
 }
 
 /** Stations with no drop to speak of (no build-and-release in the electronic sense). */
-const NO_DROP: readonly GenreId[] = ['lofi', 'piano', 'bossa', 'zen', 'ambient', 'jazz', 'packout'];
+const NO_DROP: readonly GenreId[] = ['lofi', 'piano', 'bossa', 'zen', 'ambient', 'jazz', 'packout', 'desert'];
 /** Stations whose bass comes in late (at the peaks), not first. */
 const LATE_BASS: readonly GenreId[] = ['piano', 'zen'];
 
-type Need = 'kit' | 'drop' | 'bassFirst' | 'sprint' | 'rainSound' | 'feltPiano';
+type Need = 'kit' | 'drums' | 'drop' | 'bassFirst' | 'sprint' | 'rainSound' | 'feltPiano';
 /** Lines that are only true some of the time, and when. Every other line is true on every station. */
 const WHEN: ReadonlyMap<string, Need> = new Map<string, Need>([
   ['A frank and candid exchange between kick and snare.', 'kit'],
@@ -661,6 +698,7 @@ const WHEN: ReadonlyMap<string, Need> = new Map<string, Need>([
   ['The motor pool runs on time. So does this hi-hat.', 'kit'],
   ['Sources close to the hi-hat say something is coming.', 'kit'],
   ['The meeting has been called to order. By a kick drum.', 'kit'],
+  ['The frame drum speaks softly. Everyone leans in.', 'drums'],
   ['A joint communiqué will follow the next drop.', 'drop'],
   ['Protocol dictates that the bass enters first.', 'bassFirst'],
   ['Embassy softball game rained out. Rain sound left on.', 'rainSound'],
@@ -674,7 +712,8 @@ const WHEN: ReadonlyMap<string, Need> = new Map<string, Need>([
 function holds(need: Need, ctx: DispatchContext): boolean {
   const c = ctx.config;
   switch (need) {
-    case 'kit': return !!c && c.drumsLevel >= 0.1 && ctx.genre !== 'zen'; // Zen's percussion is taiko and wood, not a kit
+    case 'kit': return !!c && c.drumsLevel >= 0.1 && ctx.genre !== 'zen' && ctx.genre !== 'desert'; // Zen's percussion is taiko and wood, Desert's a frame drum: not a kit
+    case 'drums': return !!c && c.drumsLevel >= 0.1;
     case 'drop': return !NO_DROP.includes(ctx.genre);
     case 'bassFirst': return !LATE_BASS.includes(ctx.genre);
     case 'sprint': return !!ctx.sprint;
@@ -712,13 +751,14 @@ export function pickDispatch(ctx: DispatchContext): string {
     if (day === 1 && hour >= 8 && hour < 12) return draw(MONDAY);
     if (hour === 12) return draw(LUNCH);
   }
-  if (ctx.config?.world === 'farStation' && Math.random() < FAR_SHARE) return draw(FAR_STATION);
+  if (ctx.config?.world === 'farStation' && Math.random() < SCENE_SHARE) return draw(FAR_STATION);
+  if (ctx.config?.world === 'borderPost' && Math.random() < SCENE_SHARE) return draw(ctx.config.weather === 'rain' && Math.random() < 0.6 ? BORDER_SNOW : BORDER_POST);
   if (roll < 0.34) return drawFor(BY_GENRE[ctx.genre], ctx);
   return drawFor(GENERAL, ctx);
 }
 
 export const DISPATCH_COUNT =
-  GENERAL.length + FAR_STATION.length +
+  GENERAL.length + FAR_STATION.length + BORDER_POST.length + BORDER_SNOW.length +
   Object.values(BY_GENRE).reduce((n, a) => n + a.length, 0) +
   Object.values(BY_SECTION).reduce((n, a) => n + a.length, 0) +
   LATE.length + EARLY.length + FRIDAY.length + MONDAY.length + LUNCH.length + WEEKEND.length +

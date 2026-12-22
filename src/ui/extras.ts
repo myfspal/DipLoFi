@@ -41,6 +41,7 @@ export function initPassport(store: Store, view: DipLoFiUI, app: HTMLElement, pr
   // ---- Listening time: counted only while music plays, not muted.
   let last: number | null = null;
   const sceneMs: Partial<Record<WorldId, number>> = {};
+  let snowedInMs = 0; // borderPost
   // Whether the page was on screen over the span a tick settles: a scene's stamp is for time spent looking at it,
   // so a hidden tab's minutes count as listening but not toward the scene.
   let seen = !document.hidden;
@@ -61,6 +62,11 @@ export function initPassport(store: Store, view: DipLoFiUI, app: HTMLElement, pr
         const ms = (sceneMs[s.config.world] ?? 0) + (now - from);
         sceneMs[s.config.world] = ms;
         if (ms >= 15 * 60_000) passport.endorse(stampFor);
+      }
+      // the same at the Border Post, for the minutes snow has the road closed (rain falls as snow up there)
+      if (s.config.world === 'borderPost' && s.config.weather === 'rain' && !s.audioOnly && seen) {
+        snowedInMs += now - from;
+        if (snowedInMs >= 15 * 60_000) passport.endorse('roadclosed');
       }
       const after = rankFor(passport.get().listenedMin / 60).title;
       // A promotion is mentioned once, here (owner's wording, 14 Dec 2026).

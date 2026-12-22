@@ -68,13 +68,22 @@ export const ENDORSEMENTS = {
   // An unidentified vessel. The stamp is in a script nobody at post can read (passportView draws its glyphs).
   alien: { lines: ['VAEL THURIN', 'OSK NAERA'], ink: 'violet', note: 'A vessel on no manifest. Nobody here stamped this.' },
   answered: { lines: ['BEACON ANSWERED', 'ORIGIN UNKNOWN'], ink: 'green', note: 'Another post blinked back at ours.' }, // the owner's copy, 19 Dec 2026
+  // The Border Post (v6). Draft copy for the owner.
+  borderpost: { lines: ['THE BORDER POST', 'ENTRY PERMITTED'], ink: 'green', note: 'Arrived at the Border Post.' },
+  roadclosed: { lines: ['ROAD CLOSED', 'BEARER WAITED'], ink: 'blue', note: 'A quarter of an hour snowed in at the Border Post.' },
+  logbook: { lines: ['LOGBOOK FULL', 'NEW ONE ON ORDER'], ink: 'violet', note: 'Saw all the regular traffic at the Border Post.' },
+  crown: { lines: ['NOTHING TO DECLARE', 'BUT A CROWN'], ink: 'red', note: 'One of the two gentlemen came back over the pass.' },
+  leopard: { lines: ['ADMITTED', 'ON FOUR FEET'], ink: 'grey', note: 'A snow leopard used the crossing.' },
+  exchange: { lines: ['NOT LOGGED', 'DID NOT OCCUR'], ink: 'grey', note: 'Two people crossed at once. Nobody saw it, including you.' },
 } as const;
 export type EndorsementId = keyof typeof ENDORSEMENTS;
 
 /** Each very rare encounter's own stamp. */
-const RARE_STAMP: Record<RareId, EndorsementId> = { pigeon: 'pigeon', visaCourier: 'visacourier', motorcade: 'motorcade', inboxBurnBag: 'burnbag', bottle: 'bottle', oldStation: 'postclosed', alien: 'alien', answer: 'answered' };
+const RARE_STAMP: Record<RareId, EndorsementId> = { pigeon: 'pigeon', visaCourier: 'visacourier', motorcade: 'motorcade', inboxBurnBag: 'burnbag', bottle: 'bottle', oldStation: 'postclosed', alien: 'alien', answer: 'answered', crown: 'crown', snowLeopard: 'leopard', exchange: 'exchange' };
 /** Every encounter on every road, the very rare ones apart (they have stamps of their own). */
 const REGULAR_IDS = ENCOUNTER_IDS.filter((k) => !k.startsWith('rare:'));
+/** The Border Post's regular traffic: all of it seen earns the LOGBOOK FULL stamp. */
+const BORDER_IDS = REGULAR_IDS.filter((k) => k.startsWith('border:'));
 
 export interface PassportRecord {
   /** First visit this record knows of (epoch ms). */
@@ -256,6 +265,7 @@ export class Passport {
     const rare = id.startsWith('rare:') ? (id.slice(5) as RareId) : null;
     if (rare && rare in RARE) this.endorse(RARE_STAMP[rare], false);
     if (REGULAR_IDS.every((k) => k in this.rec.encounters)) this.endorse('everything', false);
+    if (BORDER_IDS.every((k) => k in this.rec.encounters)) this.endorse('logbook', false);
     this.changed();
     return true;
   }
@@ -337,6 +347,7 @@ export class Passport {
     keep(r.encounters, other.encounters);
     // Two browsers can each hold half of the encounters: together they may now have them all.
     if (REGULAR_IDS.every((k) => k in r.encounters)) this.endorse('everything', false);
+    if (BORDER_IDS.every((k) => k in r.encounters)) this.endorse('logbook', false);
     this.changed();
     this.flush();
     return true;
