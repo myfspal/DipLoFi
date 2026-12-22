@@ -124,7 +124,7 @@ export class Journey {
   ntSpeed = 1; // nightTrain: travel-speed factor, eased to 0 while the train stands at a halt
   resT = 0; // residence: seconds of (unhurried) camera drift in the reception room
   readonly rcTurns = new RcTurns(); // rainCorridor
-  rcHold = false; // rainCorridor: no turn is laid while the motorcade is passing
+  rcHold = false; // rainCorridor: no turn is laid while the motorcade or an event is on
 
   setSeed(seed: string): void {
     const rnd = mulberryJ(hashSeed(`${seed}:world`));
