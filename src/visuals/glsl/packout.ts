@@ -14,6 +14,7 @@
  * magic numbers.
  */
 import { markMask, MARKER_GLSL } from './sharedMarks';
+import { EV_HEAD } from './sceneEvents';
 
 const CODES = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ ';
 
@@ -104,6 +105,9 @@ uniform vec4 u_poD; // light shaft: xy 1 / (floor patch centre - glass centre), 
 ${TABLES}
 
 ${MARKER_GLSL}
+${EV_HEAD}
+// Is event k on? (visuals/sceneEvents.ts)
+#define poEv(k) (abs(u_evE.x - (k)) < 0.5)
 
 const float PO_EY = 0.62;  // eye height on screen: the floor's vanishing line
 const float PO_FY = 0.30;  // where the back wall meets the floor
@@ -158,6 +162,9 @@ const vec4 PO_NONE = vec4(0.0, 0.0, -1e3, 1.0);
 vec4 gTxt = PO_NONE; // pending glyph cell
 vec3 gInk = vec3(0.0); // its ink colour
 float gAmt = 0.0;      // and how much of it is still visible
+float gFlo = 0.0;      // how much of the bare floor still shows (its reflections go only there)
+float gHall = 0.0;     // and how much of the hall, through the open door
+float gUp = 0.0;       // how squarely the topmost surface takes the sun: 1 the floor and lids, little on a front (its back is to the window)
 
 vec4 poTextCell(vec2 p, int id, float h, float seed, float px) {
   vec3 c = poCell(p, PO_TL[id], h, seed);
@@ -205,6 +212,14 @@ void poWrite(vec4 cell, vec3 ink, float amt) {
 void poPaint(inout vec3 alb, vec3 c, float m) {
   alb = mix(alb, c, m);
   gAmt *= 1.0 - m;
+  gFlo *= 1.0 - m;
+  gHall *= 1.0 - m;
+  gUp = mix(gUp, 0.1, m);
+}
+// The same for a surface that faces up: a lid, a flap, something lying on the floor.
+void poPaintUp(inout vec3 alb, vec3 c, float m) {
+  poPaint(alb, c, m);
+  gUp = mix(gUp, 1.0, m);
 }
 
 vec3 poInkPending(vec3 alb) {
@@ -219,81 +234,225 @@ vec3 poInkPending(vec3 alb) {
 // --------------------------------------------------------------------------
 vec3 poCard(float v) { return vec3(0.6, 0.44, 0.27) * (0.9 + 0.2 * v) + vec3(0.02, 0.0, -0.02) * v; }
 
+// Paper fibre and a scuff or two, as a factor around 1.
+float poFibre(vec2 p, float seed) {
+  return 0.94 + 0.09 * noiset(p * vec2(420.0, 130.0) + seed * 37.0, ivec2(0)) + 0.07 * smoothstep(0.35, 0.75, noiset(p * 34.0 + seed * 11.0, ivec2(0)));
+}
+// Packing tape: a film with a sheen, wrinkled a little. x across (-1..1), y along.
+vec3 poTapeCol(vec2 p, float seed) {
+  float sheen = smoothstep(0.5, 0.0, abs(p.x + 0.35 + 0.25 * sin(p.y * 90.0 + seed)));
+  return vec3(0.78, 0.63, 0.41) * (0.92 + 0.3 * sheen);
+}
+
 // Front face of a closed box: lp from its bottom-left corner, size sz.
 vec3 poBoxFace(vec2 lp, vec2 sz, int n, int num, int label, float px, float low, out vec4 cell, out vec3 ink, out float amt) {
   float v = hash11(float(n) * 1.37 + 0.4);
-  vec3 c = poCard(v) * (0.9 + 0.1 * smoothstep(0.0, sz.y, lp.y));
-  // corrugation catching the light, very faint
-  if (low < 0.5) c *= 0.985 + 0.015 * sin(lp.x * 900.0 + v * 9.0);
+  vec3 c = poCard(v) * (0.8 + 0.24 * smoothstep(0.0, sz.y, lp.y));
+  // corrugation catching the light, very faint, and the paper itself
+  if (low < 0.5) c *= poFibre(lp, v) * (0.985 + 0.015 * sin(lp.x * 900.0 + v * 9.0));
+  // printed handling marks, two arrows over a line, on some of them
+  vec2 hp = lp - vec2(sz.x - 0.017, sz.y - 0.02);
+  if (v > 0.35 && abs(hp.x) < 0.013 && abs(hp.y) < 0.013) {
+    vec2 a = vec2(abs(hp.x) - 0.0052, hp.y);
+    float ar = min(poRect(a, vec2(0.0, -0.0025), vec2(0.0011, 0.0055)), max(abs(a.x) * 0.9 + a.y - 0.0095, 0.0025 - a.y));
+    ar = min(ar, poRect(hp, vec2(0.0, -0.0105), vec2(0.0095, 0.0009)));
+    c = mix(c, vec3(0.2, 0.13, 0.09), poFill(ar, px) * 0.62);
+  }
   // H-taped top seam running down the face
-  float tape = poFill(abs(lp.x - sz.x * 0.5) - 0.0075, px) * step(sz.y - 0.024, lp.y);
-  c = mix(c, vec3(0.8, 0.67, 0.46) * (0.95 + 0.1 * smoothstep(-0.007, 0.007, lp.x - sz.x * 0.5)), tape * 0.85);
+  float tl = 0.024 + 0.012 * hash11(v * 91.0);
+  float tape = poFill(abs(lp.x - sz.x * 0.5) - 0.0075, px) * poFill(sz.y - tl + 0.0012 * sin(lp.x * 2600.0) - lp.y, px);
+  c = mix(c, poTapeCol(vec2((lp.x - sz.x * 0.5) / 0.0075, lp.y), v * 9.0), tape * 0.88);
   // numbered inventory sticker
   vec2 sc = vec2(0.031, sz.y - 0.02);
   float st = poFill(poRect(lp, sc, vec2(0.023, 0.012)), px);
   cell = PO_NONE; ink = vec3(0.08); amt = 0.0;
   if (st > 0.0) {
-    c = mix(c, vec3(0.93, 0.92, 0.87), st);
+    c = mix(c, vec3(0.93, 0.92, 0.87) * (0.93 + 0.07 * smoothstep(-0.012, 0.012, lp.y - sc.y)), st);
     cell = poNumberCell(lp - sc, num, 0.015, float(n), px);
     amt = st;
-  }
+  } else c *= 1.0 - 0.25 * smoothstep(0.003, 0.0, poRect(lp, sc + vec2(0.0006, -0.001), vec2(0.023, 0.012))); // its little shadow
   // marker label
   vec4 lc = poLabelCell(lp - vec2(sz.x * 0.5, 0.0), label, sz.x * 0.84, sz.y - 0.037, float(n) * 2.3, px);
   if (lc.z > -100.0) { cell = lc; ink = poInkCol(PO_INK[label]); amt = 0.92; }
-  // edges
-  float e = min(min(lp.x, sz.x - lp.x), min(lp.y, sz.y - lp.y));
-  c *= 0.72 + 0.28 * smoothstep(0.0, 0.004, e);
+  // edges: a worn, lighter top edge, darker sides and foot
+  float e = min(min(lp.x, sz.x - lp.x), lp.y);
+  c *= 0.66 + 0.34 * smoothstep(0.0, 0.006, e);
+  c *= 1.0 - 0.3 * smoothstep(0.016, 0.0, lp.y);
+  c += vec3(0.2, 0.15, 0.09) * smoothstep(0.0032, 0.0008, sz.y - lp.y);
   return c;
 }
 
 // --------------------------------------------------------------------------
 // The view: an invented hillside city
 // --------------------------------------------------------------------------
-vec3 poCity(vec2 cv, float low) {
+// The branch outside: leaves over the top left of the glass. The same leaves dapple the sun on the floor.
+// w: screen units on the window's plane; soft: blur in the same units. Returns leaf cover, and which leaf.
+vec2 poLeaf(vec2 w, float soft, float t) {
+  w += vec2(0.0022 * sin(t * 0.61 + w.y * 19.0) + 0.0012 * sin(t * 1.37 + w.x * 40.0), 0.0016 * sin(t * 0.83 + w.x * 24.0));
+  float d1 = sdSeg2(w, vec2(-0.135, 0.79), vec2(-0.03, 0.838));
+  float d2 = sdSeg2(w, vec2(-0.135, 0.69), vec2(-0.07, 0.755));
+  float d3 = sdSeg2(w, vec2(-0.03, 0.838), vec2(0.012, 0.802));
+  float d = min(d1, min(d2, d3));
+  if (d > 0.036) return vec2(0.0);
+  float cover = smoothstep(soft, -soft, d - 0.0009);
+  float which = 0.5;
+  for (int k = 0; k < 2; k++) {
+    vec2 g = (k == 0 ? w : rot2(0.7) * w + 0.31) * 46.0;
+    vec2 id = floor(g);
+    float h = hash21(id + float(k) * 17.0), h2 = hash21(id + 41.0);
+    vec2 l = rot2(h * 6.283) * (fract(g) - 0.5 - (vec2(h2, fract(h * 13.0)) - 0.5) * 0.25);
+    l.y += l.x * l.x * 0.5;
+    float e = (length(l * vec2(1.0, 2.5)) - 0.37) / 46.0;
+    float m = smoothstep(soft, -soft, e) * step(d, 0.036 * (0.35 + 0.65 * h2));
+    if (m > cover) which = h;
+    cover = max(cover, m);
+  }
+  return vec2(cover, which);
+}
+
+// One row of houses across the glass. Returns colour and cover. n: how many across, top: how high they stand.
+vec4 poRow(vec2 cv, float n, float seed, float lo, float hi, float night, vec3 haze, float hz, float low, float aa) {
+  float bx = cv.x * n + seed * 0.37;
+  float id = floor(bx), fx = fract(bx);
+  float r = hash11(id * 3.7 + seed), r2 = hash11(id * 5.3 + seed * 2.0 + 9.0);
+  float top = lo + (hi - lo) * r;
+  float w = 1.0 / n;                                    // a house's width in glass units
+  float hip = step(0.4, r2);
+  float ridge = hip * w * 0.42 * (0.5 - abs(fx - 0.5)) * 1.5;
+  float y = cv.y - top;
+  // a chimney, a mast or a water tank on top of it
+  float ex = 1e3;
+  if (r2 < 0.4) ex = r < 0.5 ? poRect(vec2(fx, y), vec2(0.62, 0.02), vec2(0.13, 0.016)) : poRect(vec2(fx, y), vec2(0.4, 0.03), vec2(0.018, 0.03));
+  else ex = poRect(vec2(fx, y), vec2(0.27, 0.02), vec2(0.06, 0.028));
+  float body = max(smoothstep(aa, -aa, y - ridge), smoothstep(aa, -aa, ex));
+  if (body <= 0.0) return vec4(0.0);
+  float sunSide = u_poT.x * step(fx, 0.5) + (u_poT.y + 0.4 * u_poT.w) * step(0.5, fx);
+  vec3 wall = mix(vec3(0.86, 0.76, 0.6), vec3(0.74, 0.6, 0.5), hash11(id + seed + 9.0));
+  wall = mix(wall, vec3(0.62, 0.7, 0.72), step(0.82, hash11(id * 1.9 + seed)));
+  vec3 lit = mix(vec3(0.62), u_sunCol, 0.55) * (0.42 + 0.5 * sunSide) * (1.0 - night * 0.8) + mix(u_horizon, u_skyMid, 0.5) * 0.2;
+  vec3 c = wall * lit * (0.78 + 0.22 * smoothstep(0.25, 0.0, -y));
+  float eave = smoothstep(0.012, 0.0, abs(y + 0.004));
+  if (y > -0.004) {
+    c = mix(vec3(0.36, 0.33, 0.32), vec3(0.62, 0.28, 0.17) * (0.9 + 0.2 * step(0.5, fract(cv.y * 150.0))), hip) * lit;
+    if (ex < 0.0 && y > ridge) c = vec3(0.4, 0.36, 0.35) * lit;
+  } else {
+    c *= 1.0 - 0.3 * eave;
+    if (low < 0.5) {
+      vec2 wg = vec2(fx * 3.0, -y * n * 2.4);
+      vec2 wf = fract(wg);
+      float wh = hash21(floor(wg) + vec2(id * 13.0, seed));
+      float win = poFill(poRect(wf, vec2(0.5, 0.5), vec2(0.17, 0.27)), 0.12);
+      vec3 pane = mix(vec3(0.16, 0.17, 0.2) * (1.0 - 0.6 * night), u_horizon * 1.1, step(0.86, wh) * (1.0 - night));       // some throw the sky back
+      pane = mix(pane, mix(vec3(1.0, 0.74, 0.4), vec3(0.85, 0.9, 1.0), step(0.9, fract(wh * 7.0))) * (0.6 + 0.6 * fract(wh * 23.0)), step(0.58, wh) * smoothstep(0.15, 0.6, night));
+      c = mix(c, pane, win);
+      c = mix(c, vec3(0.3, 0.42, 0.38) * lit, poFill(poRect(vec2(abs(wf.x - 0.5), wf.y), vec2(0.25, 0.5), vec2(0.05, 0.27)), 0.12) * step(0.5, r) * 0.8); // shutters
+    }
+  }
+  return vec4(mix(c, haze, hz), body);
+}
+
+vec3 poCity(vec2 cv, float low, float t) {
   // cv: 0..1 across the glass
   float night = u_sky.x;
-  vec3 col = mix(u_horizon, u_skyMid, smoothstep(0.25, 0.7, cv.y));
-  col = mix(col, u_skyTop, smoothstep(0.6, 1.0, cv.y));
+  vec3 col = mix(u_horizon * 1.08, u_skyMid, smoothstep(0.42, 0.74, cv.y));
+  col = mix(col, u_skyTop, smoothstep(0.66, 1.05, cv.y));
   // sun or moon
   float sx = 0.18 * u_poT.x + 0.8 * u_poT.y + 0.5 * u_poT.z + 0.7 * u_poT.w;
-  vec2 sp = vec2(sx, 0.3 + u_sky.y * 1.0);
+  vec2 sp = vec2(sx, 0.36 + u_sky.y * 0.95);
   float sd = length((cv - sp) * vec2(0.69, 1.0));
-  col += u_sunCol * (exp(-sd * 7.0) * 0.45 + smoothstep(0.05, 0.04, sd) * 0.8);
   if (night > 0.3 && low < 0.5) col += vec3(0.9) * starCell(cv * vec2(0.69, 1.0), 26.0, u_resolution.y * 0.25 / 26.0, 3.0) * (night - 0.3);
-  // far hills with a scatter of houses
-  float hill = 0.4 + 0.05 * sin(cv.x * 5.0 + 1.3) + 0.025 * sin(cv.x * 13.0 + 0.4);
-  if (cv.y < hill) {
-    vec3 hc = mix(u_horizon, u_skyMid, 0.35) * 0.62;
-    vec2 g = vec2(cv.x * 46.0, cv.y * 70.0);
-    float hh = hash21(floor(g));
-    vec2 f = fract(g);
-    if (hh > 0.62 && f.x > 0.25 && f.x < 0.75 && f.y > 0.3) hc = mix(hc, vec3(0.86, 0.72, 0.6) * (0.7 + 0.3 * (1.0 - night)), 0.16 * (1.0 - night));
-    if (hh > 0.8 && f.x > 0.35 && f.x < 0.65 && f.y > 0.4 && f.y < 0.7) hc += vec3(1.0, 0.78, 0.45) * night * 0.7;
-    col = mix(col, hc, smoothstep(hill, hill - 0.006, cv.y));
+  col += u_sunCol * (exp(-sd * 5.5) * 0.5 + smoothstep(0.048, 0.042, sd) * 0.9);
+  if (night > 0.5) col -= vec3(0.16, 0.15, 0.13) * smoothstep(0.045, 0.03, sd) * smoothstep(0.35, 0.7, noiset(cv * 30.0, ivec2(0))) * night; // the moon's seas
+  // long clouds, lit from under
+  if (low < 0.5) {
+    float n = fbmr(vec2(cv.x * 1.7 - t * 0.0035, cv.y * 8.5));
+    float n2 = fbmr(vec2(cv.x * 1.7 - t * 0.0035, cv.y * 8.5 - 0.35));
+    float c = smoothstep(0.47, 0.72, n) * smoothstep(0.44, 0.62, cv.y);
+    vec3 under = u_horizon * 1.25 + u_sunCol * 0.42 * exp(-sd * 2.6);
+    col = mix(col, mix(u_skyMid * 0.72, under, clamp(0.45 + (n - n2) * 4.0, 0.0, 1.0)), c * (0.62 - 0.36 * night));
   }
-  // near rooftops: terracotta, flat roofs, a water tower and a slim bell tower
-  float bx = cv.x * 9.0;
-  float id = floor(bx);
-  float fx = fract(bx);
-  float r = hash11(id * 3.7 + 1.0);
-  float top = 0.17 + r * 0.14;
-  float pitch = step(0.45, r) * max(0.0, 0.5 - abs(fx - 0.5)) * 0.09;
-  if (cv.x > 0.62 && cv.x < 0.66) top = max(top, 0.52 + step(abs(cv.x - 0.64), 0.006) * 0.04);
-  float tower = 0.0;
-  vec2 wt = vec2(0.22, 0.38);
-  tower = max(poFill(poRect(cv, wt, vec2(0.035, 0.025)), 0.004), poFill(poRect(vec2(abs(cv.x - wt.x) - 0.022, cv.y), vec2(0.0, 0.3), vec2(0.003, 0.06)), 0.004));
-  if (cv.y < top + pitch || tower > 0.0) {
-    vec3 roof = mix(vec3(0.52, 0.27, 0.18), vec3(0.4, 0.38, 0.36), step(r, 0.45));
-    vec3 wall = mix(vec3(0.82, 0.74, 0.62), vec3(0.7, 0.66, 0.6), hash11(id + 9.0));
-    vec3 b = cv.y > top - 0.012 ? roof : wall;
-    b *= mix(vec3(1.0), u_sunCol, 0.35) * (0.5 + 0.25 * (1.0 - night)) * (1.0 - night * 0.62) + mix(u_horizon, u_skyMid, 0.5) * 0.12;
-    if (low < 0.5) {
-      vec2 wg = vec2(fx * 4.0, cv.y * 30.0);
-      float wh = hash21(floor(wg) + id * 13.0);
-      vec2 wf = fract(wg);
-      if (cv.y < top - 0.03 && wf.x > 0.3 && wf.x < 0.7 && wf.y > 0.3 && wf.y < 0.75) b = mix(b * 0.7, vec3(1.0, 0.8, 0.5), step(0.6, wh) * night * 0.85);
+  // three folds of hill, each a little less lost in the haze than the one behind it
+  vec3 hz = mix(u_horizon, u_skyMid, 0.25);
+  for (int i = 0; i < 3; i++) {
+    float fi = float(i);
+    float hill = 0.5 - 0.075 * fi + (0.06 - 0.012 * fi) * sin(cv.x * (3.6 + fi * 1.7) + 1.3 + fi * 2.1) + 0.02 * sin(cv.x * (11.0 + fi * 5.0) + fi);
+    if (low < 0.5) hill += 0.012 * noiset(vec2(cv.x * 60.0, fi * 9.0), ivec2(0));
+    if (cv.y > hill + 0.004) continue;
+    vec3 g = mix(vec3(0.2, 0.24, 0.17), vec3(0.3, 0.24, 0.17), u_poT.y) * (0.75 + 0.35 * noiset(cv * vec2(50.0, 80.0), ivec2(0)));
+    g *= mix(vec3(0.7), u_sunCol, 0.5) * (1.0 - 0.86 * night);
+    g = mix(g, hz * (0.95 - 0.35 * night), 0.72 - 0.21 * fi) + u_sunCol * 0.1 * smoothstep(0.02, 0.0, hill - cv.y) * (1.0 - night * 0.7);
+    if (i > 0) { // houses up the slope
+      vec2 q = vec2(cv.x * (30.0 - 6.0 * fi), cv.y * (46.0 - 10.0 * fi));
+      q.x += 0.5 * mod(floor(q.y), 2.0);
+      vec2 id = floor(q), f = fract(q);
+      float h = hash21(id + fi * 31.0);
+      if (h > 0.42 && cv.y < hill - 0.018) {
+        float hw = 0.22 + 0.16 * fract(h * 17.0);
+        float roof = 0.62 - abs(f.x - 0.5) * 0.35;
+        if (abs(f.x - 0.5) < hw && f.y > 0.18 && f.y < roof) {
+          vec3 w = mix(vec3(0.9, 0.8, 0.66), vec3(0.72, 0.55, 0.45), fract(h * 7.0)) * mix(vec3(0.6), u_sunCol, 0.5) * (0.95 - 0.8 * night);
+          if (f.y > roof - 0.14) w = vec3(0.58, 0.27, 0.17) * (0.95 - 0.75 * night);
+          g = mix(g, mix(w, hz, 0.42 - 0.14 * fi), 0.85);
+        }
+        vec2 lw = vec2(abs(f.x - 0.5) - 0.08, f.y - 0.34);
+        float on = step(0.62, fract(h * 41.0));
+        g += vec3(1.0, 0.7, 0.36) * on * night * (exp(-dot(lw, lw) * 90.0) * 0.8 + exp(-length(f - vec2(0.5, 0.34)) * 7.0) * 0.12);
+      }
     }
-    col = mix(col, tower > 0.0 && cv.y >= top + pitch ? vec3(0.35, 0.33, 0.34) * (1.0 - night * 0.75) : b, max(tower, smoothstep(top + pitch, top + pitch - 0.006, cv.y)));
+    col = mix(col, g, smoothstep(hill + 0.002, hill - 0.002, cv.y));
+  }
+  // the town: a slim tower, then two rows of roofs
+  float tw = max(smoothstep(0.004, -0.001, poRect(cv, vec2(0.64, 0.3), vec2(0.021, 0.21))), smoothstep(0.004, -0.001, max(poRect(cv, vec2(0.64, 0.545), vec2(0.03, 0.035)), (cv.y - 0.51) + abs(cv.x - 0.64) * 2.4 - 0.066)));
+  if (tw > 0.0) {
+    vec3 tc = vec3(0.8, 0.7, 0.57) * mix(vec3(0.6), u_sunCol, 0.5) * (0.5 + 0.4 * smoothstep(-0.02, 0.02, (cv.x - 0.64) * (u_poT.x > 0.5 ? -1.0 : 1.0))) * (1.0 - 0.78 * night);
+    if (cv.y > 0.51) tc = vec3(0.34, 0.42, 0.4) * (0.8 - 0.6 * night);
+    tc = mix(tc, mix(vec3(0.1), vec3(1.0, 0.72, 0.38), night), smoothstep(0.004, 0.0, poRect(cv, vec2(0.64, 0.462), vec2(0.008, 0.02))));
+    col = mix(col, mix(tc, hz, 0.2), tw);
+  }
+  vec4 a = poRow(cv, 8.0, 3.0, 0.17, 0.3, night, hz, 0.26, low, 0.003);
+  col = mix(col, a.rgb, a.a);
+  // chimney smoke, leaning with the breeze
+  if (low < 0.5) {
+    float sy = (cv.y - 0.2) / 0.3;
+    if (sy > 0.0 && sy < 1.0) {
+      float cx = 0.335 + 0.1 * sy * sy + 0.018 * sin(sy * 7.0 - t * 0.5) * sy;
+      col = mix(col, hz * 1.1, smoothstep(0.012 + 0.05 * sy, 0.0, abs(cv.x - cx)) * (1.0 - sy) * 0.42 * (0.6 + 0.6 * noiset(vec2(cv.x * 30.0, cv.y * 20.0 - t * 0.35), ivec2(0))));
+    }
+  }
+  if (poEv(3.0)) { // up over the roofs on a string, dancing, and then the string lets go
+    float et = u_evE.y;
+    float up = smoothstep(0.0, 13.0, et), off = smoothstep(46.0, 60.0, et);
+    vec2 S = vec2(0.69, 1.0);
+    vec2 kp = vec2(0.36 + 0.09 * sin(et * 0.43) + 0.03 * sin(et * 1.1) + 0.5 * off * off, 0.25 + 0.47 * up + 0.035 * sin(et * 0.71 + 1.0) + 0.45 * off * off);
+    vec2 g = (cv - kp) * S;
+    float an = 0.35 * sin(et * 0.8) - 0.25;
+    vec2 l = rot2(an) * g;
+    float st = 1e3;
+    if (off < 0.02) st = evBend(cv * S, kp * S, vec2(0.34, 0.36) * S, vec2(0.24, 0.24) * S) - 0.0008;
+    col = mix(col, vec3(0.9, 0.86, 0.78) * (0.4 + 0.6 * (1.0 - night)), poFill(st, 0.002) * 0.55 * u_evE.w);
+    vec2 tl = l + vec2(0.0, 0.045);
+    if (tl.y < 0.004 && tl.y > -0.1) { // its tail, with bows
+      float x = tl.x - 0.009 * sin(tl.y * 70.0 + et * 4.0) * smoothstep(0.0, -0.03, tl.y);
+      col = mix(col, vec3(0.85, 0.3, 0.2), poFill(min(abs(x) - 0.0009, max(abs(abs(x) - 0.005) - 0.004, abs(fract(tl.y * 36.0) - 0.5) / 36.0 - 0.0028)), 0.002) * u_evE.w);
+    }
+    float kd = abs(l.x) / 0.03 + abs(l.y - 0.008) / (l.y > 0.008 ? 0.034 : 0.054) - 1.0;
+    vec3 kc = (l.x * (l.y - 0.008) > 0.0) ? vec3(0.94, 0.7, 0.2) : vec3(0.84, 0.25, 0.18);
+    kc *= mix(vec3(0.75), u_sunCol, 0.4) * (0.95 + 0.25 * step(0.0, l.x));
+    col = mix(col, kc, poFill(kd * 0.022, 0.0025) * u_evE.w);
+  }
+  vec4 b = poRow(cv + vec2(0.05, 0.0), 4.6, 11.0, 0.05, 0.17, night, hz, 0.08, low, 0.003);
+  col = mix(col, b.rgb, b.a);
+  // three birds, morning and evening
+  float bd = (u_poT.x + u_poT.y) * (1.0 - u_poS.w);
+  if (bd > 0.05 && low < 0.5) {
+    float ft = fract(t / 95.0);
+    for (int i = 0; i < 3; i++) {
+      float fi = float(i);
+      vec2 p = cv - vec2(-0.15 + 1.4 * ft - 0.05 * fi, 0.73 + 0.03 * sin(ft * 9.0 + fi) - 0.026 * abs(fi - 1.0));
+      p.x *= 0.69;
+      float flap = 0.35 + 0.3 * sin(t * 5.2 + fi * 1.9);
+      col = mix(col, vec3(0.12, 0.1, 0.12), poFill(max(abs(p.y - abs(p.x) * flap) - 0.0016, abs(p.x) - 0.013), 0.003) * bd * 0.8);
+    }
   }
   return col;
 }
@@ -356,8 +515,29 @@ vec3 poWeather(vec3 view, vec2 cv, float px, float gw, float t, float low) {
   return view;
 }
 
+// The shadow of something standing on the floor, thrown toward you by light from the window. q: a floor point;
+// foot: where the thing meets the floor on screen; r: its front, as x0 y0 x1 y1 on screen.
+float poCast(vec2 q, float foot, vec4 r, vec2 sun) {
+  float Z = 1.0 / max(PO_EY - q.y, 0.05), Zb = 1.0 / (PO_EY - foot);
+  float dz = Zb - Z;
+  if (dz <= 0.0) return 0.0;
+  vec2 w = vec2(PO_VX + ((q.x - PO_VX) * Z - dz * sun.y) / Zb, foot + dz * sun.x / Zb);
+  float soft = 0.002 + dz * 0.016;
+  return smoothstep(soft, -soft, poRect(w, (r.xy + r.zw) * 0.5, (r.zw - r.xy) * 0.5));
+}
+// The same from the lamp, a point: L is its place on the floor plan (X, Z) and its height.
+float poCastLamp(vec2 q, float foot, vec4 r, vec3 L) {
+  float Z = 1.0 / max(PO_EY - q.y, 0.05), Zb = 1.0 / (PO_EY - foot);
+  float s = (Zb - Z) / (L.y - Z);
+  if (s <= 0.0 || s >= 1.0) return 0.0;
+  float X = (q.x - PO_VX) * Z;
+  vec2 w = vec2(PO_VX + (X + s * (L.x - X)) / Zb, foot + s * L.z / Zb);
+  float soft = 0.003 + s * 0.02;
+  return smoothstep(soft, -soft, poRect(w, (r.xy + r.zw) * 0.5, (r.zw - r.xy) * 0.5));
+}
+
 // Window light reaching floor point q (screen coords treated as on the floor).
-float poBeam(vec2 q, float px) {
+float poBeam(vec2 q, float px, float low, float t) {
   float Z = 1.0 / max(PO_EY - q.y, 0.05);
   float Zw = 1.0 / (PO_EY - PO_FY);
   float dz = Zw - Z;
@@ -367,7 +547,9 @@ float poBeam(vec2 q, float px) {
   float soft = 0.003 + dz * 0.006;
   vec2 gc = (PO_GL.xy + PO_GL.zw) * 0.5, gh = (PO_GL.zw - PO_GL.xy) * 0.5;
   float m = smoothstep(soft, -soft, poRect(wq, gc, gh));
+  if (m <= 0.0) return 0.0;
   m *= smoothstep(0.004, 0.004 + soft, abs(wq.x - PO_MUL.x)) * smoothstep(0.004, 0.004 + soft, abs(wq.y - PO_MUL.y));
+  if (low < 0.5) m *= 1.0 - 0.8 * poLeaf(wq, 0.0025 + dz * 0.0012, t).x;
   return m;
 }
 
@@ -381,6 +563,176 @@ float poShaft(vec2 p) {
   float hi = min(1.0, min(sx.y, sy.y));
   if (hi <= lo) return 0.0;
   return clamp((hi - lo) * 3.0, 0.0, 1.0) * smoothstep(0.0, 0.08, lo) * (1.0 - lo * 0.7);
+}
+
+// --------------------------------------------------------------------------
+// Things that happen now and then (visuals/sceneEvents.ts deals them; u_evE.x is which):
+// 1 the cat and the open box, 2 the movers pass the door, 3 a neighbour's kite, 4 a moth at the lamp,
+// 5 a card under the door, 6 (very rare) the diplomatic courier.
+// --------------------------------------------------------------------------
+
+// How far the door stands open, 0..1.
+float poDoor() {
+  float et = u_evE.y, o = 0.0;
+  if (poEv(2.0)) o = smoothstep(1.0, 3.6, et) * (1.0 - smoothstep(27.0, 30.0, et));
+  if (poEv(6.0)) o = smoothstep(1.0, 3.2, et) * (1.0 - smoothstep(47.0, 50.0, et));
+  return o * u_evE.w;
+}
+
+// The moth's place: in out of the dark, round and round the shade, now and then a rest on it.
+vec2 poMoth() {
+  float et = u_evE.y;
+  vec2 L = vec2(0.205, 0.418);
+  float a = et * 1.9 + 0.8 * sin(et * 0.7);
+  vec2 o = vec2(0.062 * cos(a) + 0.012 * sin(et * 5.3), 0.03 + 0.034 * sin(a * 1.3) + 0.008 * sin(et * 6.7));
+  float rest = smoothstep(21.0, 23.0, et) * (1.0 - smoothstep(29.0, 30.0, et));
+  o = mix(o, vec2(0.012, 0.0), rest);
+  float come = 1.0 - smoothstep(0.0, 6.0, et), go = smoothstep(38.0, 46.0, et);
+  return L + o + vec2(-0.26, 0.22) * come + vec2(0.3, 0.32) * go;
+}
+
+// A mover, wheeling three boxes out on a hand truck. p: feet at y 0, one unit tall, walking to the left.
+vec4 poMover(vec2 p, float walk, float aa) {
+  vec4 o = vec4(0.0);
+  #define poPut(col, d) { float m_ = aaFill(d, aa); o = vec4(mix(o.rgb, col, m_), max(o.a, m_)); }
+  vec2 b = p - vec2(0.0, 0.012 * abs(sin(walk)));
+  for (int i = 0; i < 2; i++) { // legs
+    float a = 0.24 * sin(walk + float(i) * 3.14159);
+    vec2 kn = vec2(0.03 - a * 0.4, 0.25), ft = vec2(0.03 - a, 0.025 + 0.05 * max(0.0, cos(walk + float(i) * 3.14159)));
+    poPut(vec3(0.12, 0.16, 0.24) * (i == 0 ? 0.8 : 1.1), min(sdSeg2(b, vec2(0.03, 0.47), kn), sdSeg2(p, kn, ft)) - 0.055);
+    poPut(vec3(0.1, 0.07, 0.05), sdSeg2(p, ft, ft + vec2(-0.05, -0.004)) - 0.028);
+  }
+  poPut(vec3(0.17, 0.24, 0.36), sdSeg2(b, vec2(0.03, 0.5), vec2(-0.01, 0.76)) - 0.098);
+  poPut(vec3(0.55, 0.38, 0.28), length(b - vec2(-0.045, 0.925)) - 0.066);
+  poPut(vec3(0.6, 0.22, 0.14), min(max(length(b - vec2(-0.042, 0.94)) - 0.072, 0.945 - b.y), sdSeg2(b, vec2(-0.1, 0.95), vec2(-0.14, 0.945)) - 0.011)); // the cap
+  poPut(vec3(0.08, 0.05, 0.04), length(b - vec2(-0.088, 0.922)) - 0.009);
+  // the hand truck and its load, tipped back
+  vec2 h = rot2(0.2) * (p - vec2(-0.2, 0.05));
+  for (int i = 0; i < 3; i++) {
+    float fi = float(i);
+    vec2 bx = h - vec2(-0.15 + 0.012 * sin(fi * 3.0), 0.13 + 0.215 * fi + (i == 2 ? 0.006 * sin(walk * 2.0) : 0.0));
+    vec3 c = poCard(fract(fi * 0.37 + 0.2)) * (0.75 + 0.35 * smoothstep(-0.1, 0.1, bx.y));
+    c = mix(c, vec3(0.85, 0.74, 0.52), step(abs(bx.x), 0.018) * step(0.05, bx.y));
+    c = mix(c, vec3(0.1), step(abs(bx.y + 0.02 - 0.008 * sin(bx.x * 90.0)), 0.007) * step(abs(bx.x), 0.075));
+    poPut(c, poRect(bx, vec2(0.0), vec2(0.13 - 0.01 * fi, 0.103)));
+  }
+  poPut(vec3(0.62, 0.16, 0.1), min(poRect(h, vec2(0.0, 0.37), vec2(0.011, 0.37)), poRect(h, vec2(-0.12, 0.012), vec2(0.12, 0.009))));
+  poPut(vec3(0.07), length(p - vec2(-0.19, 0.055)) - 0.055);
+  poPut(vec3(0.17, 0.24, 0.36) * 1.15, min(sdSeg2(b, vec2(-0.0, 0.73), vec2(-0.03, 0.56)), sdSeg2(b, vec2(-0.03, 0.56), vec2(-0.2, 0.62))) - 0.034);
+  return o;
+}
+
+// The hall beyond the door: lit, papered, busy.
+vec3 poHall(vec2 q, float et, float px) {
+  vec3 c = vec3(0.7, 0.52, 0.34) * (0.55 + 0.6 * exp(-length((q - vec2(0.33, 0.74)) * vec2(1.0, 0.8)) * 4.0));
+  c *= 1.0 - 0.08 * step(0.5, fract(q.x * 70.0)) * step(0.47, q.y);
+  c = mix(c, vec3(0.5, 0.42, 0.33), poFill(abs(q.y - 0.47) - 0.004, px));
+  if (q.y < 0.352) c = vec3(0.36, 0.22, 0.13) * (0.8 + 0.5 * smoothstep(0.3, 0.352, q.y));
+  c += vec3(1.0, 0.75, 0.45) * exp(-length((q - vec2(0.33, 0.765)) * vec2(1.0, 1.6)) * 26.0);
+  if (poEv(2.0)) {
+    float k = (et - 6.0) / 13.0;
+    vec4 m = poMover((q - vec2(mix(0.56, 0.1, k), 0.328)) / 0.31, et * 5.2, px / 0.31);
+    c = mix(c, m.rgb * vec3(0.95, 0.78, 0.6) * 0.85, m.a);
+  }
+  return c;
+}
+
+// The cat. Walking left: p feet at y 0, one unit to the ears.
+vec4 poCatWalk(vec2 p, float walk, float leap, float aa) {
+  vec2 w = rot2(-0.5 * leap) * (p - vec2(0.0, 0.3)) + vec2(0.0, 0.3 - 0.012 * sin(walk * 2.0));
+  float d = sdSeg2(w, vec2(-0.24, 0.47), vec2(0.26, 0.45)) - 0.125;
+  d = min(d, sdSeg2(w, vec2(-0.3, 0.52), vec2(-0.47, 0.66)) - 0.075);
+  vec2 h = vec2(-0.52, 0.68);
+  d = min(d, evEll(w - h, vec2(0.12, 0.1)));
+  d = min(d, min(evTri(w, h + vec2(-0.08, 0.05), h + vec2(-0.01, 0.08), h + vec2(-0.06, 0.18)), evTri(w, h + vec2(0.01, 0.08), h + vec2(0.1, 0.04), h + vec2(0.08, 0.18))));
+  for (int i = 0; i < 4; i++) {
+    float fi = float(i), ph = walk + fi * 1.5708 + (i > 1 ? 0.8 : 0.0);
+    float a = mix(0.09 * sin(ph), i < 2 ? -0.2 : 0.2, leap);
+    vec2 hip = vec2(i < 2 ? -0.26 : 0.27, 0.4);
+    vec2 paw = vec2(hip.x + a + (mod(fi, 2.0) - 0.5) * 0.05, 0.03 + (1.0 - leap) * max(0.0, 0.05 * cos(ph)));
+    vec2 kn = mix(hip, paw, 0.5) + vec2(i < 2 ? -0.005 : 0.035, 0.0);
+    d = min(d, min(sdSeg2(w, hip, kn) - 0.05, sdSeg2(w, kn, paw) - 0.036));
+  }
+  d = min(d, evBend(w, vec2(0.34, 0.5), vec2(0.72, 0.5), vec2(0.6 + 0.05 * sin(walk * 0.4), 1.0)) - 0.036);
+  vec3 c = vec3(0.4, 0.37, 0.35) * (0.62 + 0.55 * smoothstep(0.3, 0.6, w.y));
+  c *= 1.0 - 0.38 * smoothstep(0.2, 0.7, sin(w.x * 42.0 + 3.0 * w.y)) * smoothstep(0.36, 0.5, w.y);
+  c = mix(c, vec3(0.72, 0.69, 0.64), smoothstep(0.1, 0.04, w.y) * 0.8);                       // white socks
+  c = mix(c, vec3(0.1, 0.09, 0.05), aaFill(length(w - h - vec2(-0.055, 0.012)) - 0.014, aa));
+  return vec4(c, aaFill(d, aa));
+}
+// And sitting in a box, looking out of it. p: the middle of its face.
+vec4 poCatFace(vec2 p, float et, float aa) {
+  float tw = 0.02 * smoothstep(0.96, 1.0, sin(et * 0.9));
+  float look = 0.25 * (smoothstep(26.0, 27.0, et) - 2.0 * smoothstep(34.0, 35.2, et) + smoothstep(42.0, 43.0, et));
+  float d = evEll(p, vec2(1.0, 0.82));
+  d = min(d, min(evTri(p, vec2(-0.93, 0.2), vec2(-0.2, 0.72), vec2(-0.82 - tw, 1.42)), evTri(p, vec2(0.2, 0.72), vec2(0.93, 0.2), vec2(0.82, 1.42))));
+  d = min(d, evEll(p - vec2(0.0, -1.3), vec2(1.15, 1.1)));                                   // shoulders, seen only on a closed lid
+  vec3 c = vec3(0.42, 0.39, 0.37) * (0.7 + 0.35 * smoothstep(-0.8, 0.8, p.y));
+  c *= 1.0 - 0.4 * smoothstep(0.35, 0.75, sin(abs(p.x) * 13.0)) * smoothstep(0.2, 0.5, p.y) * step(p.y, 0.8) ; // the tabby M
+  float ear = min(evTri(p, vec2(-0.76, 0.5), vec2(-0.42, 0.7), vec2(-0.74, 1.16)), evTri(p, vec2(0.42, 0.7), vec2(0.76, 0.5), vec2(0.74, 1.16)));
+  c = mix(c, vec3(0.6, 0.4, 0.36), aaFill(ear, aa));
+  c = mix(c, vec3(0.78, 0.75, 0.7), aaFill(evEll(p - vec2(0.0, -0.38), vec2(0.48, 0.32)), aa * 3.0));
+  float bl = 1.0 - smoothstep(0.14, 0.0, abs(fract(et / 6.1 + 0.2) - 0.5) * 6.1);
+  vec2 e = vec2(abs(p.x) - 0.43, p.y - 0.06);
+  float eye = evEll(e, vec2(0.21, 0.2 * bl + 0.018));
+  vec3 iris = mix(vec3(0.74, 0.78, 0.26), vec3(0.03), aaFill(evEll(vec2(p.x - sign(p.x) * 0.43 - look * 0.3, e.y), vec2(0.075, 0.17)), aa));
+  c = mix(c, vec3(0.09, 0.07, 0.06), aaFill(eye - 0.045, aa));
+  c = mix(c, iris, aaFill(eye, aa));
+  c += vec3(0.7) * aaFill(length(e - vec2(-0.05, 0.08)) - 0.03, aa) * step(0.5, bl);
+  c = mix(c, vec3(0.62, 0.32, 0.3), aaFill(evTri(p, vec2(-0.1, -0.2), vec2(0.1, -0.2), vec2(0.0, -0.31)), aa));
+  c = mix(c, vec3(0.2, 0.15, 0.14), aaFill(min(sdSeg2(vec2(abs(p.x), p.y), vec2(0.0, -0.31), vec2(0.0, -0.4)), sdSeg2(vec2(abs(p.x), p.y), vec2(0.0, -0.4), vec2(0.15, -0.47))) - 0.012, aa));
+  float a = aaFill(d, aa);
+  return vec4(c, a);
+}
+
+// The diplomatic courier: hood, cloak, the pouch with its seal. p: feet at y 0, one unit tall.
+vec4 poCourier(vec2 p, float et, float walk, float moving, float aa) {
+  vec4 o = vec4(0.0);
+  float bob = 0.008 * abs(sin(walk)) * moving;
+  float down = smoothstep(13.0, 14.5, et) * (1.0 - smoothstep(24.0, 25.0, et));       // reading the number on the box
+  float no = 0.018 * sin((et - 20.0) * 5.0) * smoothstep(20.0, 20.4, et) * (1.0 - smoothstep(23.2, 23.8, et)); // not his
+  float sal = smoothstep(29.0, 30.0, et) * (1.0 - smoothstep(34.0, 35.0, et));
+  vec3 blue = vec3(0.13, 0.23, 0.42), skin = vec3(0.56, 0.38, 0.27);
+  for (int i = 0; i < 2; i++) {
+    float a = sin(walk + float(i) * 3.14159) * moving;
+    vec2 f = vec2((i == 0 ? -0.055 : 0.055) + 0.03 * a, 0.03 + 0.025 * max(0.0, a));
+    poPut(vec3(0.09, 0.06, 0.045), sdRBox2(p - f, vec2(0.045, 0.03), 0.018));
+  }
+  vec2 b = p - vec2(0.0, bob);
+  float hem = 0.125 + 0.055 * smoothstep(0.55, 0.06, b.y) + 0.006 * sin(b.x * 50.0 + walk);
+  vec3 cl = blue * (0.62 + 0.5 * smoothstep(-0.16, 0.16, b.x)) * (0.9 + 0.12 * sin(b.x * 75.0 + b.y * 6.0));
+  poPut(cl, sdRBox2(b - vec2(0.0, 0.415), vec2(hem, 0.36), 0.1));
+  poPut(blue * 0.35, sdSeg2(b, vec2(-0.012, 0.09), vec2(0.0, 0.7)) - 0.004);
+  vec2 hd = vec2(-0.03 * down + no, 0.86 - 0.02 * down + bob);
+  poPut(blue * 1.05, min(evEll(p - hd, vec2(0.115, 0.128)), evTri(p, hd + vec2(0.03, 0.1), hd + vec2(0.11, 0.0), hd + vec2(0.15, 0.09))));
+  vec2 fc = p - hd - vec2(-0.012 - 0.02 * down + no * 0.6, -0.018 - 0.014 * down);
+  poPut(vec3(0.03, 0.04, 0.08), evEll(fc, vec2(0.088, 0.096)));
+  poPut(skin * (0.8 + 0.25 * smoothstep(-0.05, 0.05, fc.x)), evEll(fc, vec2(0.077, 0.086)));
+  float bl = 1.0 - smoothstep(0.07, 0.0, abs(fract(et / 4.7) - 0.5) * 4.7);
+  poPut(vec3(0.05, 0.03, 0.03), evEll(vec2(abs(fc.x + 0.008) - 0.03, fc.y - 0.006 + 0.012 * down), vec2(0.0085, 0.011 * bl * (1.0 - 0.5 * down) + 0.0014)));
+  poPut(vec3(0.05, 0.03, 0.03), abs(sdSeg2(vec2(abs(fc.x + 0.008), fc.y), vec2(0.0, -0.04), vec2(0.02, -0.035))) - 0.0026);
+  // the pouch, held to his side, seal outward
+  vec2 pq = rot2(0.06) * (b - vec2(0.105, 0.42));
+  float pouch = sdRBox2(pq, vec2(0.115, 0.088), 0.02);
+  vec3 can = vec3(0.68, 0.52, 0.29) * (0.72 + 0.35 * smoothstep(-0.09, 0.09, pq.y)) * (0.93 + 0.07 * sin(pq.x * 260.0) * sin(pq.y * 260.0));
+  can = mix(can, can * 0.5, aaFill(abs(pq.y - 0.04 + abs(pq.x) * 0.3) - 0.003, aa));
+  can = mix(can, vec3(0.68, 0.09, 0.07), aaFill(length(pq - vec2(0.0, 0.016)) - 0.024, aa));
+  can = mix(can, vec3(0.88, 0.28, 0.2), aaFill(abs(length(pq - vec2(0.0, 0.016)) - 0.014) - 0.002, aa));
+  poPut(blue * 0.25, pouch - 0.005);
+  poPut(can, pouch);
+  poPut(blue * 1.05, min(sdSeg2(b, vec2(0.12, 0.68), vec2(0.19, 0.52)), sdSeg2(b, vec2(0.19, 0.52), vec2(0.13, 0.37))) - 0.037);
+  poPut(skin, length(b - vec2(0.115, 0.36)) - 0.026);
+  // the other hand: at his side, then the manifest, then a salute
+  vec2 el = mix(mix(vec2(-0.19, 0.5), vec2(-0.2, 0.5), down), vec2(-0.245, 0.72), sal);
+  vec2 hn = mix(mix(vec2(-0.17, 0.35), vec2(-0.14, 0.58), down), hd + vec2(-0.105, 0.035), sal);
+  poPut(blue * 0.95, min(sdSeg2(b, vec2(-0.12, 0.68), el), sdSeg2(b, el, hn)) - 0.037);
+  if (down > 0.01) {
+    vec2 pg = rot2(-0.2) * (b - hn - vec2(0.012, 0.05));
+    float pd = poRect(pg, vec2(0.0), vec2(0.05, 0.065) * down);
+    poPut(mix(vec3(0.9, 0.88, 0.8), vec3(0.3, 0.32, 0.4), aaFill(abs(fract(pg.y * 42.0) - 0.5) / 42.0 - 0.003, aa) * step(abs(pg.x), 0.036)), pd);
+  }
+  poPut(skin, sdSeg2(b, hn, hn + vec2(0.03, 0.012) * sal) - 0.024);
+  return o;
 }
 
 // --------------------------------------------------------------------------
@@ -399,19 +751,44 @@ vec3 renderPackout(vec2 uv) {
   vec3 alb;            // surface colour (lit by the room)
   vec3 emi = vec3(0.0); // light of its own (the view, the lamp shade)
   float onFloor = 0.0;
+  float dopen = poDoor();
+  float night0 = u_sky.x;
+  float worn = 0.5;
+  gFlo = 0.0; gUp = 0.0; gHall = 0.0;
+  vec3 hallC = vec3(0.0);
 
   // ---- room shell ----
   float side = max(abs(q.x) - 1.05, 0.0);
   float fy = PO_FY - side * 0.45;
+  vec2 gc = (PO_GL.xy + PO_GL.zw) * 0.5, gh = (PO_GL.zw - PO_GL.xy) * 0.5;
   if (q.y >= fy) {
     alb = vec3(0.8, 0.76, 0.69);
     if (side > 0.0) alb *= 0.82;
-    // skirting board
-    float sk = step(q.y, fy + 0.024);
-    alb = mix(alb, vec3(0.86, 0.85, 0.82), sk);
-    alb *= 1.0 - 0.25 * poFill(abs(q.y - fy - 0.024) - 0.0012, px) - 0.3 * smoothstep(0.006, 0.0, q.y - fy);
-    // cornice (seen on tall phone screens) and ceiling
-    if (q.y > 1.07) alb = q.y > 1.1 ? vec3(0.74, 0.72, 0.68) : vec3(0.88, 0.86, 0.82);
+    if (low < 0.5) {
+      // painted plaster: the roller's stipple, and old patches that took the paint differently
+      alb *= 0.965 + 0.045 * noiset(q * 210.0, ivec2(0)) + 0.05 * (noiset(q * 5.0 + 3.0, ivec2(0)) - 0.5);
+      // a hairline crack from the window's corner
+      float ck = q.x - 0.19 - 0.012 * sin(q.y * 60.0) - (q.y - 0.89) * 0.5 - 0.004 * noiset(q * 90.0, ivec2(0));
+      alb *= 1.0 - 0.2 * poFill(abs(ck) - 0.0006, px) * smoothstep(0.885, 0.9, q.y) * smoothstep(0.96, 0.93, q.y);
+    }
+    // skirting board: a moulded top edge that catches the light, and its shadow line
+    float sy = q.y - fy;
+    if (sy < 0.034) {
+      vec3 sk = vec3(0.86, 0.85, 0.82) * (0.84 + 0.16 * smoothstep(0.0, 0.02, sy));
+      sk *= 1.0 - 0.22 * poFill(abs(sy - 0.0215) - 0.0008, px);
+      sk += 0.08 * smoothstep(0.0022, 0.0, abs(sy - 0.0262));
+      alb = mix(alb * (1.0 - 0.3 * smoothstep(0.034, 0.028, sy)), sk, poFill(sy - 0.028, px));
+      alb *= 1.0 - 0.45 * smoothstep(0.005, 0.0, sy);
+    }
+    // the cornice, and the ceiling above it on tall screens
+    if (q.y > 0.945) {
+      float cy = q.y - 0.96;
+      if (cy > 0.0) {
+        alb = vec3(0.88, 0.86, 0.82) * (0.8 + 0.2 * sin(clamp(cy / 0.03, 0.0, 1.0) * 3.14));
+        alb *= 1.0 - 0.25 * (poFill(abs(cy - 0.006) - 0.0008, px) + poFill(abs(cy - 0.026) - 0.0008, px));
+        if (cy > 0.034) alb = vec3(0.74, 0.72, 0.68) * (1.0 - 0.25 * smoothstep(0.03, 0.0, cy - 0.034));
+      } else alb *= 1.0 - 0.28 * smoothstep(-0.015, 0.0, cy);
+    }
     // paler rectangles where the pictures hung, each with its nail
     vec2 rc[3] = vec2[3](vec2(-0.49, 0.73), vec2(-0.26, 0.75), vec2(0.61, 0.62));
     vec2 rh[3] = vec2[3](vec2(0.09, 0.07), vec2(0.04, 0.05), vec2(0.09, 0.1));
@@ -419,8 +796,12 @@ vec3 renderPackout(vec2 uv) {
       if (q.y < 0.5) break;
       float d = poRect(q, rc[i], rh[i]);
       if (d < 0.01) {
-        alb = mix(alb, alb * 1.09 + 0.02, poFill(d, px * 2.0));
-        alb *= 1.0 - 0.5 * poFill(length(q - rc[i] - vec2(0.0, rh[i].y - 0.012)) - 0.0022, px);
+        // years of dust stopped at the frame: a cleaner patch with a grey line round it
+        alb = mix(alb, alb * 1.08 + 0.02, poFill(d, px * 2.0));
+        alb *= 1.0 - 0.1 * smoothstep(0.007, 0.0, abs(d - 0.001)) * (0.6 + 0.8 * noiset(q * 40.0, ivec2(0)));
+        vec2 nl = q - rc[i] - vec2(0.0, rh[i].y - 0.012);
+        alb *= 1.0 - 0.3 * poFill(sdSeg2(nl, vec2(0.0), vec2(0.004, -0.012)) - 0.0012, px * 2.0); // the nail and its shadow
+        alb = mix(alb, vec3(0.3, 0.28, 0.26), poFill(length(nl) - 0.0022, px));
       }
     }
     // dawn: one picture still on its nail
@@ -432,11 +813,39 @@ vec3 renderPackout(vec2 uv) {
         art = mix(art, vec3(0.3, 0.36, 0.3), smoothstep(-0.35, -0.4, lp.y - 0.1 * sin(lp.x * 5.0 + 1.0)));
         vec3 pic = poRect(q, rc[2], rh[2] - 0.012) < 0.0 ? art : vec3(0.9, 0.88, 0.84);
         pic = mix(pic, vec3(0.25, 0.18, 0.12), step(-0.005, d));
+        pic *= 1.0 - 0.25 * step(-0.012, d) * smoothstep(0.004, -0.004, lp.x + lp.y * 0.6) * step(d, -0.005);
+        pic += vec3(0.1) * smoothstep(0.12, 0.0, abs(lp.x + lp.y * 0.5 + 0.3)) * step(d, -0.012); // the glass
         alb = mix(alb, pic, poFill(d, px) * wD);
-      }
+      } else if (d < 0.03) alb *= 1.0 - 0.3 * wD * smoothstep(0.022, 0.0, poRect(q, rc[2] + vec2(0.006, -0.009), rh[2]));
+    }
+    // the split-unit air conditioner every post house has, its light on
+    vec2 ac = q - vec2(0.62, 0.862);
+    if (abs(ac.x) < 0.14 && abs(ac.y) < 0.07) {
+      alb *= 1.0 - 0.3 * smoothstep(0.03, 0.0, poRect(ac, vec2(0.004, -0.012), vec2(0.105, 0.028)));
+      float bd = sdRBox2(ac, vec2(0.108, 0.03), 0.009);
+      vec3 c = vec3(0.86, 0.86, 0.84) * (0.8 + 0.26 * smoothstep(-0.03, 0.03, ac.y));
+      c *= 1.0 - 0.5 * poFill(abs(ac.y + 0.0175) - 0.0045, px) * step(abs(ac.x), 0.095); // the louvre, shut
+      c = mix(c, vec3(0.8, 0.8, 0.78), poFill(abs(ac.y + 0.0175) - 0.0016, px) * step(abs(ac.x), 0.093));
+      c *= 1.0 - 0.16 * poFill(abs(ac.y - 0.004) - 0.0005, px);
+      alb = mix(alb, c, poFill(bd, px));
+      emi += vec3(0.25, 0.95, 0.5) * (poFill(length(ac - vec2(0.09, -0.006)) - 0.0014, px) * 0.8 + 0.12 * exp(-length(ac - vec2(0.09, -0.006)) * 230.0));
+    }
+    // a light switch by the door, a socket low down and the hole the television cable left
+    vec2 sw = q - vec2(0.212, 0.545);
+    if (abs(sw.x) < 0.02 && abs(sw.y) < 0.03) {
+      float p = sdRBox2(sw, vec2(0.0095, 0.0145), 0.002);
+      alb *= 1.0 - 0.25 * smoothstep(0.004, 0.0, sdRBox2(sw + vec2(-0.001, 0.0016), vec2(0.0095, 0.0145), 0.002));
+      alb = mix(alb, vec3(0.88, 0.87, 0.83) * (0.95 + 0.08 * step(0.0, sw.y)) * (1.0 - 0.3 * poFill(abs(poRect(sw, vec2(0.0), vec2(0.0045, 0.008))) - 0.0005, px)), poFill(p, px));
+    }
+    vec2 so = q - vec2(0.478, 0.365);
+    if (abs(so.x) < 0.03 && abs(so.y) < 0.03) {
+      float p = sdRBox2(so, vec2(0.014, 0.011), 0.002);
+      vec3 c = vec3(0.86, 0.85, 0.81);
+      c = mix(c, vec3(0.1), poFill(length(vec2(abs(so.x) - 0.0045, so.y)) - 0.0015, px));
+      alb = mix(alb * (1.0 - 0.25 * smoothstep(0.004, 0.0, p)), c, poFill(p, px));
     }
   } else {
-    // floorboards in perspective
+    // floorboards in perspective: grain, knots, a bevel on every board, the varnish worn where people walked
     float Z = 1.0 / max(PO_EY - q.y, 0.05);
     float X = (q.x - PO_VX) * Z;
     float bi = floor(X / 0.26);
@@ -444,13 +853,26 @@ vec3 renderPackout(vec2 uv) {
     float zj = Z * 1.1 + bh * 3.0;
     float bj = floor(zj);
     float v = hash11(bi * 3.1 + bj * 7.7);
-    alb = vec3(0.47, 0.32, 0.2) * (0.86 + 0.22 * v);
-    if (low < 0.5) alb *= 0.95 + 0.05 * sin(X * 210.0 + sin(Z * 2.3 + v * 9.0) * 3.0 + v * 30.0); // wood grain along the board
-    float seamX = abs(fract(X / 0.26 + 0.5) - 0.5) * 0.26 / Z;
+    alb = mix(vec3(0.4, 0.25, 0.145), vec3(0.54, 0.36, 0.21), v);
+    float sx = (fract(X / 0.26 + 0.5) - 0.5) * 0.26 / Z;      // across the nearest seam, on screen
+    if (low < 0.5) {
+      vec2 gp = vec2(X * 44.0 + v * 57.0, Z * 2.6 + v * 31.0);
+      float warp = noiset(gp * vec2(0.25, 1.0), ivec2(0));
+      float gr = noiset(vec2(gp.x + warp * 5.0, gp.y * 0.7), ivec2(0));
+      float fine = noiset(vec2(X * 260.0 + v * 9.0, Z * 9.0), ivec2(0));
+      alb *= 0.76 + 0.34 * gr + 0.14 * fine * smoothstep(3.4, 1.6, Z);
+      float kn = length((vec2(fract(X / 0.26) - 0.5, fract(zj) - 0.3 - 0.4 * v)) * vec2(0.26, 0.9)) ;
+      if (v > 0.72) alb *= 1.0 - 0.45 * smoothstep(0.03, 0.006, kn) - 0.12 * smoothstep(0.012, 0.0, abs(fract(kn * 26.0) - 0.5) * 0.1) * smoothstep(0.1, 0.02, kn);
+      worn = noiset(vec2(X * 1.6, Z * 1.6) + 5.0, ivec2(0));
+    }
     float seamZ = abs(fract(zj) - 0.5) * 2.0;
-    alb *= 1.0 - 0.45 * poFill(seamX - 0.0006, px) - 0.35 * smoothstep(0.985, 1.0, seamZ);
+    float end = smoothstep(0.985, 1.0, seamZ);
+    alb *= 1.0 - 0.6 * poFill(abs(sx) - 0.0006, px) - 0.5 * end;
+    alb += vec3(0.1, 0.075, 0.05) * smoothstep(0.0026, 0.0008, abs(sx - 0.0016)) * (1.0 - end); // the bevel's lit edge
     if (side > 0.0) alb *= 0.85;
     onFloor = 1.0;
+    gFlo = 1.0 - 0.7 * max(poFill(abs(sx) - 0.0008, px), end);
+    gUp = 1.0;
 
     // dawn: the rug is still down
     if (wD > 0.01) {
@@ -463,40 +885,95 @@ vec3 renderPackout(vec2 uv) {
         vec3 rug = mix(vec3(0.5, 0.29, 0.22), vec3(0.3, 0.32, 0.4), smoothstep(0.5, 0.6, med));
         rug = mix(rug, vec3(0.7, 0.6, 0.46), smoothstep(0.08, 0.0, abs(med - 0.3)) * 0.5);
         rug = mix(rug, vec3(0.66, 0.55, 0.42), border * 0.8);
-        alb = mix(alb, rug, poFill(d * (1.0 / Z), px) * wD);
+        rug *= 0.86 + 0.2 * noiset(rw * vec2(120.0, 60.0), ivec2(0)) + 0.06 * sin(rw.y * 260.0);
+        poPaintUp(alb, rug, poFill(d * (1.0 / Z), px) * wD);
+        // a fringe at either end
+        float fr = step(0.7, abs(rw.x + 0.2)) * step(abs(rw.x + 0.2), 0.722) * step(abs(rw.y - 2.45), 0.36) * step(0.45, fract(rw.y * 34.0));
+        poPaintUp(alb, vec3(0.74, 0.67, 0.55), fr * wD * 0.8);
       }
     }
     // contact shadows of whatever stands on the floor
     float sh = 0.0;
-    if (q.y > 0.1) {
+    if (q.y > 0.02) {
       float stackVis = wD + wG + wT * 0.4;
-      if (q.x < -0.06) sh += stackVis * smoothstep(0.03, 0.0, poRect(q, vec2(-0.4, 0.292), vec2(0.29, 0.004)));
-      else if (q.x < 0.12) sh += smoothstep(0.025, 0.0, poRect(q, vec2(-0.005, 0.155), vec2(0.088, 0.005)));
-      else if (q.x < 0.27) sh += (1.0 - wM) * smoothstep(0.02, 0.0, poRect(q, vec2(0.18, 0.14), vec2(0.06, 0.004)));
-      else if (q.x < 0.44) sh += (1.0 - wD) * smoothstep(0.025, 0.0, poRect(q, vec2(0.33, 0.205), vec2(0.065, 0.004)));
-      else if (q.x < 0.66) sh += (1.0 - wM) * smoothstep(0.025, 0.0, poRect(q, vec2(0.55, 0.222), vec2(0.07, 0.004)));
-      else sh += 0.8 * smoothstep(0.02, 0.0, poRect(q, vec2(0.772, 0.222), vec2(0.034, 0.003)));
-      alb *= 1.0 - 0.45 * clamp(sh, 0.0, 1.0);
+      if (q.x < 0.0) sh += max((stackVis - wD) * smoothstep(0.03, 0.0, poRect(q, vec2(-0.4, 0.292), vec2(0.29, 0.004))), (wD + wT) * smoothstep(0.03, 0.0, poRect(q, vec2(-0.188, 0.292), vec2(0.066, 0.004))));
+      if (abs(q.x) < 0.14) sh += smoothstep(0.025, 0.0, poRect(q, vec2(0.004, 0.155), vec2(0.08, 0.005)));
+      if (q.x > 0.08 && q.x < 0.28) sh += (1.0 - wM) * smoothstep(0.02, 0.0, poRect(q, vec2(0.18, 0.14), vec2(0.056, 0.004)));
+      if (q.x > 0.23 && q.x < 0.44) sh += (1.0 - wD) * smoothstep(0.025, 0.0, poRect(q, vec2(0.33, 0.205), vec2(0.062, 0.004)));
+      if (q.x > 0.44 && q.x < 0.66) sh += (1.0 - wM) * smoothstep(0.025, 0.0, poRect(q, vec2(0.55, 0.222), vec2(0.066, 0.004)));
+      if (q.x > 0.7) sh += 0.8 * smoothstep(0.02, 0.0, poRect(q, vec2(0.772, 0.222), vec2(0.034, 0.003)));
+      // and a wider, softer one spreading from the window behind them
+      float wide = 0.0;
+      wide += smoothstep(0.075, 0.0, poRect(q, vec2(0.0, 0.125), vec2(0.075, 0.02)));
+      wide += (1.0 - wM) * smoothstep(0.05, 0.0, poRect(q, vec2(0.182, 0.115), vec2(0.05, 0.014)));
+      wide += (1.0 - wD) * smoothstep(0.06, 0.0, poRect(q, vec2(0.34, 0.18), vec2(0.055, 0.014)));
+      wide += (1.0 - wM) * smoothstep(0.05, 0.0, poRect(q, vec2(0.565, 0.2), vec2(0.06, 0.01)));
+      wide += wG * smoothstep(0.05, 0.0, poRect(q, vec2(-0.4, 0.28), vec2(0.28, 0.004)));
+      alb *= 1.0 - 0.6 * clamp(sh, 0.0, 1.0);
+      alb *= 1.0 - 0.3 * clamp(wide, 0.0, 1.0);
     }
   }
 
   // ---- window and its view ----
   if (q.x > PO_GL.x - 0.03 && q.x < PO_GL.z + 0.03 && q.y > PO_GL.y - 0.03 && q.y < PO_GL.w + 0.02) {
-    vec2 gc = (PO_GL.xy + PO_GL.zw) * 0.5, gh = (PO_GL.zw - PO_GL.xy) * 0.5;
     float dg = poRect(q, gc, gh);
     float df = poRect(q, gc, gh + 0.014);
     float sill = poRect(q, vec2(gc.x, PO_GL.y - 0.016), vec2(gh.x + 0.026, 0.006));
     if (dg < 0.0) {
-      vec3 view = poCity((q - PO_GL.xy) / (PO_GL.zw - PO_GL.xy), low);
-      if (u_poS.w + u_poD.z > 0.01) view = poWeather(view, (q - PO_GL.xy) / (PO_GL.zw - PO_GL.xy), px, PO_GL.z - PO_GL.x, still > 0.5 ? 0.0 : t, low);
-      view += vec3(0.05) * smoothstep(0.02, 0.0, abs(q.x - q.y * 0.4 - 0.06 + 0.2)); // faint glass sheen
-      float mull = max(poFill(abs(q.x - PO_MUL.x) - 0.004, px), poFill(abs(q.y - PO_MUL.y) - 0.004, px));
+      vec2 cv = (q - PO_GL.xy) / (PO_GL.zw - PO_GL.xy);
+      vec3 view = poCity(cv, low, t);
+      if (low < 0.5) { // the branch outside, against the light
+        vec2 lf = poLeaf(q, max(px, 0.0008), t);
+        vec3 lc = mix(vec3(0.1, 0.13, 0.06), vec3(0.24, 0.25, 0.08), lf.y) * (mix(vec3(0.5), u_sunCol, 0.6) * (1.0 - 0.85 * u_sky.x) + 0.1);
+        view = mix(view, lc + u_sunCol * 0.12 * step(0.6, lf.y) * (1.0 - u_sky.x), lf.x * 0.94);
+      }
+      if (u_poS.w + u_poD.z > 0.01) view = poWeather(view, cv, px, PO_GL.z - PO_GL.x, still > 0.5 ? 0.0 : t, low);
+      view += vec3(0.045) * smoothstep(0.022, 0.0, abs(q.x - q.y * 0.4 - 0.06 + 0.2)) + vec3(0.025) * smoothstep(0.008, 0.0, abs(q.x - q.y * 0.4 + 0.18)); // faint glass sheen
+      view *= 0.86 + 0.14 * smoothstep(0.0, 0.012, -dg);
+      vec2 mo = abs(q - PO_MUL) - 0.004;
+      float md = min(mo.x, mo.y);
+      float mull = poFill(md, px);
       emi = view * (1.0 - mull);
-      alb = mix(vec3(0.0), vec3(0.86, 0.85, 0.82), mull);
+      alb = mix(vec3(0.0), vec3(0.86, 0.85, 0.82) * (0.62 + 0.3 * smoothstep(0.0, -0.004, md)), mull);
+      emi += (u_horizon * 0.5 + u_poC.rgb * 0.35) * mull * smoothstep(-0.0022, 0.0, md) * (1.0 - 0.8 * u_sky.x);   // light wrapping round the bars
+      // the catch, on the lower sash
+      alb = mix(alb, vec3(0.62, 0.5, 0.3), poFill(sdRBox2(q - vec2(PO_MUL.x, PO_MUL.y + 0.004), vec2(0.009, 0.003), 0.002), px));
     } else if (df < 0.0) {
-      alb = vec3(0.88, 0.87, 0.84) * (0.86 + 0.14 * smoothstep(0.0, 0.01, -df));
+      alb = vec3(0.88, 0.87, 0.84) * (0.72 + 0.2 * smoothstep(0.0, 0.006, -df) - 0.16 * smoothstep(0.004, 0.0, dg));
+      alb *= 1.0 - 0.3 * poFill(abs(df + 0.0085) - 0.0007, px);
+      emi += (u_horizon * 0.3 + u_poC.rgb * 0.16) * smoothstep(0.0035, 0.0, dg) * (1.0 - 0.8 * u_sky.x);
+    } else alb *= 1.0 - 0.28 * smoothstep(0.012, 0.0, df);
+    if (sill < 0.0) alb = vec3(0.9, 0.89, 0.86) * (0.72 + 0.4 * smoothstep(-0.022, -0.012, q.y - PO_GL.y));
+    if (sill < 0.0) emi += (u_horizon * 0.22 + u_poC.rgb * 0.2) * smoothstep(-0.0135, -0.0105, q.y - PO_GL.y) * step(abs(q.x - gc.x), gh.x) * (1.0 - 0.8 * u_sky.x);
+    // the plant that is staying: it goes to whoever comes next
+    vec2 pl = (q - vec2(0.118, PO_GL.y - 0.01)) / 0.9;
+    if (abs(pl.x) < 0.062 && pl.y > -0.002 && pl.y < 0.15) {
+      float PX = px / 0.9;
+      float sway = 0.0022 * sin(t * 0.5) * smoothstep(0.03, 0.12, pl.y);
+      vec3 back = (u_horizon * 0.45 + u_poC.rgb * 0.5) * (1.0 - 0.75 * u_sky.x);
+      for (int i = 0; i < 9; i++) {
+        float fi = float(i);
+        float a = (fi - 4.0) * 0.27 + 0.1 * sin(fi * 5.1);
+        float len = 0.05 + 0.024 * hash11(fi * 3.3 + 2.0);
+        vec2 l = rot2(a) * (pl - vec2(sway * (1.0 + fi * 0.1), 0.036));
+        l.x -= sin(a) * l.y * l.y * 5.0;
+        float k = clamp(l.y / len, 0.0, 1.0);
+        float d = max(abs(l.x) - 0.0082 * sin(k * 3.0) * (1.0 - 0.3 * k) - 0.0004, max(-l.y, l.y - len));
+        if (d < PX) {
+          float m = poFill(d, PX);
+          vec3 c = mix(vec3(0.13, 0.24, 0.12), vec3(0.25, 0.36, 0.15), k) * (0.75 + 0.25 * step(0.0, l.x));
+          alb = mix(alb, c, m);
+          emi = mix(emi, back * vec3(0.3, 0.42, 0.1) * (0.5 + 0.5 * k), m); // the light comes through the leaves
+        }
+      }
+      float pw = 0.021 - 0.12 * (0.036 - pl.y);
+      float pot = max(abs(pl.x) - pw, max(-pl.y, pl.y - 0.037));
+      pot = min(pot, sdRBox2(pl - vec2(0.0, 0.034), vec2(0.0235, 0.0045), 0.001));
+      vec3 pc = vec3(0.62, 0.32, 0.21) * (0.6 + 0.5 * smoothstep(-0.02, 0.016, pl.x)) * (1.0 - 0.3 * poFill(abs(pl.y - 0.0285) - 0.0008, PX));
+      float m = poFill(pot, PX);
+      alb = mix(alb, pc, m);
+      emi *= 1.0 - m;
     }
-    if (sill < 0.0) alb = vec3(0.9, 0.89, 0.86) * (0.85 + 0.15 * step(PO_GL.y - 0.013, q.y));
   }
 
   // ---- the door, with the hand-carry suitcase in front of it ----
@@ -504,18 +981,78 @@ vec3 renderPackout(vec2 uv) {
     vec2 dc = vec2(0.335, 0.545);
     float dd = poRect(q, dc, vec2(0.085, 0.245));
     float casing = poRect(q, dc, vec2(0.097, 0.255));
+    vec2 q0 = q;
+    float hall = 0.0;
+    if (dopen > 0.001 && dd < 0.0) { // open: the leaf swings into the hall on its right-hand hinges, and foreshortens
+      float th = dopen * 1.2;
+      float u = (0.42 - q.x) / (0.17 * cos(th));
+      float k = 1.0 - 0.2 * sin(th) * u;
+      q = vec2(0.42 - u * 0.17, PO_EY + (q.y - PO_EY) / k);
+      if (u > 1.0 || q.y < 0.3 || q.y > 0.79) hall = 1.0;
+      dd = poRect(q, dc, vec2(0.085, 0.245));
+    }
     if (casing < 0.0) {
       vec3 door = vec3(0.7, 0.68, 0.63);
-      if (dd > 0.0) door = vec3(0.86, 0.85, 0.82);
+      if (dd > 0.0) {
+        door = vec3(0.86, 0.85, 0.82) * (0.82 + 0.18 * smoothstep(0.0, 0.004, dd)) * (1.0 - 0.18 * poFill(abs(dd - 0.0075) - 0.0006, px));
+        // on the casing, in pencil: how tall everyone was, one line a birthday
+        if (q.x > 0.41 && low < 0.5) {
+          float ph = 0.0;
+          for (int i = 0; i < 7; i++) {
+            float fi = float(i);
+            float hy = 0.425 + fi * 0.021 + 0.006 * hash11(fi * 3.1) + step(3.5, fi) * 0.012;
+            if (abs(q.y - hy) > 0.006) continue;
+            ph = max(ph, poFill(poRect(q, vec2(0.4235 + 0.0016 * mod(fi, 2.0), hy), vec2(0.0034, 0.0004)), px));
+            ph = max(ph, 0.7 * poFill(abs(q.y - hy - 0.003 - 0.0011 * sin(q.x * 2600.0 + fi * 2.0)) - 0.0004, px) * step(abs(q.x - 0.4265), 0.0032));
+          }
+          door = mix(door, vec3(0.25, 0.27, 0.34), ph * 0.75);
+        }
+      }
       else {
         float pa = poRect(q, dc + vec2(0.0, 0.11), vec2(0.06, 0.09));
         float pb = poRect(q, dc - vec2(0.0, 0.1), vec2(0.06, 0.1));
-        door *= 1.0 - 0.12 * (poFill(abs(pa) - 0.0015, px) + poFill(abs(pb) - 0.0015, px));
-        door *= 1.0 - 0.06 * step(min(pa, pb), 0.0);
-        float knob = length(q - vec2(0.27, 0.52)) - 0.0065;
-        door = mix(door, vec3(0.62, 0.5, 0.3), poFill(knob, px));
+        // two sunk panels: the edges facing the window light, the others in shade
+        for (int i = 0; i < 2; i++) {
+          vec2 pp = q - dc + (i == 0 ? vec2(0.0, 0.11) : vec2(0.0, -0.1));
+          vec2 hs = i == 0 ? vec2(0.06, 0.09) : vec2(0.06, 0.1);
+          float pd = poRect(pp, vec2(0.0), hs);
+          float bev = smoothstep(0.0, -0.001, pd) * smoothstep(-0.0065, -0.005, pd);
+          vec2 e = abs(pp) - hs;
+          float up = e.y > e.x ? -sign(pp.y) : sign(pp.x);
+          door *= 1.0 + 0.2 * bev * up;
+          door *= 1.0 - 0.05 * step(pd, -0.006);
+        }
+        door *= 0.97 + 0.05 * noiset(q * vec2(260.0, 14.0), ivec2(0));
+        vec2 kn = q - vec2(0.267, 0.52);
+        door *= 1.0 - 0.3 * smoothstep(0.008, 0.0, length(kn + vec2(-0.001, 0.004)) - 0.005);
+        door = mix(door, vec3(0.5, 0.4, 0.24), poFill(sdRBox2(kn, vec2(0.006, 0.014), 0.003), px));
+        door = mix(door, vec3(0.7, 0.55, 0.3) * (0.7 + 0.6 * smoothstep(0.004, -0.004, length(kn - vec2(-0.002, 0.003)))), poFill(length(kn) - 0.006, px));
       }
+      q = q0;
+      if (hall > 0.5) { door = vec3(0.0); hallC = poHall(q, u_evE.y, px) * mix(0.9, 0.55, night0); gHall = poFill(casing, px); }
+      else if (dopen > 0.001 && dd < 0.0) door *= 1.0 - 0.35 * dopen;
       alb = mix(alb, door, poFill(casing, px));
+      alb *= 1.0 - 0.5 * smoothstep(0.004, 0.0, q.y - PO_FY) * step(dd, 0.0);
+    } else alb *= 1.0 - 0.22 * smoothstep(0.012, 0.0, casing) * step(PO_FY, q.y);
+  }
+
+  // a card, pushed under the door
+  if (poEv(5.0)) {
+    float k = 1.0 - pow(1.0 - clamp((u_evE.y - 2.0) / 1.5, 0.0, 1.0), 3.0);
+    vec2 cp = mix(vec2(0.385, 0.315), vec2(0.436, 0.262), k);
+    vec2 l = q - cp;
+    l.x += l.y * 0.55; l.y *= 1.9;                         // lying flat
+    l = rot2(0.22 + 0.25 * k) * l;
+    if (q.y < 0.3008 && abs(l.x) < 0.05 && abs(l.y) < 0.045) {
+      float d = poRect(l, vec2(0.0), vec2(0.028, 0.0195));
+      alb *= 1.0 - 0.45 * smoothstep(0.007, 0.0, poRect(l + vec2(-0.001, 0.003), vec2(0.0), vec2(0.028, 0.0195))) * u_evE.w * k;
+      vec3 c = vec3(0.95, 0.91, 0.8);
+      c *= 1.0 - 0.22 * poFill(abs(l.y - abs(l.x) * 0.62 + 0.001) - 0.0006, px);          // the flap
+      vec2 hh = vec2(abs(l.x), l.y - 0.0035);
+      float heart = max(length(hh - vec2(0.0028, 0.0012)) - 0.0036, -1.0);
+      heart = min(heart, max(hh.x * 0.75 + abs(hh.y + 0.001) * 0.66 - 0.0042, hh.y - 0.001));
+      c = mix(c, vec3(0.75, 0.14, 0.12), poFill(heart, px));
+      poPaintUp(alb, c, poFill(d, px) * u_evE.w);
     }
   }
 
@@ -524,15 +1061,57 @@ vec3 renderPackout(vec2 uv) {
   float lampOn = u_poS.z;
   if (q.y < 0.74) {
     // ---- floor lamp standing on the floor, no table to put it on ----
+    // and beside it the step-down transformer it runs through, humming, its switch lit
+    if (abs(q.x - 0.158) < 0.05 && q.y > 0.27 && q.y < 0.36) {
+      vec2 T = q - vec2(0.155, 0.314);
+      float cd = min(sdSeg2(q, vec2(0.172, 0.298), vec2(0.186, 0.293)), sdSeg2(q, vec2(0.186, 0.293), vec2(0.2, 0.3))) - 0.0011;
+      poPaint(alb, vec3(0.1), poFill(cd, px));
+      float bd = sdRBox2(T, vec2(0.0195, 0.0185), 0.003);
+      if (bd < 0.02) alb *= 1.0 - 0.4 * smoothstep(0.012, 0.0, max(bd, 0.0)) * step(q.y, 0.31);
+      vec3 c = vec3(0.3, 0.31, 0.33) * (0.75 + 0.4 * smoothstep(-0.018, 0.018, T.y));
+      c *= 1.0 - 0.4 * poFill(abs(fract(T.x * 260.0) - 0.5) / 260.0 - 0.0007, px) * step(abs(T.y - 0.0085), 0.005) * step(abs(T.x), 0.014);
+      c = mix(c, vec3(0.8, 0.78, 0.7), poFill(poRect(T, vec2(-0.005, -0.007), vec2(0.009, 0.0045)), px));
+      poPaint(alb, c, poFill(bd, px));
+      float hd = max(abs(length((T - vec2(0.0, 0.019)) * vec2(1.0, 1.5)) - 0.009) - 0.0014, 0.019 - T.y);
+      poPaint(alb, vec3(0.14), poFill(hd, px));
+      emi += vec3(1.0, 0.24, 0.08) * (poFill(sdRBox2(T - vec2(0.011, -0.007), vec2(0.0032, 0.0042), 0.001), px) * 0.75 + 0.1 * exp(-length(T - vec2(0.011, -0.007)) * 160.0)) * (0.35 + 0.65 * lampOn);
+    }
     if (abs(q.x - lampP.x) < 0.05 && q.y > 0.28 && q.y < 0.46) {
-      float base = poRect(q, vec2(lampP.x, 0.302), vec2(0.022, 0.004)) - 0.003;
+      vec2 l = q - lampP;
+      float base = sdRBox2(q - vec2(lampP.x, 0.3015), vec2(0.024, 0.0045), 0.003);
       float stem = poRect(q, vec2(lampP.x, 0.345), vec2(0.0022, 0.045));
       float yy = (q.y - 0.384) / 0.064;
-      float shade = max(abs(q.x - lampP.x) - mix(0.04, 0.026, clamp(yy, 0.0, 1.0)), abs(yy - 0.5) * 0.064 - 0.032);
-      alb = mix(alb, vec3(0.2, 0.19, 0.18), poFill(min(base, stem), px));
+      float hw = mix(0.04, 0.026, clamp(yy, 0.0, 1.0));
+      float shade = max(abs(l.x) - hw, abs(yy - 0.5) * 0.064 - 0.032);
+      vec3 brass = vec3(0.5, 0.4, 0.24) * (0.5 + 0.9 * smoothstep(0.0022, -0.0012, abs(l.x + 0.0006)));
+      poPaint(alb, brass, poFill(stem, px));
+      poPaint(alb, vec3(0.42, 0.33, 0.2) * (0.6 + 0.7 * smoothstep(0.299, 0.306, q.y)), poFill(base, px));
       float sm = poFill(shade, px);
-      alb = mix(alb, vec3(0.86, 0.8, 0.68), sm);
-      emi = mix(emi, vec3(1.0, 0.7, 0.4) * lampOn * (0.55 + 0.25 * yy), sm);
+      float u = l.x / hw;                                    // -1..1 round the shade
+      float pleat = 0.93 + 0.07 * sin(asin(clamp(u, -1.0, 1.0)) * 26.0);
+      float trim = poFill(abs(abs(yy - 0.5) - 0.475) * 0.064 - 0.0012, px);
+      poPaint(alb, vec3(0.86, 0.79, 0.66) * (0.62 + 0.38 * sqrt(max(0.0, 1.0 - u * u))) * pleat * (1.0 - 0.25 * trim), sm);
+      // the bulb inside: brightest low in the middle, the linen glowing round it
+      float glow = 0.4 + 0.75 * exp(-dot(vec2(u * 0.9, (yy - 0.4) * 1.5), vec2(u * 0.9, (yy - 0.4) * 1.5)) * 1.6);
+      emi = mix(emi, vec3(1.0, 0.66, 0.34) * lampOn * glow * pleat * (1.0 - 0.35 * trim), sm);
+    }
+
+    // the courier, in from the hall to read the number on a box
+    if (poEv(6.0)) {
+      float et = u_evE.y;
+      float in1 = smoothstep(4.0, 11.5, et), out1 = smoothstep(37.0, 45.0, et);
+      float k = in1 - out1;
+      float mv = step(4.0, et) * step(et, 11.5) + step(37.0, et) * step(et, 45.0);
+      vec2 ft = vec2(mix(0.335, 0.145, k), mix(0.312, 0.236, k));
+      float H = (0.655 - ft.y);
+      vec2 p = (q - ft) / H;
+      if (abs(p.x) < 0.4 && p.y > -0.05 && p.y < 1.08) {
+        float cv = u_evE.w * smoothstep(3.0, 4.6, et) * (1.0 - smoothstep(45.0, 46.6, et));
+        alb *= 1.0 - 0.4 * cv * smoothstep(0.03, 0.0, poRect(q, ft, vec2(0.05, 0.003))) * gFlo;
+        vec4 c = poCourier(p, et, et * 5.0, mv, px / H);
+        poPaint(alb, c.rgb, c.a * cv);
+        emi *= 1.0 - c.a * cv;
+      }
     }
 
     // ---- the box stacks ----
@@ -542,6 +1121,19 @@ vec3 renderPackout(vec2 uv) {
     int fN = 0, fNum = 1, fLab = 0;
     float fPX = px, fM = 0.0;
     float stackVis = wD + wG;
+    if (q.x > -0.76 && q.x < -0.05 && q.y > PO_FY && q.y < 0.64 && stackVis + wT > 0.01) { // the stacks' shadow on the wall
+      float clock = 10.0 - 7.0 * wD / max(wD + wG, 1e-3) + u_poA.y;
+      float C = floor(clock), G = floor((C - 1.0) / 3.0), sm = 0.0;
+      for (int i = 0; i < 4; i++) {
+        float fi = float(i), gS = G - mod(G - fi + 400.0, 4.0);
+        if (gS < 0.0) continue;
+        float h = 0.094 * (gS == G ? C - 3.0 * G : 3.0);
+        float d = poRect(q, vec2(-0.189 - fi * 0.145, 0.28 + 0.5 * h), vec2(0.062, 0.5 * h));
+        sm = max(sm, smoothstep(0.045, 0.0, d) * stackVis);
+        if (i == 0) sm = max(sm, smoothstep(0.045, 0.0, poRect(q, vec2(-0.189, 0.374), vec2(0.062, 0.094))) * wT);
+      }
+      alb *= 1.0 - 0.36 * sm;
+    }
     if (q.x > -0.695 && q.x < -0.1 && q.y > 0.275 && q.y < 0.64 && stackVis + wT > 0.01) {
       int s = int(floor((-0.185 - q.x) / 0.145 + 0.5));
       if (s >= 0 && s < 4) {
@@ -579,7 +1171,7 @@ vec3 renderPackout(vec2 uv) {
               float yB = u * 0.08 * (PO_EY - y0), yT = sz.y + u * 0.08 * (PO_EY - y0 - sz.y);
               float d = max(max(lp.y - yT, yB - lp.y), max(sz.x - lp.x, lp.x - sz.x - sw));
               if (d < px) {
-                vec3 c = poCard(hash11(float(n) * 1.37 + 0.4)) * 0.7;
+                vec3 c = poCard(hash11(float(n) * 1.37 + 0.4)) * (0.52 + 0.2 * smoothstep(0.0, sz.y, lp.y));
                 c *= 1.0 - 0.3 * poFill(abs(lp.y - yT) - 0.0007, px);
                 float m = poFill(d, px);
                 poPaint(alb, c, m * vis);
@@ -593,8 +1185,8 @@ vec3 renderPackout(vec2 uv) {
                 fLp = lp; fSz = sz; fN = n; fNum = n + (n >= 22 ? 2 : 1); fLab = label; fM = m * vis; // #23 is the kitchen box's
               } else {
                 // top face of the stack, H-tape along its seam
-                vec3 c = poCard(hash11(float(n) * 1.37 + 0.4)) * 1.14;
-                c = mix(c, vec3(0.82, 0.7, 0.5), poFill(abs(lp.x - sz.x * 0.5) - 0.0075, px) * 0.8);
+                vec3 c = poCard(hash11(float(n) * 1.37 + 0.4)) * 1.2;
+                c = mix(c, vec3(0.9, 0.76, 0.54), poFill(abs(lp.x - sz.x * 0.5) - 0.0075, px) * 0.8);
                 m = poFill(poRect(lp, vec2(sz.x * 0.5, sz.y + tf * 0.5), vec2(sz.x * 0.5, tf * 0.5)), px);
                 poPaint(alb, c, m * vis);
               }
@@ -625,15 +1217,19 @@ vec3 renderPackout(vec2 uv) {
     }
 
     // ---- rolled rug leaning in the corner (golden) ----
-    if (wG > 0.01 && q.x < -0.66 && q.x > -0.84 && q.y > 0.27 && q.y < 0.73) {
+    if (wG > 0.01 && q.x < -0.62 && q.x > -0.89 && q.y > 0.24 && q.y < 0.75) {
       vec2 a = vec2(-0.79, 0.29), b = vec2(-0.73, 0.66);
+      alb *= 1.0 - 0.38 * wG * smoothstep(0.035, 0.0, poSeg(q - vec2(-0.012, -0.006), a, b) - 0.02);
       float d = poSeg(q, a, b) - 0.022;
       vec2 ax = normalize(b - a);
       float along = dot(q - a, ax);
       float across = dot(q - a, vec2(-ax.y, ax.x)) / 0.022;
       vec3 rug = mix(vec3(0.46, 0.24, 0.18), vec3(0.3, 0.29, 0.34), smoothstep(0.4, 0.6, fract(along * 9.0)));
       rug = mix(rug, vec3(0.74, 0.66, 0.52), step(0.9, fract(along * 4.5 + 0.3)) * 0.6);
-      rug *= 0.7 + 0.3 * sqrt(max(0.0, 1.0 - across * across));
+      rug *= 0.88 + 0.16 * noiset(vec2(along * 300.0, across * 9.0), ivec2(0));
+      float tw = min(abs(along - 0.09), abs(along - 0.29)) - 0.0028; // tied twice, with movers' twine
+      rug = mix(rug, vec3(0.8, 0.72, 0.54) * (0.8 + 0.2 * sin(across * 30.0 + along * 900.0)), poFill(tw, px));
+      rug *= 0.42 + 0.62 * sqrt(max(0.0, 1.0 - (across - 0.25) * (across - 0.25) * 0.64));
       float endD = length((q - b) * vec2(1.0, 2.2)) - 0.022;
       if (endD < 0.0) rug = mix(vec3(0.56, 0.36, 0.28), vec3(0.4, 0.24, 0.18), smoothstep(0.3, 0.7, fract(length((q - b) * vec2(1.0, 2.2)) * 260.0)));
       poPaint(alb, rug, poFill(min(d, endD), px) * wG);
@@ -644,14 +1240,28 @@ vec3 renderPackout(vec2 uv) {
     if (carV > 0.01 && q.x > 0.47 && q.x < 0.63 && q.y > 0.21 && q.y < 0.36) {
       vec2 cc = vec2(0.55, 0.27);
       float body = poRect(q, cc, vec2(0.055, 0.032)) - 0.018;
-      vec3 c = q.y > 0.27 ? vec3(0.78, 0.76, 0.71) : vec3(0.42, 0.45, 0.48);
-      c *= 1.0 - 0.3 * poFill(abs(q.y - 0.27) - 0.001, px);
+      vec3 c = q.y > 0.27 ? vec3(0.8, 0.77, 0.71) : vec3(0.36, 0.42, 0.47);
+      c *= 0.62 + 0.38 * smoothstep(-0.05, 0.05, q.y - cc.y) + 0.2 * smoothstep(-0.004, -0.014, body) * step(0.27, q.y); // moulded plastic, rounded over the top
+      c += vec3(0.16) * smoothstep(0.004, 0.0, abs(body + 0.0055)) * smoothstep(0.29, 0.318, q.y);
+      c *= 1.0 - 0.14 * poFill(abs(fract((q.x - 0.52) * 38.0) - 0.5) / 38.0 - 0.0012, px) * step(0.52, q.x) * step(q.y, 0.262);
+      c *= 1.0 - 0.45 * poFill(abs(q.y - 0.27) - 0.0014, px);
+      c = mix(c, vec3(0.62, 0.63, 0.65), poFill(poRect(vec2(abs(q.x - 0.56) - 0.028, q.y), vec2(0.0, 0.27), vec2(0.0035, 0.006)), px)); // the two catches
       for (int i = 0; i < 3; i++) c *= 1.0 - 0.45 * poFill(poRect(q, vec2(0.565 + float(i) * 0.022, 0.29), vec2(0.007, 0.0022)), px);
       float grille = poRect(q, vec2(0.497, 0.27), vec2(0.014, 0.03));
       if (grille < 0.0) c = mix(vec3(0.08, 0.08, 0.09), vec3(0.6), poFill(abs(fract(q.x * 260.0) - 0.5) * (1.0 / 260.0) - 0.0008, px));
       float handle = abs(length((q - vec2(0.55, 0.318)) * vec2(1.0, 1.6)) - 0.022) - 0.003;
       handle = max(handle, 0.318 - q.y);
       poPaint(alb, c, poFill(body, px) * carV);
+      // LIVE ANIMAL, as the airline likes it: a green label with a paw
+      vec2 lb = rot2(0.06) * (q - vec2(0.582, 0.247));
+      float ld = poRect(lb, vec2(0.0), vec2(0.014, 0.0105));
+      if (ld < px) {
+        vec3 lc = mix(vec3(0.92, 0.93, 0.88), vec3(0.12, 0.45, 0.25), poFill(abs(ld + 0.0018) - 0.0008, px));
+        float paw = evEll(lb - vec2(0.0, -0.0025), vec2(0.0042, 0.0032));
+        paw = min(paw, min(length(vec2(abs(lb.x) - 0.0019, lb.y - 0.0036)), length(vec2(abs(lb.x) - 0.0052, lb.y - 0.0014))) - 0.0014);
+        lc = mix(lc, vec3(0.12, 0.45, 0.25), poFill(paw, px));
+        poPaint(alb, lc, poFill(ld, px) * carV);
+      }
       poPaint(alb, vec3(0.3, 0.31, 0.33), poFill(handle, px) * carV);
       // now and then a pair of eyes looks out through the grille, and blinks
       if (grille < 0.004) {
@@ -659,7 +1269,7 @@ vec3 renderPackout(vec2 uv) {
         float open = 1.0 - step(fract(t * 0.21 + 0.13), 0.035);
         vec2 e = vec2(abs(q.x - 0.497) - 0.0058, q.y - 0.279);
         float eye = length(e / vec2(1.0, max(open, 0.08))) - 0.0026;
-        emi += vec3(0.7, 0.84, 0.3) * 0.6 * poFill(eye, px) * look * carV * step(grille, 0.0);
+        emi += vec3(0.7, 0.84, 0.3) * 0.6 * poFill(eye, px) * look * carV * step(grille, 0.0) * (poEv(1.0) ? 1.0 - u_evE.w : 1.0);
       }
     }
 
@@ -670,13 +1280,17 @@ vec3 renderPackout(vec2 uv) {
       vec2 l = vec2(dot(q - B, ax), dot(q - B, vec2(-ax.y, ax.x))) / 1.15; // along, and across (+ toward the window), in guitar units
       float gpx = px / 1.15;
       // its shadow on the wall
-      if (q.y > PO_FY) alb *= 1.0 - 0.2 * smoothstep(0.02, 0.0, poSeg(q - vec2(0.014, -0.003), B + ax * 0.06, T - ax * 0.01) - 0.014);
+      if (q.y > PO_FY) alb *= 1.0 - 0.42 * smoothstep(0.022, 0.0, poSeg(q - vec2(0.014, -0.003), B + ax * 0.06, T - ax * 0.01) - 0.014);
       float lo = length(l - vec2(0.045, 0.0)) - 0.044, up = length(l - vec2(0.098, 0.0)) - 0.033;
       float hk = clamp(0.5 + 0.5 * (up - lo) / 0.016, 0.0, 1.0);
       float body = mix(up, lo, hk) - 0.016 * hk * (1.0 - hk); // the waist
       float neck = sdBox2(l - vec2(0.18, 0.0), vec2(0.055, 0.0052));
       float head = sdBox2(l - vec2(0.247, 0.0), vec2(0.013, 0.0068 + (l.x - 0.234) * 0.08));
-      vec3 top = mix(vec3(0.36, 0.15, 0.07), vec3(0.82, 0.59, 0.32), smoothstep(-0.003, -0.026, body)); // sunburst spruce
+      vec3 top = mix(vec3(0.3, 0.11, 0.05), vec3(0.86, 0.61, 0.32), smoothstep(-0.003, -0.026, body)); // sunburst spruce
+      top *= 0.93 + 0.12 * noiset(vec2(l.y * 900.0, l.x * 24.0), ivec2(0));                             // its grain, and the lacquer on it
+      top += vec3(0.2, 0.17, 0.13) * smoothstep(0.008, 0.0, abs(l.y - 0.012 - (l.x - 0.05) * 0.35)) * smoothstep(-0.004, -0.014, body);
+      float pg = length((l - vec2(0.069, -0.018)) * vec2(1.0, 1.25)) - 0.0125;
+      top = mix(top, vec3(0.13, 0.06, 0.04), poFill(max(pg, 0.0168 - length(l - vec2(0.088, 0.0))), gpx) * 0.85); // pickguard
       top = mix(top, vec3(0.93, 0.86, 0.7), poFill(abs(body + 0.0016) - 0.0007, gpx) * 0.7); // binding
       float hole = length(l - vec2(0.088, 0.0));
       top = mix(top, vec3(0.42, 0.24, 0.12), poFill(abs(hole - 0.0155) - 0.0012, gpx)); // rosette
@@ -698,62 +1312,107 @@ vec3 renderPackout(vec2 uv) {
 
     // ---- HAND CARRY suitcase by the door ----
     float suitV = 1.0 - wD;
+    if (q.y > PO_FY && q.y < 0.45 && abs(q.x - 0.338) < 0.1) alb *= 1.0 - 0.32 * suitV * smoothstep(0.03, 0.0, poRect(q, vec2(0.338, 0.3), vec2(0.066, 0.092)));
     if (suitV > 0.01 && q.x > 0.25 && q.x < 0.41 && q.y > 0.195 && q.y < 0.47) {
       vec2 sc = vec2(0.33, 0.3);
       float body = poRect(q, sc, vec2(0.056, 0.085)) - 0.012;
-      vec3 c = vec3(0.13, 0.25, 0.31) * (0.9 + 0.1 * smoothstep(-0.06, 0.06, q.x - sc.x));
-      c *= 1.0 - 0.18 * poFill(abs(fract((q.x - sc.x) * 42.0) - 0.5) * (1.0 / 42.0) - 0.001, px);
+      vec2 sq = q - sc;
+      float rib = fract(sq.x * 42.0) - 0.5;
+      vec3 c = vec3(0.1, 0.235, 0.29) * (0.78 + 0.3 * smoothstep(-0.095, 0.09, sq.y));
+      c *= 1.0 + 0.24 * sin(rib * 6.283) - 0.35 * poFill(abs(rib) / 42.0 - 0.0007, px);
+      c *= 0.55 + 0.45 * smoothstep(0.0, -0.013, body);                                   // rounded over at the edges
+      c += vec3(0.1, 0.14, 0.16) * smoothstep(0.02, 0.0, abs(sq.x + 0.034 - sq.y * 0.05)) * smoothstep(-0.09, 0.02, sq.y); // a long shine down the shell
+      c += vec3(0.16, 0.18, 0.19) * smoothstep(0.004, 0.0, abs(body + 0.004)) * smoothstep(0.03, 0.09, sq.y);
+      // corners, a zip, and the stickers of posts nobody has heard of
+      c = mix(c, vec3(0.07, 0.1, 0.12), poFill(length(max(abs(sq) - vec2(0.05, 0.079), 0.0)) * -1.0 + 0.0085, px) * 0.8);
+      vec2 s1 = sq - vec2(-0.03, 0.056), s2 = rot2(0.25) * (sq - vec2(-0.036, -0.042)), s3 = rot2(-0.18) * (sq - vec2(0.022, -0.05));
+      float d1 = length(s1) - 0.0155, d2 = poRect(s2, vec2(0.0), vec2(0.0165, 0.0105)), d3 = max(abs(s3.x) * 0.87 + s3.y * 0.5, -s3.y) - 0.0095;
+      vec3 k1 = mix(vec3(0.86, 0.5, 0.2), vec3(0.9, 0.84, 0.68), step(s1.y, 0.002 + 0.004 * sin(s1.x * 260.0)));
+      k1 = mix(k1, vec3(0.93, 0.9, 0.82), poFill(abs(d1 + 0.0018) - 0.0008, px));
+      vec3 k2 = mix(vec3(0.75, 0.2, 0.17), vec3(0.93, 0.9, 0.82), step(abs(s2.y), 0.0035));
+      k2 = mix(k2, vec3(0.15, 0.2, 0.35), poFill(evEll(s2, vec2(0.008, 0.0016)), px));
+      vec3 k3 = mix(vec3(0.93, 0.9, 0.82), vec3(0.2, 0.42, 0.36), poFill(d3 + 0.0025, px));
+      c = mix(c, k1, poFill(d1, px) * 0.92); c = mix(c, k2, poFill(d2, px) * 0.92); c = mix(c, k3, poFill(d3, px) * 0.92);
       float tape = abs(q.y - 0.31) - 0.014;
-      c = mix(c, vec3(0.86, 0.79, 0.62), poFill(tape, px));
+      c = mix(c, vec3(0.86, 0.79, 0.62) * (0.8 + 0.25 * smoothstep(0.056, 0.0, abs(sq.x + 0.02))), poFill(tape, px));
       vec4 cell = poTextCell(q - vec2(sc.x, 0.31), 11, 0.0145, 11.0, px);
       float bars = min(poRect(q, vec2(0.308, 0.43), vec2(0.0022, 0.04)), poRect(q, vec2(0.352, 0.43), vec2(0.0022, 0.04)));
       float grip = poRect(q, vec2(0.33, 0.468), vec2(0.026, 0.004)) - 0.002;
       float wheels = min(length(q - vec2(0.29, 0.203)), length(q - vec2(0.37, 0.203))) - 0.007;
-      poPaint(alb, vec3(0.55, 0.56, 0.58), poFill(bars, px) * suitV);
+      poPaint(alb, vec3(0.62, 0.63, 0.66) * (0.7 + 0.5 * step(fract((q.x - 0.308) / 0.044 + 0.5), 0.5)), poFill(bars, px) * suitV);
       poPaint(alb, vec3(0.1), poFill(min(grip, wheels), px) * suitV);
       poPaint(alb, c, poFill(body, px) * suitV);
       poWrite(cell, vec3(0.07), poFill(tape, px) * poFill(body, px) * suitV);
+      // the luggage tag, on its loop
+      vec2 tg = rot2(0.16 + 0.03 * sin(t * 0.7)) * (q - vec2(0.352, 0.402));
+      poPaint(alb, vec3(0.2, 0.13, 0.08), poFill(sdSeg2(tg, vec2(0.0), vec2(0.0, -0.018)) - 0.0008, px) * suitV);
+      float td = sdRBox2(tg - vec2(0.0, -0.032), vec2(0.0095, 0.0145), 0.003);
+      vec3 tc = mix(vec3(0.5, 0.28, 0.15), vec3(0.92, 0.9, 0.83), poFill(poRect(tg, vec2(0.0, -0.034), vec2(0.0065, 0.009)), px));
+      tc = mix(tc, vec3(0.2, 0.22, 0.3), poFill(abs(fract(tg.y * 220.0) - 0.5) / 220.0 - 0.0005, px) * step(poRect(tg, vec2(0.0, -0.034), vec2(0.0048, 0.0065)), 0.0) * 0.7);
+      poPaint(alb, tc, poFill(td, px) * suitV);
     }
 
     // ---- bubble wrap in front of the stacks (golden, a scrap at twilight) ----
     {
-    vec2 Q = q - vec2(-0.06, 0.05);
-    float PX = px;
-    float bwV = wG;
-    if (bwV > 0.01 && Q.x > -0.57 && Q.x < -0.31 && Q.y > 0.16 && Q.y < 0.26) {
-      float top = 0.236 + 0.006 * sin(Q.x * 55.0) + 0.004 * sin(Q.x * 131.0);
-      float d = max(poRect(Q, vec2(-0.44, 0.2), vec2(0.1, 0.022)) - 0.022, Q.y - top);
-      float m = poFill(d, PX) * bwV;
+    vec2 Q = q - vec2(-0.5, 0.216);
+    if (wG > 0.01 && Q.x > -0.15 && Q.x < 0.17 && Q.y > -0.05 && Q.y < 0.06) {
+      alb *= 1.0 - 0.34 * wG * smoothstep(0.02, 0.0, poRect(Q, vec2(0.0, -0.034), vec2(0.105, 0.003)));
+      float body = sdRBox2(Q, vec2(0.108, 0.036), 0.006);
+      vec2 eq = (Q - vec2(0.108, 0.0)) / vec2(0.016, 0.036);
+      float end = (length(eq) - 1.0) * 0.016;
+      // the loose end, lying toward you
+      float lap = max(poRect(Q, vec2(-0.004, -0.04), vec2(0.1, 0.0065)), -0.048 - Q.y + 0.0018 * sin(Q.x * 70.0));
+      float m = poFill(min(min(body, end), lap), px) * wG;
       if (m > 0.0) {
-        vec3 c = vec3(0.86, 0.9, 0.94);
+        float yy = clamp(Q.y / 0.036, -1.0, 1.0);
+        float round = sqrt(1.0 - yy * yy);
+        vec3 c = vec3(0.72, 0.8, 0.86) * (0.42 + 0.5 * round * (0.6 + 0.4 * yy));
         float bub = 0.0;
-        float roll = smoothstep(0.0, 0.03, top - Q.y) * smoothstep(0.0, 0.02, Q.y - 0.16); // a soft, puffy body
         if (low < 0.5) {
-          vec2 g = Q * vec2(150.0, 190.0);
+          vec2 g = vec2(Q.x * 118.0, asin(yy) * 5.2);
           g.x += 0.5 * mod(floor(g.y), 2.0);
           vec2 f = fract(g) - 0.5;
-          bub = smoothstep(0.42, 0.3, length(f)) * (0.5 + 0.5 * smoothstep(0.1, -0.25, f.x + f.y));
+          float r = length(f);
+          bub = smoothstep(0.42, 0.34, r) * (0.35 + 0.65 * smoothstep(0.12, -0.3, f.x - f.y)) + 0.8 * smoothstep(0.12, 0.05, length(f - vec2(-0.13, 0.14)));
         }
-        alb = mix(alb, mix(alb * 1.1, c, 0.22 + 0.25 * bub + 0.12 * (1.0 - roll)), m);
-        gAmt *= 1.0 - 0.45 * m;
-        emi += vec3(0.07) * bub * m * (1.0 - u_sky.x * 0.7);
+        c += vec3(0.16, 0.17, 0.18) * bub * (0.4 + 0.6 * round);
+        c += vec3(0.16) * smoothstep(0.12, 0.0, abs(yy - 0.45)) * 0.6; // the film's long highlight
+        if (end < 0.0) c = mix(vec3(0.62, 0.7, 0.75), vec3(0.4, 0.46, 0.5), smoothstep(0.3, 0.7, fract(length(eq) * 5.5))) * (0.7 + 0.2 * eq.y);
+        if (end < 0.0 && length(eq) < 0.24) c = vec3(0.16, 0.11, 0.07);
+        poPaint(alb, c, m * 0.93);
+        emi += u_poC.rgb * 0.05 * bub * m;
       }
     }
     }
 
     // ---- sleeping bag (twilight) ----
     {
-    vec2 Q = (q - vec2(-0.42, 0.205)) / 0.85 + vec2(-0.32, 0.133);
-    float PX = px / 0.85;
-    if (wT > 0.01 && Q.x > -0.53 && Q.x < -0.13 && Q.y > 0.08 && Q.y < 0.2) {
-      float d = poRect(Q, vec2(-0.32, 0.133), vec2(0.17, 0.028)) - 0.018;
-      vec3 c = vec3(0.17, 0.29, 0.24);
-      c *= 0.8 + 0.2 * smoothstep(0.0, 0.012, abs(fract(Q.x * 30.0) - 0.5) * (1.0 / 30.0));
-      c *= 0.78 + 0.32 * smoothstep(0.09, 0.15, Q.y) * smoothstep(0.19, 0.15, Q.y);
-      c = mix(c, vec3(0.45, 0.5, 0.45), poFill(abs(Q.y - 0.165) - 0.0012, PX) * step(-0.42, Q.x));
-      float pillow = poRect(Q, vec2(-0.46, 0.16), vec2(0.03, 0.014)) - 0.012;
-      poPaint(alb, c, poFill(d, PX) * wT);
-      poPaint(alb, vec3(0.86, 0.83, 0.76), poFill(pillow, PX) * wT);
+    vec2 Q = q - vec2(-0.44, 0.185);
+    if (wT > 0.01 && abs(Q.x) < 0.25 && abs(Q.y) < 0.085) {
+      alb *= 1.0 - 0.45 * wT * smoothstep(0.035, 0.0, sdRBox2(Q - vec2(0.0, -0.012), vec2(0.19, 0.036), 0.03)) * gFlo;
+      // laid out on the boards: quilted in puffy channels, unzipped at the head, the liner showing
+      float top = 0.034 + 0.006 * sin(Q.x * 21.0) + 0.004 * sin(Q.x * 47.0 + 1.0);
+      float d = sdRBox2(vec2(Q.x, Q.y * (0.036 / top)), vec2(0.195, 0.036), 0.022);
+      float ch = fract(Q.x * 21.0 + Q.y * 1.5) - 0.5;
+      float puff = sqrt(max(0.0, 1.0 - ch * ch * 3.6));
+      vec3 c = vec3(0.13, 0.29, 0.24) * (0.34 + 0.72 * puff) * (0.62 + 0.55 * smoothstep(-0.036, 0.022, Q.y));
+      c += vec3(0.07, 0.11, 0.1) * smoothstep(0.3, 0.05, abs(ch - 0.12)) * smoothstep(-0.005, 0.02, Q.y);
+      c *= 0.93 + 0.1 * noiset(Q * vec2(160.0, 90.0), ivec2(0));
+      float zip = abs(Q.y + 0.008 - 0.003 * sin(Q.x * 30.0)) - 0.0012;
+      c = mix(c, vec3(0.5, 0.48, 0.4) * (0.7 + 0.3 * step(0.5, fract(Q.x * 260.0))), poFill(zip, px) * step(-0.09, Q.x));
+      poPaintUp(alb, c, poFill(d, px) * wT);
+      float fold = max(d + 0.002, max(Q.x + 0.075 + Q.y * 0.9, -0.012 - Q.y));
+      vec3 li = vec3(0.68, 0.42, 0.24) * (0.72 + 0.3 * smoothstep(-0.01, 0.03, Q.y)) * (0.92 + 0.08 * step(0.5, fract((Q.x + Q.y) * 60.0)) * step(0.5, fract((Q.x - Q.y) * 60.0)));
+      poPaintUp(alb, li, poFill(fold, px) * wT);
+      vec2 pw = rot2(-0.05) * (Q - vec2(-0.15, 0.02));
+      float pd = sdRBox2(pw, vec2(0.043, 0.0215 - 0.003 * cos(pw.x * 60.0)), 0.014);
+      vec3 pc = vec3(0.88, 0.85, 0.79) * (0.66 + 0.36 * smoothstep(-0.02, 0.015, pw.y)) * (1.0 - 0.16 * smoothstep(0.022, 0.0, length(pw * vec2(0.8, 1.9) - vec2(0.004, 0.002))));
+      alb *= 1.0 - 0.3 * wT * smoothstep(0.012, 0.0, pd);
+      poPaintUp(alb, pc, poFill(pd, px) * wT);
+      // tonight's paperback, face down
+      vec2 bk = rot2(0.3) * (Q - vec2(0.055, 0.032));
+      float bd = max(abs(bk.x) - 0.019, abs(bk.y - 0.006 + abs(bk.x) * 0.42) - 0.0085);
+      poPaintUp(alb, mix(vec3(0.62, 0.2, 0.14), vec3(0.84, 0.76, 0.58), poFill(abs(abs(bk.x) - 0.0095) - 0.003, px) * step(abs(bk.y - 0.002), 0.006)) * (0.8 + 0.3 * step(bk.x, 0.0)), poFill(bd, px) * wT);
     }
     }
 
@@ -769,7 +1428,8 @@ vec3 renderPackout(vec2 uv) {
         float topD = poQuad(Q, vec2(0.195, 0.135), vec2(0.345, 0.135), vec2(0.34, 0.158), vec2(0.2, 0.158));
         vec3 c = poCard(0.5) * 1.15;
         c = mix(c, vec3(0.82, 0.7, 0.5), poFill(abs(Q.x - 0.27) - 0.0075, PX) * 0.8);
-        poPaint(alb, c, poFill(topD, PX) * kbV);
+        c *= poFibre(Q, 0.4);
+        poPaintUp(alb, c, poFill(topD, PX) * kbV);
       }
       // coffee mug (dawn)
       if (wD > 0.01) {
@@ -814,13 +1474,19 @@ vec3 renderPackout(vec2 uv) {
       vec2 sz = vec2(0.21, 0.14);
       if (lp.y < sz.y + 0.001 && lp.x > -0.002 && lp.x < sz.x + 0.002) {
         float v = 0.35;
-        vec3 bc = poCard(v) * (0.9 + 0.1 * smoothstep(0.0, sz.y, lp.y));
+        vec3 bc = poCard(v) * (0.8 + 0.24 * smoothstep(0.0, sz.y, lp.y)) * (low < 0.5 ? poFibre(lp, 0.7) : 1.0);
+        // a hand hole, and the wear round it
+        float hh = sdRBox2(lp - vec2(0.105, 0.112), vec2(0.0165, 0.0055), 0.0055);
+        bc *= 1.0 - 0.2 * smoothstep(0.006, 0.0, hh);
+        bc = mix(bc, vec3(0.07, 0.04, 0.025), poFill(hh, PX) * (1.0 - smoothstep(0.35, 0.8, c)));
+        bc += vec3(0.16, 0.12, 0.07) * poFill(abs(length((lp - vec2(0.105, 0.112)) * vec2(0.34, 1.0)) - 0.0068) - 0.0005, PX) * step(lp.y, 0.11);
         vec2 sc = vec2(0.034, 0.112);
         float st = poFill(poRect(lp, sc, vec2(0.026, 0.015)), PX);
         bc = mix(bc, vec3(0.93, 0.92, 0.87), st);
         vec4 cell = st > 0.0 ? poNumberCell(lp - sc, no, min(0.02, 0.042 / (0.8 * float(no >= 100 ? 3 : 2))), float(no), PX) : poTextCell(lp - vec2(0.135, 0.06), 12, 0.026, 12.0, PX);
         float e = min(min(lp.x, sz.x - lp.x), min(lp.y, sz.y - lp.y));
-        bc *= 0.72 + 0.28 * smoothstep(0.0, 0.004, e);
+        bc *= 0.66 + 0.34 * smoothstep(0.0, 0.006, e);
+        bc *= 1.0 - 0.3 * smoothstep(0.02, 0.0, lp.y);
         float m = poFill(poRect(lp, sz * 0.5, sz * 0.5), PX);
         poPaint(alb, bc, m);
         poWrite(cell, vec3(0.08), (st > 0.0 ? st : 0.9) * m);
@@ -833,6 +1499,7 @@ vec3 renderPackout(vec2 uv) {
       if (topD < PX) {
         float paper = smoothstep(0.55 - 0.45 * fillK, 0.75 - 0.4 * fillK, crumple);
         vec3 inside = vec3(0.17, 0.11, 0.07) + vec3(0.55, 0.52, 0.47) * paper * (0.6 + 0.3 * fillK) * (0.8 + 0.2 * noise(Q * 310.0));
+        inside *= 0.55 + 0.75 * smoothstep(0.224, 0.19, Q.y);
         poPaint(alb, mix(inside, poCard(0.35) * 1.12, smoothstep(0.35, 0.6, c)), poFill(topD, PX));
       }
       // flaps: front and back fold first, then the long side flaps over them
@@ -847,11 +1514,11 @@ vec3 renderPackout(vec2 uv) {
       float dF = poQuad(Q, FL, FR, FR + of, FL + of);
       float dL = poQuad(Q, FL, BL, BL + ol, FL + ol);
       float dR = poQuad(Q, FR, BR, BR + orr, FR + orr);
-      vec3 card = poCard(0.35);
-      poPaint(alb, card * (1.0 + 0.1 * sin(fb)), poFill(dB, PX));
-      poPaint(alb, card * (1.12 - 0.15 * sin(ff)), poFill(dF, PX));
-      poPaint(alb, card * (1.04 + 0.2 * smoothstep(0.0, -0.6, cos(lr))), poFill(dL, PX)); // open: the paler inside face
-      poPaint(alb, card * (0.97 + 0.12 * smoothstep(0.0, -0.6, cos(lr))), poFill(dR, PX));
+      vec3 card = poCard(0.35) * (low < 0.5 ? poFibre(Q * 1.3 + 0.2, 0.2) : 1.0);
+      poPaint(alb, card * (1.0 + 0.1 * sin(fb)) * (0.8 + 0.25 * smoothstep(0.222, 0.27, Q.y)), poFill(dB, PX));
+      poPaintUp(alb, card * (1.12 - 0.15 * sin(ff)), poFill(dF, PX));
+      poPaintUp(alb, card * (1.04 + 0.2 * smoothstep(0.0, -0.6, cos(lr))), poFill(dL, PX)); // open: the paler inside face
+      poPaintUp(alb, card * (0.97 + 0.12 * smoothstep(0.0, -0.6, cos(lr))), poFill(dR, PX));
       // what shows over the rim, in front of the back flap, behind the front one
       float peek = (1.0 - smoothstep(0.0, 0.35, c)) * step(FL.y + of.y, Q.y);
       if (peek > 0.0 && Q.y < 0.3 && Q.x > -0.08 && Q.x < 0.12) {
@@ -868,7 +1535,18 @@ vec3 renderPackout(vec2 uv) {
         poPaint(alb, vec3(0.86, 0.85, 0.8), poFill(length(Q - vec2(0.088, 0.215 + 0.06 * vt)) - 0.0058, PX) * vt * peek);
       }
       float edges = min(min(abs(dB), abs(dF)), min(abs(dL), abs(dR)));
-      alb *= 1.0 - 0.4 * poFill(edges - 0.0009, PX) * step(min(min(dB, dF), min(dL, dR)), 0.002);
+      float onFlap = step(min(min(dB, dF), min(dL, dR)), 0.002);
+      alb *= 1.0 - 0.4 * poFill(edges - 0.0009, PX) * onFlap;
+      emi += (u_horizon * 0.1 + u_poC.rgb * 0.24) * smoothstep(0.0028, 0.0006, abs(edges - 0.0014)) * step(min(min(dB, dF), min(dL, dR)), 0.0) * (1.0 - c) * (1.0 - 0.7 * u_sky.x); // the cut edges, lit from behind
+      if (poEv(1.0) && u_evE.y > 18.0) {
+        float et = u_evE.y, S = 0.026;
+        float upk = smoothstep(18.6, 20.6, et) * (1.0 - smoothstep(52.0, 54.0, et));
+        float lid = smoothstep(0.5, 0.9, c);
+        vec2 fp = vec2(0.024, mix(0.168 + 0.078 * upk, 0.25, lid));
+        vec4 k = poCatFace((Q - fp) / S, et, PX / S);
+        float rim = mix(step(FL.y + of.y, Q.y), smoothstep(0.196, 0.2, Q.y) * upk, lid);
+        poPaint(alb, k.rgb, k.a * rim * u_evE.w);
+      }
       // tape run along the seam and down the front
       float tp = smoothstep(0.82, 1.0, c);
       if (tp > 0.0) {
@@ -899,6 +1577,7 @@ vec3 renderPackout(vec2 uv) {
 
     // ---- the clipboard with the inventory: one tick per completed sprint ----
     vec2 cc = vec2(-0.245, 0.19);
+    if (length(q - cc) < 0.1) alb *= 1.0 - 0.4 * smoothstep(0.016, 0.0, poRect(rot2(-0.12) * (q - cc + vec2(-0.002, 0.005)), vec2(0.0), vec2(0.046, 0.058))) * gFlo;
     if (length(q - cc) < 0.085) {
       float cs = cos(-0.12), sn = sin(-0.12);
       vec2 l = mat2(cs, sn, -sn, cs) * (q - cc) / 0.85;
@@ -939,8 +1618,24 @@ vec3 renderPackout(vec2 uv) {
         }
         float clip = poRect(l, vec2(0.0, 0.062), vec2(0.017, 0.007)) - 0.002;
         c = mix(c, vec3(0.62, 0.63, 0.66) * (0.85 + 0.25 * step(0.064, l.y)), poFill(clip, PX));
-        poPaint(alb, c, poFill(board, PX));
+        c *= 0.95 + 0.07 * smoothstep(-0.06, 0.06, l.y);
+        poPaintUp(alb, c, poFill(board, PX));
         poWrite(cell, vec3(0.12), 0.85 * poFill(board, PX));
+      }
+    }
+
+    // ---- the cat, out of its carrier, on its way to the open box ----
+    if (poEv(1.0) && u_evE.y < 17.6) {
+      float et = u_evE.y;
+      float k = clamp(et / 16.0, 0.0, 1.0), j = clamp((et - 16.0) / 1.5, 0.0, 1.0);
+      const float S = 0.088;
+      vec2 ft = vec2(mix(0.47, 0.135, k), mix(0.2, 0.098, smoothstep(0.0, 0.34, k)));
+      ft = mix(ft, vec2(0.01, 0.232), j) + vec2(0.0, 0.13 * sin(3.14159 * j));
+      vec2 p = (q - ft) / S;
+      if (abs(p.x) < 1.0 && abs(p.y - 0.5) < 0.9) {
+        alb *= 1.0 - 0.5 * u_evE.w * (1.0 - j) * smoothstep(0.022, 0.0, poRect(q, ft + vec2(0.0, 0.002), vec2(0.028, 0.002))) * gFlo;
+        vec4 c = poCatWalk(p, et * 6.2, sin(3.14159 * j), px / S);
+        poPaint(alb, c.rgb, c.a * u_evE.w * (j > 0.62 ? smoothstep(0.288, 0.292, q.y) : 1.0));
       }
     }
 
@@ -966,29 +1661,105 @@ vec3 renderPackout(vec2 uv) {
 
   // ---- light ----
   float night = u_sky.x;
-  vec3 amb = wD * vec3(0.9, 0.88, 0.95) + wG * vec3(1.22, 1.0, 0.76) + wT * vec3(0.42, 0.4, 0.55) + wM * vec3(0.085, 0.095, 0.15);
-  vec2 wc = (PO_GL.xy + PO_GL.zw) * 0.5;
-  amb *= 1.0 + 0.3 * exp(-length(q - wc) * 3.0) * (1.0 - wM);
-  // lamp: a pool on the floor, cones up and down the wall, and a general glow
-  vec3 light = amb;
+  vec3 amb = wD * vec3(0.86, 0.86, 0.96) + wG * vec3(1.34, 1.05, 0.77) + wT * vec3(0.4, 0.38, 0.55) + wM * vec3(0.085, 0.1, 0.165);
+  amb = mix(amb, vec3(dot(amb, vec3(0.32, 0.5, 0.18))) * vec3(0.8, 0.86, 0.96), max(u_poS.w * 0.62, u_poD.z * 0.4) * (1.0 - wM)); // a grey day comes in grey
+  vec2 wc = gc;
+  vec2 toW = q - wc;
+  float dW = length(toW * vec2(0.8, 1.0));
+  // The window lights the wall round it and the floor under it; the far corners and the ceiling line fall away.
+  amb *= mix(0.66, 1.0, wM * 0.6) + 0.62 * exp(-dW * 2.7) * (1.0 - 0.75 * wM);
+  amb *= 1.0 - 0.3 * smoothstep(0.45, 0.95, abs(q.x)) - 0.14 * smoothstep(0.75, 1.0, q.y);
+  // the sunlit boards throw warm light back up at whatever is near them
+  vec2 patchC = wc + vec2(1.0 / u_poD.x, 1.0 / u_poD.y);
+  vec3 bounce = u_poC.rgb * vec3(1.0, 0.72, 0.45) * 0.42 * exp(-length((q - patchC) * vec2(1.5, 1.9)) * 3.4) * (1.0 - 0.6 * gFlo);
+  vec3 light = amb + bounce;
+  // lamp: a pool on the floor, cones up and down the wall, and a general glow; what stands in front of it throws a shadow
   if (lampOn > 0.002) {
     vec2 ld = q - lampP;
-    float lamp = 0.55 / (1.0 + dot(ld * vec2(1.0, 1.4), ld * vec2(1.0, 1.4)) * 45.0);
+    float lamp = 0.55 / (1.0 + dot(ld * vec2(1.0, 1.4), ld * vec2(1.0, 1.4)) * 38.0);
     float cone = 0.0;
-    if (abs(ld.x) < 0.05 + abs(ld.y) * 0.75 && q.y > PO_FY) cone = smoothstep(0.05 + abs(ld.y) * 0.75, abs(ld.y) * 0.2, abs(ld.x)) * smoothstep(0.03, 0.08, abs(ld.y)) * exp(-abs(ld.y) * 5.0);
-    lamp += cone * 0.35 + onFloor * 0.5 * exp(-length((q - vec2(lampP.x, 0.27)) * vec2(1.0, 3.0)) * 9.0);
-    light += vec3(1.0, 0.66, 0.36) * lampOn * lamp * 1.5;
+    if (abs(ld.x) < 0.05 + abs(ld.y) * 0.75 && q.y > PO_FY) cone = smoothstep(0.05 + abs(ld.y) * 0.75, abs(ld.y) * 0.2, abs(ld.x)) * smoothstep(0.03, 0.08, abs(ld.y)) * exp(-abs(ld.y) * 4.2);
+    float pool = 0.85 * exp(-length((q - vec2(lampP.x, 0.255)) * vec2(1.0, 2.1)) * 5.2);
+    float shd = 0.0;
+    if (gFlo > 0.01) {
+      vec3 L = vec3((lampP.x - PO_VX) * 3.145, 3.145, 0.32);
+      shd = poCastLamp(q, 0.155, vec4(-0.078, 0.155, 0.09, 0.29), L);
+      shd = max(shd, (1.0 - wM) * poCastLamp(q, 0.14, vec4(0.121, 0.14, 0.239, 0.222), L));
+      shd = max(shd, (1.0 - wD) * poCastLamp(q, 0.2, vec4(0.262, 0.2, 0.398, 0.4), L));
+    }
+    lamp += cone * 0.42 + onFloor * pool * (gFlo > 0.01 ? 1.0 - 0.85 * shd : 0.55);
+    light += vec3(1.0, 0.62, 0.32) * lampOn * lamp * 1.55;
   }
-  // sunbeam on the floor
+  // the hall's light falls in through the open door
+  if (dopen > 0.001) {
+    vec3 L = vec3(1.02, 4.3, 0.86);
+    vec4 gap = vec4(0.25, PO_FY, 0.42 - 0.17 * cos(dopen * 1.2), 0.79);
+    float w = q.y < PO_FY ? poCastLamp(q, PO_FY, gap, L) * (1.0 - 0.9 * (1.0 - wD) * poCastLamp(q, 0.2, vec4(0.262, 0.2, 0.398, 0.39), L)) : 0.0;
+    light += vec3(1.0, 0.7, 0.42) * dopen * (0.75 * w * gUp + 0.1 * exp(-length(q - vec2(0.3, 0.4)) * 4.0));
+  }
+  // sunbeam on the floor, with the shadows of what stands in it
   if (dot(u_poC.rgb, vec3(1.0)) > 0.01 && q.y < PO_FY + 0.002) {
-    light += u_poC.rgb * poBeam(q, px) * mix(0.7, 1.0, onFloor);
+    float b = poBeam(q, px, low, t);
+    if (b > 0.0) {
+      vec2 sun = u_poS.xy;
+      float sh = poCast(q, 0.155, vec4(-0.078, 0.155, 0.09, 0.27), sun);
+      sh = max(sh, (1.0 - wM) * poCast(q, 0.14, vec4(0.121, 0.14, 0.239, 0.22), sun));
+      sh = max(sh, (1.0 - wD) * poCast(q, 0.2, vec4(0.262, 0.2, 0.398, 0.4), sun));
+      light += u_poC.rgb * 1.75 * b * gUp * (1.0 - sh * step(0.5, gFlo)) * mix(0.75, 1.0, onFloor);
+    }
   }
-  vec3 col = alb * light + emi;
+  if (poEv(4.0)) { // the moth: its shadow, many times its size, goes round the wall with it
+    vec2 mp = poMoth();
+    vec2 sp = q - lampP - (mp - lampP) * 3.6 - vec2(0.0, 0.07);
+    float fl = 0.35 + 0.65 * abs(sin(u_evE.y * 17.0));
+    float sd = min(evEll(rot2(0.5) * (vec2(abs(sp.x) / fl, sp.y) - vec2(0.045, 0.012)), vec2(0.05, 0.03)), evEll(rot2(-0.6) * (vec2(abs(sp.x) / fl, sp.y) - vec2(0.032, -0.024)), vec2(0.03, 0.022)));
+    if (q.y > PO_FY) light *= 1.0 - 0.42 * lampOn * u_evE.w * smoothstep(0.02, -0.012, sd) * exp(-length(sp + (mp - lampP) * 3.6) * 2.2);
+  }
+  vec3 col = alb * light + emi + hallC * gHall;
+  // ---- the varnish: the room upside down in the boards, softer the further it falls ----
+  if (gFlo > 0.01 && low < 0.5) {
+    float dn = PO_FY - q.y;
+    vec2 r = vec2(q.x, 2.0 * PO_FY - q.y);
+    r.x += (noiset(vec2(q.x * 90.0, q.y * 30.0), ivec2(0)) - 0.5) * (0.002 + 0.05 * dn);
+    float b = 0.004 + dn * 0.12;
+    vec3 rf = vec3(0.8, 0.76, 0.69) * amb * 0.5;
+    rf += vec3(0.5) * amb * smoothstep(0.03, 0.02, dn);                                               // the skirting
+    rf = mix(rf, vec3(0.72, 0.7, 0.65) * amb * 0.9, smoothstep(b, -b, poRect(r, vec2(0.335, 0.545), vec2(0.09, 0.25))) * 0.8);
+    float wm = smoothstep(b, -b, poRect(r, gc, gh)) * (1.0 - 0.6 * smoothstep(0.006 + b, 0.0, abs(r.x - PO_MUL.x)));
+    vec3 wcol = mix(u_horizon * 1.1, u_skyMid, smoothstep(0.62, 0.8, r.y)) * 1.5 + u_poC.rgb * 0.4;
+    rf = mix(rf, wcol * mix(1.0, 0.55, night), wm);
+    // the wall above the skirting is dark behind the stacks, the boxes and the case: they stand on their own reflections
+    float sb = 0.01 + b;
+    float st = (wD * smoothstep(-0.265 - sb, -0.255 + sb, q.x) + wG * smoothstep(-0.7 - sb, -0.69 + sb, q.x)) * smoothstep(-0.11 + sb, -0.125 - sb, q.x);
+    rf = mix(rf, vec3(0.42, 0.28, 0.16) * amb * 0.6, st * smoothstep(0.3, 0.1, dn));
+    rf = mix(rf, vec3(0.36, 0.25, 0.15) * amb * 0.6, smoothstep(b, -b, poRect(vec2(r.x, 0.31 - q.y), vec2(0.0, 0.215), vec2(0.084, 0.056))));
+    rf = mix(rf, vec3(0.36, 0.25, 0.15) * amb * 0.6, (1.0 - wM) * smoothstep(b, -b, poRect(vec2(r.x, 0.28 - q.y), vec2(0.18, 0.18), vec2(0.06, 0.04))));
+    rf = mix(rf, vec3(0.07, 0.15, 0.18) * amb, (1.0 - wD) * smoothstep(b, -b, poRect(vec2(r.x, 0.4 - q.y), vec2(0.33, 0.3), vec2(0.066, 0.095))));
+    // the lamp's long streak
+    vec2 lq = r - lampP;
+    rf += vec3(1.0, 0.6, 0.3) * lampOn * exp(-abs(lq.x) * (46.0 - 90.0 * dn)) * exp(-abs(lq.y) * 9.0) * 1.5;
+    float fr = mix(0.12, 0.42, smoothstep(0.0, 0.3, q.y)) * (0.45 + 0.8 * worn) * gFlo;
+    col = mix(col, rf, fr * 0.55) + rf * fr * 0.3;
+  }
+  if (poEv(4.0)) {
+    vec2 mp = (q - poMoth()) / 1.35;
+    if (dot(mp, mp) < 0.0009) {
+      float fl = 0.3 + 0.7 * abs(sin(u_evE.y * 17.0));
+      vec2 m = rot2(0.5 * sin(u_evE.y * 0.9)) * mp;
+      float w = min(evEll(rot2(0.5) * (vec2(abs(m.x) / fl, m.y) - vec2(0.0068, 0.002)), vec2(0.0078, 0.0046)), evEll(rot2(-0.6) * (vec2(abs(m.x) / fl, m.y) - vec2(0.0048, -0.0036)), vec2(0.0046, 0.0034)));
+      col = mix(col, vec3(0.72, 0.6, 0.45) * (0.45 + 0.75 * lampOn), poFill(w, px) * u_evE.w);
+      col = mix(col, vec3(0.3, 0.22, 0.15), poFill(evEll(m, vec2(0.0015, 0.0055)), px) * u_evE.w);
+    }
+  }
+  // light hanging in the air round the window and the lamp
+  float air = max(poRect(q, gc, gh), 0.0);
+  col += (u_horizon * 0.16 * (1.0 - night) + u_poC.rgb * 0.1) * exp(-air * 8.0) * max(step(0.0005, air), poEv(6.0) ? 1.0 - smoothstep(0.0, 0.02, dot(emi, vec3(1.0))) : 0.0);
+  col += vec3(1.0, 0.58, 0.28) * lampOn * 0.13 * exp(-length((q - lampP) * vec2(1.0, 0.9)) * 11.0);
   // the shaft and its dust motes
   if (u_poC.a > 0.01 && q.y < PO_GL.w && low < 0.5) { // Low Power: the sunlit patch only, no shaft
     float sh = poShaft(q);
     if (sh > 0.0) {
-      col += u_poC.rgb * sh * u_poC.a * 0.09;
+      col += u_poC.rgb * sh * u_poC.a * 0.13;
       vec2 g = q * 85.0 + vec2(sin(t * 0.07), -t * 0.07);
       vec2 id = floor(g);
       float h = hash21(id);
