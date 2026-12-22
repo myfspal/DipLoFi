@@ -86,7 +86,7 @@ const OLD = { since: 1700000000000, seen: 1700000000000, listenedMin: 321, hourM
     ok(r.edge === null, 'the odds are an open bound', r.edge);
     ok(r.unseen === 'visaCourier', 'a hit picks a rare not yet seen', r.unseen);
     ok(r.allSeen === 'pigeon', 'with every rare seen, any can come round again', r.allSeen);
-    ok(r.ids === 20 + 9 + 2 + 3 + 1 + 12 + 13 + 6 + 11 + 13, 'every encounter has an id', r.ids); // woods (with the brook's six), space, range, pool, neon, The Border, the window, the train and the Residence, Rain Corridor, Far Station, rare
+    ok(r.ids === 20 + 9 + 2 + 3 + 1 + 12 + 13 + 6 + 7 + 11 + 13, 'every encounter has an id', r.ids); // woods (with the brook's six), space, range, pool, neon, The Border, the window, the train and the Residence, Rain Corridor, Visa Window, Far Station, rare
     await ctx.close();
   }
 

@@ -26,6 +26,8 @@ export const TRAIN_KINDS = ['conductor', 'diner', 'lanterns'] as const;
 export const RESIDENCE_KINDS = ['dog', 'gift', 'dance', 'balloon', 'flicker'] as const;
 /** Rain Corridor (v6): see visuals/sceneEvents.ts. */
 export const CORRIDOR_KINDS = ['courier', 'whale', 'noodles', 'drones', 'nationalday', 'umbrellas'] as const;
+/** Visa Window's visitors (v6): see visuals/sceneEvents.ts. */
+export const VISA_KINDS = ['cello', 'wedding', 'team', 'child', 'pigeon', 'polisher', 'guard'] as const;
 /** Far Station (v5 WO-1.4, step 4): see visuals/fsEncounters.ts. */
 export const FAR_KINDS = ['pouch', 'courier', 'cable', 'relief', 'queue', 'reception', 'codel', 'aurora', 'ringglint', 'comet', 'lights'] as const;
 
@@ -62,6 +64,7 @@ export const ENCOUNTER_IDS: readonly string[] = [
   ...TRAIN_KINDS.map((k) => `train:${k}`),
   ...RESIDENCE_KINDS.map((k) => `residence:${k}`),
   ...CORRIDOR_KINDS.map((k) => `corridor:${k}`),
+  ...VISA_KINDS.map((k) => `visa:${k}`),
   ...(Object.keys(RARE) as RareId[]).map((k) => `rare:${k}`),
 ];
 

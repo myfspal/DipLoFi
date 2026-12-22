@@ -52,7 +52,7 @@ const WORLD_INDEX: Record<WorldId, number> = {
  * Visa Window (11) and Inbox Desk (12) have their own handling.
  */
 /** The scenes whose events visuals/sceneEvents.ts deals. */
-const EVENT_WORLDS: Partial<Record<number, EventWorld>> = { 0: 'studyWindow', 7: 'nightTrain', 9: 'rainCorridor', 13: 'residence' };
+const EVENT_WORLDS: Partial<Record<number, EventWorld>> = { 0: 'studyWindow', 7: 'nightTrain', 9: 'rainCorridor', 11: 'visaWindow', 13: 'residence' };
 const SHELTERED_WORLDS = new Set([0, 4, 6, 8, 13, 14, 16, 17]); // studyWindow (its shader rains outside the glass), orbitalHorizon, cloudSea, deepField, residence, packout, farStation, borderPost (its own snow)
 
 /** Raymarched worlds: rendered at 30 FPS and a conservative starting resolution. */

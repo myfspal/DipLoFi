@@ -1,6 +1,7 @@
 /**
- * Things that happen now and then in Embassy Window, Night Train, The Residence and Rain Corridor (v6): one
- * scheduler for the four. Each scene's own shader draws its events from u_evE (glsl/sceneEvents.ts holds the shared shapes; Rain Corridor's are in glsl/rcEvents.ts).
+ * Things that happen now and then in Embassy Window, Night Train, The Residence, Rain Corridor and Visa Window (v6): one
+ * scheduler for them all. Each scene's own shader draws its events from u_evE (glsl/sceneEvents.ts holds the
+ * shared shapes; Rain Corridor's are in glsl/rcEvents.ts, Visa Window's visitors in glsl/visaFolk.ts).
  *
  * The first comes 2-4 minutes into the scene, then one every 6-10 minutes, dealt from a shuffled bag so each
  * is seen before any repeats, and never the same twice running. When one is plainly happening it is filed in
@@ -12,7 +13,7 @@
 import type { WorldId } from '../state';
 
 /** The scenes with events here, and the shader's number for each (WORLD_INDEX). */
-export type EventWorld = Extract<WorldId, 'studyWindow' | 'nightTrain' | 'residence' | 'rainCorridor'>;
+export type EventWorld = Extract<WorldId, 'studyWindow' | 'nightTrain' | 'residence' | 'rainCorridor' | 'visaWindow'>;
 
 /** What the scene is like now: the time of day (0 dawn .. 3 midnight, wrapping at 4), and rain. */
 interface Now { td: number; rain: boolean }
@@ -40,6 +41,9 @@ export interface EventSpec {
 
 const always = (): boolean => true;
 const dark = (n: Now): boolean => n.td > 1.6 && n.td < 3.6;
+/** Visa Window: while the section is open, and after hours (visaWindowDesk.ts and the shader close it by the sky's night). */
+const open = (n: Now): boolean => n.td < 2.5 || n.td > 3.3;
+const shut = (n: Now): boolean => n.td > 2.85 && n.td < 3.15;
 
 export const SCENE_EVENTS: Readonly<Record<EventWorld, readonly EventSpec[]>> = {
   studyWindow: [
@@ -133,6 +137,37 @@ export const SCENE_EVENTS: Readonly<Record<EventWorld, readonly EventSpec[]>> = 
     {
       id: 'corridor:umbrellas', kind: 6, dur: 54, seen: 17, pose: 25, ok: (n) => n.rain,
       lines: ['The wind has taken the umbrellas. Property Management has been informed.', 'Umbrellas, unaccompanied. The black one is on official business.'],
+    },
+  ],
+  // Visa Window's regular visitors, beside the line at the rope. Captions are drafts for the owner.
+  visaWindow: [
+    {
+      id: 'visa:cello', kind: 1, dur: 59, seen: 15, pose: 22, ok: open,
+      lines: ['A cellist, with cello. The cello has its own ticket, and is ahead in the line.', 'Purpose of travel: one concert. Checked baggage: also one concert.'],
+    },
+    {
+      id: 'visa:wedding', kind: 2, dur: 58, seen: 15, pose: 18, ok: open,
+      lines: ['They came straight from the ceremony. Proof of relationship: extensive.', 'Newlyweds in the waiting room. The confetti is not on the list of permitted items.'],
+    },
+    {
+      id: 'visa:team', kind: 3, dur: 58, seen: 20, pose: 25, ok: open,
+      lines: ['The whole team is here. They were told to line up, and they know how.', 'Five visas, one ball. The ball is exempt.'],
+    },
+    {
+      id: 'visa:child', kind: 4, dur: 48, seen: 11, pose: 20, ok: open,
+      lines: ['Supporting evidence, submitted in crayon. Accepted into the file.', 'A drawing for the officer. The likeness is generous. So is the coffee.'],
+    },
+    {
+      id: 'visa:pigeon', kind: 5, dur: 43, seen: 17, pose: 24, ok: open,
+      lines: ['A pigeon stopped at the yellow line. First applicant today to read the sign.', 'A pigeon is waiting to be called. It has no appointment and no complaints.'],
+    },
+    {
+      id: 'visa:polisher', kind: 6, dur: 62, seen: 18, pose: 30, ok: shut,
+      lines: ['After hours, the floor gets the interview.', 'The polisher works the night shift. By morning, no trace of the line.'],
+    },
+    {
+      id: 'visa:guard', kind: 7, dur: 47, seen: 14, pose: 24, ok: shut,
+      lines: ['The guard is on rounds. All chairs present and accounted for.', 'A flashlight in the waiting room. The notice board has been read, for once.'],
     },
   ],
 };
