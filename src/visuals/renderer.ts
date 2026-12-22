@@ -18,7 +18,7 @@ import { PackoutState } from './packoutState'; // packout
 import { PoolScene } from './poolside'; // poolside
 import { BorderScene, BP_RARE, type BorderRare } from './borderPost'; // borderPost
 import { NeonSky } from './neonSky'; // neonCity
-import { SceneEvents, type EventWorld, type SceneRare } from './sceneEvents'; // studyWindow, nightTrain, residence
+import { SceneEvents, type EventWorld, type SceneRare } from './sceneEvents'; // studyWindow, nightTrain, residence, rainCorridor
 import { RangeSky } from './rangeSky';
 import { FarStationState } from './farStation'; // farStation
 import { FsBoard, type FsTimer } from './fsBoard'; // farStation: the notice board on the shuttle's window
@@ -52,7 +52,7 @@ const WORLD_INDEX: Record<WorldId, number> = {
  * Visa Window (11) and Inbox Desk (12) have their own handling.
  */
 /** The scenes whose events visuals/sceneEvents.ts deals. */
-const EVENT_WORLDS: Partial<Record<number, EventWorld>> = { 0: 'studyWindow', 7: 'nightTrain', 13: 'residence' };
+const EVENT_WORLDS: Partial<Record<number, EventWorld>> = { 0: 'studyWindow', 7: 'nightTrain', 9: 'rainCorridor', 13: 'residence' };
 const SHELTERED_WORLDS = new Set([0, 4, 6, 8, 13, 14, 16, 17]); // studyWindow (its shader rains outside the glass), orbitalHorizon, cloudSea, deepField, residence, packout, farStation, borderPost (its own snow)
 
 /** Raymarched worlds: rendered at 30 FPS and a conservative starting resolution. */
@@ -329,7 +329,7 @@ export class WorldRenderer {
   } // farStation
   private bp = new BorderScene(); // borderPost: time of day, the flags and the crossing's encounters
   private pool = new PoolScene(); // poolside: its own time-of-day palette, and the encounters on and over the pool
-  private ev = new SceneEvents(); // studyWindow, nightTrain, residence: what happens there now and then
+  private ev = new SceneEvents(); // studyWindow, nightTrain, residence, rainCorridor: what happens there now and then
   private neon = new NeonSky(); // neonCity: the airship now and then, and the wet grid in rain
   // neonCity: the rooftop beacons flash with the kick
   private nkEnv = 0;
@@ -637,6 +637,10 @@ export class WorldRenderer {
     this.ev.onSeen = fn; // sceneEvents
     this.desk.onSeen = fn; // deskInbox: the courier's burn bag
   }
+
+  private rcTurnFn: (() => void) | null = null;
+  /** Rain Corridor: the flight has taken a corner. */ // rainCorridor
+  rainCorridorOnTurn(fn: () => void): void { this.rcTurnFn = fn; } // rainCorridor
 
   private wholeFn: ((world: 'cloudSea' | 'deskInbox') => void) | null = null;
   /** A scene that tells one long story has been seen from end to end (Above the Weather, the Inbox Desk). */
@@ -1391,7 +1395,8 @@ export class WorldRenderer {
     if (this.activeWorld === 16) this.fs.update(dt, this.poTod(), this.sprintProgress, intensity, this.reducedMotion, this.config.lowPower); // farStation
     if (this.activeWorld === 15) this.pool.update(dt, this.poTod(), this.config.weather === 'rain', this.reducedMotion); // poolside
     if (this.activeWorld === 17) this.bp.update(dt, this.poTod(), this.config.weather === 'rain', this.reducedMotion, this.config.weather === 'mist'); // borderPost: rain falls as snow and closes the road
-    this.ev.update(dt, this.poTod(), this.config.weather === 'rain', this.reducedMotion); // sceneEvents: does nothing in any other scene
+    const rcBusy = this.activeWorld === 9 && (this.rcMot.uni[0] > 0 || this.journey.rcTurns.planned); // rainCorridor: nothing begins while the motorcade passes or a corner is coming
+    this.ev.update(dt, this.poTod(), this.config.weather === 'rain', this.reducedMotion, rcBusy); // sceneEvents: does nothing in any other scene
     if (this.activeWorld === 3) this.neon.update(dt, this.config.weather === 'rain', this.reducedMotion); // neonCity
     if (this.activeWorld === 14) this.po.update(this.poTod(), k, dt, this.reducedMotion, this.config.weather); // packout: the weather shows through its window
     if ((this.activeWorld === 4 || this.activeWorld === 8) && !this.sd) this.sdLoad(); // spaceDrift
@@ -1408,7 +1413,7 @@ export class WorldRenderer {
     if (this.activeWorld === 3) this.neonKick(metrics.kick ?? 0); // neonCity
     if (this.activeWorld === 9) {
       this.rcState.tick(dt, { weather: this.config.weather, lowPower: this.config.lowPower, reducedMotion: this.reducedMotion, journey: this.config.journey, aspect: this.worldCanvas.width / Math.max(1, this.worldCanvas.height) }); // rainCorridor
-      this.rcMot.update(dt, this.reducedMotion); // rcMotorcade
+      this.rcMot.update(dt, this.reducedMotion, this.ev.active.id !== null); // rcMotorcade
     }
 
     this.pointerX += (this.targetPointerX - this.pointerX) * 0.04;
@@ -1435,6 +1440,7 @@ export class WorldRenderer {
         // frame, so the few things laid along the old avenue (a sign's colour, a window) change softly.
         if (this.fadeAlpha <= 0) { this.captureSnapshot(); this.fadeSec = 2.2; }
         this.journey.rcTurnCommit();
+        this.rcTurnFn?.();
         this.rcState.rebase();
       }
       if (pendingReady && this.pendingWorld !== null) {
@@ -1569,7 +1575,7 @@ export class WorldRenderer {
       this.rainCorridorUniforms(u); // rainCorridor
       this.rcState.upload(gl, u, { zc: j.cell[1], zf: j.frac[1], pA: j.pA, lowPower: this.config.lowPower }); // rainCorridor
       gl.uniform4fv(u.u_rcMot, this.rcMot.uni); // rcMotorcade
-      this.journey.rcHold = this.rcMot.uni[0] > 0; // rcTurns: no corner is laid while the motorcade is passing
+      this.journey.rcHold = this.rcMot.uni[0] > 0 || this.ev.active.id !== null; // rcTurns: no corner is laid while the motorcade or an event is on
       this.journey.rcTurns.uniform(j.cell[1], this.rcTurnU); // rcTurns
       gl.uniform4fv(u.u_rcTurn, this.rcTurnU); // rcTurns
       gl.uniform4iv(u.u_rcFA, this.journey.rcTurns.A); // rcTurns

@@ -92,6 +92,7 @@ function bootstrap(): void {
   const passport = initPassport(store, view, appRoot, prefs, { fromLink: !!fromHash && !resumed });
   // Encounters seen go in the Passport; one roll per load may arm a very rare one (encounters.ts).
   renderer.onEncounter((id) => passport.encountered(id));
+  renderer.rainCorridorOnTurn(() => { if (store.get().hasEntered && !store.get().audioOnly) passport.endorse('detour'); }); // rainCorridor
   renderer.onWholeStory((w) => { passport.endorse(w === 'cloudSea' ? 'weathered' : 'inboxzero'); });
   const rare = rollRare(passport.get().encounters);
   if (rare) renderer.armRare(rare);

@@ -102,6 +102,9 @@ export class RcTurns {
   /** The way the planned turn goes: +1 right, -1 left. */
   get turnDir(): number { return this.dir; }
 
+  /** A turn is laid down ahead, or under way. */
+  get planned(): boolean { return this.bZ < FAR / 2; }
+
   /** True when the turn is done and the frame should be swapped after this frame is drawn. */
   get due(): boolean { return this.swapDue; }
 

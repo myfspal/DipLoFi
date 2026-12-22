@@ -1,6 +1,6 @@
 /**
- * Things that happen now and then in Embassy Window, Night Train and The Residence (v6): one scheduler for
- * the three. Each scene's own shader draws its events from u_evE (glsl/sceneEvents.ts holds the shared shapes).
+ * Things that happen now and then in Embassy Window, Night Train, The Residence and Rain Corridor (v6): one
+ * scheduler for the four. Each scene's own shader draws its events from u_evE (glsl/sceneEvents.ts holds the shared shapes; Rain Corridor's are in glsl/rcEvents.ts).
  *
  * The first comes 2-4 minutes into the scene, then one every 6-10 minutes, dealt from a shuffled bag so each
  * is seen before any repeats, and never the same twice running. When one is plainly happening it is filed in
@@ -12,7 +12,7 @@
 import type { WorldId } from '../state';
 
 /** The scenes with events here, and the shader's number for each (WORLD_INDEX). */
-export type EventWorld = Extract<WorldId, 'studyWindow' | 'nightTrain' | 'residence'>;
+export type EventWorld = Extract<WorldId, 'studyWindow' | 'nightTrain' | 'residence' | 'rainCorridor'>;
 
 /** What the scene is like now: the time of day (0 dawn .. 3 midnight, wrapping at 4), and rain. */
 interface Now { td: number; rain: boolean }
@@ -23,7 +23,7 @@ export type SceneRare = 'windowCourier' | 'trainTunnel';
 export interface EventSpec {
   /** Passport id (encounters.ts) */
   id: string;
-  /** u_evE.x: the shader's number for it, one of a kind across the three scenes */
+  /** u_evE.x: the shader's number for it, one of a kind within its scene */
   kind: number;
   /** seconds it plays */
   dur: number;
@@ -108,6 +108,33 @@ export const SCENE_EVENTS: Readonly<Record<EventWorld, readonly EventSpec[]>> = 
       lines: ['The lights dipped. Nobody stopped talking.', 'The lights went low for a moment. Three deals were nearly reached.'],
     },
   ],
+  // Rain Corridor: every line is a draft for the owner.
+  rainCorridor: [
+    {
+      id: 'corridor:courier', kind: 1, dur: 48, seen: 12, pose: 20.5, ok: always,
+      lines: ['The diplomatic courier, in the next lane. The pouch has right of way.', 'The courier pulled alongside, waved, and declined to say where to.'],
+    },
+    {
+      id: 'corridor:whale', kind: 2, dur: 62, seen: 24, pose: 31, ok: always,
+      lines: ['A whale, projected. The Economic Section would like to know what it is selling.', 'The whale went through the building. The building has not commented.'],
+    },
+    {
+      id: 'corridor:noodles', kind: 3, dur: 60, seen: 34, pose: 49.5, ok: always,
+      lines: ['The noodle stall is open. It is better attended than the country team meeting.', 'Noodles at altitude. Receipts are available, in one language.'],
+    },
+    {
+      id: 'corridor:drones', kind: 4, dur: 58, seen: 14, pose: 17, ok: always,
+      lines: ['Deliveries, in formation. The last one has the correct address.', 'Nine parcels on schedule. The tenth is seeking clarification.'],
+    },
+    {
+      id: 'corridor:nationalday', kind: 5, dur: 66, seen: 17, pose: 30, ok: always,
+      lines: ['Somebody’s National Day. The whole avenue has changed color, with prior notice.', 'Teal and gold down the avenue. The embassy says it asked for something modest.'],
+    },
+    {
+      id: 'corridor:umbrellas', kind: 6, dur: 54, seen: 17, pose: 25, ok: (n) => n.rain,
+      lines: ['The wind has taken the umbrellas. Property Management has been informed.', 'Umbrellas, unaccompanied. The black one is on official business.'],
+    },
+  ],
 };
 
 const STILL_S = 34;
@@ -149,8 +176,8 @@ export class SceneEvents {
     this.nextAt = 120 + Math.random() * 120;
   }
 
-  /** Call each frame while the scene is on screen. tod: 0 dawn .. 3 midnight, wrapping. */
-  update(dt: number, tod: number, rain: boolean, reducedMotion: boolean): void {
+  /** Call each frame while the scene is on screen. tod: 0 dawn .. 3 midnight, wrapping. hold: something else has the scene, so none begins. */
+  update(dt: number, tod: number, rain: boolean, reducedMotion: boolean, hold = false): void {
     if (!this.world) return;
     this.sec += dt;
     const now: Now = { td: ((tod % 4) + 4) % 4, rain };
@@ -165,7 +192,7 @@ export class SceneEvents {
         this.sec = 0;
         this.nextAt = 360 + Math.random() * 240;
       }
-    } else if (this.sec >= this.nextAt) {
+    } else if (this.sec >= this.nextAt && !hold) {
       const e = this.deal(this.world, now);
       if (e) this.start(e, reducedMotion);
       else this.nextAt = this.sec + 60;

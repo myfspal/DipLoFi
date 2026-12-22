@@ -664,7 +664,7 @@ const BORDER_SNOW: readonly string[] = [
   'The burn bag is now used for heat.',
   'Snow day at the border. Both countries have been informed by the same guard.',
 ];
-/** Embassy Window, Night Train and The Residence (v6): lines shown only while each is the scene. Drafts for the owner. */
+/** Embassy Window, Night Train, The Residence and Rain Corridor (v6): lines shown only while each is the scene. Drafts for the owner. */
 const SCENE_LINES: Partial<Record<WorldId, readonly string[]>> = {
   studyWindow: [
     'Every light across the avenue is somebody else’s deadline.',
@@ -689,6 +689,14 @@ const SCENE_LINES: Partial<Record<WorldId, readonly string[]>> = {
     'The guest list was final on Monday, and again on Thursday.',
     'Somebody important is by the window. Everyone is pretending not to know.',
     'The toast will be brief. This has been said before every toast.',
+  ],
+  rainCorridor: [ // drafts for the owner
+    'The avenue goes on. So does the meeting it was built for.',
+    'Forecast: rain. Outlook: also rain. Morale: dry.',
+    'Every sign is lit. Nobody has translated the big one.',
+    'The embassy is on the left. It has been on the left before.',
+    'Traffic is moving at four altitudes. The motor pool is cleared for one.',
+    'Night desk reports a green lamp and a cold cup of tea.',
   ],
 };
 /** ...and how often: these scenes open for several stations, so less than the two below. */

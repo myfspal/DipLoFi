@@ -1,3 +1,4 @@
+import { RC_EVENTS, RC_EVENTS_HEAD } from './rcEvents';
 import { SKY3D } from './sky3d';
 
 /**
@@ -19,6 +20,8 @@ import { SKY3D } from './sky3d';
  * lamps of several colour temperatures; skybridges now and then cross the canyon.
  * Facade detail (windows, seams, strips, glyphs) is filtered by the pixel
  * footprint, so distant towers settle into a calm average instead of shimmering.
+ *
+ * Now and then something happens in the avenue (rcEvents.ts, dealt by visuals/sceneEvents.ts).
  *
  * Rare, seeded things to find (all tied to the flight position, never a timer):
  *  - an embassy (jittered, ~4-8 min apart, some windows skipped, never on an avenue):
@@ -68,7 +71,7 @@ uniform vec4 u_rcB;
 uniform vec4 u_rcEnv;
 uniform vec4 u_rcDist;
 uniform vec4 u_rcDistB;
-uniform vec4 u_rcMot; // the rare motorcade (rcMotorcade.ts): active, front vehicle's distance ahead, height off the camera, seed
+uniform vec4 u_rcMot; // the rare motorcade (rcMotorcade.ts): opacity (0 none), front vehicle's distance ahead, height off the camera, seed
 // Turning corners (rcTurns.ts), in rows from the camera block: x the crossroads' boulevard centre (open for
 // |row - x| < 2, side avenues closed within y of it), z the end of the settling stretch at the start of a new
 // avenue (no bridges, embassy or blade signs before it), w the end of its closed side avenues.
@@ -91,16 +94,17 @@ const vec3 NE_MAG = vec3(1.00, 0.165, 0.52);
 const vec3 NE_MINT = vec3(0.32, 0.96, 0.72);
 const vec3 NE_CRIM = vec3(0.98, 0.18, 0.26);
 const vec3 NE_UV = vec3(0.56, 0.30, 1.00);
+${RC_EVENTS_HEAD}
 vec3 neonPalette(float h) {
   float k = fract(h + u_pA.x) * 6.0;
-  return k < 1.0 ? NE_CYAN : k < 2.0 ? NE_AMB : k < 3.0 ? NE_MAG : k < 4.0 ? NE_MINT : k < 5.0 ? NE_CRIM : NE_UV;
+  return reTint(k < 1.0 ? NE_CYAN : k < 2.0 ? NE_AMB : k < 3.0 ? NE_MAG : k < 4.0 ? NE_MINT : k < 5.0 ? NE_CRIM : NE_UV, h);
 }
 // Warm hues down one side of the street, cool down the other (which side follows the seed's hue bias).
 vec3 neonSide(float h, float side) {
   float k = fract(h) * 3.0;
-  return (side > 0.0) == (u_pA.x < 0.5)
+  return reTint((side > 0.0) == (u_pA.x < 0.5)
     ? (k < 1.0 ? NE_MAG : k < 2.0 ? NE_AMB : NE_CRIM)
-    : (k < 1.0 ? NE_CYAN : k < 2.0 ? NE_UV : NE_MINT);
+    : (k < 1.0 ? NE_CYAN : k < 2.0 ? NE_UV : NE_MINT), h);
 }
 // A gas tube: hot white-tinted core plus a wide saturated halo; d = distance from the tube (world units).
 vec3 tubeGlow(vec3 c, float core, float d) {
@@ -238,6 +242,7 @@ vec4 rcBladeSide(vec3 ro, vec3 rd, float side, float maxT, float pixA, float neo
     float farK = 1.0 - smoothstep(31.0, 38.5, float(j) - zf);
     if (farK <= 0.0 || !rcBlade(u_cell.y + j, side, b, h)) continue;
     float fw = max(t * pixA, 1e-4);
+    reNat = reNation(q.z);
     vec3 sc = neonSide(h * 2.9, side) * neonK;
     float fog = exp(-t * fogK);
     float flick = h > 0.93 ? 1.0 - 0.1 * u_highs * (0.5 + 0.5 * sin(u_time * 1.7 + h * 40.0)) : 1.0;
@@ -621,7 +626,7 @@ vec3 evalFlyers(vec3 ro, vec3 rd, float maxT, float pixA, float thin, int cy, fl
   const float MS = 1.5;
   const float MGAP = 2.1;
   float candMot = 0.0;
-  if (side && u_rcMot.x > 0.5) {
+  if (side && u_rcMot.x > 0.0) {
     float my = ro.y + u_rcMot.z;
     float oyM = ro.y - my;
     float tl = -(ro.x * rd.x + oyM * rd.y) * invXY;
@@ -639,7 +644,7 @@ vec3 evalFlyers(vec3 ro, vec3 rd, float maxT, float pixA, float thin, int cy, fl
         float hl = rcCarHalf(typ) * MS;
         float fv = float(v);
         vec3 pc = vec3(0.0, my, zc);
-        float far = 1.0 - smoothstep(26.0, 40.0, zc - ro.z);
+        float far = (1.0 - smoothstep(26.0, 40.0, zc - ro.z)) * u_rcMot.x;
         // head lamps, white and bright, on the nose facing the camera
         acc += vec3(0.85, 0.95, 1.0) * twinGlow(ro, rd, pc - vec3(0.0, 0.0, hl), vec3(typ > 2.5 ? 0.06 : 0.09, 0.0, 0.0) * MS, maxT, pixA, 0.03 * MS) * 1.9 * far;
         // neon underglow, a different colour down the column
@@ -904,6 +909,7 @@ vec4 rcRail(vec3 ro, vec3 rd, float maxT, float pixA, float zr, float night, flo
   return res;
 }
 
+${RC_EVENTS}
 vec3 renderRainCorridor(vec2 uv) {
   float asp = u_resolution.x / u_resolution.y;
   vec2 sp = (uv - 0.5) * vec2(asp, 1.0);
@@ -1129,6 +1135,7 @@ vec3 renderRainCorridor(vec2 uv) {
   vec3 fogCol = haze;
   if (hit) {
     vec3 p = ro + rd * hitT;
+    reNat = reNation(p.z);
     vec3 pLocal = vec3(p.x, p.y, p.z + u_frac.y);
     bool roof = hitKind > 1.5;
     float faceU = sideAxis == 0 ? fract(pLocal.z) : fract(pLocal.x);
@@ -1560,6 +1567,9 @@ vec3 renderRainCorridor(vec2 uv) {
     }
   }
 #endif
+  reNat = 0.0;
+  if (u_evE.x > 0.5) rcEvent(col, hitT, ro, rd, pixA, night, neonK, fogK, haze); // what is happening now, if anything
+
   float thin = 1.0 - 0.45 * quiet;
   vec4 carB;
   float carT;

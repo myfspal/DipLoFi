@@ -1,4 +1,4 @@
-// v6 Embassy Window, Night Train and The Residence: what happens there and when (visuals/sceneEvents.ts, run by
+// v6 Embassy Window, Night Train, The Residence and Rain Corridor: what happens there and when (visuals/sceneEvents.ts, run by
 // hand on a fast clock), reduced motion, the Passport's ids and stamps and the dispatches; then each scene in the
 // running app, with every event drawn and no console or page errors.
 //   npm run dev -- --port 5173      (restart it after editing source)
@@ -8,7 +8,7 @@ const BASE = process.argv[2] || 'http://localhost:5173/';
 const ARGS = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'];
 let pass = 0, fail = 0;
 const ok = (c, m, d) => { if (c) { pass++; console.log('PASS', m); } else { fail++; console.log('FAIL', m, d === undefined ? '' : JSON.stringify(d).slice(0, 600)); } };
-const WORLDS = [['studyWindow', 0], ['nightTrain', 7], ['residence', 13]];
+const WORLDS = [['studyWindow', 0], ['nightTrain', 7], ['residence', 13], ['rainCorridor', 9]];
 
 function watch(page) {
   const errs = [];
@@ -44,10 +44,10 @@ async function logic(browser) {
     const res = { worlds: {}, bad: [], said: {} };
     for (const [w, list] of Object.entries(S.SCENE_EVENTS)) {
       for (const e of list) if (!(e.seen < e.dur && e.pose < e.dur && e.lines.length && E.ENCOUNTER_IDS.includes(e.id))) res.bad.push(e.id);
-      res.worlds[w] = { ids: list.filter((e) => !e.rare).map((e) => e.id), night: run(w, 5), dayRain: run(w, 5, { tod: 0, rain: true }), still: run(w, 5, { still: true }) };
+      res.worlds[w] = { ids: list.filter((e) => !e.rare).map((e) => e.id), night: run(w, 5, { rain: w === 'rainCorridor' }), dayRain: run(w, 5, { tod: 0, rain: true }), still: run(w, 5, { still: true, rain: w === 'rainCorridor' }) };
       localStorage.clear();
       const pp = new P.Passport({ stationsHeard: [], lifetimeSprints: 0 });
-      const stamp = { studyWindow: 'window', nightTrain: 'train', residence: 'residence' }[w];
+      const stamp = { studyWindow: 'window', nightTrain: 'train', residence: 'residence', rainCorridor: 'corridor' }[w];
       list.slice(1).filter((e) => !e.rare).forEach((e) => pp.encountered(e.id));
       const early = stamp in pp.get().endorsed;
       pp.encountered(list[0].id);
@@ -87,6 +87,11 @@ async function logic(browser) {
     cut.enter('studyWindow'); cut.force(5); for (let i = 0; i < 30; i++) cut.update(0.1, 1, false, false);
     cut.update(0.1, 1, true, false); for (let i = 0; i < 30; i++) cut.update(0.1, 1, true, false);
     res.cut = { active: cut.active.id, seen };
+    // Rain Corridor: nothing begins while something else has the avenue, and umbrellas need rain
+    const held = new S.SceneEvents(); held.enter('rainCorridor'); held.update(1e4, 1, true, false, true); const whileHeld = held.active.id; held.update(1, 1, true, false, false);
+    const M = await import('/src/visuals/rcMotorcade.ts');
+    const mot = (still) => { const m = new M.RcMotorcade(); const out = { seen: [], at: new Set(), max: 0, heldFor: 0 }; m.onSeen = (id) => out.seen.push(id); m.arm(); for (let t = 0; t < 600; t += 0.25) { m.update(0.25, still, t < 300); if (t < 300) out.heldFor = Math.max(out.heldFor, m.uni[0]); if (m.uni[0] > 0) out.at.add(m.uni[1]); out.max = Math.max(out.max, m.uni[0]); } return { ...out, at: out.at.size, end: m.uni[0] }; };
+    res.corridor = { whileHeld, after: held.active.id, dry: run('rainCorridor', 5).starts.includes('corridor:umbrellas'), moving: mot(false), still: mot(true) };
     cut.enter(null); cut.update(1e4, 1, false, false); res.elsewhere = cut.active.id;
     localStorage.clear();
     return res;
@@ -94,7 +99,7 @@ async function logic(browser) {
   ok(r.bad.length === 0, 'every event has its Passport id, a caption and its moments inside its length', r.bad);
   for (const [w] of WORLDS) {
     const x = r.worlds[w], n = x.ids.length;
-    ok(new Set(x.night.starts.slice(0, n)).size === n, `${w}: on a clear evening each comes once before any comes twice`, x.night.starts.slice(0, n + 2));
+    ok(new Set(x.night.starts.slice(0, n)).size === n, `${w}: of an evening each comes once before any comes twice`, x.night.starts.slice(0, n + 2));
     ok(x.night.starts.every((k, i, a) => !i || k !== a[i - 1]), `${w}: never the same twice running`);
     ok(x.night.gaps[0] >= 119 && x.night.gaps[0] <= 241 && x.night.gaps.slice(1).every((g) => g >= 359 && g <= 601), `${w}: the first in 2 to 4 minutes, then every 6 to 10`, x.night.gaps.slice(0, 5));
     ok(!x.dayRain.starts.some((k) => /fireworks|plane|lanterns|dance|flicker/.test(k)) && x.dayRain.starts.length > 20, `${w}: a rainy dawn has only what suits it`, [...new Set(x.dayRain.starts)]);
@@ -106,6 +111,9 @@ async function logic(browser) {
   ok(r.desk.days === 1 && r.desk.half.every((n) => n === 0), 'Inbox Desk: INBOX ZERO once every chapter of the day is sat through', r.desk);
   console.log('    ', JSON.stringify(r.fly), JSON.stringify(r.desk));
   ok(r.cut.active === null && r.cut.seen.length === 0, 'rain stops the paper plane: it fades and is not filed', r.cut);
+  const c = r.corridor;
+  ok(c.whileHeld === null && c.after && !c.dry, 'Rain Corridor: an event waits for the motorcade or a corner, and umbrellas for rain', c);
+  ok(c.moving.at > 20 && c.still.at === 1 && [c.moving, c.still].every((m) => m.seen.join() === 'rare:motorcade' && m.max === 1 && m.end === 0 && m.heldFor === 0), 'the motorcade waits its turn; under reduced motion it is one still picture, filed all the same', c);
   ok(r.elsewhere === null, 'nothing happens in a scene without events here');
   ok(r.said.studyWindow.some((l) => /plant on the sill/.test(l)) && !r.said.nightTrain.some((l) => /plant on the sill/.test(l)), 'each scene has its own dispatches, and only there');
 }
@@ -138,7 +146,7 @@ async function app(browser, [world, num]) {
   const diffs = await page.evaluate(async (w) => {
     const R = window.__renderer, S = await import('/src/visuals/sceneEvents.ts');
     const draw = R.renderFrame; R.renderFrame = () => {};
-    R.governScale = () => {}; R.scale = 1; R.updateConfig({ ...R.config, timeOfDay: 'twilight', weather: 'clear' }); R.applyCanvasSize();
+    R.governScale = () => {}; R.scale = 1; R.updateConfig({ ...R.config, timeOfDay: 'twilight', weather: w === 'rainCorridor' ? 'rain' : 'clear' }); R.applyCanvasSize();
     const c = R.worldCanvas, gl = c.getContext('webgl2'), at = performance.now();
     const grab = () => { draw.call(R, 0.0001, at); const b = new Uint8Array(c.width * c.height * 4); gl.readPixels(0, 0, c.width, c.height, gl.RGBA, gl.UNSIGNED_BYTE, b); return b; };
     for (let i = 0; i < 3; i++) draw.call(R, 2, at);
@@ -158,6 +166,12 @@ async function app(browser, [world, num]) {
   const id = Object.keys(diffs)[0];
   const filed = await page.waitForFunction((k) => k in (JSON.parse(localStorage.getItem('diplofi:passport') || '{}').encounters || {}), id, { timeout: 30000 }).then(() => true, () => false);
   ok(filed, `${world}: ${id} is filed in the Passport`);
+  if (world === 'rainCorridor') {
+    // the stamp for a corner: fly on until one has been taken
+    const turned = await page.evaluate(() => { const R = window.__renderer, j = R.journey; R.ev.cancel(); R.rcMot.uni[0] = 0; const c = j.rcTurns.count; j.rcHold = false; j.rcTurns.nextAt = 0; R.renderFrame(0.01, performance.now()); const planned = j.rcTurns.planned; j.cityZ += 60; R.renderFrame(0.01, performance.now()); return { planned, taken: j.rcTurns.count - c }; });
+    const stamped = await page.waitForFunction(() => 'detour' in (JSON.parse(localStorage.getItem('diplofi:passport') || '{}').endorsed || {}), null, { timeout: 30000 }).then(() => true, () => false);
+    ok(turned.planned && turned.taken === 1 && stamped, 'rainCorridor: taking a corner earns its stamp', turned);
+  }
   ok(errs.length === 0, `${world}: no console or page errors`, errs);
 }
 
