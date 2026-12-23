@@ -7,7 +7,7 @@
  * authority, no real state's design, no emblem.
  */
 
-import { CITY_COUNT, ENDORSEMENTS, rankFor, STATION_COUNT, type EndorsementId, type Passport } from '../passport';
+import { CITY_COUNT, ENDORSEMENTS, EXPIRED_STAMPS, rankFor, STATION_COUNT, type EndorsementId, type Passport } from '../passport';
 import { GENRE_ORDER, GENRES, type GenreId } from '../state';
 import { ICONS } from './icons';
 
@@ -426,6 +426,9 @@ export class PassportView {
           const rot = ((hash(id) - 0.5) * 5).toFixed(1);
           return `<div class="endorse-cell">${endorseStamp(e.lines, e.ink as Ink, +rot, id === 'alien' ? `A stamp in a script nobody here can read. ${e.note}` : `${e.lines.join(' ')}. ${e.note}`, id === 'alien')}<p>${e.note}</p></div>`;
         })
+        .join('') +
+      EXPIRED_STAMPS.filter((e) => e.ids.some((k) => k in r.encounters))
+        .map((e) => `<div class="endorse-cell"><div class="endorse-expired">${endorseStamp(e.lines, e.ink, -1.4, `${e.lines[0]}. Expired. ${e.note}`)}<span aria-hidden="true">Expired</span></div><p>${e.note}</p></div>`)
         .join('') +
       (blanks
         ? `<p class="endorse-more">${blanks} more ${blanks === 1 ? 'endorsement' : 'endorsements'} on file to earn.</p>`

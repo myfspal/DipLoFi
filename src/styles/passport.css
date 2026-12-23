@@ -494,6 +494,30 @@
   opacity: 0.94;
 }
 
+/* A retired scene's stamp: a paper sticker over its corner. */
+.endorse-expired {
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
+}
+
+.endorse-expired span {
+  position: absolute;
+  right: -20px;
+  bottom: 4px;
+  padding: 3px 9px;
+  border-radius: 2px;
+  background: var(--stamp-red);
+  box-shadow: 0 1px 3px rgba(60, 44, 14, 0.45), inset 0 0 0 1px var(--stamp-red), inset 0 0 0 2px rgba(255, 252, 240, 0.7);
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1.35;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #fffcf0;
+  transform: rotate(-7deg);
+}
+
 .endorse-cell p {
   margin: 2px 0 0;
   font-family: var(--font-display);

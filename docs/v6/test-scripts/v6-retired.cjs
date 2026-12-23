@@ -12,7 +12,7 @@ const T = 1700000000000;
   const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] });
   const errs = [];
   const open = async (hash, store) => {
-    const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: process.env.SHOTS ? 2 : 1 });
     await ctx.addInitScript((s) => { if (sessionStorage.getItem('__s')) return; sessionStorage.setItem('__s', '1'); for (const [k, v] of Object.entries(s)) localStorage.setItem(k, JSON.stringify(v)); }, store);
     const page = await ctx.newPage();
     page.on('pageerror', (e) => errs.push(String(e)));
@@ -72,6 +72,30 @@ const T = 1700000000000;
     ok(r.restored && JSON.stringify(r.moved) === three, 'and so does its transfer code', r);
     ok(r.allButRetired && !r.shortEarly && r.shortThen, 'the stamp for every encounter does not ask for them', r);
     await ctx.close();
+  }
+  // ---- The Expired stamp: only for a passport that has one of them, and in no count
+  for (const [ids, want] of [[['space:meteors', 'space:box'], 1], [['space:satellite', 'space:meteors'], 1], [['space:box'], 0]]) {
+    for (const [width, height] of want ? [[1440, 900], [390, 844]] : [[1440, 900]]) {
+      const { ctx, page } = await open('', { 'diplofi:passport': { since: T, seen: Date.now(), listenedMin: 60, hourMin: new Array(24).fill(1), languageMin: 0, sprints: 3, stamped: { lofi: T }, cities: {}, firstCode: '26-DUBLIN-35921', endorsed: { handshake: T, cleared: T, sighting: T }, encounters: Object.fromEntries(ids.map((k) => [k, T])) } });
+      await page.setViewportSize({ width, height });
+      await page.evaluate(() => document.getElementById('btn-tune-in').click());
+      await page.waitForTimeout(600);
+      await page.evaluate(() => document.getElementById('btn-bar-passport').click());
+      await page.waitForSelector('.pp-root');
+      const s = await page.evaluate(async () => {
+        const P = await import('/src/passport.ts');
+        const x = [...document.querySelectorAll('.endorse-expired')];
+        const page = document.querySelector('.page-left').getBoundingClientRect(), t = x[0]?.querySelector('span').getBoundingClientRect();
+        return { n: x.length, label: x[0]?.querySelector('svg').getAttribute('aria-label'), sticker: x[0]?.textContent.includes('Expired'), inside: !t || (t.right < page.right && t.left > page.left), head: document.querySelector('.endorse small').textContent, more: document.querySelector('.endorse-more').textContent, total: Object.keys(P.ENDORSEMENTS).length };
+      });
+      ok(s.n === want && (!want || (s.sticker && s.inside && /Expired/.test(s.label))), `${ids.join(' + ')} at ${width}px: ${want ? 'one Expired stamp' : 'no Expired stamp'}`, s);
+      ok(s.head.startsWith(`3 of ${s.total},`) && s.more.startsWith(`${s.total - 3} more`), 'and it is in no count', s);
+      if (process.env.SHOTS && want && ids.length === 2) {
+        await page.locator('.endorse-expired').scrollIntoViewIfNeeded();
+        await page.screenshot({ path: `${process.env.SHOTS}/expired-${width}.png` });
+      }
+      await ctx.close();
+    }
   }
   ok(errs.length === 0, 'no console or page errors', errs.slice(0, 3));
   console.log(`v6-retired: ${pass} passed, ${fail} failed`);
