@@ -94,6 +94,15 @@ export const ENDORSEMENTS = {
 } as const;
 export type EndorsementId = keyof typeof ENDORSEMENTS;
 
+/**
+ * What a passport shows for a retired scene (owner, 23 Dec 2026): a stamp with an "Expired" sticker over it,
+ * only for a bearer who has one of its encounters on file. It is drawn from those (encounters.ts,
+ * RETIRED_IDS), so it is not an endorsement: it is in no count and can no longer be earned. Draft copy.
+ */
+export const EXPIRED_STAMPS: ReadonlyArray<{ ids: readonly string[]; lines: readonly string[]; ink: 'blue' | 'red' | 'green' | 'violet' | 'grey'; note: string }> = [
+  { ids: ['space:satellite', 'space:meteors'], lines: ['ORBITAL HORIZON', 'ENTRY ON FILE'], ink: 'blue', note: 'Kept a lookout at Orbital Horizon, before it retired.' },
+];
+
 /** Each very rare encounter's own stamp. The exchange has none, on purpose: officially it did not occur. */
 const RARE_STAMP: Partial<Record<RareId, EndorsementId>> = { pigeon: 'pigeon', visaCourier: 'visacourier', motorcade: 'motorcade', inboxBurnBag: 'burnbag', bottle: 'bottle', oldStation: 'postclosed', alien: 'alien', answer: 'answered', crown: 'crown', snowLeopard: 'leopard', windowCourier: 'windowcourier', trainTunnel: 'traincourier', packoutCourier: 'packoutcourier' };
 /** Every encounter on every road, the very rare ones apart (they have stamps of their own). */
