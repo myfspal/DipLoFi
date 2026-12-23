@@ -829,10 +829,10 @@ export function playBowedStrings(
 }
 
 /* =========================================================================
- * 5. SHAPED HARMONIC WINDS (Tenor Sax, Alto Sax, Muted Trumpet, Flute, Pan Flute)
+ * 5. SHAPED HARMONIC WINDS (Tenor Sax, Alto Sax, Muted Trumpet, Pan Flute; the Alto Flute has its own model below)
  * ========================================================================= */
 
-export type AcousticWindId = 'tenor' | 'alto' | 'trumpet' | 'clarinet' | 'flute' | 'panflute';
+export type AcousticWindId = 'tenor' | 'alto' | 'trumpet' | 'clarinet' | 'panflute';
 
 interface WindCfg {
   breathHz: number; breathQ: number; breath: number; puff: number;
@@ -844,7 +844,6 @@ const WIND_CFG: Record<AcousticWindId, WindCfg> = {
   alto: { breathHz: 2100, breathQ: 0.65, breath: 0.12, puff: 0.24, attack: 0.036, dark: 1100, open: 2400, scoop: 35, vib: 14, vibRate: 5.3, gain: 0.28 },
   trumpet: { breathHz: 2600, breathQ: 0.9, breath: 0.05, puff: 0.14, attack: 0.028, dark: 1350, open: 1950, scoop: 26, vib: 7, vibRate: 5.5, gain: 0.25 },
   clarinet: { breathHz: 1500, breathQ: 0.7, breath: 0.06, puff: 0.14, attack: 0.032, dark: 1000, open: 1900, scoop: 0, vib: 4, vibRate: 5.1, gain: 0.42 },
-  flute: { breathHz: 2450, breathQ: 0.65, breath: 0.2, puff: 0.3, attack: 0.048, dark: 1500, open: 2300, scoop: 0, vib: 12, vibRate: 5.2, gain: 0.44 },
   panflute: { breathHz: 2150, breathQ: 0.85, breath: 0.28, puff: 0.42, attack: 0.055, dark: 1300, open: 1950, scoop: 22, vib: 9, vibRate: 4.9, gain: 0.44 },
 };
 
@@ -872,8 +871,6 @@ function windWaveFor(ctx: Ctx, inst: AcousticWindId, midi: number): PeriodicWave
       } else if (inst === 'clarinet') {
         const odd = k % 2 === 1;
         a = (odd ? Math.pow(k, -0.85) : (f < 1600 ? 0.1 : 0.5) * Math.pow(k, -0.9)) * wBell(f, 1400, 0.6, 1.35) * wLowShelf(f, 2500, 3);
-      } else if (inst === 'flute') {
-        a = (k === 1 ? 1 : 0.5 * Math.pow(k, -1.6)) * wLowShelf(f, 2800, 3) * (k === 2 ? 1.3 : 1);
       } else {
         // Closed-pipe bamboo pan flute: strong odd harmonics (1, 3, 5), softer even harmonics
         const odd = k % 2 === 1;
@@ -1022,6 +1019,147 @@ export function playAcousticWind(
   noise.connect(airBP).connect(airG).connect(dest);
 
   osc.start(time); osc.stop(stop);
+  noise.start(time, Math.random() * Math.max(0.1, buffers.pink.duration - 0.5));
+  noise.stop(stop);
+}
+
+/** The last note the alto flute played into each output (legato, as WIND_LAST). */
+const FLUTE_LAST = new WeakMap<AudioNode, { midi: number; end: number }>();
+
+/** The alto flute's compass here: F3 to E5, where the tone is all air and wood and nothing whistles. */
+const ALTO_FLUTE_LO = 53;
+const ALTO_FLUTE_HI = 76;
+
+/**
+ * The alto flute's tone in three layers, so its colour can move while a note sounds: the fundamental,
+ * the body (harmonics 2 and 3, strong in the low register and thinner higher up) and the edge (4 to 9).
+ */
+function altoFluteWave(ctx: Ctx, layer: 0 | 1 | 2, midi: number): PeriodicWave {
+  return cachedWave(ctx, `ac:altoflute:${layer}:${midi}`, () => {
+    const low = Math.max(0, Math.min(1, (ALTO_FLUTE_HI - midi) / (ALTO_FLUTE_HI - ALTO_FLUTE_LO)));
+    const h = [0, 1, 0.26 + 0.5 * low, 0.12 + 0.3 * low, 0.05 + 0.13 * low, 0.03 + 0.08 * low, 0.02 + 0.035 * low, 0.012 + 0.02 * low, 0.008, 0.005];
+    const [from, to] = [[1, 1], [2, 3], [4, 9]][layer];
+    const real = new Float32Array(h.length);
+    const imag = new Float32Array(h.length);
+    for (let k = from; k <= to; k++) {
+      real[k] = h[k] * Math.cos(k * k * 0.73);
+      imag[k] = h[k] * Math.sin(k * k * 0.73);
+    }
+    return ctx.createPeriodicWave(real, imag, { disableNormalization: true });
+  });
+}
+
+/**
+ * Alto flute, an octave under the line it is given. What tells a flute from a whistle is that its colour
+ * never holds still, so nothing here is a fixed tone behind a filter:
+ *  - the overtones follow the breath more steeply than the fundamental does, so a note fills out as it
+ *    swells and goes hollow as it fades;
+ *  - vibrato is in the breath (loudness and colour), with only a few cents of pitch; it arrives late,
+ *    and its speed and depth wander;
+ *  - a fresh note starts with air and a brief overblown edge, a little flat, before the tone settles;
+ *  - the breath is heard through the tube (noise ringing at the note and its octave) with soft air on top.
+ * Notes that follow closely are slurred, as in `playAcousticWind`.
+ */
+export function playAltoFlute(
+  ctx: Ctx, out: AudioNode, buffers: NoiseBuffers, midiIn: number, time: number, duration: number, velocity: number, pan = 0
+): void {
+  let midi = midiIn - 12;
+  while (midi < ALTO_FLUTE_LO) midi += 12;
+  while (midi > ALTO_FLUTE_HI) midi -= 12;
+  const v = new Voice(ctx);
+  const freq = midiToFreq(midi);
+  const dur = Math.max(0.09, duration);
+  const rel = Math.min(0.24, Math.max(0.1, dur * 0.3));
+  const len = dur + rel + 0.06;
+  const stop = time + len + 0.02;
+
+  let last = FLUTE_LAST.get(out);
+  if (!last) FLUTE_LAST.set(out, (last = { midi, end: -Infinity }));
+  const gap = time - last.end;
+  const interval = midi - last.midi;
+  const legato = gap > -0.1 && gap < 0.07 && Math.abs(interval) >= 1 && Math.abs(interval) <= 7;
+  last.midi = midi;
+  last.end = time + dur;
+
+  const vel = Math.max(0.05, Math.min(1.3, velocity));
+  const peak = 0.3 * vel;
+  const att = legato ? Math.min(0.03, dur * 0.3) : Math.min(0.075 * jitter(0.2), dur * 0.4);
+  const glide = 0.03 + Math.random() * 0.025;
+  const swellAt = 0.35 + Math.random() * 0.25;
+  const vibDelay = Math.min(0.6, Math.max(0.22, dur * 0.4)) * jitter(0.2);
+  const vibDepth = 0.75 + Math.random() * 0.5;
+  const flat = 14 + Math.random() * 12;
+
+  const rate = 200;
+  const N = Math.max(4, Math.ceil(len * rate));
+  const [fund, body, edge, air, det] = [0, 1, 2, 3, 4].map(() => new Float32Array(N));
+  const tail = Math.ceil(0.015 * rate);
+  let slow = 0;
+  let fast = 0;
+  let wander = 0;
+  let phase = 0;
+  let held = 1;
+  for (let i = 0; i < N; i++) {
+    const t = i / rate;
+    slow += 0.04 * (Math.random() * 2 - 1 - slow);
+    fast += 0.3 * (Math.random() * 2 - 1 - fast);
+    wander += 0.02 * (Math.random() * 2 - 1 - wander);
+    // The breath, 0..1: in over the attack, a swell that crests somewhere mid-note, then easing off.
+    let e: number;
+    if (t < dur) {
+      const x = t / dur;
+      const arc = dur > 0.35 ? 0.8 + 0.2 * Math.sin(Math.PI * Math.min(1, x < swellAt ? (0.5 * x) / swellAt : 0.5 + (0.5 * (x - swellAt)) / (1 - swellAt))) : 0.88;
+      const on = Math.min(1, t / att);
+      e = arc * (legato ? 0.65 + 0.35 * on : 0.5 - 0.5 * Math.cos(Math.PI * on));
+      held = e;
+    } else e = held * Math.exp(-(t - dur) / (rel / 3.2));
+    // Vibrato from the diaphragm, never quite even.
+    phase += (2 * Math.PI * (4.7 + 5 * wander)) / rate;
+    const vib = t > vibDelay ? Math.min(1, (t - vibDelay) / 0.45) * vibDepth * Math.sin(phase) : 0;
+    const breath = Math.max(0, e * (1 + 0.07 * vib + 0.5 * slow + 0.05 * fast));
+    // The overblown edge of a fresh attack, gone in about 50 ms.
+    const chiff = legato ? 0 : 0.5 * Math.min(1, t / 0.012) * Math.exp(-t / 0.028);
+    const end = Math.min(1, (N - 1 - i) / tail);
+    fund[i] = i === 0 ? 0 : peak * breath * end;
+    body[i] = i === 0 ? 0 : peak * (Math.pow(breath, 1.7) * (0.75 + 0.3 * vel) * (1 + 0.1 * vib) + 0.35 * chiff) * end;
+    edge[i] = i === 0 ? 0 : peak * (Math.pow(breath, 2.8) * (0.55 + 0.6 * vel) * (1 + 0.22 * vib) + chiff) * end;
+    air[i] = i === 0 ? 0 : peak * (breath * (1.15 - 0.3 * vel) * (1 + 1.2 * fast) + 1.6 * chiff + (legato ? 0 : 0.5 * Math.exp(-t / 0.06) * Math.min(1, t / 0.01))) * end;
+    let c = 5 * vib + 14 * slow + 1.5 * fast;
+    if (legato) {
+      const x = Math.min(1, t / glide);
+      c -= interval * 100 * (1 - x * x * (3 - 2 * x));
+    } else c -= flat * Math.exp(-t / 0.05);
+    det[i] = c;
+  }
+
+  const dest = v.to(out, pan);
+  const layer = (curve: Float32Array): GainNode => {
+    const g = ctx.createGain();
+    g.gain.value = 0;
+    g.gain.setValueCurveAtTime(curve, time, len);
+    g.connect(dest);
+    return g;
+  };
+  [fund, body, edge].forEach((curve, i) => {
+    const osc = v.src(ctx.createOscillator());
+    osc.setPeriodicWave(altoFluteWave(ctx, i as 0 | 1 | 2, midi));
+    osc.frequency.value = freq;
+    osc.detune.setValueCurveAtTime(det, time, len);
+    osc.connect(layer(curve));
+    osc.start(time);
+    osc.stop(stop);
+  });
+
+  const noise = v.src(ctx.createBufferSource());
+  noise.buffer = buffers.pink;
+  noise.loop = true;
+  const airG = layer(air);
+  // [filter centre, Q, level]: the tube at the note and its octave, then the open air at the lips.
+  for (const [hz, q, level] of [[freq, 7, 1.3], [freq * 2.01, 6, 1.1], [1500, 0.5, 0.48]]) {
+    const g = ctx.createGain();
+    g.gain.value = level;
+    noise.connect(kBiquad(ctx, 'bandpass', hz, q)).connect(g).connect(airG);
+  }
   noise.start(time, Math.random() * Math.max(0.1, buffers.pink.duration - 0.5));
   noise.stop(stop);
 }

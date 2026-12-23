@@ -14,7 +14,7 @@ import {
   playAcousticSteelpan,
   playAcousticUpright,
   playAcousticVibe,
-  playAcousticWind,
+  playAltoFlute,
   playBowedStrings,
   playBronzeCrash,
   playBronzeHat,
@@ -1771,12 +1771,12 @@ export function playLead(
   }
 }
 
-/** Breathy concert flute (shaped harmonic bore + embouchure breath from acoustic.ts). */
+/** The flute lead of Lo-Fi Study and Bossa Nova: a low alto flute, an octave under the line (acoustic.ts). */
 export function playFlute(
   ctx: Ctx, out: AudioNode, buffers: NoiseBuffers, midi: number, time: number, duration: number,
   velocity: number, _breath = 0.4, pan = 0, _bend = 0
 ): void {
-  return playAcousticWind(ctx, out, buffers, 'flute', midi, time, duration, velocity, pan);
+  return playAltoFlute(ctx, out, buffers, midi, time, duration, velocity, pan);
 }
 
 /* =========================================================================

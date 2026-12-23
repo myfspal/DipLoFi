@@ -431,7 +431,7 @@ export const STYLES: Record<GenreId, StyleSpec> = {
     ],
     lead: {
       tones: ['vibes', 'mutedTrumpet', 'flute', 'piano', 'archtop'],
-      trim: { vibes: 0.4, mutedTrumpet: 0, flute: -0.2, piano: 1.8, archtop: 0.2 },
+      trim: { vibes: 0.4, mutedTrumpet: 0, flute: -1.2, piano: 1.8, archtop: 0.2 },
       profile: { lo: 65, hi: 83, slots: [0, 2, 3, 6, 7, 8, 10, 11, 14], weights: [3, 1, 2, 3, 1, 2, 3, 1, 2], count: [2, 4], durs: [2, 3, 4, 6], leap: 0.15, space: 0.35 },
     },
     vocal: {

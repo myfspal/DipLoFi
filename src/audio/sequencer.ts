@@ -1251,13 +1251,15 @@ export class Sequencer {
       const thin = pass % 2 === 1 && !peak ? 0.12 : 0;
       if (note.rank > I - thin) continue;
       if (!peak && style.leadFocus && note.rank > I - style.leadFocus) continue; // indie
+      // The drops and the breakdown may have their own lead (StyleSpec.lead.dropTones / breakdownTones).
+      const tone = peak ? this.palette.dropLead : b.section.type === 'breakdown' ? this.palette.breakLead : this.palette.lead;
       let midi = note.midi;
-      if (peak && style.lead.dropOctave) {
+      if (tone === 'flute') {
+        // The alto flute stays low: no octave lift in the peaks.
+      } else if (peak && style.lead.dropOctave) {
         if (midi + 12 <= 93) midi += 12;
       } else if (peak && (style.lead.peakOctave || (b.section.type === 'peak2' && !style.lead.noPeak2Lift)) && midi + 12 <= 93 && b.phraseIndex % 2 === 1) midi += 12;
       const vel = note.vel * (0.75 + I * 0.25) * (style.lead.gain ?? 1) * (b.section.type === 'breakdown' ? style.lead.breakdownGain ?? 1 : 1);
-      // The drops and the breakdown may have their own lead (StyleSpec.lead.dropTones / breakdownTones).
-      const tone = peak ? this.palette.dropLead : b.section.type === 'breakdown' ? this.palette.breakLead : this.palette.lead;
       this.lead(out, midi, human(), note.dur * six, vel, tone);
       if ((b.section.type === 'peak2' || (cfg.genre === 'chiptune' && peak)) && note.rank < 0.35 && cfg.melody > 0.4) {
         // The harmony follows the bar's second chord from the middle on (A5).
