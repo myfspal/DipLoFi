@@ -317,15 +317,18 @@ vec3 fsPlanet(vec2 p, float aspect, vec3 L, out float cover) {
 // Station frame: x right, y up, ring radius 1. 'sun' is how much sunlight reaches it (0 in the planet's shadow).
 
 float fsWin(float theta, float rows, float level, float quietOut, float seed) {
-  // a window cell on a wall: lit if its hash is under the current level, unless Quiet hours has put it out
+  // Clustered window bays (dark bulkheads break up the strip so it reads as a real habitat deck, not uniform ticks)
+  float bay = hashI2(ivec2(int(floor(theta * 11.0)) + 211, int(seed) + 31));
+  float bayOpen = smoothstep(0.22, 0.34, bay);
   float cell = floor(theta * rows);
   float h = hashI2(ivec2(int(cell) + 4000, int(seed)));
-  float on = step(h, 0.18 + 0.72 * level);
+  float on = step(h, (0.20 + 0.72 * level) * (0.25 + 0.95 * bayOpen));
   on *= step(quietOut, hashI2(ivec2(int(cell) + 9000, int(seed) + 7)));
   // the night watch: one window stays on, whatever happens
   if (abs(cell - 17.0) < 0.5 && seed < 1.5) on = 1.0;
   float f = fract(theta * rows);
-  return on * smoothstep(0.12, 0.25, f) * smoothstep(0.88, 0.75, f);
+  float w = 0.14 + 0.16 * hashI2(ivec2(int(cell) + 1300, int(seed) + 5));
+  return on * smoothstep(w, w + 0.12, f) * smoothstep(1.0 - w, 1.0 - w - 0.12, f);
 }
 
 // Shiny pass: the deck's plating. Plates of slightly different tone in rows round the ring, a few dark
@@ -392,20 +395,20 @@ vec3 fsStation(vec2 q, float aa, vec3 L, float sun, out float cover) {
   const float B = 0.26;     // the ring seen from a little above: ellipse y squash
   const float W = 0.11;     // radial width of the ring's deck
   const float H = 0.085;    // height of the walls
-  vec3 hull = vec3(0.47, 0.52, 0.60);
-  // shiny pass: the shadowed side is not black but takes the storm giant's cool light, strongest on the
-  // side that faces it (down and to the right), less while the station is in its shadow
-  vec3 hullDark = vec3(0.04, 0.05, 0.075) + vec3(0.025, 0.05, 0.085) * clamp(0.45 + 0.42 * q.x - 0.5 * q.y, 0.0, 1.0) * (1.0 - 0.55 * u_fsD.w);
-  vec3 rimCol = vec3(0.62, 0.80, 1.0);   // the cool blue-silver of sunlight on an edge
-  vec3 warm = vec3(1.0, 0.58, 0.26);   // sodium
+  vec3 hull = vec3(0.54, 0.58, 0.65);
+  // Real orbital chiaroscuro: deep crushed shadows next to crisp sunlit edges, with cool planet bounce
+  // catching strictly the underside/right side that faces the storm giant's cyan atmospheric limb.
+  float planetBounce = pow(clamp(0.36 + 0.56 * q.x - 0.55 * q.y, 0.0, 1.0), 1.45) * (1.0 - 0.42 * u_fsD.w);
+  vec3 hullDark = vec3(0.016, 0.020, 0.032) + vec3(0.048, 0.115, 0.20) * planetBounce;
+  vec3 rimCol = vec3(0.72, 0.88, 1.0);   // the cool blue-silver of hard sunlight on an edge
+  vec3 warm = vec3(1.0, 0.60, 0.28);     // sodium
+  vec3 ops = vec3(0.76, 0.90, 1.0);      // rare cool ops-room windows
 
-  // The ring turns once in about nine minutes. Every part on it turns the same way: a feature drawn at
-  // angle a around the ring sits at a - spin (the hull's panels and windows read th + spin; the spokes,
-  // their lights and the running lights sit at a - spin). The spindle, hub, chancery, mast, dock and
-  // Residence do not turn: the dock and the Residence hang off the spindle, never the ring.
+  // The ring turns once in about nine minutes.
   float spin = t * 0.012 * motion;
-  // lighting for the parts of the station
-  float topLit = sun * (0.25 + 0.75 * clamp(L.y * 1.6 + 0.35, 0.0, 1.0));
+  float topLit = sun * (0.14 + 0.86 * clamp(L.y * 1.65 + 0.35, 0.0, 1.0)) + 0.12 * planetBounce;
+  // Analytic shadow cast by the ring deck down across the lower spindle when lit from above
+  float ringSpindleShade = 1.0 - 0.78 * smoothstep(-0.08, -0.22, q.y) * smoothstep(-0.52, -0.34, q.y) * smoothstep(-0.15, 0.35, L.y);
 
   // ellipse coordinates
   vec2 e = vec2(q.x, q.y / B);
@@ -413,8 +416,7 @@ vec3 fsStation(vec2 q, float aa, vec3 L, float sun, out float cover) {
   float th = atan(e.y, e.x);
   bool far = q.y > 0.0;
 
-  // --- far half: top deck behind the hub, and the inner wall facing us (the window band)
-  // inner wall: below the far inner edge, down by H
+  // --- far half: top deck behind the hub, and the inner wall facing us (slightly dimmed for depth)
   float ai = 1.0 - W;
   float xi = q.x / ai;
   if (abs(xi) < 1.0) {
@@ -422,72 +424,83 @@ vec3 fsStation(vec2 q, float aa, vec3 L, float sun, out float cover) {
     if (q.y < yTop + aa && q.y > yTop - H) {
       float a = clamp((yTop - q.y) / H, 0.0, 1.0);
       float m = aaFill(abs(q.y - (yTop - H * 0.5)) - H * 0.5, aa);
-      float thw = atan(sqrt(1.0 - xi * xi), xi) + spin; // around the ring
-      float lit = sun * 0.35 * (0.5 + 0.5 * dot(normalize(vec3(-xi, 0.0, -0.4)), L));
-      vec3 wc = hullDark + hull * lit * 0.6;
-      float band = smoothstep(0.25, 0.4, a) * smoothstep(0.85, 0.7, a);
+      float thw = atan(sqrt(1.0 - xi * xi), xi) + spin;
+      float lit = sun * 0.28 * (0.35 + 0.65 * dot(normalize(vec3(-xi, 0.0, -0.4)), L));
+      vec3 wc = (hullDark * 0.75 + hull * lit * 0.55) * (0.85 + 0.15 * (1.0 - a));
+      float band = smoothstep(0.24, 0.38, a) * smoothstep(0.84, 0.68, a);
       float w1 = fsWin(thw / TAU, 64.0, win, quietOut, 1.0) * band;
-      wc += warm * w1 * (0.55 + 0.45 * win);
+      float isOps = step(0.84, hashI2(ivec2(int(floor(thw * 64.0 / TAU)), 19)));
+      wc += mix(warm, ops, isOps) * w1 * (0.48 + 0.42 * win);
       col = mix(col, wc, m);
       cover = max(cover, m);
     }
   }
-  // far deck (top face)
+  // far deck (top face, slightly cooler/dimmer with distance)
   if (far) {
     float m = aaFill(abs(rr - (1.0 - W * 0.5)) - W * 0.5, aa / B);
     if (m > 0.0) {
-      vec3 dc = hullDark + hull * topLit * fsDeck(th + spin, rr, W, aa) * fsSeams(th + spin, rr, aa);
-      dc += rimCol * fsRim(th, rr, aa, L) * sun;
+      vec3 dc = hullDark * 0.8 + hull * topLit * 0.82 * fsDeck(th + spin, rr, W, aa) * fsSeams(th + spin, rr, aa);
+      dc += rimCol * fsRim(th, rr, aa, L) * sun * 0.85;
       col = mix(col, dc, m);
       cover = max(cover, m);
     }
   }
 
-  // --- the bracing ring: a slim second rim inside the deck (its far half here, its near half below)
+  // --- the bracing ring: a slim second rim inside the deck
   const float BR = 0.80;
   float brace = aaFill(abs(rr - BR) - 0.011, aa / B);
-  if (far && brace > 0.0) { col = mix(col, hullDark + hull * topLit * 0.75, brace); cover = max(cover, brace); }
+  if (far && brace > 0.0) { col = mix(col, hullDark * 0.8 + hull * topLit * 0.62, brace); cover = max(cover, brace); }
 
-  // --- spokes (six, slim), the hub and the spindle, inside the ring: the far spokes here, behind the spindle
+  // --- far spokes (tapered double-rail trusses behind the spindle, dimmer than near spokes)
   for (int k = 0; k < 6; k++) {
     float ph = float(k) * 1.0471976 - spin;
     if (sin(ph) < 0.0) continue;
     vec2 tip = vec2(cos(ph), sin(ph) * B) * (1.0 - W);
-    float d = sdSeg2(q, vec2(0.0), tip) - 0.0075;
+    vec2 dirS = normalize(tip + 1e-6);
+    vec2 perpS = vec2(-dirS.y, dirS.x);
+    float lenS = length(tip);
+    float along = clamp(dot(q, dirS) / max(lenS, 1e-4), 0.0, 1.0);
+    float halfW = mix(0.013, 0.0085, along);
+    float rail1 = sdSeg2(q, perpS * halfW, tip + perpS * (halfW * 0.6)) - 0.0028;
+    float rail2 = sdSeg2(q, -perpS * halfW, tip - perpS * (halfW * 0.6)) - 0.0028;
+    float crossB = step(0.55, fract(along * 9.0)) * (abs(dot(q, perpS)) - halfW);
+    float d = min(min(rail1, rail2), max(crossB, sdSeg2(q, vec2(0.0), tip) - halfW));
     float m = aaFill(d, aa);
-    if (m > 0.0) { col = mix(col, hullDark + hull * topLit * 0.8 + rimCol * fsSpokeRim(q, tip, d, aa, L) * sun, m); cover = max(cover, m); }
-    // a small light halfway along each spoke
+    if (m > 0.0) {
+      col = mix(col, hullDark * 0.75 + hull * topLit * 0.52 + rimCol * fsSpokeRim(q, tip, d, aa, L) * sun * 0.5, m);
+      cover = max(cover, m);
+    }
     vec2 lp = tip * 0.55;
-    col += fsPin(warm, dot(q - lp, q - lp), aa) * 0.45 * (0.4 + 0.6 * win) * (1.0 - quietOut * 0.8);
+    col += fsPin(warm, dot(q - lp, q - lp), aa) * 0.34 * (0.4 + 0.6 * win) * (1.0 - quietOut * 0.8);
   }
-  // spindle
+  // spindle (with analytic ring-deck shadow across lower waist and dome shadow at top collar)
   {
     float d = sdBox2(q - vec2(0.0, -0.06), vec2(0.032, 0.70));
     float m = aaFill(d, aa);
     float side = 0.5 + 0.5 * clamp(q.x / 0.032, -1.0, 1.0);
-    vec3 sc = hullDark + hull * sun * mix(0.25, 0.85, side * clamp(L.x * 0.5 + 0.5, 0.0, 1.0) + (1.0 - side) * clamp(-L.x * 0.5 + 0.5, 0.0, 1.0)) * 0.8;
-    // shiny pass: the spindle is a cylinder, so a highlight runs down its lit side; it is built in sections,
-    // each with a darker joint, and a few small ports
+    float sunS = sun * ringSpindleShade;
+    vec3 sc = hullDark + hull * sunS * mix(0.10, 0.92, side * clamp(L.x * 0.5 + 0.5, 0.0, 1.0) + (1.0 - side) * clamp(-L.x * 0.5 + 0.5, 0.0, 1.0)) * 0.85;
     float cx = clamp(q.x / 0.032, -1.0, 1.0);
-    sc += hull * sun * 0.35 * exp(-pow((cx - clamp(L.x, -0.8, 0.8) * 0.7) / 0.28, 2.0));
+    sc += hull * sunS * 0.45 * exp(-pow((cx - clamp(L.x, -0.8, 0.8) * 0.72) / 0.24, 2.0));
     float seg = fract((q.y + 0.06) / 0.105);
-    sc *= 1.0 - 0.35 * smoothstep(0.06, 0.0, min(seg, 1.0 - seg));
+    sc *= 1.0 - 0.42 * smoothstep(0.06, 0.0, min(seg, 1.0 - seg));
     sc += warm * 0.4 * step(0.6, hashI(int(floor((q.y + 0.06) / 0.105)) + 50)) * aaFill(length(vec2(q.x, (seg - 0.5) * 0.105)) - 0.006, aa) * (1.0 - quietOut * 0.7);
     col = mix(col, sc, m); cover = max(cover, m);
-    // collars
+    // collars (dome casts subtle shadow onto upper collar)
+    float domeShade = 1.0 - 0.55 * smoothstep(0.58, 0.65, q.y) * smoothstep(-0.08, 0.08, -q.x * sign(L.x + 1e-4));
     float c1 = aaFill(sdRBox2(q - vec2(0.0, 0.62), vec2(0.075, 0.035), 0.01), aa);
     float c2 = aaFill(sdRBox2(q - vec2(0.0, -0.74), vec2(0.085, 0.04), 0.01), aa);
     float hub = aaFill(sdRBox2(q, vec2(0.095, 0.05), 0.02), aa);
-    vec3 cc = hullDark + hull * topLit * 0.9;
+    vec3 cc = hullDark + hull * topLit * domeShade * ringSpindleShade * 0.92;
     col = mix(col, cc, max(c1, max(c2, hub))); cover = max(cover, max(c1, max(c2, hub)));
     // collar windows
     float cw = step(0.5, fract(q.x * 40.0 + 0.25)) * aaFill(abs(q.y - 0.62) - 0.008, aa) * step(abs(q.x), 0.06);
     col += warm * cw * 0.5 * (0.4 + 0.6 * win) * (1.0 - quietOut);
-    // shiny pass: the spindle's lift, a lit car running slowly between the hub and the docks, waiting at each
+    // spindle lift car
     float lp = 0.5 + 0.5 * clamp(sin(t * (TAU / 120.0) * motion + 1.3) * 1.6, -1.0, 1.0);
     vec2 lc = vec2(0.0, mix(-0.68, 0.56, lp));
     float car = aaFill(sdRBox2(q - lc, vec2(0.026, 0.02), 0.006), aa) * step(0.06, abs(lc.y));
-    col = mix(col, hullDark + hull * sun * 0.6 + warm * 0.55 * step(abs(q.y - lc.y), 0.008) * (1.0 - quietOut * 0.7), car);
+    col = mix(col, hullDark + hull * sunS * 0.6 + warm * 0.55 * step(abs(q.y - lc.y), 0.008) * (1.0 - quietOut * 0.7), car);
     col += warm * exp(-dot(q - lc, q - lc) / 0.0012) * 0.06 * (1.0 - quietOut * 0.7);
     cover = max(cover, car);
   }
@@ -605,9 +618,17 @@ vec3 fsStation(vec2 q, float aa, vec3 L, float sun, out float cover) {
     float ph = float(k) * 1.0471976 - spin;
     if (sin(ph) >= 0.0) continue;
     vec2 tip = vec2(cos(ph), sin(ph) * B) * (1.0 - W);
-    float d = sdSeg2(q, vec2(0.0), tip) - 0.0075;
-    float m = aaFill(d, aa) * smoothstep(-aa, aa, sdRBox2(q, vec2(0.095, 0.05), 0.02));   // they meet the hub, not cross it
-    if (m > 0.0) { col = mix(col, hullDark + hull * topLit * 0.8 + rimCol * fsSpokeRim(q, tip, d, aa, L) * sun, m); cover = max(cover, m); }
+    vec2 dirS = normalize(tip + 1e-6);
+    vec2 perpS = vec2(-dirS.y, dirS.x);
+    float lenS = length(tip);
+    float along = clamp(dot(q, dirS) / max(lenS, 1e-4), 0.0, 1.0);
+    float halfW = mix(0.0145, 0.0095, along);
+    float rail1 = sdSeg2(q, perpS * halfW, tip + perpS * (halfW * 0.62)) - 0.0032;
+    float rail2 = sdSeg2(q, -perpS * halfW, tip - perpS * (halfW * 0.62)) - 0.0032;
+    float crossB = step(0.54, fract(along * 9.0)) * (abs(dot(q, perpS)) - halfW);
+    float d = min(min(rail1, rail2), max(crossB, sdSeg2(q, vec2(0.0), tip) - halfW));
+    float m = aaFill(d, aa) * smoothstep(-aa, aa, sdRBox2(q, vec2(0.095, 0.05), 0.02));
+    if (m > 0.0) { col = mix(col, hullDark + hull * topLit * 0.88 + rimCol * fsSpokeRim(q, tip, d, aa, L) * sun, m); cover = max(cover, m); }
     vec2 lp = tip * 0.55;
     col += fsPin(warm, dot(q - lp, q - lp), aa) * 0.45 * (0.4 + 0.6 * win) * (1.0 - quietOut * 0.8);
   }
@@ -629,26 +650,26 @@ vec3 fsStation(vec2 q, float aa, vec3 L, float sun, out float cover) {
       float m = aaFill(abs(q.y - (yTop - H * 0.5)) - H * 0.5, aa);
       if (m > 0.0) {
         float a = clamp((yTop - q.y) / H, 0.0, 1.0);
-        vec3 nrm = normalize(vec3(xo, -0.2, sqrt(1.0 - xo * xo)));
-        float lit = sun * clamp(0.15 + 0.85 * dot(nrm, L), 0.0, 1.0);
+        vec3 nrm = normalize(vec3(xo, -0.22 + (a - 0.5) * 0.35, sqrt(1.0 - xo * xo)));
+        float lit = sun * clamp(0.08 + 0.92 * dot(nrm, L), 0.0, 1.0);
         float thw = atan(-sqrt(1.0 - xo * xo), xo) + spin;
-        vec3 wc = hullDark + hull * lit * 0.85;
-        wc *= 0.86 + 0.14 * step(0.5, fract(thw * 72.0 / TAU));          // panels
-        wc *= mix(0.5, 1.0, 1.0 - smoothstep(0.88, 0.97, abs(fract(thw * 72.0 / TAU) - 0.5) * 2.0));   // and the seams between them
-        // shiny pass: each plate its own tone, a few vents, sunlight sliding along the curve of the wall,
-        // and the storm giant's cool light thrown up on the side that faces it
+        vec3 wc = hullDark + hull * lit * 0.92;
+        wc *= 0.84 + 0.16 * step(0.5, fract(thw * 72.0 / TAU));
+        wc *= mix(0.45, 1.0, 1.0 - smoothstep(0.88, 0.97, abs(fract(thw * 72.0 / TAU) - 0.5) * 2.0));
         float plH = hashI2(ivec2(int(floor(thw * 72.0 / TAU)) + 700, int(floor(a * 3.0))));
-        wc *= 0.84 + 0.3 * plH;
-        wc *= 1.0 - 0.5 * step(0.93, plH) * step(abs(fract(thw * 72.0 / TAU) - 0.5), 0.3);
+        wc *= 0.80 + 0.36 * plH;
+        wc *= 1.0 - 0.58 * step(0.92, plH) * step(abs(fract(thw * 72.0 / TAU) - 0.5), 0.32);
         vec3 hv = normalize(L + vec3(0.0, 0.0, 1.0));
-        wc += vec3(0.85, 0.88, 0.95) * pow(max(dot(nrm, hv), 0.0), 36.0) * sun * 0.45;
-        wc += vec3(0.14, 0.26, 0.40) * max(dot(nrm, normalize(vec3(0.75, -0.45, 0.45))), 0.0) * 0.16 * (1.0 - 0.6 * u_fsD.w);
+        wc += vec3(0.88, 0.92, 1.0) * pow(max(dot(nrm, hv), 0.0), 48.0) * sun * 0.62;
+        wc += vec3(0.14, 0.28, 0.44) * max(dot(nrm, normalize(vec3(0.75, -0.45, 0.45))), 0.0) * 0.18 * (1.0 - 0.6 * u_fsD.w);
         float faceSun = clamp(dot(nrm, L), 0.0, 1.0);
-        wc += rimCol * sun * (0.15 + 0.85 * faceSun) * aaFill(a * H - aa * 1.2, aa * 0.6) * 0.75;   // the sharp sunlit top edge
+        wc += rimCol * sun * (0.12 + 0.88 * faceSun) * aaFill(a * H - aa * 1.2, aa * 0.6) * 0.85;
         float band = smoothstep(0.18, 0.26, a) * smoothstep(0.46, 0.38, a);
         float band2 = smoothstep(0.56, 0.64, a) * smoothstep(0.84, 0.76, a);
-        wc += warm * fsWin(thw / TAU, 80.0, win * 0.8, quietOut, 2.0) * band * 0.6 * (0.4 + 0.6 * win);
-        wc += warm * fsWin(thw / TAU, 96.0, win * 0.6, quietOut, 3.0) * band2 * 0.38 * (0.4 + 0.6 * win);
+        float ops1 = step(0.82, hashI2(ivec2(int(floor(thw * 80.0 / TAU)), 41)));
+        float ops2 = step(0.86, hashI2(ivec2(int(floor(thw * 96.0 / TAU)), 53)));
+        wc += mix(warm, ops, ops1) * fsWin(thw / TAU, 80.0, win * 0.82, quietOut, 2.0) * band * 0.62 * (0.4 + 0.6 * win);
+        wc += mix(warm, ops, ops2) * fsWin(thw / TAU, 96.0, win * 0.58, quietOut, 3.0) * band2 * 0.4 * (0.4 + 0.6 * win);
         // the one mark on the hull: a brass glint, once per orbit (u_fsD.z)
         float g = exp(-pow((xo - 0.42) * 22.0, 2.0)) * band;
         wc += vec3(1.0, 0.82, 0.5) * g * u_fsD.z * 0.9;
@@ -657,18 +678,39 @@ vec3 fsStation(vec2 q, float aa, vec3 L, float sun, out float cover) {
     }
   }
 
-  // --- shiny pass: a work pod creeping along the near wall, its lamp washing the plates in front of it
+  // --- asymmetric rotating rim pods/tanks so the ring breaks out of a pure geometric ellipse
+  for (int k = 0; k < 4; k++) {
+    float pa = float(k) * 1.57 + 0.52 + (k == 2 ? 0.35 : 0.0) - spin;
+    float s = sin(pa);
+    vec2 rp = vec2(cos(pa) * 1.03, s * B * 1.03 - (s < 0.0 ? H * 0.52 : 0.0));
+    float dep = s < 0.0 ? 1.0 : 0.68;
+    float pm = aaFill(sdRBox2(q - rp, vec2(0.036, 0.017) * (k % 2 == 0 ? 1.0 : 0.78), 0.006), aa);
+    if (pm > 0.0) {
+      vec3 pc = hullDark + hull * sun * (0.28 + 0.65 * clamp(cos(pa) * L.x + 0.3, 0.0, 1.0)) * dep;
+      col = mix(col, pc, pm);
+      cover = max(cover, pm);
+    }
+    if (k == 0 || k == 3) {
+      // small outer sensor antenna stub
+      vec2 atTip = rp + normalize(vec2(cos(pa), s * 0.3)) * 0.052;
+      float ant = aaFill(sdSeg2(q, rp, atTip) - 0.002, aa);
+      col = mix(col, hullDark + hull * sun * 0.6 * dep, ant);
+      cover = max(cover, ant);
+    }
+  }
+
+  // --- work pod creeping along the near wall (scaled smaller so the station reads colossal)
   {
     float px = sin(t * (TAU / 300.0) * motion + 0.8) * 0.72;
     float py = -B * sqrt(1.0 - px * px) - H * 0.35;
-    vec2 pq = q - vec2(px, py - 0.022);
-    float pod = aaFill(sdRBox2(pq, vec2(0.016, 0.01), 0.006), aa);
-    col = mix(col, hullDark + hull * (0.2 + 0.6 * sun), pod); cover = max(cover, pod);
+    vec2 pq = q - vec2(px, py - 0.020);
+    float pod = aaFill(sdRBox2(pq, vec2(0.012, 0.0075), 0.004), aa);
+    col = mix(col, hullDark + hull * (0.16 + 0.65 * sun), pod); cover = max(cover, pod);
     float dirP = cos(t * (TAU / 300.0) * motion + 0.8) >= 0.0 ? 1.0 : -1.0;
-    vec2 lq = q - vec2(px + dirP * 0.017, py - 0.022);
-    col += fsPin(vec3(0.95, 0.97, 1.0), dot(lq, lq), aa) * 0.7;   // the pod's lamp, a pinpoint like the nav lights
-    float wash = exp(-pow((q.x - px - dirP * 0.05) / 0.05, 2.0)) * exp(-pow((q.y - py + 0.01) / 0.04, 2.0)) * step(0.0, (q.x - px) * dirP);
-    col += vec3(0.6, 0.65, 0.7) * wash * 0.12;
+    vec2 lq = q - vec2(px + dirP * 0.013, py - 0.020);
+    col += fsPin(vec3(0.95, 0.97, 1.0), dot(lq, lq), aa) * 0.58;
+    float wash = exp(-pow((q.x - px - dirP * 0.04) / 0.04, 2.0)) * exp(-pow((q.y - py + 0.01) / 0.032, 2.0)) * step(0.0, (q.x - px) * dirP);
+    col += vec3(0.6, 0.65, 0.7) * wash * 0.09;
   }
   // welding on the far deck now and then: short bursts of a blue-white spark (it turns with the ring)
   {
@@ -1129,47 +1171,86 @@ vec3 renderFarStation(vec2 uv) {
   return col;
 }
 
+// Dense pinpoint stars local to Far Station (~10% cell occupancy vs ~3.5% in shared starCell)
+float fsStarLayer(vec2 p, float density, float seedOff) {
+  vec2 g = p * density;
+  ivec2 id = ivec2(floor(g));
+  vec2 f = g - floor(g) - 0.5;
+  float rnd = hashI2(id + ivec2(int(seedOff), 71));
+  float pick = smoothstep(0.885, 0.925, rnd);
+  if (pick <= 0.0) return 0.0;
+  vec2 offset = vec2(hashI2(id + ivec2(17, 3)) - 0.5, hashI2(id + ivec2(91, 7)) - 0.5) * 0.62;
+  float d = length(f - offset);
+  float cellPx = u_resolution.y / density;
+  float r0 = 0.095;
+  float r = max(r0, 0.92 / max(cellPx, 1.0));
+  float twinkle = 0.72 + 0.28 * sin(u_time * (0.9 + rnd * 2.2) + rnd * 47.0);
+  float mag = 0.30 + 0.70 * pow(hashI2(id + ivec2(5, 113)), 1.4);
+  return smoothstep(r, 0.0, d) * (r0 * r0) / (r * r) * twinkle * pick * mag * 2.4;
+}
+
+// Small, subtle distant tilted spiral/elliptical galaxy in the deep field
+vec3 fsGalaxy(vec2 p, vec2 center, float size, float angle, float tilt, vec3 coreCol, vec3 armCol, float phase) {
+  vec2 r = rot2(angle) * (p - center);
+  vec2 e = vec2(r.x, r.y / tilt) / size;
+  float d = length(e);
+  if (d > 2.6) return vec3(0.0);
+  float ang = atan(e.y, e.x);
+  float spiral = 0.5 + 0.5 * sin(ang * 2.0 - d * 5.2 + phase);
+  float swirl = smoothstep(0.25, 0.95, spiral) * (0.65 + 0.35 * fbm(e * 2.2 + phase));
+  float disc = exp(-d * d * 1.45) * (0.35 + 0.65 * swirl);
+  float core = exp(-d * d * 14.0);
+  return (armCol * disc * 0.14 + coreCol * core * 0.28);
+}
+
 // Everything outside the glass: the sky, the old station, the planet, the dust and the station.
 vec3 fsOutside(vec2 p0, float aspect, vec3 L, float low, float drift, float wide) {
   vec2 wc, wh; float wr, wb;
   fsWindow(aspect, 0.0, wc, wh, wr, wb);   // the scene holds still while the sill follows the control bar
-  // the scene sits a touch higher, centred on the glass rather than the screen
   vec2 p = p0 - vec2(0.0, wc.y * 0.6);
-  // the shuttle's slow drift: the outside sways against the still frame (none under reduced motion)
   vec2 sway = vec2(sin(drift * 0.21) * 0.012 + sin(drift * 0.077) * 0.008, cos(drift * 0.17) * 0.008) * u_fsC.z;
   p += sway + u_pointer * 0.006;
 
-  // --- sky: stars and a faint band of the galaxy
-  vec3 col = vec3(0.004, 0.005, 0.012);   // velvet black
+  // --- sky: deep velvet black, luminous Milky Way dust band, dense stars, and distant galaxies
+  vec3 col = vec3(0.003, 0.004, 0.010);
   vec2 sp = p + vec2(drift * 0.004, 0.0);
-  float band = fbm(sp * 1.6 + vec2(3.0, 7.0)) * smoothstep(0.55, 0.0, abs(sp.y * 0.8 + sp.x * 0.35 - 0.05));
-  // shiny pass: dark lanes of dust through the band, and a dim violet glow where it is thickest
-  float lane = low < 0.5 ? smoothstep(0.48, 0.66, fbm(sp * 4.3 + vec2(11.0, -2.0))) : 0.0;
-  band *= 1.0 - 0.75 * lane;
-  col += vec3(0.07, 0.07, 0.15) * band * 0.35;   // faint, distant blue-violet dust
-  col += vec3(0.05, 0.04, 0.10) * smoothstep(0.45, 0.8, band) * 0.25;
-  // stars: each layer takes its own colour, cool to warm; fewer show through the lanes
-  float hue = noise(sp * 9.0 + 4.0);
-  vec3 sc1 = mix(vec3(0.70, 0.80, 1.0), vec3(1.0, 0.86, 0.68), hue);
-  col += sc1 * starField(sp, 90.0, u_time) * 0.5 * (1.0 - 0.5 * lane);
+  float band = fbm(sp * 1.65 + vec2(3.0, 7.0)) * smoothstep(0.62, 0.0, abs(sp.y * 0.78 + sp.x * 0.32 - 0.06));
+  float lane = low < 0.5 ? smoothstep(0.45, 0.68, fbm(sp * 4.5 + vec2(11.0, -2.0))) : 0.0;
+  band *= 1.0 - 0.72 * lane;
+  col += vec3(0.085, 0.095, 0.21) * band * 0.72;   // lifted cool blue-violet galactic band
+  col += vec3(0.09, 0.065, 0.15) * smoothstep(0.38, 0.78, band) * 0.52;
+  col += vec3(0.11, 0.09, 0.07) * smoothstep(0.55, 0.92, band) * 0.22;
+
+  // small, subtle distant galaxies tucked into open dark sky
   if (low < 0.5) {
-    col += mix(vec3(1.0, 0.92, 0.82), vec3(0.75, 0.82, 1.0), noise(sp * 13.0)) * starField(sp + 3.1, 240.0, u_time) * 0.45 * (1.0 - 0.6 * lane);
-    col += vec3(0.8, 0.82, 0.9) * starField(sp + 7.7, 520.0, u_time) * 0.22 * (0.3 + band);   // dust of faint ones in the band
+    col += fsGalaxy(sp, vec2(-0.56 * min(aspect, 1.8) * 0.72, 0.31), 0.052, -0.52, 0.36, vec3(1.0, 0.89, 0.70), vec3(0.56, 0.72, 1.0), 1.3);
+    col += fsGalaxy(sp, vec2(0.07 * min(aspect, 1.8), 0.34), 0.034, 0.74, 0.48, vec3(0.96, 0.92, 0.85), vec3(0.70, 0.58, 0.98), 3.7);
+    col += fsGalaxy(sp, vec2(-0.50 * min(aspect, 1.8), -0.04), 0.028, 0.24, 0.32, vec3(1.0, 0.84, 0.64), vec3(0.50, 0.76, 0.94), 5.1);
+    col += fsGalaxy(sp, vec2(0.45 * min(aspect, 1.8), 0.28), 0.023, -1.05, 0.60, vec3(0.90, 0.92, 1.0), vec3(0.60, 0.68, 0.96), 0.4);
   }
-  // a handful of bright stars, each with a soft four-point glint
+
+  // rich multi-layer starfield with clear warm/cool spectral diversity
+  float hue = noise(sp * 9.0 + 4.0);
+  vec3 sc1 = mix(vec3(0.68, 0.82, 1.0), vec3(1.0, 0.84, 0.62), hue);
+  col += sc1 * fsStarLayer(sp, 82.0, 11.0) * 0.85 * (1.0 - 0.42 * lane);
+  if (low < 0.5) {
+    col += mix(vec3(1.0, 0.90, 0.76), vec3(0.72, 0.84, 1.0), noise(sp * 13.0)) * fsStarLayer(sp + 3.1, 195.0, 37.0) * 0.72 * (1.0 - 0.52 * lane);
+    col += vec3(0.82, 0.86, 0.96) * fsStarLayer(sp + 7.7, 420.0, 83.0) * 0.44 * (0.42 + band);
+  }
+  // bright pinpoint stars with delicate four-point diffraction spikes
   {
-    vec2 g = sp * 3.2;
+    vec2 g = sp * 3.0;
     vec2 gi = floor(g);
     float h = hashI2(ivec2(gi) + ivec2(61, 23));
-    if (h < 0.16) {
-      vec2 o = vec2(hashI2(ivec2(gi) + ivec2(5, 9)), hashI2(ivec2(gi) + ivec2(17, 3))) * 0.6 + 0.2;
-      vec2 dq = (g - gi - o) / 3.2 * u_resolution.y;            // in pixels
-      float br = 0.5 + 0.5 * hashI2(ivec2(gi) + ivec2(41, 1));
-      vec3 tint = mix(vec3(0.75, 0.85, 1.0), vec3(1.0, 0.85, 0.65), hashI2(ivec2(gi) + ivec2(2, 77)));
-      float core = exp(-dot(dq, dq) / 2.2);
-      float cross = (exp(-abs(dq.y) * 1.4) * exp(-abs(dq.x) / 9.0) + exp(-abs(dq.x) * 1.4) * exp(-abs(dq.y) / 9.0)) * 0.25;
-      float tw = 0.85 + 0.15 * sin(u_time * (TAU / 20.0) + h * 60.0);
-      col += tint * (core + cross) * br * tw * 0.9;
+    if (h < 0.25) {
+      vec2 o = vec2(hashI2(ivec2(gi) + ivec2(5, 9)), hashI2(ivec2(gi) + ivec2(17, 3))) * 0.64 + 0.18;
+      vec2 dq = (g - gi - o) / 3.0 * u_resolution.y;
+      float br = 0.55 + 0.55 * hashI2(ivec2(gi) + ivec2(41, 1));
+      vec3 tint = mix(vec3(0.72, 0.86, 1.0), vec3(1.0, 0.84, 0.60), hashI2(ivec2(gi) + ivec2(2, 77)));
+      float core = exp(-dot(dq, dq) / 2.0);
+      float cross = (exp(-abs(dq.y) * 1.45) * exp(-abs(dq.x) / 11.0) + exp(-abs(dq.x) * 1.45) * exp(-abs(dq.y) / 11.0)) * 0.30;
+      float tw = 0.86 + 0.14 * sin(u_time * (TAU / 20.0) + h * 60.0);
+      col += tint * (core + cross) * br * tw * 1.1;
     }
   }
 

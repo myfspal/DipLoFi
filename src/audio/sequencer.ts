@@ -729,7 +729,9 @@ export class Sequencer {
       this.events.onSection?.(section.type, this.chapterIndex, time);
       const sectionSec = section.bars * barSec;
       const open = 1 - (1 - CHORD_OPEN[section.type]) * contrast;
-      if (isBuild) {
+      if (style.station?.ownMix) {
+        this.bus.rampChordTone(1, time, 0.08);
+      } else if (isBuild) {
         this.bus.rampChordTone(1 - 0.45 * contrast, time, 0.2);
         this.bus.rampChordTone(1, time + 0.25, sectionSec);
       } else {
@@ -769,6 +771,9 @@ export class Sequencer {
       barInPhrase, phraseBars: chapter.phraseBars, barInSection, section: section.type, absBar: this.absBar, I, contrast,
       chapterBarsLeft: chapter.totalBars - this.bar,
       scale: this.barState.prog.scale,
+      chapterIndex: this.chapterIndex,
+      sectionBars: section.bars,
+      onChord: this.events.onChord,
     });
   }
 
@@ -785,6 +790,7 @@ export class Sequencer {
 
     // A bar of ringing silence (Felt Piano, V4-26): the tails ring, nothing new starts, the chord readout stays (A4).
     if (style.breathe && b.breath) return; // piano
+    if (style.station?.ownMix) return; // ambient v6.1: all six Sound Lab layers run in station.bar()
     if (step === 0 && b.isChordStart) this.events.onChord?.(b.chord.label, time);
     // A bar's second chord (ChordStep.half) reaches the readout too (A5); comboStep has its own.
     if (step === 8 && b.chord.half && !style.combo) this.events.onChord?.(b.chord.half.label, time); // bossa

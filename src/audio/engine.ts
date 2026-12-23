@@ -79,7 +79,7 @@ export const STATION_MIX_DB: Record<GenreId, Record<MixLayer, number>> = {
   liquid: { drums: -2.3, bass: -10.5, chords: -6.3, melody: 5.9, vocals: -12.5 },
   garage: { drums: -5.6, bass: -14.2, chords: -12.4, melody: 5.7, vocals: -15 },
   dub: { drums: -7.7, bass: -8.3, chords: 10.8, melody: 22.5, vocals: -2.7 },
-  ambient: { drums: -1.3, bass: -10.3, chords: -12.5, melody: 3.1, vocals: -12.1 }, // v6.0: recalibrated after the Sound Lab's layers came forward
+  ambient: { drums: 0, bass: -2.1, chords: 8.8, melody: 1.1, vocals: 0 }, // v6.1: calibrated for the 6-layer 4-act Space Ambient v2 engine
   zen: { drums: -0.5, bass: -5.8, chords: 12.9, melody: 12.2, vocals: -11.2 },
   chiptune: { drums: -10.6, bass: -10.7, chords: 7.4, melody: 8.1, vocals: 0.6 },
   jazz: { drums: 7.5, bass: -4.1, chords: -1.1, melody: -4, vocals: -9.8 },

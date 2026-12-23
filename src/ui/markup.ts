@@ -57,11 +57,11 @@ const ATMOS_SLIDER: SliderSpec = { key: 'rain', label: 'Rain', sub: 'soft window
 
 export const ALL_SLIDERS: SliderSpec[] = [...SHAPE_SLIDERS, TONE_SLIDER, ...LAYER_SLIDERS, ATMOS_SLIDER];
 
-/** v6.0: one-click Sound Lab presets for Space Ambient, above its five layer switches. */
-export const SPACE_PRESETS: ReadonlyArray<{ id: string; label: string; note: string; layers: Record<'nebula' | 'pulse' | 'motif' | 'swells' | 'beacon', boolean> }> = [
-  { id: 'void', label: 'Deep Void', note: 'Nebula and swells only: the drone and the slow blooms', layers: { nebula: true, pulse: false, motif: false, swells: true, beacon: false } },
-  { id: 'watch', label: 'Orbital Watch', note: 'Nebula, pulse, motif and beacon: the station at work', layers: { nebula: true, pulse: true, motif: true, swells: false, beacon: true } },
-  { id: 'cosmos', label: 'Full Cosmos', note: 'All five layers', layers: { nebula: true, pulse: true, motif: true, swells: true, beacon: true } },
+/** v6.0: one-click Sound Lab presets for Space Ambient, above its six layer switches. */
+export const SPACE_PRESETS: ReadonlyArray<{ id: string; label: string; note: string; layers: Record<'nebula' | 'pulse' | 'motif' | 'swells' | 'beacon' | 'strings', boolean> }> = [
+  { id: 'void', label: 'Deep Void', note: 'Nebula and swells only: the drone and the slow blooms', layers: { nebula: true, pulse: false, motif: false, swells: true, beacon: false, strings: false } },
+  { id: 'watch', label: 'Orbital Watch', note: 'Nebula, pulse, motif and beacon: the station at work', layers: { nebula: true, pulse: true, motif: true, swells: false, beacon: true, strings: false } },
+  { id: 'cosmos', label: 'Full Cosmos', note: 'All six layers including the Horizon Strings arc', layers: { nebula: true, pulse: true, motif: true, swells: true, beacon: true, strings: true } },
 ];
 
 /** v6.0: the Backdrop tab's three groups (every world in exactly one). */
@@ -435,7 +435,7 @@ function drawer(): string {
                 <span class="choice-sub">${SPACE_LAYER_META[id].sub}</span>
               </button>`).join('')}
             </div>
-            <p class="section-note" id="space-layers-hint" hidden>All Space Ambient layers muted. The pads, lead and choir play on.</p>
+            <p class="section-note" id="space-layers-hint" hidden>All Space Ambient layers muted. Turn a layer back on to hear the station.</p>
           </section>
 
           <section class="control-section">

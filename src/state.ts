@@ -70,27 +70,35 @@ export type PianoVoiceId = 'felt' | 'grand';
 /** Contextual per-station timbre/ensemble character toggle (e.g. Brushes vs Ride in Jazz, Nylon vs electric piano in Bossa). */
 export type StationStyleId = 'classic' | 'alt';
 
-/** v6: Space Ambient's five layers, each switched on or off by the listener while it plays (the Sound tab's lab). */
-export type SpaceLayerId = 'nebula' | 'pulse' | 'motif' | 'swells' | 'beacon';
+/** v6: Space Ambient's six layers, each switched on or off by the listener while it plays (the Sound tab's lab). */
+export type SpaceLayerId = 'nebula' | 'pulse' | 'motif' | 'swells' | 'beacon' | 'strings';
 export type SpaceLayers = Record<SpaceLayerId, boolean>;
-export const SPACE_LAYER_ORDER: readonly SpaceLayerId[] = ['nebula', 'pulse', 'motif', 'swells', 'beacon'];
-export const DEFAULT_SPACE_LAYERS: SpaceLayers = { nebula: true, pulse: true, motif: true, swells: true, beacon: true };
+export const SPACE_LAYER_ORDER: readonly SpaceLayerId[] = ['nebula', 'pulse', 'motif', 'swells', 'beacon', 'strings'];
+export const DEFAULT_SPACE_LAYERS: SpaceLayers = { nebula: true, pulse: true, motif: true, swells: true, beacon: true, strings: true };
 export const SPACE_LAYER_META: Record<SpaceLayerId, { label: string; sub: string }> = {
   nebula: { label: 'Deep C2 Nebula', sub: 'Low drone & sub' },
-  pulse: { label: 'Analog Pulse', sub: 'Whispered dark arp' },
-  motif: { label: 'CS-80 Motif', sub: 'Fragile signal line' },
-  swells: { label: 'Austere Fifths', sub: 'Open 5ths & Phrygian' },
-  beacon: { label: 'Beacon Call', sub: 'Semitone ping-pong' },
+  pulse: { label: 'Analog Pulse', sub: 'Dark echo arp' },
+  motif: { label: 'CS-80 Motif', sub: 'Mid signal & chimes' },
+  swells: { label: 'Austere Fifths', sub: 'Open 5ths & holo' },
+  beacon: { label: 'Beacon Call', sub: 'Glide & sonar' },
+  strings: { label: 'Horizon Strings', sub: 'Bowed arc & build' },
 };
 
-/** `sl` in a link: one bit a layer (nebula 1, pulse 2, motif 4, swells 8, beacon 16). All on (31) is left out of the link. */
+/** `sl` in a link: one bit a layer (nebula 1, pulse 2, motif 4, swells 8, beacon 16, strings 32), plus bit 6 (64) marking a 6-layer link. All on (63) is left out. */
 export function spaceLayersMask(l: SpaceLayers): number {
   return SPACE_LAYER_ORDER.reduce((m, id, i) => (l[id] ? m | (1 << i) : m), 0);
 }
 export function spaceLayersFromMask(mask: unknown): SpaceLayers {
-  if (typeof mask !== 'number' || !Number.isInteger(mask) || mask < 0 || mask > 31) return { ...DEFAULT_SPACE_LAYERS };
+  if (typeof mask !== 'number' || !Number.isInteger(mask) || mask < 0) return { ...DEFAULT_SPACE_LAYERS };
+  const hasV61 = (mask & 64) !== 0;
+  const bits = mask & 63;
+  if ((!hasV61 && mask > 63) || (hasV61 && mask > 127)) return { ...DEFAULT_SPACE_LAYERS };
   const out = {} as SpaceLayers;
-  SPACE_LAYER_ORDER.forEach((id, i) => { out[id] = (mask & (1 << i)) !== 0; });
+  SPACE_LAYER_ORDER.forEach((id, i) => {
+    // Legacy 5-bit links (0..31, no bit 6) had no strings layer: default strings on.
+    if (id === 'strings' && !hasV61 && mask <= 31) out[id] = true;
+    else out[id] = (bits & (1 << i)) !== 0;
+  });
   return out;
 }
 
@@ -299,11 +307,11 @@ export const GENRES: Record<GenreId, GenreMeta> = {
   },
   ambient: {
     id: 'ambient', name: 'Space Ambient', shortName: 'Ambient', postTitle: 'Orbital Attaché',
-    tagline: 'Haunting slow-motion analog arps, cosmic brass swells and uncharted starlight.',
-    defaultBpm: 64, bpmMin: 50, bpmMax: 84,
+    tagline: 'Deep-space nebula, dark analog pulse, CS-80 motifs, bowed horizon arcs and distant telemetry.',
+    defaultBpm: 60, bpmMin: 48, bpmMax: 80,
     defaultWorld: 'farStation', defaultTimeOfDay: 'midnight', defaultWeather: 'starlight', // v5 WO-1.4 step 5: Far Station (was deepField); links keep their own world
     driftJokes: false, // v5 WO-0.6: awe, not whimsy; "Postcards from the Pouch" brings the strays back
-    defaultMix: { vocals: 0.42, melody: 0.68, chords: 0.8, bass: 0.64, drumsLevel: 0, chiptune: 0, rain: 0.08, ambienceMode: 'cabin', vinyl: 0.12, warmth: 0.6, energy: 0.52, journey: 0.7, drumPattern: 'auto' },
+    defaultMix: { vocals: 0, melody: 0.76, chords: 0.8, bass: 0.72, drumsLevel: 0, chiptune: 0, rain: 0.06, ambienceMode: 'cabin', vinyl: 0.06, warmth: 0.56, energy: 0.54, journey: 0.72, drumPattern: 'auto' },
   },
   zen: {
     id: 'zen', name: 'Zen Garden', shortName: 'Zen', postTitle: 'The Tea Protocol',
@@ -617,7 +625,7 @@ export function encodeConfigToHash(cfg: DipLoFiConfig): string {
   if (cfg.onCall) compact.oc = 1;
   // v6: only when a Space Ambient layer is off, so every older (and every default) link stays as it was.
   const sl = spaceLayersMask(cfg.spaceLayers ?? DEFAULT_SPACE_LAYERS);
-  if (sl !== 31) compact.sl = sl;
+  if (sl !== 63) compact.sl = sl | 64;
   if (cfg.layerSeeds.chords || cfg.layerSeeds.drums || cfg.layerSeeds.melody) {
     compact.ls = cfg.layerSeeds;
   }
@@ -701,7 +709,7 @@ export function decodeConfigFromHash(hash: string): DipLoFiConfig | null {
       // Links from before Staffer on Duty could be shared carry no `oc`: off.
       onCall: f.oc === 1 || f.oc === true,
       // Links from before v6 carry no `sl`: every layer on.
-      spaceLayers: spaceLayersFromMask(f.sl ?? 31),
+      spaceLayers: spaceLayersFromMask(f.sl ?? 63),
     };
   } catch {
     return null;

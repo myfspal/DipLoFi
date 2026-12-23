@@ -616,10 +616,7 @@ body.has-entered .sheet {
   }
 }
 
-/* v6: Space Ambient's five layer pills: two a row, the fifth across the row. */
-.space-layers .choice-btn:last-child {
-  grid-column: 1 / -1;
-}
+/* v6: Space Ambient's six layer pills sit in a balanced 2x3 grid. */
 
 
 /* ---------------------------------------------------------------- v6.0 */
@@ -634,19 +631,19 @@ body.has-entered .sheet {
 .space-presets {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
   margin: 0 0 10px;
 }
 
 .space-preset {
   display: inline-flex;
   align-items: center;
-  min-height: 36px;
-  padding: 0 14px;
+  min-height: 34px;
+  padding: 0 11px;
   border: 1px solid var(--hairline-strong);
   border-radius: 999px;
   background: var(--night-2);
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 560;
   transition: background 0.2s, border-color 0.2s, color 0.2s;
 }

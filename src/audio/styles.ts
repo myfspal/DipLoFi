@@ -345,6 +345,12 @@ export interface StationBarInfo { // ambient
   chapterBarsLeft: number;
   /** Current progression's scale pitch-class offsets (e.g. [0,1,3,5,7,8,10] in Phrygian). */
   scale?: number[];
+  /** Chapter index (0-based) for deterministic cross-chapter arc rotation. */
+  chapterIndex?: number;
+  /** Number of bars in the current section. */
+  sectionBars?: number;
+  /** Live chord readout hook for stations that own their own harmony. */
+  onChord?: (label: string, time: number) => void;
 }
 
 export interface StationHooks { // ambient
@@ -359,6 +365,8 @@ export interface StationHooks { // ambient
   bar?: (info: StationBarInfo) => void;
   /** The station draws its own section-boundary effects (no stock impact / crash / downlifter). */
   ownSectionFx?: boolean;
+  /** The station renders all of its own musical layers inside `bar` (skips stock step drums/bass/chords/lead/vocals/extras). */
+  ownMix?: boolean;
   /** Plays a tone itself (true) instead of the stock voice, e.g. Bossa Nova's nylon lead through its guitar body. */
   tone?: (ctx: BaseAudioContext, tone: Tone, out: AudioNode, midi: number, time: number, dur: number, vel: number, pan: number, damp: boolean) => boolean;
   /** v6: a named sub-bus in front of `out` for a stock voice the station can fade (Space Ambient's pulse). */
