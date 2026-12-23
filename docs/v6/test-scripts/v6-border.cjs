@@ -169,9 +169,50 @@ async function app(browser, viewport, tag) {
   await c2.close();
 }
 
+/** The storm's sound (audio/shelter.ts): whatever order it is cut in, every node it made is unplugged. */
+async function shelter(browser) {
+  const page = await browser.newPage();
+  await page.goto(BASE);
+  const left = await page.evaluate(async () => {
+    const { Shelter } = await import('/src/audio/shelter.ts');
+    const { createShade } = await import('/src/audio/shadow.ts');
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const { connect, disconnect } = AudioNode.prototype;
+    const live = new Set();
+    AudioNode.prototype.connect = function (...a) { live.add(this); return connect.apply(this, a); };
+    AudioNode.prototype.disconnect = function (...a) { live.delete(this); return disconnect.apply(this, a); };
+    const run = async (cuts) => {
+      const ctx = new AudioContext();
+      await ctx.resume();
+      const from = ctx.createGain();
+      const s = new Shelter(ctx, createShade(ctx, from), ctx.destination, ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate));
+      live.clear();
+      s.start(85);
+      await wait(200);
+      const during = live.size;
+      await cuts(s, ctx);
+      await wait(2800);
+      const after = live.size;
+      await ctx.close();
+      return { during, after };
+    };
+    const out = {
+      once: await run(async (s) => { s.cut(1.5); }),
+      twice: await run(async (s) => { s.cut(0.5); await wait(150); s.cut(1.5); }),
+      paused: await run(async (s, ctx) => { s.cut(0.5); await wait(600); await ctx.suspend(); s.cut(1.5); await ctx.resume(); }),
+      restarted: await run(async (s) => { s.start(85); await wait(150); s.cut(0.5); }),
+    };
+    Object.assign(AudioNode.prototype, { connect, disconnect });
+    return out;
+  });
+  for (const [how, n] of Object.entries(left)) ok(n.during > 0 && n.after === 0, `the storm's sound is all unplugged after it is cut (${how})`, n);
+  await page.close();
+}
+
 (async () => {
   const browser = await chromium.launch({ args: ARGS });
   await logic(browser);
+  await shelter(browser);
   await app(browser, { width: 1280, height: 720 }, 'desktop');
   await app(browser, { width: 390, height: 844 }, 'phone');
   await browser.close();

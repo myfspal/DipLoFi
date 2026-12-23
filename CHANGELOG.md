@@ -33,6 +33,15 @@ The first three lines of the newest version are what the "What's new" card shows
 - PCS Packout has tunes you can hum. Each chapter's melody is built on a short motif that comes back over the new chords, leaves room to breathe and ends at home. The guitar's thumb walks into some chord changes, the guitar keeps singing when the cello joins it, and the last peak adds a second guitar in harmony. A PCS Packout cable code keeps its chords, but plays a different tune than before.
 - The page loads faster on a slow connection: Café Jazz, PCS Packout and Desert Acoustic load the first time you tune in (and are kept for offline use), instead of with the page.
 - Levels are matched across all seventeen stations, so changing station never jumps or drops in loudness.
+- Lo-Fi Study keeps soft drums and bass going through its intros, breakdowns and endings, so its quiet stretches sit closer to its loud ones.
+
+### Fixed
+
+- The keyboard can reach every link, box and button in the guide, not just its close button.
+- A station that can't load, because you went offline before it was saved for offline use, now says so. Pause and press play once you are back online, and it loads.
+- Skipping quickly through backdrops no longer leaves half-built ones behind. The picture gets its sharpness back sooner once a slow spell has passed.
+- With reduced motion on, the courier can turn up at Visa Window too, as a still picture.
+- Restoring a passport from another browser also gives you the stamps that your combined hours have earned.
 
 ## [5.3.0] - 2026-12-20
 
