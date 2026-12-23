@@ -104,7 +104,7 @@ interface HarmonySpec {
   A: Bank;
   B: Bank;
   /** Extra bank-B progressions in their own scale (v6 Space Ambient's austere Phrygian set), drawn from with B. */
-  /** `lead`: the melody also plays in that scale over those progressions (Desert's Hijaz; Space Ambient's lead stays put). */
+  /** `lead`: the melody also plays in that scale over those progressions (Desert's Hijaz, Space Ambient's Phrygian). */
   austereB?: { scale: ScaleId; patterns: Bank; lead?: boolean };
   /** Station-built chart that replaces the banks (see stations/jazzChart.ts). */ // jazz
   chart?: (rootKey: number, bank: 'A' | 'B', tune: { seed: string; index: number }) => Progression; // jazz
