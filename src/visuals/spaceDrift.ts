@@ -1,21 +1,18 @@
 /**
- * Space drift, CPU side: brief, slow, silent encounters in the two space scenes.
+ * Space drift, CPU side: brief, slow, silent encounters in Deep Field.
  *
- * Orbital Horizon (world 4) and Deep Field (world 8) each keep their own clock of
- * time spent on the scene. The first encounter comes 3-5 minutes in, then one every
+ * The scene keeps its own clock of time spent on it. The first encounter comes 3-5 minutes in, then one every
  * 10-15 minutes, each on screen for 28-40 s. Encounters are dealt from a shuffled
- * bag of what suits the scene, so every one is seen before any repeats, and never
+ * bag, so every one is seen before any repeats, and never
  * the same one twice in a row. The first of all is the moving box that overshot.
  *
  * Each object enters from beyond a side edge and leaves through the top (or the
- * reverse), crossing an upper corner of the frame; the satellite crosses the upper
- * third. Positions, size and tumble are worked out here, once a frame, and handed
+ * reverse), crossing an upper corner of the frame. Positions, size and tumble are worked out here, once a frame, and handed
  * to the shader (glsl/spaceDrift.ts) in four uniforms; the shader draws only the
  * one object, inside its bounding circle.
  *
  * Reduced motion: an object rests, still, at one point of its path for the length
- * of the encounter (fading in and out); the meteor shower, which is only motion,
- * is skipped. Low Power keeps the encounters and drops their finest texture.
+ * of the encounter (fading in and out). Low Power keeps the encounters and drops their finest texture.
  */
 
 import { fileFieldObject, type FieldKind } from '../fieldLog';
@@ -29,12 +26,11 @@ export const SD_MOLD = 2;
 export const SD_SUITCASE = 3;
 export const SD_POUCH = 4;
 export const SD_FLAG = 5;
-export const SD_SATELLITE = 6;
-export const SD_METEORS = 7;
 export const SD_MUG = 8;
 export const SD_TRANSFORMER = 9;
 /** A bare asteroid: the flag's rock with nothing planted on it (the flag's program, built without the flag). */
 export const SD_ROCK = 10;
+// 6 and 7 (a satellite, a meteor shower) were Orbital Horizon's, retired with it.
 
 interface KindSpec {
   /** seconds on screen */
@@ -52,28 +48,15 @@ const SPEC: Record<number, KindSpec> = {
   [SD_SUITCASE]: { dur: 32, near: 0.62, far: 0.36, rad: 0.19 },
   [SD_POUCH]: { dur: 30, near: 0.115, far: 0.06, rad: 0.78 },
   [SD_FLAG]: { dur: 40, near: 0.06, far: 0.034, rad: 1.85 },
-  [SD_SATELLITE]: { dur: 38, near: 0.07, far: 0.04, rad: 0.8 },
-  [SD_METEORS]: { dur: 34, near: 1, far: 1, rad: 0 },
   [SD_MUG]: { dur: 32, near: 0.62, far: 0.38, rad: 0.165 },
   [SD_TRANSFORMER]: { dur: 34, near: 0.74, far: 0.44, rad: 0.215 },
   [SD_ROCK]: { dur: 40, near: 0.085, far: 0.05, rad: 1.2 },
 };
 
-/** What suits each scene. The meteor shower needs a planet and a night; the satellite needs something to orbit. */
-const SCENE_KINDS: Record<number, number[]> = {
-  4: [SD_BOX, SD_MOLD, SD_SUITCASE, SD_POUCH, SD_FLAG, SD_SATELLITE, SD_METEORS, SD_MUG, SD_TRANSFORMER],
-  8: [SD_BOX, SD_MOLD, SD_SUITCASE, SD_POUCH, SD_FLAG, SD_MUG, SD_TRANSFORMER],
-};
-
+/** What drifts past. */
+const KINDS = [SD_BOX, SD_MOLD, SD_SUITCASE, SD_POUCH, SD_FLAG, SD_MUG, SD_TRANSFORMER];
 /** v5 WO-0.6: what drifts past on a station that keeps the jokes out (Space Ambient): only neutral things. */
-const NEUTRAL_KINDS: Record<number, number[]> = {
-  4: [SD_SATELLITE, SD_METEORS, SD_ROCK],
-  8: [SD_ROCK],
-};
-
-// Orbital Horizon's planet (postcards.ts, renderOrbitalHorizon), for the meteors
-const PLANET_Y = -1.62;
-const PLANET_R = 1.44;
+const NEUTRAL_KINDS = [SD_ROCK];
 
 interface Encounter {
   kind: number;
@@ -83,7 +66,7 @@ interface Encounter {
   t0: number;
   dur: number;
   near: boolean;
-  /** 0 rise (in from a side edge, out through the top), 1 sink (the reverse), 2 cross (side to side) */
+  /** 0 rise (in from a side edge, out through the top), 1 sink (the reverse) */
   path: number;
   /** the side it is seen best on (+1 right) */
   side: number;
@@ -95,16 +78,25 @@ interface Encounter {
   /** orientation at the middle of the pass, and how fast it turns (rad/s) */
   rot: [number, number, number];
   spin: [number, number, number];
-  /** meteor shower: per-streak start (s), x fraction, depth below the limb, length */
-  streaks: number[][];
-  /** Deep Field: filed in the field log (the packout strays, once they have been seen properly) */
+  /** filed in the field log (the packout strays, once they have been seen properly) */
   filed?: boolean;
 }
 
 /** Deep Field's field log kinds for the packout strays (fieldLog.ts). */
 const STRAY_LOG: Record<number, FieldKind> = { [SD_BOX]: 5, [SD_MOLD]: 6, [SD_SUITCASE]: 7 };
 /** Each kind's id in encounters.ts (SPACE_KINDS). */
-const SD_IDS: Record<number, string> = { [SD_BOX]: 'box', [SD_MOLD]: 'mold', [SD_SUITCASE]: 'suitcase', [SD_POUCH]: 'pouch', [SD_FLAG]: 'flag', [SD_SATELLITE]: 'satellite', [SD_METEORS]: 'meteors', [SD_MUG]: 'mug', [SD_TRANSFORMER]: 'transformer' };
+const SD_IDS: Record<number, string> = { [SD_BOX]: 'box', [SD_MOLD]: 'mold', [SD_SUITCASE]: 'suitcase', [SD_POUCH]: 'pouch', [SD_FLAG]: 'flag', [SD_MUG]: 'mug', [SD_TRANSFORMER]: 'transformer' };
+/** One quiet caption each, as it is seen. Drafts for the owner (23 Dec 2026). */
+export const SD_LINES: Record<number, string> = {
+  [SD_BOX]: 'A moving box drifts by, bound for the opposite side of the world. It overshot.',
+  [SD_MOLD]: 'The box marked for mold goes by. Nobody has volunteered to open it.',
+  [SD_SUITCASE]: 'A hand-carry suitcase, travelling alone. Somebody let go.',
+  [SD_POUCH]: 'A diplomatic pouch drifts past, seal intact. The courier has been informed.',
+  [SD_FLAG]: 'A very small rock with a flag on it. Recognition is under review.',
+  [SD_MUG]: 'Somebody’s mug goes by. The coffee is following at a respectful distance.',
+  [SD_TRANSFORMER]: 'The step-down transformer drifts past. It has never been this easy to lift.',
+  [SD_ROCK]: 'An asteroid passes, slowly. Nothing further to report.', // Space Ambient: no jokes there
+};
 
 class SceneClock {
   sec = 0;
@@ -141,8 +133,10 @@ interface SpaceDriftProgram {
 export class SpaceDrift {
   /** A stray has been on screen long enough to count as seen (encounter id, see encounters.ts). */
   onSeen: ((id: string) => void) | null = null;
+  /** A stray's caption, as it is seen. */
+  onLine: ((line: string) => void) | null = null;
   private rnd = mulberry((Date.now() ^ 0x5bd1e995) >>> 0);
-  readonly scenes: Record<number, SceneClock> = { 4: new SceneClock(this.rnd), 8: new SceneClock(this.rnd) };
+  readonly clock = new SceneClock(this.rnd);
   /** uniforms, refreshed by update() */
   readonly a = new Float32Array(4);
   readonly b = new Float32Array(4);
@@ -165,10 +159,8 @@ export class SpaceDrift {
   setJokes(on: boolean): void {
     if (on === this.jokes) return;
     this.jokes = on;
-    for (const sc of Object.values(this.scenes)) {
-      sc.bag = [];
-      if (!on && sc.next && !NEUTRAL_KINDS[4].concat(NEUTRAL_KINDS[8]).includes(sc.next)) sc.next = 0;
-    }
+    this.clock.bag = [];
+    if (!on && !NEUTRAL_KINDS.includes(this.clock.next)) this.clock.next = 0;
   }
 
   /**
@@ -176,56 +168,55 @@ export class SpaceDrift {
    * draws a few frames a second and still counts every second); a gap of more than a second (a hidden tab,
    * another world) does not count.
    */
-  update(nowMs: number, world: number, night: number, reduced: boolean, lowPower: boolean, aspect: number, code = '', pointer: [number, number] = [0, 0]): void {
-    const sc = this.scenes[world];
+  update(nowMs: number, reduced: boolean, lowPower: boolean, aspect: number, code = ''): void {
+    const sc = this.clock;
     const gap = (nowMs - this.lastMs) / 1000;
     this.lastMs = nowMs;
     this.a[3] = 0;
     this.want = 0;
-    if (!sc) return;
     if (gap > 0 && gap < 1) sc.sec += gap;
     if (sc.cur && sc.sec - sc.cur.t0 >= sc.cur.dur) {
       sc.nextAt = sc.cur.t0 + 600 + this.rnd() * 300;
       sc.cur = null;
     }
-    if (!sc.cur && !sc.next && sc.sec >= sc.nextAt - PREP) this.deal(sc, world, night, reduced);
+    if (!sc.cur && !sc.next && sc.sec >= sc.nextAt - PREP) this.deal(sc);
     // it begins once its build is in (started PREP seconds ahead; a slow compile only delays it)
     if (!sc.cur && sc.next && sc.sec >= sc.nextAt && (this.failed || this.progs.has(sc.next))) {
-      const showerGone = sc.next === SD_METEORS && (reduced || night < 0.6); // the night or the motion setting changed meanwhile
-      if (!this.failed && !showerGone) {
-        sc.cur = this.make(sc.next, sc.sec, !sc.seen.has(sc.next) || this.rnd() < 0.55, world);
+      if (!this.failed) {
+        sc.cur = this.make(sc.next, sc.sec, !sc.seen.has(sc.next) || this.rnd() < 0.55);
         sc.seen.add(sc.next);
-      } else sc.nextAt = sc.sec + (this.failed ? 1e9 : 60);
+      } else sc.nextAt = sc.sec + 1e9;
       sc.next = 0;
     }
     this.want = sc.cur ? sc.cur.kind : sc.next;
     const e = sc.cur;
     if (!e) return;
     const t = sc.sec - e.t0;
-    if (e.kind === SD_METEORS) this.meteor(e, t, night, aspect, reduced, pointer);
-    else this.object(e, t, world, reduced, lowPower, aspect);
-    // Deep Field files a packout stray in its field log once it has passed its best point, as it files landmarks
-    if (world === 8 && !e.filed && STRAY_LOG[e.kind] !== undefined && this.a[3] > 0 && (reduced ? t > 6 : this.seenWell)) {
+    this.object(e, t, reduced, lowPower, aspect);
+    // a packout stray goes in the field log once it has passed its best point, as landmarks do. Its caption
+    // waits for that moment: the first under a code gets the log's own line, which then replaces it
+    if (!e.filed && STRAY_LOG[e.kind] !== undefined && this.a[3] > 0 && (reduced ? t > 6 : this.seenWell)) {
       e.filed = true;
+      this.onLine?.(SD_LINES[e.kind]);
       fileFieldObject(code, STRAY_LOG[e.kind], 0);
     }
-    // the Passport hears of every stray once it has been on screen a while (either space scene)
+    // the Passport hears of every stray once it has been on screen a while and the rest are captioned
     if (!e.reported && this.a[3] > 0 && t > 8) {
       e.reported = true;
       const id = SD_IDS[e.kind];
       if (id) this.onSeen?.(`space:${id}`);
+      if (STRAY_LOG[e.kind] === undefined) this.onLine?.(SD_LINES[e.kind]);
     }
   }
 
   /** The object has reached the point of its path where it is seen best (set by object()). */
   private seenWell = false;
 
-  private deal(sc: SceneClock, world: number, night: number, reduced: boolean): void {
-    const ok = (k: number) => k !== sc.last && !(k === SD_METEORS && (reduced || night < 0.75));
+  private deal(sc: SceneClock): void {
+    const ok = (k: number) => k !== sc.last || !this.jokes; // the one neutral kind has to repeat
     for (let pass = 0; pass < 2; pass++) {
       if (sc.bag.length === 0 || !sc.bag.some(ok)) {
-        // a fresh bag; anything left unplayable in the old one (a shower by day) waits for the next round
-        const kinds = (this.jokes ? SCENE_KINDS : NEUTRAL_KINDS)[world].slice();
+        const kinds = (this.jokes ? KINDS : NEUTRAL_KINDS).slice();
         for (let i = kinds.length - 1; i > 0; i--) {
           const j = Math.floor(this.rnd() * (i + 1));
           [kinds[i], kinds[j]] = [kinds[j], kinds[i]];
@@ -335,7 +326,7 @@ export class SpaceDrift {
     gl.enable(gl.SCISSOR_TEST);
     gl.scissor(x0, y0, x1 - x0, y1 - y0);
     gl.enable(gl.BLEND);
-    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); // premultiplied; a meteor's light is simply added
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); // premultiplied
     gl.drawArrays(gl.TRIANGLES, 0, 6);
     gl.disable(gl.BLEND);
     gl.disable(gl.SCISSOR_TEST);
@@ -349,33 +340,26 @@ export class SpaceDrift {
     this.failed = false;
   }
 
-  private make(kind: number, t0: number, near: boolean, world = 8): Encounter {
+  private make(kind: number, t0: number, near: boolean): Encounter {
     const R = this.rnd;
     const sgn = () => (R() < 0.5 ? -1 : 1);
-    const path = kind === SD_SATELLITE ? 2 : R() < 0.6 ? 0 : 1;
-    const streaks: number[][] = [];
-    if (kind === SD_METEORS) {
-      // five or six streaks, one at a time, several seconds apart
-      const n = 5 + (R() < 0.5 ? 1 : 0);
-      for (let i = 0; i < n; i++) streaks.push([3 + i * 5.2 + (R() - 0.5) * 1.8, 0.2 + 0.6 * R(), 0.012 + 0.05 * R(), 0.045 + 0.03 * R()]);
-    }
+    const path = R() < 0.6 ? 0 : 1;
     return {
       kind,
       t0,
       dur: SPEC[kind].dur,
       near,
       path,
-      side: world === 4 && path !== 2 ? 1 : sgn(), // Orbital Horizon's upper left belongs to its moon
-      bx: path === 2 ? 0.1 * R() : 0.55 + 0.45 * R(),
-      by: path === 2 ? 0.2 + 0.08 * R() : 0.17 + 0.09 * R(),
-      ang: path === 2 ? (R() - 0.5) * 0.12 : 0.4 + 0.35 * R(),
+      side: sgn(),
+      bx: 0.55 + 0.45 * R(),
+      by: 0.17 + 0.09 * R(),
+      ang: 0.4 + 0.35 * R(),
       rot: [(0.15 + 0.2 * R()), sgn() * (0.25 + 0.2 * R()), (R() - 0.5) * 0.4],
       spin: [sgn() * (0.018 + 0.02 * R()), sgn() * (0.022 + 0.025 * R()), sgn() * (0.02 + 0.03 * R())],
-      streaks,
     };
   }
 
-  private object(e: Encounter, t: number, world: number, reduced: boolean, lowPower: boolean, aspect: number): void {
+  private object(e: Encounter, t: number, reduced: boolean, lowPower: boolean, aspect: number): void {
     const sp = SPEC[e.kind];
     const hw = aspect * 0.5;
     // narrow screens shrink the object a little, never below what the labels need
@@ -429,52 +413,16 @@ export class SpaceDrift {
       this.b[1] = e.rot[2] * 0.5 + e.spin[2] * 0.4 * tm;
     } else if (e.kind === SD_MUG) {
       this.b[1] = e.rot[2] * 0.8 + e.spin[2] * 0.9 * tm; // turning end over end, slowly
-    } else if (e.kind === SD_TRANSFORMER) {
-      this.b[1] = e.rot[2] * 0.4 + e.spin[2] * 0.35 * tm; // fifteen pounds: it turns slowly
     } else {
-      this.b[1] = e.rot[2] * 0.6 + e.spin[2] * 0.15 * tm;
+      this.b[1] = e.rot[2] * 0.4 + e.spin[2] * 0.35 * tm; // fifteen pounds: it turns slowly
     }
-    // light: Orbital Horizon's sun rises at the limb below and to the right; Deep Field's star sits up and to the left
-    const L = world === 4 ? [0.5, -0.42, 0.76] : [-0.38, 0.5, 0.78];
+    // light: Deep Field's star sits up and to the left
+    const L = [-0.38, 0.5, 0.78];
     const n = Math.hypot(L[0], L[1], L[2]);
     this.c[0] = L[0] / n;
     this.c[1] = L[1] / n;
     this.c[2] = L[2] / n;
     this.c[3] = m;
-  }
-
-  private meteor(e: Encounter, t: number, night: number, aspect: number, reduced: boolean, pointer: [number, number] = [0, 0]): void {
-    if (reduced) return;
-    const hw = aspect * 0.5;
-    const life = 1.9;
-    for (const [ts, xf, depth, len] of e.streaks) {
-      const a = (t - ts) / life;
-      if (a < 0 || a > 1) continue;
-      // on the night side of the globe (left of the terminator), just inside the limb
-      // (the globe shifts a touch with the pointer, as the shader's parallax does)
-      const ox = pointer[0] * 0.06;
-      const x = -Math.min(hw, 0.8) * (0.12 + 0.7 * xf);
-      const limb = PLANET_Y + pointer[1] * 0.03 + Math.sqrt(PLANET_R * PLANET_R - (x - ox) * (x - ox));
-      const p0 = [x, limb - depth];
-      // all from one radiant, high on the right, so the shower reads as one
-      const rx = hw * 1.3;
-      const ry = 0.95;
-      const dx = p0[0] - rx;
-      const dy = p0[1] - ry;
-      const dl = Math.hypot(dx, dy);
-      const dir = [dx / dl, dy / dl];
-      const L = len * Math.min(1, a * 2.5);
-      const head = [p0[0] + dir[0] * len * 0.9 * a, p0[1] + dir[1] * len * 0.9 * a];
-      this.a[0] = head[0];
-      this.a[1] = head[1];
-      this.a[2] = Math.max(L, 1e-3);
-      this.a[3] = SD_METEORS;
-      this.b[0] = 1;
-      this.b[1] = Math.atan2(dir[1], dir[0]);
-      this.b[3] = Math.pow(Math.sin(Math.PI * a), 1.5) * smooth(0.5, 0.8, night);
-      this.c[3] = L + 0.01;
-      return;
-    }
   }
 
   /** Rz * Ry * Rx, column-major for uniformMatrix3fv. */

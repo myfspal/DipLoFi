@@ -68,7 +68,7 @@ export const SPACE_PRESETS: ReadonlyArray<{ id: string; label: string; note: str
 export const BACKDROP_GROUPS: ReadonlyArray<{ name: string; note: string; ids: WorldId[] }> = [
   { name: 'Infinite Journeys', note: 'Generated from the cable code and never repeating. A new code is a new landscape.', ids: ['rainCorridor', 'pixelForest', 'endlessRange', 'nightTrain', 'cloudSea'] },
   { name: 'Posts & Windows', note: '', ids: ['studyWindow', 'visaWindow', 'residence', 'deskInbox', 'packout', 'borderPost', 'poolside', 'tropicalCoast', 'cascadeValley', 'neonCity'] },
-  { name: 'Space & Sky', note: '', ids: ['farStation', 'deepField', 'orbitalHorizon'] },
+  { name: 'Space & Sky', note: '', ids: ['farStation', 'deepField'] },
 ];
 
 /** v6.0: each backdrop's mood in three colours (a CSS gradient strip on its card; nothing downloaded). */
@@ -85,7 +85,6 @@ export const WORLD_SWATCH: Record<WorldId, [string, string, string]> = {
   poolside: ['#2a8fb0', '#8fd6e0', '#f6e1b0'],
   cascadeValley: ['#2e3d52', '#7d97a8', '#d9dfe6'],
   neonCity: ['#170c2e', '#7a2b8f', '#29e0d4'],
-  orbitalHorizon: ['#060814', '#21407a', '#8fc7ff'],
   visaWindow: ['#3a3f45', '#8c9aa4', '#e8d9b0'],
   residence: ['#3b1f24', '#9c5b4a', '#f0d08a'],
   deskInbox: ['#2e3440', '#7c8aa0', '#f2e4c4'],

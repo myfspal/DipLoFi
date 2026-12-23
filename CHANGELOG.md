@@ -30,6 +30,8 @@ The first three lines of the newest version are what the "What's new" card shows
 
 ### Changed
 
+- The Orbital Horizon scene has retired. Far Station has the view from orbit now, so links and saved mixes that used Orbital Horizon open there, with the same music. Its satellite and meteor shower went with it: a passport that has seen them keeps them, and the stamp for seeing every encounter no longer asks for them.
+- What drifts past in Deep Field has a short caption now. On Space Ambient, where only an asteroid passes, it comes by every ten to fifteen minutes instead of once.
 - PCS Packout has tunes you can hum. Each chapter's melody is built on a short motif that comes back over the new chords, leaves room to breathe and ends at home. The guitar's thumb walks into some chord changes, the guitar keeps singing when the cello joins it, and the last peak adds a second guitar in harmony. A PCS Packout cable code keeps its chords, but plays a different tune than before.
 - The page loads faster on a slow connection: Café Jazz, PCS Packout and Desert Acoustic load the first time you tune in (and are kept for offline use), instead of with the page.
 - Levels are matched across all seventeen stations, so changing station never jumps or drops in loudness.

@@ -3,11 +3,12 @@ import { rainCorridorDefines } from './rcFlags'; // rainCorridor
 
 export { BLIT_FRAGMENT, VERTEX_SHADER } from './common';
 
+/** One past the highest world number. 4 was Orbital Horizon (retired) and is not used again. */
 export const WORLD_COUNT = 18;
 
 /**
  * Each world's shader text is its own chunk, fetched the first time the world is wanted
- * (the five postcards share one). Nothing is fetched in Audio only: the renderer asks only
+ * (the four postcards share one). Nothing is fetched in Audio only: the renderer asks only
  * when it is about to build a program.
  */
 type Source = (world: number) => string;
@@ -15,7 +16,7 @@ const loaded = new Map<number, Source>();
 const pending = new Map<number, Promise<boolean>>();
 
 function chunk(world: number): Promise<Source> {
-  if (world >= 0 && world < 5) return import('./postcards').then((m) => (w: number) => COMMON + m.POSTCARDS[w] + MAIN(m.POSTCARD_FN[w]));
+  if (world >= 0 && world < 4) return import('./postcards').then((m) => (w: number) => COMMON + m.POSTCARDS[w] + MAIN(m.POSTCARD_FN[w]));
   switch (world) {
     case 5: return import('./range').then((m) => () => COMMON + m.RANGE + MAIN('renderRange'));
     case 6: return import('./cloudSea').then((m) => () => COMMON + m.CLOUD_SEA + MAIN('renderCloudSea'));
@@ -34,7 +35,7 @@ function chunk(world: number): Promise<Source> {
 }
 
 /** The key a world's chunk is kept under (the postcards share one). */
-const key = (world: number): number => (world >= 0 && world < 5 ? 0 : world >= 5 && world < WORLD_COUNT ? world : 10);
+const key = (world: number): number => (world >= 0 && world < 4 ? 0 : world >= 5 && world < WORLD_COUNT ? world : 10);
 
 /** True once the world's shader text is here and buildFragmentShader can be called. */
 export function worldShaderReady(world: number): boolean {

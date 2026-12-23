@@ -23,7 +23,6 @@ import {
   SPACE_LAYER_ORDER,
   type SpaceLayerId,
   SKYLESS_WORLDS,
-  DRIFT_WORLDS,
   StationStyleId,
   StationsView,
   Store,
@@ -1452,7 +1451,7 @@ export class DipLoFiUI {
     $('oncall-section').hidden = config.world !== 'tropicalCoast';
     $('desktheme-section').hidden = config.world !== 'deskInbox';
     // v5 WO-0.6; Far Station on any station: the moving box drifts past there only with this on
-    $('pouchstrays-section').hidden = !(config.world === 'farStation' || (DRIFT_WORLDS.includes(config.world) && GENRES[config.genre].driftJokes === false));
+    $('pouchstrays-section').hidden = !(config.world === 'farStation' || (config.world === 'deepField' && GENRES[config.genre].driftJokes === false));
     setSwitch('toggle-pouchstrays', state.pouchStrays);
     $('wakelock-row').hidden = !('wakeLock' in navigator); // v5 WO-0.5
     setSwitch('toggle-wakelock', state.keepAwake);

@@ -12,6 +12,6 @@ The owner's call (20 Dec 2026): the scene detail pass ships with v6, not as a 5.
 Frame cost per pixel on SwiftShader, roughly: Rain Corridor unchanged, Embassy Window +35–40%, Neon Grid City +60% (unchanged under Low Power), Far Station +17%, Visa Window +60% (still about a third of Far Station).
 
 ## Still to plan for v6
-- Candidates for the same pass: Orbital Horizon, Tropical Coast.
+- Candidates for the same pass: Tropical Coast. (Orbital Horizon was retired on 23 Dec 2026.)
 - Check the four scenes on a real GPU and a mid-range phone before release.
 - The CHANGELOG lines sit under [Unreleased]; move them to the v6.0.0 section when it is cut.
