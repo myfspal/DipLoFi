@@ -1,10 +1,9 @@
 /**
- * Space drift: brief, slow, silent encounters in the two space scenes
- * (Orbital Horizon, world 4, and Deep Field, world 8). The schedule, the path
+ * Space drift: brief, slow, silent encounters in Deep Field (world 8). The schedule, the path
  * and the tumble are worked out on the CPU (visuals/spaceDrift.ts). The object
  * is drawn by its own small program, over the finished frame, inside a scissor
- * around it; the scenes' own programs are untouched, so between encounters they
- * cost exactly what they did, and during one only the object's few pixels are
+ * around it; the scene's own program is untouched, so between encounters it
+ * costs exactly what it did, and during one only the object's few pixels are
  * added. One program per kind (SD_KIND), built in the background ahead of time.
  *
  *   kind 1  the PCS box: "SEND THIS TO THE OPPOSITE SIDE OF THE WORLD", sticker #2
@@ -12,11 +11,11 @@
  *   kind 3  the teal HAND CARRY suitcase, handle up
  *   kind 4  a diplomatic pouch: ochre canvas, red wax seal
  *   kind 5  a small asteroid with an invented flag planted on it
- *   kind 6  a satellite with one steady light
- *   kind 7  one meteor of a gentle shower (Orbital Horizon, at night)
  *   kind 8  a ceramic mug with the DipLoFi device, three drops of coffee floating off it
  *   kind 9  the 15-lb gray step-down transformer, 110V and 220V, cord and plug trailing
  *   kind 10 a bare asteroid: kind 5's rock with nothing planted on it (built as kind 5 with SD_BARE)
+ *
+ * (6 and 7, a satellite and a meteor shower, were Orbital Horizon's and went with it.)
  *
  * The boxes and the suitcase are the ones from Packout Day (glsl/packout.ts):
  * same cardboard, tape, inventory stickers and the same sixteen-segment marker hand.
@@ -47,7 +46,7 @@ const ints = (name: string, xs: number[]) => `const int ${name}[${xs.length}] = 
 
 const SPACE_DRIFT = `
 uniform vec4 u_sdA; // xy: centre (screen units: 1 = screen height, origin at the centre), z: screen units per object unit, w: kind (0 none)
-uniform vec4 u_sdB; // x: opacity, y: in-plane angle (flat objects; a meteor's heading), z: 1 in Low Power, w: seal glint / meteor brightness
+uniform vec4 u_sdB; // x: opacity, y: in-plane angle (flat objects), z: 1 in Low Power, w: seal glint
 uniform vec4 u_sdC; // xyz: toward the light (screen space, z toward the viewer), w: bounding radius in screen units
 uniform mat3 u_sdR; // the boxes' orientation, object to screen
 
@@ -430,44 +429,7 @@ vec4 sdRock(vec2 q, float px, float low, vec3 L, vec3 sunL, vec3 amb) {
 
 #endif
 
-#if SD_KIND == 6
-// A small satellite crossing: foil body, two panels, a dish, and one steady light.
-vec4 sdSatellite(vec2 q, float px, vec3 L, vec3 sunL, vec3 amb) {
-  float bodyD = sdRect(q, vec2(0.0), vec2(0.12, 0.09)) - 0.01;
-  vec2 pq = vec2(abs(q.x) - 0.47, q.y);
-  float panel = sdRect(pq, vec2(0.0), vec2(0.28, 0.12));
-  float strut = sdRect(vec2(abs(q.x) - 0.16, q.y), vec2(0.0), vec2(0.05, 0.012));
-  float dish = max(length((q - vec2(-0.02, 0.15)) * vec2(1.0, 2.2)) - 0.085, 0.13 - q.y);
-  float mast = sdRect(q, vec2(-0.02, 0.12), vec2(0.008, 0.03));
-  float mB = sdFill(bodyD, px), mP = sdFill(panel, px), mS = sdFill(min(min(strut, mast), dish), px);
-  float cover = max(max(mB, mP), mS);
-  vec3 col = vec3(0.0);
-  if (mP > 0.0) {
-    vec2 cell = pq / vec2(0.07, 0.06);
-    float grid = max(sdFill(abs(fract(cell.x) - 0.5) * 0.07 - 0.032, px), sdFill(abs(fract(cell.y + 0.5) - 0.5) * 0.06 - 0.027, px));
-    vec3 pc = mix(vec3(0.05, 0.08, 0.2), vec3(0.03, 0.05, 0.12), grid);
-    pc += mix(sunL, vec3(0.6, 0.7, 1.0), 0.5) * 0.12 * smoothstep(-0.3, 0.3, dot(pq, L.xy) * 3.0);
-    col = mix(col, pc, mP);
-  }
-  col = mix(col, vec3(0.5, 0.5, 0.52), mS);
-  if (mB > 0.0) {
-    float crinkle = 0.85 + 0.15 * sin(q.x * 90.0 + sin(q.y * 70.0) * 2.0);
-    vec3 foil = vec3(0.78, 0.6, 0.28) * crinkle * (0.75 + 0.35 * clamp(dot(q * 8.0, L.xy), -1.0, 1.0));
-    col = mix(col, foil, mB);
-  }
-  col *= amb + sunL * (0.4 + 0.6 * L.z);
-  // the light: steady, warm, a couple of pixels across with a faint halo
-  vec2 lq = q - vec2(0.1, -0.075);
-  float lr2 = dot(lq, lq) / (px * px);
-  float lamp = exp(-lr2 * 0.3) + 0.3 * exp(-sqrt(lr2) * 0.4);
-  col += vec3(1.0, 0.62, 0.38) * lamp * 1.2;
-  return vec4(col, max(cover, min(1.0, lamp)));
-}
-
-#endif
-
 // The object under this pixel: rgb before the frame's finishing curve, a its coverage (0 outside).
-// A meteor is light added to the frame: rgb is that light, already in display terms.
 vec4 sdObject(vec2 ps) {
   vec2 v = ps - u_sdA.xy;
   if (dot(v, v) > u_sdC.w * u_sdC.w) return vec4(0.0);
@@ -477,16 +439,6 @@ vec4 sdObject(vec2 ps) {
   vec3 L = u_sdC.xyz;
   vec3 sunL = mix(vec3(1.0), u_sunCol, 0.35) * mix(1.1, 0.8, u_sky.x);
   vec3 amb = vec3(0.14) + u_skyMid * 0.3;
-#if SD_KIND == 7
-  {
-    // a meteor burning up far below: a thin, short streak with a soft head, fading in and out
-    vec2 dir = vec2(cos(u_sdB.y), sin(u_sdB.y));
-    float along = dot(v, -dir) / s;                      // 0 at the head, 1 at the tail
-    float across = dot(v, vec2(-dir.y, dir.x)) * u_resolution.y;
-    float body = exp(-across * across * 0.9) * smoothstep(1.0, 0.0, along) * smoothstep(-0.03, 0.0, along);
-    return vec4(vec3(0.86, 0.95, 0.82) * body * u_sdB.w * 0.42, 0.0);
-  }
-#else
 #if SD_KIND <= 2
   vec4 o = sdBox(v / s, SD_KIND, px, low, L, sunL, amb);
 #else
@@ -501,30 +453,22 @@ vec4 sdObject(vec2 ps) {
   vec4 o = sdRock(q, px, low, Ll, sunL, amb);
 #elif SD_KIND == 8
   vec4 o = sdMug(q, px, Ll, sunL, amb);
-#elif SD_KIND == 9
-  vec4 o = sdTransformer(q, px, low, Ll, sunL, amb);
 #else
-  vec4 o = sdSatellite(q, px, Ll, sunL, amb);
+  vec4 o = sdTransformer(q, px, low, Ll, sunL, amb);
 #endif
 #endif
   return vec4(o.rgb, o.a * u_sdB.x);
-#endif
 }
 
 void main() {
   vec2 ps = (v_uv - 0.5) * vec2(u_resolution.x / u_resolution.y, 1.0);
   vec4 o = sdObject(ps);
-#if SD_KIND == 7
-  if (dot(o.rgb, o.rgb) < 1e-7) discard;
-  outColor = vec4(o.rgb, 0.0);                         // added to the frame (premultiplied blend)
-#else
   if (o.a < 0.002) discard;
-  outColor = vec4(finish(o.rgb, v_uv) * o.a, o.a);     // finished as the scenes finish their own pixels
-#endif
+  outColor = vec4(finish(o.rgb, v_uv) * o.a, o.a);     // finished as the scene finishes its own pixels
 }
 `;
 
-/** The fragment shader for one kind of encounter (1-10; 10 is kind 5's rock without its flag). */
+/** The fragment shader for one kind of encounter (1-5, 8-10; 10 is kind 5's rock without its flag). */
 export function buildSpaceDriftShader(kind: number): string {
   const defs = kind === 10 ? '#define SD_KIND 5\n#define SD_BARE 1\n' : `#define SD_KIND ${kind}\n`;
   return COMMON.replace(/^(#version[^\n]*\n)/, `$1${defs}`) + SPACE_DRIFT;

@@ -50,8 +50,7 @@ export type WorldId =
   | 'cascadeValley'
   | 'neonCity'
   | 'visaWindow' // visaWindow
-  | 'deskInbox' // deskInbox
-  | 'orbitalHorizon';
+  | 'deskInbox'; // deskInbox
 
 /** 'infinite' worlds are seed-generated and travel forever; 'postcard' worlds are the fixed v1 scenes. */
 export type WorldKind = 'infinite' | 'postcard';
@@ -178,9 +177,7 @@ export function compositionChanged(
 }
 
 /** Worlds out in space: no sky to have weather in, so the Weather choice is not offered there. */
-export const SKYLESS_WORLDS: readonly WorldId[] = ['orbitalHorizon', 'deepField', 'farStation'];
-/** The space scenes where strays from moving day can drift past (spaceDrift.ts; "Postcards from the Pouch"). */
-export const DRIFT_WORLDS: readonly WorldId[] = ['orbitalHorizon', 'deepField'];
+export const SKYLESS_WORLDS: readonly WorldId[] = ['deepField', 'farStation'];
 
 export const TIMES_OF_DAY: TimeOfDayId[] = ['dawn', 'golden', 'twilight', 'midnight'];
 export const WEATHERS: WeatherId[] = ['clear', 'rain', 'mist', 'starlight'];
@@ -304,7 +301,7 @@ export const GENRES: Record<GenreId, GenreMeta> = {
     id: 'ambient', name: 'Space Ambient', shortName: 'Ambient', postTitle: 'Orbital Attaché',
     tagline: 'Haunting slow-motion analog arps, cosmic brass swells and uncharted starlight.',
     defaultBpm: 64, bpmMin: 50, bpmMax: 84,
-    defaultWorld: 'farStation', defaultTimeOfDay: 'midnight', defaultWeather: 'starlight', // v5 WO-1.4 step 5: Far Station (was deepField, before that orbitalHorizon); links keep their own world
+    defaultWorld: 'farStation', defaultTimeOfDay: 'midnight', defaultWeather: 'starlight', // v5 WO-1.4 step 5: Far Station (was deepField); links keep their own world
     driftJokes: false, // v5 WO-0.6: awe, not whimsy; "Postcards from the Pouch" brings the strays back
     defaultMix: { vocals: 0.42, melody: 0.68, chords: 0.8, bass: 0.64, drumsLevel: 0, chiptune: 0, rain: 0.08, ambienceMode: 'cabin', vinyl: 0.12, warmth: 0.6, energy: 0.52, journey: 0.7, drumPattern: 'auto' },
   },
@@ -393,7 +390,6 @@ export const WORLDS: Record<WorldId, { name: string; subtitle: string; kind: Wor
   tropicalCoast: { name: 'Tropical Coast', subtitle: 'Shimmering dusk ocean', kind: 'postcard' },
   cascadeValley: { name: 'Cascade Valley', subtitle: 'Misty alpine twilight', kind: 'postcard' },
   neonCity: { name: 'Neon Grid City', subtitle: 'Retro-future horizon', kind: 'postcard' },
-  orbitalHorizon: { name: 'Orbital Horizon', subtitle: 'Planetary starlight', kind: 'postcard' },
   visaWindow: { name: 'Visa Window', subtitle: 'Interview window, slow queue', kind: 'postcard' }, // visaWindow
   residence: { name: 'The Residence', subtitle: 'Reception room, quartet in the corner', kind: 'postcard' }, // residence
   deskInbox: { name: 'Inbox Desk', subtitle: 'A very busy morning, forever', kind: 'postcard' }, // deskInbox
@@ -415,7 +411,6 @@ export const WORLD_ORDER: WorldId[] = [
   'poolside', // poolside
   'cascadeValley',
   'neonCity',
-  'orbitalHorizon',
   'visaWindow', // visaWindow
   'residence', // residence
   'deskInbox', // deskInbox
@@ -694,7 +689,7 @@ export function decodeConfigFromHash(hash: string): DipLoFiConfig | null {
       warmth: pct(f.w, base.warmth),
       energy: pct(f.e, base.energy),
       journey: pct(f.j, base.journey),
-      world: own(WORLDS, f.sc) ? f.sc : f.sc === LEGACY_RAIN_WORLD ? 'rainCorridor' : base.world,
+      world: own(WORLDS, f.sc) ? f.sc : (typeof f.sc === 'string' && FORMER_WORLDS.get(f.sc)) || base.world,
       timeOfDay: TIMES_OF_DAY.includes(f.t as TimeOfDayId) ? (f.t as TimeOfDayId) : base.timeOfDay,
       weather: WEATHERS.includes(f.wt as WeatherId) ? (f.wt as WeatherId) : base.weather,
       crt: f.crt === 1 || f.crt === true,
@@ -762,8 +757,11 @@ const todayKey = (): string => {
   return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
 };
 
-/** Links and pouches saved before the rain-city world was renamed still carry its old id. */
-const LEGACY_RAIN_WORLD = 'blade' + 'Runner';
+/** Links and pouches keep the scene id they were saved with. Where each id no longer in use opens now. */
+const FORMER_WORLDS: ReadonlyMap<string, WorldId> = new Map<string, WorldId>([
+  ['blade' + 'Runner', 'rainCorridor'], // renamed
+  ['orbitalHorizon', 'farStation'], // retired (owner, 23 Dec 2026): Far Station has the view from orbit
+]);
 
 export function loadPrefs(): Prefs {
   const defaults: Prefs = {

@@ -36,7 +36,6 @@ const WORLD_INDEX: Record<WorldId, number> = {
   tropicalCoast: 1,
   cascadeValley: 2,
   neonCity: 3,
-  orbitalHorizon: 4,
   visaWindow: 11, // visaWindow
   residence: 13, // residence
   deskInbox: 12, // deskInbox
@@ -53,7 +52,7 @@ const WORLD_INDEX: Record<WorldId, number> = {
  */
 /** The scenes whose events visuals/sceneEvents.ts deals. */
 const EVENT_WORLDS: Partial<Record<number, EventWorld>> = { 0: 'studyWindow', 7: 'nightTrain', 9: 'rainCorridor', 11: 'visaWindow', 13: 'residence', 14: 'packout' };
-const SHELTERED_WORLDS = new Set([0, 4, 6, 8, 13, 14, 16, 17]); // studyWindow (its shader rains outside the glass), orbitalHorizon, cloudSea, deepField, residence, packout, farStation, borderPost (its own snow)
+const SHELTERED_WORLDS = new Set([0, 6, 8, 13, 14, 16, 17]); // studyWindow (its shader rains outside the glass), cloudSea, deepField, residence, packout, farStation, borderPost (its own snow)
 
 /** Raymarched worlds: rendered at 30 FPS and a conservative starting resolution. */
 const HEAVY_WORLDS = new Set([5, 6, 9]);
@@ -64,7 +63,7 @@ const pfEncId = (k: string): string => (k === 'pigeon' || k === 'bottle' ? `rare
  * Calm indoor rooms with long shaders: 30 FPS is plenty for them. Only the frame rate is capped; unlike
  * HEAVY_WORLDS they keep full resolution (Visa Window's ticket text must stay sharp).
  */
-const CALM_WORLDS = new Set([2, 4, 11, 13, 14, 16, 17]); // cascadeValley, orbitalHorizon, visaWindow, residence, packout, farStation
+const CALM_WORLDS = new Set([2, 11, 13, 14, 16, 17]); // cascadeValley, visaWindow, residence, packout, farStation
 
 const UNIFORM_NAMES = [
   'u_resolution',
@@ -336,7 +335,7 @@ export class WorldRenderer {
   private nkEnv = 0;
   private nkLast = -1e9;
   private rangeEv = new RangeSky(); // rangeSky: now and then a far-off launch, or fireworks at night, over Endless Range
-  private sd: SpaceDrift | null = null; // spaceDrift: now and then something drifts past in Orbital Horizon and Deep Field (loaded on the first visit)
+  private sd: SpaceDrift | null = null; // spaceDrift: now and then something drifts past in Deep Field (loaded on the first visit)
   private sdLoading = false; // spaceDrift
 
   // Transitions
@@ -624,6 +623,8 @@ export class WorldRenderer {
   evForce(kind: number, at = 0): void { this.ev.force(kind, at); } // sceneEvents: tests
   rangeOnEncounter(fn: (line: string) => void): void { this.rangeEv.onLine = fn; } // rangeSky: one short caption
   neonOnEncounter(fn: (line: string) => void): void { this.neon.onLine = fn; } // neonCity: a caption when the airship comes over
+  private sdLineFn: ((line: string) => void) | null = null;
+  sdOnEncounter(fn: (line: string) => void): void { this.sdLineFn = fn; if (this.sd) this.sd.onLine = fn; } // spaceDrift: one quiet caption as a stray goes by
   neonForce(): void { this.neon.force(); } // neonCity: tests
 
   /** Every encounter a scene shows, once each time it is seen (ids as in encounters.ts), for the Passport. */
@@ -713,7 +714,7 @@ export class WorldRenderer {
     if (this.activeWorld === 8) this.dfSpotter.fileProtostar(this.config.seed); // deepField: file it in the field log
   } // deepField
 
-  /** The five classic postcards: a focus sprint ran to its end, so each plays its own quiet moment (V4V-06). */
+  /** The four classic postcards: a focus sprint ran to its end, so each plays its own quiet moment (V4V-06). */
   postcardSprintDone(): void { this.pcSprintDoneAt = performance.now(); }
   /** (envelope 0..1, seconds since): ~32 s, in over 2 s and out over the last 10. Still under reduced motion. */
   private postcardGlow(): [number, number] {
@@ -1087,13 +1088,14 @@ export class WorldRenderer {
     } else done();
   }
 
-  /** Space drift (Orbital Horizon, Deep Field): fetched on the first visit; until then nothing drifts past. */
+  /** Space drift (Deep Field): fetched on the first visit; until then nothing drifts past. */
   private sdLoad(): void {
     if (this.sd || this.sdLoading || this.sdFailed || this.audioOnly) return;
     this.sdLoading = true;
     import('./spaceDrift').then((m) => {
       const d = new m.SpaceDrift();
       if (this.seenFn) d.onSeen = this.seenFn;
+      d.onLine = this.sdLineFn;
       this.sd = d;
       this.governHoldUntil = Math.max(this.governHoldUntil, performance.now() + 800);
     }, () => {
@@ -1440,9 +1442,9 @@ export class WorldRenderer {
     this.ev.update(dt, this.poTod(), this.config.weather === 'rain', this.reducedMotion, rcBusy); // sceneEvents: does nothing in any other scene
     if (this.activeWorld === 3) this.neon.update(dt, this.config.weather === 'rain', this.reducedMotion); // neonCity
     if (this.activeWorld === 14) this.po.update(this.poTod(), k, dt, this.reducedMotion, this.config.weather); // packout: the weather shows through its window
-    if ((this.activeWorld === 4 || this.activeWorld === 8) && !this.sd) this.sdLoad(); // spaceDrift
-    if (this.activeWorld === 4 || this.activeWorld === 8) this.sd?.setJokes(this.pouchStrays || GENRES[this.config.genre]?.driftJokes !== false); // v5 WO-0.6
-    if (this.activeWorld === 4 || this.activeWorld === 8) this.sd?.update(_now, this.activeWorld, this.sky.night, this.reducedMotion, this.config.lowPower, this.worldCanvas.width / Math.max(1, this.worldCanvas.height), this.config.seed, [this.pointerX, this.pointerY]); // spaceDrift: strays seen in Deep Field go in its field log
+    if (this.activeWorld === 8 && !this.sd) this.sdLoad(); // spaceDrift
+    if (this.activeWorld === 8) this.sd?.setJokes(this.pouchStrays || GENRES[this.config.genre]?.driftJokes !== false); // v5 WO-0.6
+    if (this.activeWorld === 8) this.sd?.update(_now, this.reducedMotion, this.config.lowPower, this.worldCanvas.width / Math.max(1, this.worldCanvas.height), this.config.seed); // spaceDrift: strays seen in Deep Field go in its field log
     this.onCall += (this.onCallTarget - this.onCall) * k;
     this.veranda += ((this.config.genre === 'bossa' && this.onCallTarget === 0 ? 1 : 0) - this.veranda) * k; // tropicalCoast
     this.rcSessionSec += dt; // rainCorridor
@@ -1526,7 +1528,7 @@ export class WorldRenderer {
     gl.uniform1f(u.u_intensity, intensity);
     gl.uniform1f(u.u_onCall, this.onCall);
     if (this.activeWorld === 1) gl.uniform1f(u.u_veranda, this.veranda); // tropicalCoast
-    if (this.activeWorld <= 4) { const g = this.postcardGlow(); gl.uniform2f(u.u_sprintGlow, g[0], g[1]); } // the classic postcards
+    if (this.activeWorld <= 3) { const g = this.postcardGlow(); gl.uniform2f(u.u_sprintGlow, g[0], g[1]); } // the classic postcards
     gl.uniform2f(u.u_pointer, this.pointerX, this.pointerY);
     gl.uniform1f(u.u_rain, this.wetness());
     gl.uniform3fv(u.u_skyTop, s.skyTop);
@@ -1665,7 +1667,7 @@ export class WorldRenderer {
     if (world === 13) this.resUniforms(u); // residence
     gl.drawArrays(gl.TRIANGLES, 0, 6);
     if (world === 9) this.rcState.drawLens(gl, w, h, this.config.weather === 'mist'); // rainCorridor: drops on the lens, over the finished frame
-    if (world === 4 || world === 8) this.sd?.draw(gl, w, h, this.simTime, this.wetness(), s); // spaceDrift: a passing object, over the finished frame
+    if (world === 8) this.sd?.draw(gl, w, h, this.simTime, this.wetness(), s); // spaceDrift: a passing object, over the finished frame
   }
 
   /**
@@ -1798,7 +1800,7 @@ export class WorldRenderer {
     };
     const s = this.sky;
     const world = this.activeWorld;
-    const space = world === 4 || world === 8;
+    const space = world === 8;
     const horizonY = space ? 1 : world === 0 ? 0.66 : world === 2 ? 0.74 : 0.56;
 
     const grad = ctx.createLinearGradient(0, 0, 0, h * horizonY);

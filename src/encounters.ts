@@ -14,7 +14,10 @@ import type { WorldId } from './state';
 
 export const WOODS_KINDS = ['border', 'inn', 'relay', 'ferry', 'toll', 'shelter', 'sheep', 'bird', 'crossroads', 'teaCart', 'fallenLog', 'sealRepress', 'carriage', 'delivery',
   'pouchOverboard', 'mailBoat', 'duckConvoy', 'heron', 'paperLanterns', 'steppingStones'] as const; // on the brook (owner, 16 Dec 2026)
-export const SPACE_KINDS = ['box', 'mold', 'suitcase', 'pouch', 'flag', 'satellite', 'meteors', 'mug', 'transformer'] as const;
+/** Deep Field: see visuals/spaceDrift.ts. */
+export const SPACE_KINDS = ['box', 'mold', 'suitcase', 'pouch', 'flag', 'mug', 'transformer'] as const;
+/** Seen only in a scene since retired (Orbital Horizon). A passport that holds one keeps it; none is asked for. */
+export const RETIRED_IDS: readonly string[] = ['space:satellite', 'space:meteors'];
 export const RANGE_KINDS = ['launch', 'fireworks'] as const;
 export const POOL_KINDS = ['sunbather', 'box', 'fireworks'] as const;
 export const NEON_KINDS = ['airship'] as const;

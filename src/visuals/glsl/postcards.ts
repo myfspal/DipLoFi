@@ -1,6 +1,6 @@
 /**
- * The five "postcard" worlds:
- *   0 Embassy Window · 1 Tropical Coast · 2 Cascade Valley · 3 Neon Grid City · 4 Orbital Horizon
+ * The four "postcard" worlds:
+ *   0 Embassy Window · 1 Tropical Coast · 2 Cascade Valley · 3 Neon Grid City
  *
  * v2 changes: palette comes from CPU-blended uniforms (continuous time of day),
  * horizontal features use an aspect-stable coordinate so ultrawide and portrait
@@ -26,7 +26,7 @@ const NEON_NOTICES = ['QUIET HOURS 22:00 . TUNE IN . ', 'WELCOME CODEL . WHEELS 
 const NEON_MSG_LEN = 36;
 const neonMsg = (i: number): string => `int[${NEON_MSG_LEN}](${ledCodes(NEON_NOTICES[i]).join(', ')})`;
 
-export const POSTCARD_FN = ['renderStudyWindow', 'renderTropicalCoast', 'renderCascadeValley', 'renderNeonCity', 'renderOrbitalHorizon'];
+export const POSTCARD_FN = ['renderStudyWindow', 'renderTropicalCoast', 'renderCascadeValley', 'renderNeonCity'];
 
 export const POSTCARDS: string[] = [
   `${WINDOW_EVENTS}
@@ -1544,147 +1544,6 @@ vec3 renderNeonCity(vec2 uv) {
 
   // Horizon bloom line
   col += mix(horizon, accent, 0.4) * exp(-abs(uv.y - hor) * 46.0) * 0.48;
-
-  return col;
-}
-`,
-  `
-// the auroral oval round the night-side pole: emerald low, violet fringe above, slow curtains
-vec3 orbAurora(vec3 n, float t) {
-  vec3 Pn = normalize(vec3(-0.6, 0.78, 0.12));   // just inside the upper-left limb
-  float ang = acos(clamp(dot(n, Pn), -1.0, 1.0));
-  vec3 e1 = normalize(cross(Pn, vec3(0.0, 0.0, 1.0)));
-  float az = atan(dot(n, cross(Pn, e1)), dot(n, e1));
-  float cur = 0.55 + 0.45 * sin(az * 13.0 + sin(az * 5.0 + t * 0.05) * 1.6 + t * 0.03);
-  float x = ang - 0.32 - 0.014 * sin(az * 4.0 + t * 0.02);
-  return (vec3(0.18, 1.0, 0.56) * exp(-x * x / 0.0005) + vec3(0.62, 0.32, 1.0) * 0.45 * exp(-(x - 0.035) * (x - 0.035) / 0.0011)) * cur;
-}
-vec3 renderOrbitalHorizon(vec2 uv) {
-  float t = u_time;
-  vec3 skyTop = u_skyTop, skyMid = u_skyMid, horizon = u_horizon, accent = u_accent, sunCol = u_sunCol;
-  float asp = u_resolution.x / u_resolution.y;
-  vec2 sp = (uv - 0.5) * vec2(asp, 1.0);
-
-  // Deep space
-  vec3 col = skyTop * 0.34;
-
-  // The galactic band: a diagonal river of dust and unresolved stars
-  vec2 bd = normalize(vec2(0.82, 0.57));
-  float across = dot(sp - vec2(-0.1, 0.2), vec2(-bd.y, bd.x));
-  float along = dot(sp, bd);
-  float band = exp(-across * across * 15.0);
-  float core = exp(-across * across * 60.0);
-  float dust = fbmr(vec2(along * 3.2 + t * 0.006, across * 7.0 + 1.7));
-  float lanes = smoothstep(0.42, 0.7, fbmr(vec2(along * 5.5 - 4.0, across * 16.0 + dust * 2.0)));
-  vec3 bandCol = mix(mix(skyMid, accent, 0.55), vec3(0.26, 0.32, 0.66), 0.5) * (0.2 + 0.6 * dust) * band + mix(mix(horizon, sunCol, 0.5), vec3(0.95, 0.66, 0.46), 0.45) * core * (0.22 + 0.34 * dust);
-  col += bandCol * (1.0 - 0.8 * lanes * band) * (0.5 + u_energy * 0.2);
-  // a wider, fainter nebula so the corners are never empty
-  float neb = fbmr(sp * 1.7 + vec2(t * 0.01, -t * 0.007));
-  col += mix(accent, horizon, 0.5) * smoothstep(0.5, 0.9, neb) * 0.1;
-
-  // Stars at three depths; they crowd into the band
-  float s1 = starField(sp + u_pointer * 0.01 + vec2(t * 0.002, 0.0), 26.0, t);
-  float s2 = starField(sp * 1.4 + u_pointer * 0.02 + vec2(t * 0.004, 0.0), 46.0, t + 10.0);
-  float s3 = starField(sp * 2.3 + vec2(3.1, 1.7) + u_pointer * 0.03, 70.0, t + 4.0);
-  col += vec3(0.92, 0.95, 1.0) * s1 * 0.9;
-  col += mix(sunCol, vec3(1.0), 0.5) * s2 * (0.5 + u_highs * 0.5);
-  col += mix(accent, vec3(1.0), 0.6) * s3 * (0.25 + 0.9 * band) * (1.0 - 0.6 * lanes * band);
-
-  // Planet. The sun sits just behind the right limb, so the right of the globe is in daylight,
-  // a warm terminator runs down the middle and the left is night with city lights.
-  vec2 planetCenter = vec2(0.0 + u_pointer.x * 0.06, -1.62 + u_pointer.y * 0.03);
-  float planetR = 1.44;
-  vec2 pl = sp - planetCenter;
-  float pd = length(pl);
-  vec3 L = normalize(vec3(0.40, 0.46, -0.80));
-  vec2 sunDir = normalize(vec2(0.33, 0.944));
-  vec2 flarePos = planetCenter + sunDir * (planetR + 0.012);
-  vec2 fdv = sp - flarePos;
-  float fd = length(fdv);
-  float limbAngle = dot(normalize(pl), sunDir);            // 1 at the sunrise point
-  // a completed sprint (V4V-06): a warm flare slides a few degrees along the limb, toward the sunrise
-  float sg = u_sprintGlow.x;
-  vec2 f2dir = sunDir * rot2(0.16 - u_sprintGlow.y * 0.005);
-  vec2 f2 = sp - (planetCenter + f2dir * (planetR + 0.006));
-  float f2d = length(f2);
-  float sunSide = smoothstep(-0.25, 0.95, limbAngle);
-
-  // A small moon, lit from the same side
-  vec2 mc = vec2(-0.52 * min(asp, 1.6) / 1.6, 0.27);
-  vec2 mv = sp - mc + u_pointer * 0.012;
-  float mr = 0.042;
-  float md = length(mv);
-  if (md < mr + 0.003) {
-    vec3 mn = vec3(mv / mr, sqrt(max(0.0, 1.0 - dot(mv, mv) / (mr * mr))));
-    float mday = smoothstep(-0.08, 0.3, dot(mn, normalize(vec3(0.75, -0.35, 0.3))));
-    float craters = fbmr(mv * 70.0 + 3.0);
-    vec3 moonCol = mix(vec3(0.5, 0.52, 0.56), sunCol, 0.25) * (0.55 + 0.6 * craters) * (0.03 + 0.85 * mday);
-    col = mix(col, moonCol, smoothstep(mr + 0.002, mr - 0.002, md));
-  }
-
-  if (pd >= planetR) {
-    // Atmosphere seen edge-on: a tight bright line, then a blue shell fading into space
-    float hgt = pd - planetR;
-    vec3 airCol = mix(mix(skyMid, accent, 0.6), sunCol, 0.55 * pow(sunSide, 3.0));
-    col += airCol * exp(-hgt * 85.0) * (0.25 + 1.25 * sunSide) * (0.9 + u_energy * 0.3);
-    col += mix(skyMid, accent, 0.7) * exp(-hgt * 13.0) * (0.08 + 0.36 * sunSide);
-    // the aurora seen edge-on just above the dark limb
-    col += orbAurora(vec3(pl / pd, 0.0), t) * exp(-hgt * 45.0) * 0.3 * (1.0 - 0.6 * sunSide);
-    // Sunrise: the star itself, a soft bloom and a few long rays along and across the limb
-    float rays = 0.55 + 0.45 * sin(atan(fdv.y, fdv.x) * 9.0 + 1.3) * sin(atan(fdv.y, fdv.x) * 5.0 - 0.6);
-    col += sunCol * (exp(-fd * 26.0) * 2.2 + exp(-fd * 6.0) * 0.62 * (0.75 + 0.25 * rays) + exp(-fd * 1.9) * 0.16) * (0.85 + u_bass * 0.25);
-    col += mix(sunCol, vec3(1.0), 0.5) * exp(-abs(dot(fdv, sunDir)) * 120.0) * exp(-fd * 5.0) * 0.4;
-    col += mix(sunCol, vec3(1.0, 0.6, 0.35), 0.4) * (exp(-f2d * 30.0) * 1.2 + exp(-hgt * 60.0) * exp(-f2d * 5.0) * 0.6) * sg;
-  } else {
-    vec3 n = vec3(pl / planetR, sqrt(max(0.0, 1.0 - pd * pd / (planetR * planetR))));
-    float day = dot(n, L);
-    float lit = smoothstep(0.0, 0.3, day);
-    float grazing = 1.0 - n.z;                                 // 1 at the limb
-    // Surface coordinates: we look across the top of the globe, so n.x / n.z are "east" and "away"
-    vec2 sc = vec2(n.x * 2.6 + t * 0.006, n.z * 2.6) + vec2(4.0, 1.3);
-    float landH = fbmr(sc * 1.4) + 0.12 * fbmr(sc * 6.0);         // once: the coastline reuses it
-    float land = smoothstep(0.5, 0.58, landH);
-    vec2 warp = vec2(fbmr(sc * 1.1 + 9.0), fbmr(sc * 1.1 - 5.0)) - 0.5;
-    float cl = fbmr(sc * 2.6 + warp * 2.4 + vec2(t * 0.012, 0.0));
-    float clouds = smoothstep(0.52, 0.78, cl);
-    float relief = fbmr(sc * 9.0);
-
-    vec3 ocean = mix(vec3(0.015, 0.09, 0.26), skyMid * 0.55, 0.2);
-    vec3 ground = mix(mix(vec3(0.10, 0.16, 0.08), vec3(0.30, 0.24, 0.15), relief), horizon * 0.45, 0.25);
-    vec3 surf = mix(ocean, ground, land);
-    // each side is only worked out where it shows
-    vec3 dayCol = vec3(0.0), nightCol = vec3(0.0);
-    if (lit > 0.001) {
-      // sun glint on open water, near the sunrise point
-      float glint = pow(max(dot(reflect(-L, n), vec3(0.0, 0.0, 1.0)), 0.0), 10.0) * (1.0 - land) * (1.0 - clouds);
-      // clouds cast shadows away from the sun, longest near the terminator
-      vec2 toSun = normalize(vec2(L.x, L.z)) * (0.035 / max(day, 0.12));
-      float cs = smoothstep(0.52, 0.78, fbmr(sc * 2.6 + warp * 2.4 + vec2(t * 0.012, 0.0) + toSun * 2.6));
-      surf *= 1.0 - 0.5 * cs * (1.0 - clouds);
-      dayCol = surf * (0.35 + 2.6 * max(day, 0.0)) + sunCol * glint * 0.9;
-      vec3 cloudDay = mix(vec3(0.82, 0.86, 0.92), sunCol, 0.3 + 0.5 * (1.0 - smoothstep(0.0, 0.5, day))) * (0.34 + 1.6 * max(day, 0.0));
-      dayCol = mix(dayCol, cloudDay, clouds * 0.9);
-    }
-    if (lit < 0.999) {
-      // Night side: dark continents picked out by city lights, moonlit cloud tops
-      nightCol = skyTop * 0.16 + surf * 0.05 + vec3(0.06, 0.08, 0.12) * clouds * 0.5;
-      float towns = smoothstep(0.55, 0.8, fbmr(sc * 5.0 + 2.1)) * smoothstep(0.7, 0.9, noiset(sc * 60.0 + 4.2, ivec2(0))) * smoothstep(0.5, 0.85, noiset(sc * 130.0, ivec2(0)));
-      float coast = smoothstep(0.42, 0.52, landH) * (1.0 - land * 0.4);
-      nightCol += vec3(1.0, 0.78, 0.42) * towns * coast * (1.0 - clouds * 0.8) * 1.9 * smoothstep(0.02, 0.2, n.z);
-    }
-
-    vec3 planet = mix(nightCol, dayCol, lit);
-    planet += orbAurora(n, t) * (1.0 - lit) * (0.3 + 0.3 * pow(grazing, 2.0)) * (1.0 - 0.4 * clouds);
-    // warm band along the terminator
-    planet += mix(sunCol, vec3(1.0, 0.45, 0.25), 0.5) * exp(-pow((day - 0.06) * 9.0, 2.0)) * (0.05 + 0.12 * clouds);
-    // air thickens toward the limb: blue on the day side, a faint glow at night
-    vec3 airCol = mix(mix(skyMid, accent, 0.6), sunCol, 0.45 * pow(sunSide, 3.0));
-    planet = mix(planet, airCol * (0.22 + 1.05 * sunSide), pow(grazing, 3.2) * 0.85);
-    planet += airCol * pow(grazing, 12.0) * (0.2 + 1.1 * sunSide);
-    planet += sunCol * exp(-fd * 7.0) * 0.4;
-    planet += mix(sunCol, vec3(1.0, 0.6, 0.35), 0.4) * exp(-f2d * 9.0) * pow(grazing, 4.0) * 0.6 * sg;
-    col = planet;
-  }
 
   return col;
 }

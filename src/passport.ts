@@ -11,7 +11,7 @@
  */
 
 import { DIPLOMATIC_POSTS } from './audio/prng';
-import { ENCOUNTER_IDS, RARE, type RareId } from './encounters';
+import { ENCOUNTER_IDS, RARE, RETIRED_IDS, type RareId } from './encounters';
 import { GENRE_ORDER, GENRES, type GenreId } from './state';
 
 const KEY = 'diplofi:passport';
@@ -161,7 +161,7 @@ function parse(raw: string | null): PassportRecord | null {
     }
     if (p.encounters && typeof p.encounters === 'object') {
       // only real times: a damaged entry is dropped, so the encounter can be recorded again
-      for (const [k, v] of Object.entries(p.encounters as Record<string, unknown>)) if (ENCOUNTER_IDS.includes(k) && when(v) > 0) r.encounters[k] = when(v);
+      for (const [k, v] of Object.entries(p.encounters as Record<string, unknown>)) if ((ENCOUNTER_IDS.includes(k) || RETIRED_IDS.includes(k)) && when(v) > 0) r.encounters[k] = when(v);
     }
     return r;
   } catch {
@@ -197,6 +197,8 @@ export class Passport {
     if (stored) {
       this.rec = stored;
       this.backFromLeave = now - stored.seen > 30 * 86_400_000;
+      // A retired scene's encounters are no longer asked for: what is on file may now be all of them.
+      this.endorseSets();
     } else {
       // A first passport: start from what the old prefs know. Stations heard before have no date.
       this.rec = blank(now);
@@ -285,10 +287,15 @@ export class Passport {
     const rare = id.startsWith('rare:') ? (id.slice(5) as RareId) : null;
     const own = rare && rare in RARE ? RARE_STAMP[rare] : undefined;
     if (own) this.endorse(own, false);
-    if (REGULAR_IDS.every((k) => k in this.rec.encounters)) this.endorse('everything', false);
-    for (const [stamp, ids] of SCENE_SETS) if (ids.every((k) => k in this.rec.encounters)) this.endorse(stamp, false);
+    this.endorseSets();
     this.changed();
     return true;
+  }
+
+  /** The stamps for having seen everything: on every road, and in each scene that has one. */
+  private endorseSets(): void {
+    if (REGULAR_IDS.every((k) => k in this.rec.encounters)) this.endorse('everything', false);
+    for (const [stamp, ids] of SCENE_SETS) if (ids.every((k) => k in this.rec.encounters)) this.endorse(stamp, false);
   }
 
   sprintFiled(): void {
@@ -375,8 +382,7 @@ export class Passport {
     this.onEarned = null;
     if (this.lateMinutes() >= 600) this.endorse('night', false);
     if (r.languageMin >= 180) this.endorse('language', false);
-    if (REGULAR_IDS.every((k) => k in r.encounters)) this.endorse('everything', false);
-    for (const [stamp, ids] of SCENE_SETS) if (ids.every((k) => k in r.encounters)) this.endorse(stamp, false);
+    this.endorseSets();
     this.onEarned = earned;
     this.changed();
     this.flush();
