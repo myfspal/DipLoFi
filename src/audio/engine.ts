@@ -10,6 +10,7 @@ import { loadStation, stationModule } from './stations/lazy'; // v6: station eng
 const packoutRendering = (ctx: BaseAudioContext): boolean => stationModule('packout')?.packoutRendering(ctx) ?? false; // packout
 import { createShade, ShadowSwell } from './shadow'; // farStation
 import { Shelter } from './shelter'; // borderPost: the dust storm's wind and tuck
+import { Thunder, thunderWeather } from './thunder'; // the rain's distant thunder
 import { spaceActivity } from './stations/ambient'; // v6: the Sound tab's activity dots
 
 /**
@@ -32,6 +33,8 @@ export interface AudioMetrics {
   intensity: number; // 0..1 slow arrangement energy (intro/breakdown low, peak high)
   /** 0..1, a fast-decaying envelope from the latest kick as it is heard (0 when stopped or without a kick). */
   kick?: number;
+  /** The glow in the clouds before distant thunder: how bright (0..1), and where along the skyline (0..1). */
+  thunder?: { level: number; x: number };
 }
 
 export interface EngineEvents {
@@ -130,6 +133,7 @@ export class DipLoFiAudioEngine {
   private chimeOut: GainNode | null = null;
   private shadow: ShadowSwell | null = null; // farStation
   private shelter: Shelter | null = null; // borderPost
+  private thunder: Thunder | null = null;
 
   private worker: Worker | null = null;
   private fallbackTimer: number | null = null;
@@ -182,6 +186,7 @@ export class DipLoFiAudioEngine {
     const shade = createShade(ctx, this.bus.analyser); // farStation, borderPost
     this.shadow = new ShadowSwell(ctx, shade, this.bus.masterGain); // farStation
     this.shelter = new Shelter(ctx, shade, this.bus.masterGain, this.buffers.pink); // borderPost
+    this.thunder = new Thunder(ctx, this.ambience.rainBed, this.buffers.brown);
     ctx.addEventListener('statechange', () => this.handleStateChange());
     this.applyRealtimeParams();
   }
@@ -284,6 +289,8 @@ export class DipLoFiAudioEngine {
       this.tryResume();
       return;
     }
+
+    this.thunder?.tick(thunderWeather(this.config));
 
     const nowMs = performance.now();
     const gap = nowMs - this.lastTickMs;
@@ -389,6 +396,7 @@ export class DipLoFiAudioEngine {
     this.clearPendingUiTimers();
     this.shadow?.cut(0.5);
     this.shelter?.cut(0.5);
+    this.thunder?.cut(0.5);
     const ctx = this.ctx;
     if (ctx && this.bus && this.ambience) {
       this.bus.setMasterVolume(0, true, 0.06);
@@ -577,6 +585,7 @@ export class DipLoFiAudioEngine {
     }
     return {
       kick: this.kickNow(),
+      thunder: this.thunder?.glow,
       energy: this.smoothEnergy,
       bass: this.smoothBass,
       highs: this.smoothHighs,

@@ -685,6 +685,8 @@ interface LazyBedState {
 }
 
 export class AmbienceBed {
+  /** The rain's bed: distant thunder (audio/thunder.ts) plays into it, so it follows the rain's level. */
+  get rainBed(): AudioNode { return this.bedGains.rain; }
   private bedGains: Record<AmbienceModeId, GainNode>;
   private vinylGain: GainNode;
   private sources: AudioScheduledSourceNode[] = [];

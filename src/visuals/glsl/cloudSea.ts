@@ -373,6 +373,7 @@ vec3 renderCloudSea(vec2 uv) {
     float win = floor(u_time / 80.0);
     float tt = u_time - win * 80.0 - 20.0 - 40.0 * hashI(int(win) * 7 + 3);
     bolt = step(hashI(int(win) * 13 + 1), 0.5) * smoothstep(0.0, 0.3, tt) * exp(-max(tt - 0.3, 0.0) * 1.4);
+    bolt = max(bolt, u_storm.z);   // the glow before distant thunder (audio/thunder.ts) comes from the same cell
   }
   // the cell drifts past with the flight: one per 32-cell stretch, either side
 #if CS_STORY == 1

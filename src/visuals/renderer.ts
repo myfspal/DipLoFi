@@ -54,6 +54,11 @@ const WORLD_INDEX: Record<WorldId, number> = {
 const EVENT_WORLDS: Partial<Record<number, EventWorld>> = { 0: 'studyWindow', 7: 'nightTrain', 9: 'rainCorridor', 11: 'visaWindow', 13: 'residence', 14: 'packout' };
 const SHELTERED_WORLDS = new Set([0, 6, 8, 13, 14, 16, 17]); // studyWindow (its shader rains outside the glass), cloudSea, deepField, residence, packout, farStation, borderPost (its own snow)
 
+/** How far the glow before distant thunder lifts the sky colours at its brightest: faint, day or night. */
+const STORM_LIFT = 0.22;
+/** No lift in the sky: cloudSea (above the weather; its storm cell glows instead), deskInbox (its sky is a wallpaper). */
+const NO_STORM_LIFT = new Set([6, 12]);
+
 /** Raymarched worlds: rendered at 30 FPS and a conservative starting resolution. */
 const HEAVY_WORLDS = new Set([5, 6, 9]);
 /** The Passport id of a woods encounter: the very rare ones (pfEncounter.ts RARE_KINDS) are rare:<kind>. */
@@ -74,6 +79,7 @@ const UNIFORM_NAMES = [
   'u_intensity',
   'u_pointer',
   'u_rain',
+  'u_storm',
   'u_skyTop',
   'u_skyMid',
   'u_horizon',
@@ -330,6 +336,8 @@ export class WorldRenderer {
   private bp = new BorderScene(); // borderPost: time of day, the flags and the crossing's encounters
   private pool = new PoolScene(); // poolside: its own time-of-day palette, and the encounters on and over the pool
   private ev = new SceneEvents(); // studyWindow, nightTrain, residence, rainCorridor: what happens there now and then
+  /** The glow in the clouds before distant thunder: eased level 0..1, and where along the skyline. */
+  private storm = { level: 0, x: 0.5 };
   private neon = new NeonSky(); // neonCity: the airship now and then, and the wet grid in rain
   // neonCity: the rooftop beacons flash with the kick
   private nkEnv = 0;
@@ -1417,6 +1425,7 @@ export class WorldRenderer {
     const intensity = Number.isFinite(metrics.intensity) ? metrics.intensity : 0.5;
 
     this.simTime += dt * motion;
+    this.stormGlow(dt, metrics);
     this.wrapClock(true);
     if (this.config.skyDrift) this.driftSec += dt;
     if (this.activeWorld === 7) this.journey.ntSpeed = this.ntStop.update(dt, this.journey.ntPoles(), intensity, this.worldCanvas.width / Math.max(1, this.worldCanvas.height), this.reducedMotion); // nightTrain
@@ -1504,6 +1513,15 @@ export class WorldRenderer {
     this.renderWeatherOverlay(dt, this.simTime, metrics);
   }
 
+  /** Follow the engine's glow. It eases out if the rain is cut short, and there is none under reduced motion. */
+  private stormGlow(dt: number, metrics: AudioMetrics): void {
+    const g = metrics.thunder;
+    const want = g && !this.reducedMotion ? g.level : 0;
+    if (g && want > 0) this.storm.x = g.x;
+    this.storm.level += (want - this.storm.level) * (1 - Math.exp(-dt * 6));
+    if (this.storm.level < 0.002) this.storm.level = 0;
+  }
+
   private renderWebGL(prog: WorldProgram, metrics: AudioMetrics, intensity: number): void {
     const gl = this.gl!;
     const u = prog.uniforms;
@@ -1531,6 +1549,7 @@ export class WorldRenderer {
     if (this.activeWorld <= 3) { const g = this.postcardGlow(); gl.uniform2f(u.u_sprintGlow, g[0], g[1]); } // the classic postcards
     gl.uniform2f(u.u_pointer, this.pointerX, this.pointerY);
     gl.uniform1f(u.u_rain, this.wetness());
+    gl.uniform4f(u.u_storm, NO_STORM_LIFT.has(this.activeWorld) ? 0 : this.storm.level * STORM_LIFT, this.storm.x, this.storm.level, 0);
     gl.uniform3fv(u.u_skyTop, s.skyTop);
     gl.uniform3fv(u.u_skyMid, s.skyMid);
     gl.uniform3fv(u.u_horizon, s.horizon);
