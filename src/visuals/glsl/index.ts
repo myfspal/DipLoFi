@@ -1,4 +1,5 @@
 import { COMMON, MAIN } from './common';
+import { STORM } from './storm';
 import { rainCorridorDefines } from './rcFlags'; // rainCorridor
 
 export { BLIT_FRAGMENT, VERTEX_SHADER } from './common';
@@ -16,21 +17,21 @@ const loaded = new Map<number, Source>();
 const pending = new Map<number, Promise<boolean>>();
 
 function chunk(world: number): Promise<Source> {
-  if (world >= 0 && world < 4) return import('./postcards').then((m) => (w: number) => COMMON + m.POSTCARDS[w] + MAIN(m.POSTCARD_FN[w]));
+  if (world >= 0 && world < 4) return import('./postcards').then((m) => (w: number) => COMMON + STORM + m.POSTCARDS[w] + MAIN(m.POSTCARD_FN[w]));
   switch (world) {
-    case 5: return import('./range').then((m) => () => COMMON + m.RANGE + MAIN('renderRange'));
-    case 6: return import('./cloudSea').then((m) => () => COMMON + m.CLOUD_SEA + MAIN('renderCloudSea'));
-    case 7: return import('./nightTrain').then((m) => () => COMMON + m.NIGHT_TRAIN + MAIN('renderNightTrain'));
-    case 8: return import('./deepField').then((m) => () => COMMON + m.DEEP_FIELD + MAIN('renderDeepField'));
-    case 9: return import('./rainCorridor').then((m) => () => COMMON + rainCorridorDefines() + m.RAIN_CORRIDOR + MAIN('renderRainCorridor')); // rainCorridor: Low Power variant
-    case 11: return import('./visaWindow').then((m) => () => COMMON + m.VISA_WINDOW + MAIN('renderVisaWindow')); // visaWindow
-    case 12: return import('./deskInbox').then((m) => () => COMMON + m.DESK_INBOX + MAIN('renderDeskInbox')); // deskInbox
-    case 13: return import('./residence').then((m) => () => COMMON + m.RESIDENCE + MAIN('renderResidence')); // residence
-    case 14: return import('./packout').then((m) => () => COMMON + m.PACKOUT + MAIN('renderPackout')); // packout
-    case 15: return import('./poolside').then((m) => () => COMMON + m.POOLSIDE + MAIN('renderPoolside')); // poolside
-    case 17: return import('./borderPost').then((m) => () => COMMON + m.BORDER_POST + MAIN('renderBorderPost')); // v6: Desert Acoustic
-    case 16: return import('./farStation').then((m) => () => COMMON + m.FAR_STATION + MAIN('renderFarStation')); // farStation
-    default: return import('./pixelForest').then((m) => () => COMMON + m.PIXEL_FOREST + MAIN('renderPixelForest'));
+    case 5: return import('./range').then((m) => () => COMMON + STORM + m.RANGE + MAIN('renderRange'));
+    case 6: return import('./cloudSea').then((m) => () => COMMON + STORM + m.CLOUD_SEA + MAIN('renderCloudSea'));
+    case 7: return import('./nightTrain').then((m) => () => COMMON + STORM + m.NIGHT_TRAIN + MAIN('renderNightTrain'));
+    case 8: return import('./deepField').then((m) => () => COMMON + STORM + m.DEEP_FIELD + MAIN('renderDeepField'));
+    case 9: return import('./rainCorridor').then((m) => () => COMMON + STORM + rainCorridorDefines() + m.RAIN_CORRIDOR + MAIN('renderRainCorridor')); // rainCorridor: Low Power variant
+    case 11: return import('./visaWindow').then((m) => () => COMMON + STORM + m.VISA_WINDOW + MAIN('renderVisaWindow')); // visaWindow
+    case 12: return import('./deskInbox').then((m) => () => COMMON + STORM + m.DESK_INBOX + MAIN('renderDeskInbox')); // deskInbox
+    case 13: return import('./residence').then((m) => () => COMMON + STORM + m.RESIDENCE + MAIN('renderResidence')); // residence
+    case 14: return import('./packout').then((m) => () => COMMON + STORM + m.PACKOUT + MAIN('renderPackout')); // packout
+    case 15: return import('./poolside').then((m) => () => COMMON + STORM + m.POOLSIDE + MAIN('renderPoolside')); // poolside
+    case 17: return import('./borderPost').then((m) => () => COMMON + STORM + m.BORDER_POST + MAIN('renderBorderPost')); // v6: Desert Acoustic
+    case 16: return import('./farStation').then((m) => () => COMMON + STORM + m.FAR_STATION + MAIN('renderFarStation')); // farStation
+    default: return import('./pixelForest').then((m) => () => COMMON + STORM + m.PIXEL_FOREST + MAIN('renderPixelForest'));
   }
 }
 
