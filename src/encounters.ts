@@ -51,7 +51,7 @@ export const RARE: Record<RareId, WorldId> = {
   snowLeopard: 'borderPost', // it uses the crossing at its own convenience (v6)
   windowCourier: 'studyWindow', // the courier goes up the building across from the Embassy Window (owner, 22 Dec 2026)
   trainTunnel: 'nightTrain', // a tunnel, and the glass shows who else is in the compartment (owner, 22 Dec 2026)
-  packoutCourier: 'packout', // the courier comes in about box 47 (v6)
+  packoutCourier: 'packout', // the courier comes in about box 42 (v6)
   exchange: 'borderPost', // two people cross at once, in opposite directions, and nothing is logged (v6)
 };
 export const RARE_ODDS = 1 / 25;
