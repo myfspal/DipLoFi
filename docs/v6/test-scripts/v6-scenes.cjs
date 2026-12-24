@@ -182,7 +182,9 @@ async function app(browser, [world, num]) {
 (async () => {
   const browser = await chromium.launch({ args: ARGS });
   await logic(browser);
-  await Promise.all([...WORLDS.map((w) => app(browser, w)), range(browser)]);
+  // two pages at a time: more than that starve each other on a small machine, and clicks time out
+  const jobs = [...WORLDS.map((w) => () => app(browser, w)), () => range(browser)];
+  await Promise.all([0, 1].map(async () => { while (jobs.length) await jobs.shift()(); }));
   await browser.close();
   console.log(`v6-scenes: ${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
