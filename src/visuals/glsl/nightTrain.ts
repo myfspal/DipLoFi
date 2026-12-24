@@ -627,10 +627,12 @@ vec3 renderNightTrain(vec2 uv) {
       col = mix(col, tn, k);
     }
   }
-  // the conductor, mirrored in the glass: clearer after dark
+  // the conductor, mirrored in the glass: clearer after dark. A reflection is light laid over the view, so it
+  // only dims what is outside a little and adds to it
   if (u_evE.x > 0.5 && u_evE.x < 1.5) {
     vec4 cd = evConductor(vec2(x, y), asp, u_evE.y, warm, aa * 1.5);
-    col = mix(col, col * 0.35 + cd.rgb * 0.85, cd.a * u_evE.w * mix(0.5, 0.78, smoothstep(0.2, 0.7, night)));
+    float dark = smoothstep(0.2, 0.7, night);
+    col = mix(col, col * mix(0.5, 0.32, dark) + cd.rgb * mix(0.42, 0.66, dark), cd.a * u_evE.w);
   }
 
   // rain on the glass softens the far layers

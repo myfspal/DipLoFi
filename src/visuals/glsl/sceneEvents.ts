@@ -110,7 +110,8 @@ vec3 evMotorcade(vec3 col, float X, float y, float edge, float et, float night, 
 vec3 evCat(vec3 col, vec2 Q, float edge, float et, vec3 rim, float aa) {
   const float S = 0.17;
   float sit = smoothstep(17.0, 19.0, et) * (1.0 - smoothstep(48.0, 50.0, et));
-  float cx = et < 33.0 ? mix(edge + 0.2, 0.12, smoothstep(0.0, 1.0, clamp(et / 17.0, 0.0, 1.0) * 0.5 + 0.0) * 2.0) : mix(0.12, -edge - 0.25, clamp((et - 50.0) / 18.0, 0.0, 1.0));
+  float seat = mix(-0.02, 0.12, smoothstep(0.35, 0.6, edge));   // clear of the plant on a narrow screen
+  float cx = et < 33.0 ? mix(edge + 0.2, seat, smoothstep(0.0, 1.0, clamp(et / 17.0, 0.0, 1.0) * 0.5 + 0.0) * 2.0) : mix(seat, -edge - 0.25, clamp((et - 50.0) / 18.0, 0.0, 1.0));
   vec2 q = (Q - vec2(cx, 0.054)) / S;
   if (abs(q.x) > 0.85 || q.y < -0.02 || q.y > 1.0) return col;
   float walk = et * 5.0 * (1.0 - sit);
@@ -381,13 +382,32 @@ vec3 evCompartment(vec2 P, float et, vec3 warm, float aa) {
   c += warm * (exp(-length(lp + vec2(0.0, 0.035)) * 22.0) * 0.9 + exp(-length(lp + vec2(-0.12, 0.2)) * 3.6) * 0.13);
   return c;
 }
-// The conductor, mirrored in the glass from the corridor side: cap, coat, a lamp, and a small stamp.
+// The conductor, as the glass shows the room behind you: the compartment door slides back, the corridor's light
+// falls in, and there is the conductor in the doorway. .a is how much of the reflection there is at this point.
 vec4 evConductor(vec2 P, float asp, float et, vec3 warm, float aa) {
-  float stop = 0.16 * min(1.0, asp);
-  float x = et < 26.0 ? mix(asp * 0.5 + 0.45, stop, smoothstep(0.0, 11.0, et)) : mix(stop, -asp * 0.5 - 0.5, smoothstep(26.0, 39.0, et));
+  // a phone held upright: smaller, and up clear of the caption
+  float fit = mix(0.68, 1.0, smoothstep(0.55, 1.1, asp)), foot = mix(0.25, 0.0, smoothstep(0.55, 1.1, asp));
+  const float S = 0.7;                               // the shapes below are drawn at 1, and stand well behind you
+  P.y = (P.y - foot) / fit;
+  aa /= fit;
+  vec2 D = vec2((P.x - min(0.27, asp * 0.5 - 0.17)) / fit, P.y);   // from the doorway: its middle, half its width, its top
+  const float W = 0.155, TOP = 0.79;
+  if (abs(D.x) > W * 3.0) return vec4(0.0);
+  float open = smoothstep(0.5, 4.0, et) * (1.0 - smoothstep(35.5, 39.0, et));
+  float slide = W - 2.0 * W * open;                  // the door's edge: it slides away to the left
+  // the corridor: panelling under a lamp, a window rail, the dark window beyond
+  vec3 wall = mix(vec3(0.3, 0.17, 0.09), vec3(0.6, 0.4, 0.22), smoothstep(0.15, 0.75, P.y));
+  wall += vec3(1.0, 0.76, 0.46) * 0.55 * exp(-length((D - vec2(0.02, TOP - 0.03)) * vec2(1.0, 1.5)) * 9.0);
+  wall = mix(wall, vec3(0.07, 0.07, 0.1), aaFill(sdRBox2(D - vec2(0.0, 0.53), vec2(0.115, 0.125), 0.02), aa));
+  wall = mix(wall, vec3(0.62, 0.47, 0.22), aaFill(abs(P.y - 0.375) - 0.005, aa));
+  // the door itself, dark wood, its glass catching a little light
+  vec3 leaf = vec3(0.075, 0.045, 0.03) + vec3(0.04, 0.03, 0.02) * aaFill(sdRBox2(D - vec2(slide - W, 0.55), vec2(W * 0.68, 0.15), 0.012), aa);
+  float shut = aaFill(D.x - slide, aa);
+  vec3 room = wall;
+  float x = et < 26.0 ? mix(0.46, 0.0, smoothstep(3.0, 11.0, et)) : mix(0.0, -0.46, smoothstep(26.0, 36.0, et));
   float walk = et < 11.0 || et > 26.0 ? et * 3.4 : 0.0;
-  vec2 q = P - vec2(x, 0.012 * abs(sin(walk)));
-  if (abs(q.x) > 0.42 || q.y > 1.0) return vec4(0.0);
+  vec2 q = (vec2(D.x - x, P.y - 0.11)) / S - vec2(0.0, 0.012 * abs(sin(walk)));
+  aa /= S;
   float look = smoothstep(12.0, 13.5, et) * (1.0 - smoothstep(24.0, 25.5, et));      // head bent to the page
   float again = smoothstep(17.0, 17.6, et) * (1.0 - smoothstep(19.0, 19.6, et));    // a glance up, then again
   vec2 hd = vec2(-0.012 * look, 0.7 - 0.014 * look * (1.0 - again));
@@ -421,7 +441,19 @@ vec4 evConductor(vec2 P, float asp, float et, vec3 warm, float aa) {
   c = mix(c, vec3(0.45, 0.2, 0.2), aaFill(abs(length(pp - vec2(0.034, 0.012)) - 0.013) - 0.0022, aa) * smoothstep(21.0, 21.4, et) * look);  // stamped
   c = mix(c, skin, aaFill(hands, aa) * look);
   c += warm * 0.06 * side;
-  return vec4(c, a);
+  aa *= S;
+  room = mix(room, c * 1.5, a);
+  room = mix(room, leaf, shut);
+  float jamb = sdBox2(D - vec2(0.0, TOP * 0.5), vec2(W, TOP * 0.5));
+  float in_ = aaFill(jamb, aa);
+  vec3 frame = vec3(0.34, 0.22, 0.12);
+  room = mix(frame * (0.35 + 0.65 * open), room, in_);
+  float amt = aaFill(jamb - 0.014, aa);
+  // outside the frame only the light that spills into the room, fading out
+  float spill = exp(-max(jamb, 0.0) * 16.0) * open * 0.28 * smoothstep(3.0 * W, 1.6 * W, abs(D.x));
+  room = mix(warm * 0.55, room, amt);
+  amt = max(amt * smoothstep(0.0, 2.0, et) * (1.0 - smoothstep(38.0, 40.0, et)), spill * (1.0 - amt));
+  return vec4(room, amt * smoothstep(0.08, 0.26, P.y));  // the seat backs and the sill take the rest
 }
 `;
 

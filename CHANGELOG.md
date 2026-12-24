@@ -44,6 +44,8 @@ The first three lines of the newest version are what the "What's new" card shows
 
 - Moving a slider no longer makes the scene race ahead until you let go.
 - At Far Station, the planet's rings fade into its shadow instead of stopping at a straight edge, the station's spokes are open between their braces, and far pods pass behind its spindle.
+- In Embassy Window, 8-Bit Woods, Packout Day and The Residence, what happens low in the picture is no longer lost in the dark behind the caption. Embassy Window sits a little farther back, so its avenue and its ledge show above the controls.
+- Small things drawn wrong: a brown fringe on the far clouds of Above the Weather at dusk, a square glow around Cascade Valley's lantern and a row of even patches in its night sky, red strips over Neon Grid City's towers and a blunt tail on its airship, and a flash in the Inbox Desk's list when day turns to night.
 - Space Ambient shows only the sliders that change its sound. Voices, Drums, Drum pattern and Chiptune are hidden there, because it has no beat and no voices.
 - The keyboard can reach every link, box and button in the guide, not just its close button.
 - A station that can't load, because you went offline before it was saved for offline use, now says so. Pause and press play once you are back online, and it loads.

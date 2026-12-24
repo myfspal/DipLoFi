@@ -230,6 +230,98 @@ vec4 rsGuest(vec2 p, vec2 feet, float z, float dress, vec3 cloth, float lift, fl
   return vec4(c, a);
 }
 
+// One of the two dancers. q in metres from between the feet; turn: 0 square to us .. 1 in profile; to: which way
+// the partner is (-1..1 across the screen); step: the waltz step. .x: distance, .y: 1 where it is head or shoes.
+vec2 rsDancer(vec2 q, bool lead, float turn, float to, float step_) {
+  vec2 hd = vec2(0.02 * to, lead ? 1.67 : 1.59);
+  float head = evEll(q - hd, vec2(mix(0.088, 0.1, turn), 0.115));
+  head = min(head, length(q - hd - vec2(0.1 * to * turn, -0.012)) - 0.02 * turn);                  // the nose, in profile
+  if (!lead) head = min(head, evEll(q - hd - vec2(-0.085 * to, 0.075), vec2(0.056, 0.05)));        // hair up at the back
+  float sh = lead ? mix(0.205, 0.125, turn) : mix(0.165, 0.1, turn);
+  float wa = lead ? mix(0.145, 0.115, turn) : mix(0.105, 0.085, turn);
+  float shY = lead ? 1.43 : 1.36, waY = lead ? 0.98 : 1.06;
+  float neck = max(abs(q.x - 0.01 * to) - (lead ? 0.05 : 0.036), abs(q.y - shY - 0.05) - 0.09);
+  // shoulders to waist, with a rounded slope at the shoulder
+  float k = clamp((q.y - waY) / (shY - waY), 0.0, 1.0);
+  float torso = max(abs(q.x) - mix(wa, sh, k * k * (3.0 - 2.0 * k)), max(waY - 0.03 - q.y, q.y - shY - 0.04 + 0.4 * max(abs(q.x) - 0.04, 0.0)));
+  float d = rsSmin(torso, neck, 0.05);
+  float shoes = 1.0;
+  if (lead) {
+    float spread = mix(0.085, 0.03, turn), st = 0.11 * step_ * turn;
+    vec2 f1 = vec2(-spread + st, 0.05), f2 = vec2(spread - st, 0.05);
+    float legs = min(rsSeg(q, vec2(-0.065 * (1.0 - turn * 0.6), 0.92), f1), rsSeg(q, vec2(0.065 * (1.0 - turn * 0.6), 0.92), f2)) - mix(0.055, 0.078, clamp(q.y / 0.9, 0.0, 1.0));
+    legs = max(legs, 0.03 - q.y);
+    float coat = max(abs(q.x + 0.015 * to) - mix(0.15, wa, smoothstep(0.78, 1.0, q.y)), abs(q.y - 0.9) - 0.13);
+    d = min(d, min(legs, coat));
+    float fx = 0.05 * to * turn;
+    shoes = min(evEll(q - f1 - vec2(fx, -0.025), vec2(0.062 + 0.03 * turn, 0.03)), evEll(q - f2 - vec2(fx, -0.025), vec2(0.062 + 0.03 * turn, 0.03)));
+  } else {
+    // the gown: close at the waist, then full, and it swings a beat behind her
+    float fl = clamp((1.08 - q.y) / 1.04, 0.0, 1.0);
+    float swing = 0.09 * fl * fl * step_;
+    float hem = 0.035 + 0.012 * sin(q.x * 21.0 + step_ * 2.0);
+    float skirt = max(abs(q.x - swing + 0.03 * to * fl) - (0.095 + 0.06 * smoothstep(0.0, 0.25, fl) + 0.2 * fl * fl), max(hem - q.y, q.y - 1.1));
+    d = rsSmin(d, skirt * 0.94, 0.03);
+  }
+  float dark = min(head, shoes);
+  return vec2(min(d, dark), step(dark, d));
+}
+
+// Two people waltzing, seen as they turn. an: the angle of the line between them; c0: metres from under them.
+// They hold each other the usual way: his hand on her back, hers on his shoulder, the other two out to the side.
+void rsDancers(inout vec3 col, vec2 c0, float an, float et, float aa, vec3 L) {
+  float ca = cos(an), sa = sin(an), turn = abs(ca), step_ = sin(et * 1.8);
+  c0.y -= 0.012 * abs(step_);
+  c0.x -= 0.018 * sin(et * 0.9) * c0.y;
+  const vec3 SUIT = vec3(0.085, 0.095, 0.16), GOWN = vec3(0.56, 0.1, 0.1);
+  vec2 J = vec2(-0.5 * sa, 1.34 + 0.02 * step_);                 // the joined hands
+  float leadX = 0.155 * ca + 0.03 * sa;                          // he is at +x when ca > 0, nearer to us when sa > 0
+  bool leadNear = sa > 0.0;
+  vec3 warm = WARM * gLit;
+  for (int pass = 0; pass < 2; pass++) {
+    bool lead = leadNear == (pass == 1);
+    float at = lead ? leadX : -leadX, to = lead ? -ca : ca;
+    vec2 q = c0 - vec2(at, pass == 0 ? 0.025 * abs(sa) : 0.0);
+    vec2 b = rsDancer(q, lead, turn, to, lead ? step_ : -step_);
+    // the arm that goes out to the joined hands
+    float w = lead ? mix(0.17, 0.04, turn) : mix(0.135, 0.03, turn);
+    vec2 s0 = vec2(sign(J.x + 1e-4) * w, lead ? 1.39 : 1.32), h = J - vec2(at, 0.0);
+    vec2 el = mix(s0, h, 0.5) - vec2(0.0, 0.075 * (0.4 + 0.6 * abs(sa)));
+    float arm = min(rsSeg(q, s0, el) - (lead ? 0.044 : 0.034), rsSeg(q, el, h) - (lead ? 0.037 : 0.028));
+    float hand = length(q - h) - 0.036;
+    vec3 cloth = lead ? SUIT : GOWN;
+    float up = smoothstep(0.1, 1.5, q.y);
+    float round_ = 1.0 - 0.3 * smoothstep(0.02, 0.3, abs(q.x));  // rounder than a cut-out
+    if (!lead) cloth *= 1.0 - 0.28 * smoothstep(1.0, 0.45, q.y) * (0.5 + 0.5 * sin(q.x / (0.12 + 0.24 * clamp(1.08 - q.y, 0.0, 1.0)) * 7.0 + step_ * 1.4));   // folds that spread to the hem
+    float d = min(b.x, min(arm, hand));
+    vec3 cc = mix(cloth * round_, INK * 1.15, b.y * step(b.x, min(arm, hand))) * L * (0.62 + 0.42 * up);
+    cc += warm * smoothstep(-0.022, -0.004, d) * 0.13 * up * smoothstep(-0.25, 0.25, -q.x * sign(c0.x + 1e-4) + 0.2);   // a thin edge of light
+    col = mix(col, cc, rsFill(d, aa));
+    col = mix(col, INK * 2.4 * L, rsFill(hand, aa));
+  }
+  // The arm round the other: on our side of them for half of every turn.
+  float prof = smoothstep(0.4, 0.65, turn), seen = smoothstep(-0.68, -0.84, ca);
+  float herX = -leadX, side = sign(leadX + 1e-4);
+  if (seen > 0.0) {
+    vec2 s1 = vec2(leadX, 1.37), h1 = vec2(herX - 0.05 * side * turn, 1.17), e1 = mix(s1, h1, 0.5) - vec2(0.0, 0.09);
+    float a1 = min(rsSeg(c0, s1, e1) - 0.044, rsSeg(c0, e1, h1) - 0.037);
+    col = mix(col, SUIT * 1.25 * L + warm * 0.05 * smoothstep(-0.02, -0.004, a1), rsFill(a1, aa) * seen);
+    col = mix(col, INK * 2.4 * L, rsFill(length(c0 - h1) - 0.036, aa) * seen);
+    vec2 s2 = vec2(herX, 1.32), h2 = vec2(leadX, 1.42), e2 = mix(s2, h2, 0.55) + vec2(0.0, -0.03);
+    float a2 = min(rsSeg(c0, s2, e2) - 0.034, rsSeg(c0, e2, h2) - 0.028);
+    col = mix(col, GOWN * 1.12 * L + warm * 0.05 * smoothstep(-0.02, -0.004, a2), rsFill(a2, aa) * seen);
+    col = mix(col, INK * 2.4 * L, rsFill(length(c0 - h2) - 0.032, aa) * seen);
+  }
+  // one of them with their back to us: his hand on her back, or hers over his shoulder
+  float back = (1.0 - prof) * smoothstep(0.3, 0.6, abs(sa));
+  if (leadNear) col = mix(col, INK * 2.4 * L, rsFill(rsSeg(c0, vec2(leadX + 0.12, 1.45), vec2(leadX + 0.105, 1.41)) - 0.028, aa) * back);
+  else {
+    vec2 h3 = vec2(-leadX - 0.02, 1.16), w3 = vec2(-leadX - 0.115, 1.19);
+    col = mix(col, SUIT * 1.25 * L, rsFill(rsSeg(c0, w3, h3 - vec2(0.045, -0.012)) - 0.034, aa) * back);
+    col = mix(col, INK * 2.4 * L, rsFill(length(c0 - h3) - 0.034, aa) * back);
+  }
+}
+
 // A member of staff in a white jacket with a tray at the shoulder: five canapés (or flutes),
 // taken one by one as 'taken' passes 0.16, 0.29, 0.42 ... (pass -1 to keep them all).
 vec4 rsWaiter(vec2 p, float px, float x, float z, float taken, float flutes, float walk) {
@@ -1069,37 +1161,11 @@ vec3 renderResidence(vec2 uv) {
       float z = 0.56;
       float cx = et < 36.0 ? mix(1.0, 0.08, smoothstep(0.0, 18.0, et)) : mix(0.08, -1.05, smoothstep(50.0, 71.0, et));
       cx += 0.05 * sin(et * 0.35) * smoothstep(16.0, 22.0, et) * (1.0 - smoothstep(46.0, 52.0, et));
-      float an = et * 0.9, sway = 0.02 * sin(et * 1.8);
+      float an = et * 0.9;
       if (abs(p.x - cx) * z < 0.1) {
         vec2 c0 = (p - vec2(cx, FL / z)) * z * 10.0;
         col *= 1.0 - smoothstep(1.0, 0.3, length(c0 / vec2(0.5, 0.07))) * 0.45;
-        float aa = px * z * 16.0;
-        vec3 L = rsLight(vec2(cx, 0.0), z);
-        for (int pass = 0; pass < 2; pass++) {
-          // whoever is farther away is drawn first
-          bool lead = (sin(an) > 0.0) == (pass == 0);
-          float s = lead ? 1.0 : -1.0;
-          float off = 0.17 * cos(an) * s;
-          vec2 q = c0 - vec2(off + sway * c0.y, 0.012 * s * sin(an));
-          vec2 hnd;
-          float d = rsFig(q, lead ? 0.0 : 1.0, 0.0, 1.0, -1.0, hnd);
-          if (!lead) { // the skirt swings out as she turns, the hair is up
-            float fl = clamp((0.95 - q.y) / 0.95, 0.0, 1.0);
-            d = min(d, max(abs(q.x + 0.05 * fl * sin(an * 1.0 + 0.8)) - 0.14 - 0.2 * fl * fl, abs(q.y - 0.5) - 0.45));
-            d = min(d, length(q - vec2(0.05 * cos(an), 1.7)) - 0.055);
-          }
-          float o = sign(-off + 1e-4), w = clamp(abs(cos(an)) * 1.4, 0.0, 1.0);
-          d = min(d, rsSeg(q, vec2(0.13 * o, 1.36), vec2(o * (0.16 + 0.14 * w), lead ? 1.14 : 1.36)) - 0.042);                       // the hand at the waist, or the shoulder
-          float hx = 0.42 * sin(an + 0.7) ;                                                                                          // the joined hands, out to one side
-          vec2 J = vec2(hx - off, 1.42);
-          d = min(d, min(rsSeg(q, vec2(0.14 * sign(J.x), 1.36), mix(vec2(0.14 * sign(J.x), 1.36), J, 0.5) - vec2(0.0, 0.07)), rsSeg(q, mix(vec2(0.14 * sign(J.x), 1.36), J, 0.5) - vec2(0.0, 0.07), J)) - 0.036);
-          vec3 cloth = lead ? vec3(0.09, 0.1, 0.17) : vec3(0.62, 0.13, 0.12);
-          float fold = lead ? 1.0 : 0.82 + 0.18 * sin(q.x * 38.0 + sin(an) * 3.0) * smoothstep(0.95, 0.5, q.y);
-          float up = smoothstep(0.1, 1.6, q.y);
-          vec3 cc = mix(cloth * fold, INK * 1.3, smoothstep(1.45, 1.5, q.y)) * L * (0.6 + 0.4 * up);
-          cc += WARM * gLit * smoothstep(-0.05, -0.006, d) * (0.1 + 0.2 * up);
-          col = mix(col, cc, rsFill(d, aa));
-        }
+        rsDancers(col, c0, an, et, px * z * 11.0, rsLight(vec2(cx, 0.0), z));
       }
     } else {
       // the balloon: up from the floor, and then along the ceiling with nowhere to be
