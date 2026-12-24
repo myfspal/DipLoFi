@@ -840,7 +840,7 @@ vec3 renderBorderPost(vec2 uv) {
     guardWalk = (et > 1.0 && et < 8.0) || (et > 30.0 && et < 37.0) ? et * 7.0 : 0.0;
     // the other side's guard, in step, at the other pole
     g2On = guardOut; g2Theirs = true; g2Lamp = 1.0;
-    g2F = vec2(mix(0.33, mix(0.58, 0.54, port), o), mix(0.2, 0.145, o)); g2Walk = guardWalk;
+    g2F = mix(vec2(0.412, 0.24), vec2(mix(0.58, 0.54, port), 0.145), o); g2H = mix(0.07, 0.1, o); g2Walk = guardWalk;
     // a salute each once the flags are folded
     gArm = g2Arm = smoothstep(29.0, 29.6, et) * (1.0 - smoothstep(30.4, 31.0, et));
   } else if (kind > 2.5 && kind < 3.5) {
@@ -912,9 +912,9 @@ vec3 renderBorderPost(vec2 uv) {
     guardOut = step(1.0, et) * (1.0 - step(63.0, et));
     guardF = mix(vec2(-0.33, 0.185), vec2(0.225, 0.2), o);
     guardWalk = et < 14.0 || et > 50.0 ? et * 7.0 : 0.0;
-    float q2 = smoothstep(0.0, 15.0, et) * (1.0 - smoothstep(49.0, 64.0, et));
-    g2On = step(et, 64.0); g2Theirs = true;
-    g2F = mix(vec2(0.02, 0.328), vec2(0.355, 0.202), q2); g2H = mix(0.03, 0.1, q2);
+    float q2 = smoothstep(7.0, 15.0, et) * (1.0 - smoothstep(49.0, 57.0, et));
+    g2On = step(7.0, et) * step(et, 57.0); g2Theirs = true;
+    g2F = mix(vec2(0.412, 0.24), vec2(0.355, 0.202), q2); g2H = mix(0.07, 0.1, q2);
     g2Walk = et < 15.0 || et > 49.0 ? et * 7.0 : 0.0;
     teaOn = guardOut; gLamp = 0.0;
     gArm = g2Arm = 0.5 * bpSip(et);
@@ -967,9 +967,9 @@ vec3 renderBorderPost(vec2 uv) {
     guardOut = step(2.0, et) * (1.0 - step(81.0, et));
     guardF = mix(vec2(-0.33, 0.185), vec2(-0.06, 0.18), o);
     guardWalk = et < 10.0 || et > 72.0 ? et * 7.0 : 0.0;
-    float q2 = smoothstep(0.0, 13.0, et) * (1.0 - smoothstep(71.0, 84.0, et));
-    g2On = 1.0; g2Theirs = true;
-    g2F = mix(vec2(0.02, 0.328), vec2(0.13, 0.19), q2); g2H = mix(0.03, 0.1, q2);
+    float q2 = smoothstep(2.0, 13.0, et) * (1.0 - smoothstep(71.0, 82.0, et));
+    g2On = step(2.0, et) * step(et, 82.0); g2Theirs = true;
+    g2F = mix(vec2(0.412, 0.24), vec2(0.13, 0.19), q2); g2H = mix(0.07, 0.1, q2);
     g2Walk = et < 13.0 || et > 71.0 ? et * 7.0 : 0.0;
     gLamp = 1.0 - hush; g2Lamp = 1.0 - hush;
     // one of them points something out
@@ -1107,6 +1107,89 @@ vec3 renderBorderPost(vec2 uv) {
     }
     // the door
     col = mix(col, concrete * 0.45, bpFill(bpBox(P - vec2(-0.335, 0.235), vec2(0.018, 0.05), 0.001), aa));
+  }
+  // the other side's booth, past the free end of the arm: the same plan as ours (stucco, slab roof, awning, one lit
+  // window), farther off and years behind on its upkeep. The plaster has come off the brick, the roof sags, a pane is
+  // boarded, the awning has slipped, and it has settled a little into the sand.
+  if (P.x > 0.27 && P.x < 0.48 && P.y > 0.22 && P.y < 0.47) {
+    vec2 b0 = vec2(0.375, 0.243);                                    // the middle of its foot
+    vec2 q = P - b0;
+    col *= 1.0 - 0.36 * bpShadow(P, b0 + vec2(0.022, -0.003), vec2(0.1, 0.01)) * (1.0 - snow * 0.4);
+    q.x += q.y * 0.025;                                              // settled toward the line
+    q.y += q.x * 0.02;
+    // the walls: our stucco, gone sandier, with longer rain streaks and a damp foot
+    float body = bpBox(q - vec2(0.0, 0.057), vec2(0.06, 0.057), 0.002);
+    vec3 wall = mix(concrete, earthC * 1.25, 0.32) * mix(1.02, 0.68, smoothstep(-0.06, 0.06, q.x));
+    float streak = smoothstep(0.5, 0.8, noise(vec2(P.x * 170.0, P.y * 6.0))) * smoothstep(0.01, 0.1, q.y);
+    float grime = smoothstep(0.035, 0.0, q.y + 0.018 * (noise(vec2(q.x * 60.0, 2.0)) - 0.5));
+    wall *= 1.0 - 0.2 * streak - 0.22 * grime;
+    // where the plaster has fallen away: courses of old brick, at the foot of the wall and by the roof
+    float fall = 0.55 * noise(q * 48.0 + 3.0) + 0.45 * noise(q * 115.0 + 9.0);
+    float bare = max(bpGlow(q, vec2(-0.044, 0.016), 0.026), 0.85 * bpGlow(q, vec2(0.05, 0.096), 0.018));
+    float bareD = 0.62 - bare - (fall - 0.5) * 0.55;                 // < 0 inside the patch
+    vec2 bk = vec2(q.x / 0.0115, q.y / 0.0056);
+    bk.x += 0.5 * mod(floor(bk.y), 2.0);
+    vec2 bf = abs(fract(bk) - 0.5);
+    float joint = max(smoothstep(0.4, 0.47, bf.x), smoothstep(0.32, 0.45, bf.y));
+    vec3 brick = mix(hillC * 1.1, earthC, 0.35) * (0.8 + 0.35 * hash21(floor(bk))) * mix(1.0, 0.72, smoothstep(-0.06, 0.06, q.x));
+    brick = mix(brick, wall * 0.72, joint * 0.7);
+    wall = mix(wall, brick, smoothstep(0.03, -0.03, bareD));
+    wall *= 1.0 - 0.28 * smoothstep(0.07, 0.0, abs(bareD));          // the broken edge of the plaster
+    wall += floodC * flood * (0.03 + 0.07 * smoothstep(-0.02, 0.06, q.x)) * (0.5 + 0.5 * night);
+    col = bpWash(col, wall, body, aa, P, 23.0);
+    // a crack down from the corner of the window
+    float cx = q.x - 0.006 - 0.006 * sin(q.y * 150.0) - 0.05 * (0.05 - q.y);
+    col = mix(col, inkC, bpFill(abs(cx) - 0.0005, aa) * step(0.012, q.y) * step(q.y, 0.052) * 0.55);
+    // a drip line of shadow under the roof, and the slab, sagging in the middle, one end broken short
+    float ry = 0.119 - 0.005 * exp(-pow((q.x - 0.012) / 0.03, 2.0));
+    col = mix(col, darkC, bpFill(bpBox(vec2(q.x, q.y - ry + 0.0075), vec2(0.06, 0.003), 0.0), aa) * 0.6);
+    float roof = bpBox(vec2(q.x + 0.002, q.y - ry), vec2(0.068 - 0.003 * noise(vec2(q.y * 500.0, 1.0)), 0.0055), 0.001);
+    col = mix(col, mix(mix(concrete, earthC, 0.25) * 1.05 * (0.85 + 0.25 * noise(vec2(q.x * 70.0, 6.0))), snowLit, snow), bpFill(roof, aa));
+    col = bpInk(col, inkC, body, aa, P + 71.0, 0.78);
+    col = bpInk(col, inkC, roof, aa, P + 73.0, 0.8);
+    // its sign (blank, as ours is), faded and down at one end
+    vec2 sq = rot2(-0.1) * (q - vec2(0.004, 0.1335));
+    col = bpWash(col, bpLin(vec3(0.44, 0.2, 0.25)) * (0.45 + 0.5 * day + 0.3 * lamps), bpBox(sq, vec2(0.023, 0.0078), 0.001), aa, P, 25.0);
+    // the window: a dimmer lamp than ours, one pane boarded over
+    vec2 wq = q - vec2(-0.02, 0.069);
+    float win = bpBox(wq, vec2(0.031, 0.0215), 0.002);
+    float buzz = 1.0 - 0.3 * step(0.8, noise(vec2(t * 7.0 * motion, 3.0))) * step(0.62, noise(vec2(t * 0.35 * motion, 9.0)));
+    float lit2 = boothLit * buzz;
+    vec3 w2 = mix(bpLin(vec3(0.5, 0.56, 0.62)) * (0.35 + day * 0.5) * (1.0 - 0.6 * hush), warm * 0.62, lit2 * 0.92);
+    w2 *= 0.86 + 0.2 * noise(wq * 90.0);                             // nobody has cleaned it
+    float board = max(-(wq.x - 0.001), -(wq.y - 0.002));             // the upper right pane
+    vec3 plank = earthC * (0.85 + 0.2 * noise(vec2(wq.x * 40.0, wq.y * 500.0))) * (1.0 - 0.4 * smoothstep(0.0012, 0.0, abs(wq.y - 0.0118)));
+    w2 = mix(w2, plank, bpFill(board, aa));
+    w2 = mix(w2, darkC * 2.0, bpFill(min(abs(wq.x), abs(wq.y - 0.002)) - 0.0011, aa));
+    col = mix(col, w2, bpFill(win, aa));
+    col = bpInk(col, inkC, win, aa, P, 0.45);
+    col += warm * 0.03 * bpGlow(P, b0 + vec2(-0.02, 0.069), 0.05) * lit2 * night;
+    // the same tin awning, slipped at one end and gone to rust
+    {
+      vec2 aq = rot2(0.075) * (q - vec2(-0.02, 0.0985));
+      float awn = bpBox(aq, vec2(0.039, 0.003), 0.0005);
+      vec3 tin = mix(concrete * 0.55, concrete * 1.1, 0.5 + 0.5 * sin(aq.x * 800.0));
+      tin = mix(tin, hillC * 0.95, 0.6 * smoothstep(0.35, 0.65, noise(vec2(aq.x * 75.0, 5.0))));
+      col *= 1.0 - 0.3 * bpFill(bpBox(aq + vec2(-0.003, 0.006), vec2(0.039, 0.004), 0.002), aa * 4.0) * (1.0 - lamps * 0.6);
+      col = mix(col, mix(tin, snowLit, snow * smoothstep(-0.002, 0.003, aq.y)), bpFill(awn, aa));
+      col = bpInk(col, inkC, awn, aa, P, 0.7);
+    }
+    // the door, standing a little open on the lamp inside
+    float door = bpBox(q - vec2(0.037, 0.033), vec2(0.0125, 0.034), 0.001);
+    col = mix(col, mix(concrete, earthC, 0.3) * 0.42, bpFill(door, aa));
+    col = mix(col, mix(darkC, warm * 0.45, lit2 * lamps), bpFill(max(door, q.x - 0.029), aa));
+    // the stovepipe through the roof, and a thread of smoke
+    float pipe = min(sdSeg2(q, vec2(0.043, 0.122), vec2(0.043, 0.142)), sdSeg2(q, vec2(0.0395, 0.1435), vec2(0.0465, 0.1435))) - 0.0014;
+    col = mix(col, darkC * (1.2 + day * 1.4), bpFill(pipe, aa));
+    float su = q.y - 0.146;
+    if (su > 0.0 && su < 0.06) {
+      float sx = q.x - 0.043 - su * 0.3 - 0.004 * sin(su * 85.0 - tm * 0.8);
+      float puff = exp(-pow(sx / (0.0018 + su * 0.12), 2.0)) * smoothstep(0.0, 0.01, su) * smoothstep(0.06, 0.012, su);
+      col = mix(col, mix(skyMid, skyHor, 0.5) * 1.05, puff * 0.3 * (0.6 + 0.6 * noise(vec2(P.x * 80.0, su * 60.0 - tm * 0.6))));
+    }
+    // sand drifted against the wall
+    float dr = q.y - 0.007 * smoothstep(0.02, -0.07, q.x) * smoothstep(-0.085, -0.055, q.x) - 0.001;
+    if (dr < 0.004 && q.y > -0.004) col = mix(col, mix(groundC * 0.92, mix(snowSh, snowLit, 0.4) * (0.3 + 0.7 * day), snow * 0.85), bpFill(dr + bpWob(P), aa) * smoothstep(-0.004, 0.0, q.y) * step(-0.085, q.x) * step(q.x, 0.02) * (1.0 - min(night * 1.5, 1.0)));   // by night it would sit dark in the floodlight's pool
   }
   // reflector posts down both sides of the road, catching the lamps
   for (int k = 0; k < 7; k++) {
