@@ -13,7 +13,7 @@ import { DEFAULT_SPACE_LAYERS, effectiveSeeds, type DipLoFiConfig, type SpaceLay
  *   1. nebula  -> mix.bass    (clean C1/C2 anchor + slow 18 s resonant LP saw sweep)
  *   2. pulse   -> mix.chords  (dark syncopated analog arp + dotted-8th 1050 Hz echo, from bar 0)
  *   3. swells  -> mix.chords  (austere open-5th/Phrygian swells + low drawn-out Cold Holo-Bloom)
- *   4. motif   -> mix.melody  (mid-register C4-D5 CS-80 motif + Star Chart Chime FM flourish)
+ *   4. motif   -> mix.melody  (mid-register A3-E5 CS-80 motif + Star Chart Chime FM flourish)
  *   5. beacon  -> mix.melody  (3.4 s semitone-gliding beacon + Phosphor Telemetry sonar blip)
  *   6. strings -> mix.melody  (bowed cello/viola/violin carrying a real 4-act musical arc)
  *
@@ -685,12 +685,11 @@ function playHoloBloom(ctx: Ctx, out: AudioNode, midis: readonly number[], time:
   }
 }
 
-/** 4a. CS-80 lonely mid-register motif (clamped C4..D5, -12c pitch-in drift, delayed 4.4 Hz vibrato). */
+/** 4a. CS-80 lonely mid-register motif (-12c pitch-in drift, delayed 4.4 Hz vibrato). */
 function playMotif(ctx: Ctx, out: AudioNode, midi: number, time: number, dur: number, level: number): void {
   const sinks: AudioNode[] = [];
   const track = lifetime(sinks);
-  const clamped = Math.max(60, Math.min(74, midi));
-  const f = midiToFreq(clamped);
+  const f = midiToFreq(midi);
 
   const oS = ctx.createOscillator(); oS.type = 'sine'; oS.frequency.setValueAtTime(f, time);
   const oW = ctx.createOscillator(); oW.type = 'sawtooth'; oW.frequency.setValueAtTime(f, time);
@@ -976,7 +975,10 @@ function onBar(b: StationBarInfo): void {
     const inQuiet = act === 0 || act === 3;
     const speakHere = (inQuiet && b.barInPhrase % 4 < 2) || (act === 2 && b.barInSection % 4 === 0);
     if (speakHere) {
-      const mRoot = placeIn(tonicPc, 60);
+      // The whole phrase moves by octaves to sit around G4, so it stays mid-register with every interval as written.
+      const written = placeIn(tonicPc, 60);
+      const centre = written + (motifCell[0] + motifCell[1] + motifCell[2]) / 3;
+      const mRoot = written + 12 * Math.round((67 - centre) / 12);
       const baseVel = 0.16 + I.melody * 0.08;
       if (b.barInSection % 2 === 0) {
         playMotif(ctx, motifBus, mRoot + motifCell[0], b.time + 2 * eighth, 2.8, baseVel);
