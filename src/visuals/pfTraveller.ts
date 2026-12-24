@@ -50,6 +50,7 @@ const REST_SEC = 25; // a rest after a sprint, unless a break keeps them longer
 const PF_COVER_PORTRAIT = 238;
 const PF_COVER_LANDSCAPE = 162;
 const PF_COVER_MARGIN = 14;
+const PF_BROOK_CLEAR = 30;
 
 export class PfTraveller {
   /** Set from the timer: a break is running. */
@@ -162,6 +163,8 @@ export class PfTraveller {
     // less of that where the dock already lifted it a lot (short screens), so the treetops stay in view
     const base = Math.max(0.045, need - ((0.108 - 0.27) * zoom + 0.27));
     this.lift = Math.min(0.27, base + 0.07 * Math.max(0.35, Math.min(1, (0.24 - base) / 0.1)));
+    // On a wide screen the caption lies beside the brook, not under it: up a little more, so the brook's traffic clears the words
+    if (gx >= gy && this.viewH > 0) this.lift = Math.min(0.27, this.lift + PF_BROOK_CLEAR / this.viewH);
     const foot = Math.floor(((0.108 - 0.27) * zoom + 0.27 + this.lift) * gy);
     const walking = this.state === 'walk' && this.ramp >= 1 && !this.breakOn && !want;
     const ctl = this.enc.update(dt, fx, p5, cx - 5, foot, walking, still, { night: this.night, rain: this.rain, low: this.low, rows: rowsW, right: Math.ceil(gx) - (cx - 5), left: cx - 5 });

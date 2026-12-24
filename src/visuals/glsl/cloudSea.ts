@@ -511,7 +511,9 @@ vec3 renderCloudSea(vec2 uv) {
     if (bolt > 0.0) col += vec3(0.5, 0.55, 0.8) * bolt * 0.12 * exp(-max(rd.y, 0.0) * 25.0) * smoothstep(0.75, 0.97, dot(normalize(rd.xz), normalize(cellP)));
     // vapor at the deck's edge: a ray that just cleared a crest passes through its thin veil
     float vap = exp(-max(minD, 0.0) * 34.0);
+    // (it is the light in it that shows: once the sun is down it melts into the sky, or crests get a brown fringe)
     vec3 vapC = mix(mix(u_horizon, u_skyMid * 1.25, 0.5) * (0.7 + u_sky.z * 0.6), u_sunCol * 1.3 * sunPow, 0.25 + 0.6 * pow(sd, 3.0));
+    vapC = mix(col, vapC, smoothstep(0.0, 0.5, sunPow));
     col = mix(col, vapC, vap * (0.32 + 0.4 * pow(sd, 3.0)));
   }
   float tHit = hit > 0.0 ? hit : 1e5;

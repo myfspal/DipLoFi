@@ -108,6 +108,9 @@ function focusedControl(): HTMLElement | null {
 }
 
 
+/** Worlds whose events happen low in the picture: the caption's darkness stays close to the caption (player.css). */
+const LOW_WORLDS: ReadonlySet<string> = new Set(['studyWindow', 'pixelForest', 'packout', 'residence']);
+
 /**
  * Layer sliders that would change nothing on a station that plays every part itself; they are hidden there.
  * Without `drumsLevel` the Drum pattern list and the Beat lock go too.
@@ -1235,6 +1238,7 @@ export class DipLoFiUI {
     document.body.classList.toggle('sheet-is-open', state.stationsOpen);
     document.body.classList.toggle('world-far', config.world === 'farStation'); // the shuttle's sill and pouch show past the scrim
     document.body.classList.toggle('world-border', config.world === 'borderPost'); // the crossing's events show past the scrim
+    document.body.classList.toggle('world-low', LOW_WORLDS.has(config.world)); // and so do the events of these four
 
     // ---- Welcome screen
     $('landing-overlay').classList.toggle('is-hidden', state.hasEntered);

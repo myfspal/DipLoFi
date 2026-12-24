@@ -75,8 +75,13 @@ float paneRunnel(vec2 p, float t, float scale) {
 
 vec3 renderStudyWindow(vec2 uv) {
   float t = u_time;
+  // The room sits a little farther back from the glass, hung from the top of the screen, so the avenue and the
+  // ledge are above the player bar (and, on a phone held upright, above the caption too).
+  float shape = u_resolution.x / u_resolution.y;
+  float back = mix(1.33, 1.09, smoothstep(0.6, 1.3, shape)) + 0.07 * smoothstep(1.9, 2.15, shape);
+  uv.y = 1.0 - (1.0 - uv.y) * back;
   vec3 skyTop = u_skyTop, skyMid = u_skyMid, horizon = u_horizon, accent = u_accent, sunCol = u_sunCol;
-  float asp = u_resolution.x / u_resolution.y;
+  float asp = shape * back;
   float aw = asp / 1.7778;              // 1.0 on a 16:9 screen
   float ax = (uv.x - 0.5) * aw + 0.5;   // aspect-stable horizontal coordinate
   float night = u_sky.x;
@@ -246,6 +251,11 @@ vec3 renderStudyWindow(vec2 uv) {
     roofH = max(0.0, 1.0 - abs(fxNear - 0.5) * 2.2) * 0.032;
   }
   float nearTop = eaveY + roofH;
+  // between two houses: a recessed party wall, up to just under the lower of the two eaves
+  if (fxNear <= 0.03 || fxNear >= 0.97) {
+    float other = hor - 0.015 + hash11((bxNear + (fxNear > 0.5 ? 1.0 : -1.0)) * 3.17 + 11.4) * 0.135;
+    if (uv.y < min(eaveY, other) - 0.006) col = mix(skyTop * 0.30, vec3(0.04, 0.05, 0.075), 0.55) * 0.55;
+  }
   if (uv.y < nearTop && fxNear > 0.03 && fxNear < 0.97) {
     vec3 facade = mix(skyTop * 0.30, vec3(0.04, 0.05, 0.075), 0.55);
     // Subtle roof ridge highlight catching moonlight/sky
@@ -532,6 +542,20 @@ vec3 renderStudyWindow(vec2 uv) {
   float oa = 1.2 / u_resolution.y / os;
   vec3 warm = vec3(1.0, 0.72, 0.42) * (0.55 + 0.3 * night) * (1.0 + 0.6 * sg);
   vec2 L = (Q - vec2(-asp * 0.5 + 0.15 * os, 0.052)) / os;
+  // the wood of the ledge, and the panelling under it: there is more of it on a phone held upright
+  if (uv.y < 0.049) {
+    float dn = 0.049 - uv.y;
+    float grain = noise(vec2(mx * 5.0 + 3.0, uv.y * 110.0)) * 0.6 + noise(vec2(mx * 13.0, uv.y * 320.0)) * 0.4;
+    vec3 plank = mix(vec3(0.05, 0.031, 0.022), vec3(0.075, 0.046, 0.03), grain);
+    float px1 = 1.5 * back / u_resolution.y;
+    float nose = smoothstep(0.03 + px1, 0.03 - px1, dn);                     // the ledge's own edge, over the panels
+    plank *= mix(0.62 - 0.3 * smoothstep(0.03, 0.0, dn - 0.03), 1.0, nose);
+    vec2 pc = vec2((fract(mx / 0.44 + 0.5) - 0.5) * 0.44, uv.y + 0.19);      // panels, their mouldings catching the lamp
+    float pd = sdBox2(pc, vec2(0.18, 0.15));
+    plank += (vec3(0.035, 0.022, 0.014) * smoothstep(0.006, 0.0, abs(pd + 0.004)) - vec3(0.02, 0.013, 0.01) * smoothstep(0.006, 0.0, abs(pd - 0.006))) * (1.0 - nose);
+    float lampL = exp(-length(vec2(mx + asp * 0.5 - 0.15 * os, dn * 1.6)) * 3.4);
+    col = mix(col, plank * (0.55 + 2.4 * warm * lampL), smoothstep(0.0, 0.003, dn));
+  }
   // the lamp's faint ghost in the glass, up and to the right of it
   vec2 gq = (L - vec2(0.07, 0.24)) / vec2(0.075, 0.03);
   col += vec3(0.55, 0.75, 0.45) * exp(-dot(gq, gq) * 1.2) * 0.035 * (0.3 + 0.7 * night) + warm * exp(-dot(gq + vec2(0.0, 1.4), gq + vec2(0.0, 1.4)) * 2.5) * 0.03;
@@ -1016,7 +1040,9 @@ vec3 renderCascadeValley(vec2 uv) {
   col += vec3(0.95, 0.94, 0.90) * stars * smoothstep(0.5, 0.9, suv.y) * (0.12 + 0.75 * night);
   float ribbonWave = sin(sax * 3.6 + t * 0.24 + fbmr(vec2(sax * 2.0, t * 0.08)) * 2.2);
   float ribbonDist = abs(suv.y - (0.80 + ribbonWave * 0.06));
-  float curtain = 0.6 + 0.4 * sin(sax * 38.0 + ribbonWave * 5.0 + t * 0.5);
+  // its rays: uneven folds that drift and open, never a row of evenly spaced ones
+  float folds = noiset(vec2(sax * 5.3 + ribbonWave * 0.8 + t * 0.03, t * 0.04), ivec2(0)) * 0.65 + noiset(vec2(sax * 17.0 + ribbonWave * 1.7 - t * 0.05, 3.7 + t * 0.06), ivec2(0)) * 0.35;
+  float curtain = 0.3 + 0.7 * smoothstep(0.2, 0.85, folds);
   col += mix(accent, sunCol, 0.3) * exp(-ribbonDist * 13.0) * curtain * 0.56 * smoothstep(0.35, 0.9, night) * (0.5 + u_energy * 0.4 + u_highs * 0.3); // only once it is properly dark
 
   // High cloud streaks catching the light
@@ -1209,9 +1235,9 @@ vec3 renderCascadeValley(vec2 uv) {
   float lsx = 0.72 * eL;
   float lsy = 0.958 + 0.03 * pow(0.72, 5.0);
   vec2 lc = vec2(lsx + sin(t * 0.4) * 0.002, lsy - 0.12);
-  if (abs(P.x - lc.x) < 0.04 && uv.y > lc.y - 0.04 && uv.y < lsy + 0.002) {
-    float cord = max(abs(P.x - mix(lsx, lc.x, (lsy - uv.y) / 0.12)) - 0.0011, uv.y - lsy);
+  if (abs(P.x - lc.x) < 0.1 && uv.y > lc.y - 0.1 && uv.y < lsy + 0.002) {
     vec2 lq = P - lc;
+    float cord = max(abs(P.x - mix(lsx, lc.x, (lsy - uv.y) / 0.12)) - 0.0011, max(uv.y - lsy, -lq.y));
     float body = length(lq / vec2(1.0, 1.25)) - 0.016;
     float caps = sdBox2(vec2(lq.x, abs(lq.y) - 0.02), vec2(0.008, 0.0025));
     vec3 warmL = vec3(1.0, 0.62, 0.3);
@@ -1219,7 +1245,7 @@ vec3 renderCascadeValley(vec2 uv) {
     vec3 paper = warmL * glowK * (0.9 + 0.3 * smoothstep(0.016, 0.0, abs(lq.x))) * (1.0 - 0.18 * step(0.5, fract(lq.y * 160.0)));
     col = mix(col, vec3(0.03, 0.022, 0.02), smoothstep(0.001, 0.0, min(cord, caps)));
     col = mix(col, paper, smoothstep(0.0012, -0.0008, body));
-    col += warmL * exp(-dot(lq, lq) * 900.0) * 0.18 * glowK;
+    col += warmL * exp(-dot(lq, lq) * 900.0) * smoothstep(0.1, 0.05, length(lq)) * 0.18 * glowK;
   }
 
   return col;
@@ -1263,9 +1289,9 @@ vec4 ngBuildings(vec2 uv, float hor, float aw, float asp, float t, vec3 skyTop, 
     if (u_neonS.w >= 0.0) blink = 0.42 + 0.58 * u_neonS.w * (0.75 + 0.25 * hash11(bid * 3.3));
     float dd = length(vec2(sx, uv.y - bH - sh - 0.002 * bk));
     float core = max(0.0034 * bk, 3.0 * px);
-    // the halo fades out before the edge of this tower's column, so it never shows as a box
+    // the halo is a disc that fades out before the edge of this tower's column, so it never shows as a box or a strip
     float hw = 0.48 / 26.0 / aw * asp;
-    float halo = exp(-dd * 55.0 / bk) * 0.75 * (1.0 - smoothstep(0.45 * hw, 0.92 * hw, abs(sx)));
+    float halo = exp(-dd * 70.0 / bk) * 0.75 * (1.0 - smoothstep(0.15 * hw, 0.95 * hw, dd));
     glow += vec3(1.0, 0.1, 0.12) * (exp(-dd * dd / (core * core)) * 3.4 + halo) * blink;
     glow += vec3(1.0, 0.55, 0.5) * exp(-dd * dd / (core * core * 0.2)) * 1.4 * blink; // a hot centre, so it reads as a lamp
   }
@@ -1509,11 +1535,16 @@ vec3 renderNeonCity(vec2 uv) {
     vec2 q = (P - C) / vec2(0.23, 0.066);
     float e = length(q);
     float hull = smoothstep(1.0, 0.96, e);
-    float fin = step(0.78, q.x) * step(q.x, 1.08) * step(abs(q.y), 0.55 + (q.x - 0.78) * 2.2) * step(0.0, 1.08 - q.x);
+    // swept tail fins above and below, and one seen edge-on
+    vec2 tq = vec2(P.x - C.x, abs(P.y - C.y));
+    float finD = max(max(dot(tq - vec2(0.135, 0.044), vec2(-0.514, 0.857)), tq.y - 0.079), max(dot(tq - vec2(0.247, 0.079), vec2(0.963, -0.27)), 0.02 - tq.y));
+    finD = min(finD, sdBox2(tq - vec2(0.217, 0.0), vec2(0.027, 0.0022)));
+    float fin = smoothstep(0.0012, -0.0006, finD) * (1.0 - hull);
     float gond = step(abs(P.x - C.x + 0.01), 0.035) * step(abs(P.y - C.y + 0.058), 0.009);
     float ship = max(max(hull, fin), gond);
     vec3 hc = mix(skyTop * 0.1, skyTop * 0.32, smoothstep(-1.0, 1.0, q.y));
-    hc += accent * smoothstep(0.86, 1.0, e) * smoothstep(0.0, 0.6, q.y) * 0.6;
+    hc += accent * smoothstep(0.86, 1.0, e) * smoothstep(0.0, 0.6, q.y) * 0.6 * (1.0 - fin);
+    hc += accent * fin * (0.06 + 0.4 * smoothstep(0.004, 0.0, abs(finD)) * step(0.0, q.y));   // the light catches their edges
     col = mix(col, hc, ship);
     // the LED band
     float px = 0.0072;

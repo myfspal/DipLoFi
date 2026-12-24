@@ -824,7 +824,7 @@ vec3 renderVisaWindow(vec2 uv) {
     vec2 seatX = vec2(mix(-3.75, -6.9, lay), mix(-1.95, -1.5, lay));
     for (int k = 0; k < 2; k++) {
       float fk = float(k);
-      vwChairs(col, r, cam, 8.8 - 1.5 * fk, seatX + vec2(0.3 * fk, 0.0), pm, seats, 1.0 + fk);
+      vwChairs(col, r, cam, 8.8 - 1.5 * fk, seatX + 0.3 * fk, pm, seats, 1.0 + fk);
     }
 
     // ---- after hours: a bucket and a folding sign under the cleaning light ----
