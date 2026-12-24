@@ -108,8 +108,15 @@ function focusedControl(): HTMLElement | null {
 }
 
 
-/** Stations whose band ignores the Chiptune slider; it is hidden there. */
-const NO_CHIPTUNE: GenreId[] = ['jazz', 'packout'];
+/**
+ * Layer sliders that would change nothing on a station that plays every part itself; they are hidden there.
+ * Without `drumsLevel` the Drum pattern list and the Beat lock go too.
+ */
+const UNUSED_LAYERS: Partial<Record<GenreId, readonly PctKey[]>> = {
+  jazz: ['chiptune'],
+  packout: ['chiptune'],
+  ambient: ['vocals', 'drumsLevel', 'chiptune'], // no beat and no voices: its six layers are in the Sound Lab
+};
 export class DipLoFiUI {
   private toastTimeout: number | null = null;
   private toastIsAudioNotice = false;
@@ -1373,8 +1380,12 @@ export class DipLoFiUI {
       input.setAttribute('aria-valuetext', spec.ends ? `${pct}% between ${spec.ends[0]} and ${spec.ends[1]}` : text);
       this.fill(input);
     }
-    // Café Jazz and Packout play every part themselves: the 8-bit blend has nothing to change there (DP-5).
-    $('slider-chiptune').closest<HTMLElement>('.slider-row')!.hidden = NO_CHIPTUNE.includes(config.genre);
+    // A slider with nothing to change on this station is not shown (DP-5).
+    const unused = UNUSED_LAYERS[config.genre] ?? [];
+    for (const key of ['vocals', 'drumsLevel', 'chiptune'] as const) $(`slider-${key}`).closest<HTMLElement>('.slider-row')!.hidden = unused.includes(key);
+    const beatless = unused.includes('drumsLevel');
+    $('select-drum-pattern').closest<HTMLElement>('.slider-row')!.hidden = beatless;
+    this.root.querySelector<HTMLElement>('[data-lock="drums"]')!.hidden = beatless;
     const bpm = $<HTMLInputElement>('slider-bpm');
     bpm.min = String(meta.bpmMin);
     bpm.max = String(meta.bpmMax);

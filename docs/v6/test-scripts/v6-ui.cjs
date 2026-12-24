@@ -64,7 +64,7 @@ async function run(browser, viewport, tag) {
     overflow: [...document.querySelectorAll('[data-space-layer]')].some((b) => b.scrollWidth > b.clientWidth + 1 || b.getBoundingClientRect().right > innerWidth),
   }));
   let L = await lab();
-  ok(L.shown && L.pills.length === 5 && L.pills.every(([, p]) => p === 'true'), `${tag}: Space Ambient shows its five layer pills, all on`, L);
+  ok(L.shown && L.pills.length === 6 && L.pills.every(([, p]) => p === 'true'), `${tag}: Space Ambient shows its six layer pills, all on`, L);
   ok(!L.overflow, `${tag}: the pills fit`, L);
   await page.locator('#space-layers-section').scrollIntoViewIfNeeded();
   await page.screenshot({ path: path.join(SHOTS, `${tag}-lab.jpg`), quality: 70 });
@@ -72,11 +72,11 @@ async function run(browser, viewport, tag) {
   await sleep(300);
   L = await lab();
   const decoded = (h) => JSON.parse(Buffer.from(h.slice(3), 'base64url').toString());
-  ok(L.pills.find(([id]) => id === 'pulse')[1] === 'false' && decoded(L.hash).sl === 31 - 2, `${tag}: a pill switches its layer off and the link says so`, L);
-  for (const id of ['nebula', 'motif', 'swells', 'beacon']) await page.click(`[data-space-layer="${id}"]`);
+  ok(L.pills.find(([id]) => id === 'pulse')[1] === 'false' && decoded(L.hash).sl === 64 + 63 - 2, `${tag}: a pill switches its layer off and the link says so`, L);
+  for (const id of ['nebula', 'motif', 'swells', 'beacon', 'strings']) await page.click(`[data-space-layer="${id}"]`);
   await sleep(300);
   L = await lab();
-  ok(L.hint && decoded(L.hash).sl === 0, `${tag}: all five off shows the hint`, L);
+  ok(L.hint && decoded(L.hash).sl === 64, `${tag}: all six off shows the hint`, L);
   await page.screenshot({ path: path.join(SHOTS, `${tag}-lab-all-off.jpg`), quality: 70 });
   // Reset Mix (in Fine-tune) brings them all back
   await page.click('#btn-fine-tune');

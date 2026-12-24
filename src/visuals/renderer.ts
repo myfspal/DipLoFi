@@ -261,6 +261,8 @@ export class WorldRenderer {
 
   private rafId = 0;
   private lastFrameMs = 0;
+  /** Paint on the next animation frame without waiting out the frame interval (see wake). */
+  private frameDue = false;
   private audioOnly = false;
   /** Audio only: the context was restored while nothing was drawn; it is set up again when the backdrop returns. */
   private glStale = false;
@@ -1204,10 +1206,14 @@ export class WorldRenderer {
     return this.activeWorld === 12 && this.fadeAlpha <= 0 && this.pendingWorld === null && !this.config.skyDrift && this.skySettled && performance.now() - this.wakeAt > 3000;
   }
 
-  /** Back to full rate at once (a settings change), with the governor's evidence from the slow frames discarded. */
+  /**
+   * Back to full rate at once (a settings change). Only the wait for the next frame is skipped: the time since
+   * the last one stays true. (Zeroing lastFrameMs here made every frame of a slider drag count as the longest
+   * step allowed, so scenes ran up to six times too fast while a slider moved.)
+   */
   private wake(): void {
     this.wakeAt = performance.now();
-    this.lastFrameMs = 0;
+    this.frameDue = true;
   }
 
   private targetMs(): number {
@@ -1380,7 +1386,9 @@ export class WorldRenderer {
     // 2 ms of tolerance: a 60 Hz display delivers frames 16.6 ms apart, and
     // v1's strict "< 16" test dropped every frame that arrived a hair early.
     const delta = now - this.lastFrameMs;
-    if (delta < this.targetMs() - 2) return;
+    const early = delta < this.targetMs() - 2;
+    if (early && !this.frameDue) return;
+    this.frameDue = false;
     this.lastFrameMs = now;
     const idle = this.deskIdle();
     if (idle !== this.wasIdle) { this.wasIdle = idle; this.emaMs = 0; this.framesSinceChange = 0; }
@@ -1389,7 +1397,7 @@ export class WorldRenderer {
     // encounter waits, session details) at 0.4x. Travel and twinkle stay frozen there regardless (motion = 0).
     const dt = Math.min(Math.max(0.1, this.targetMs() * 0.0013), delta / 1000 || 0.016);
 
-    if (!idle) this.governScale(delta, now); // a deliberate 1 FPS is no evidence about the GPU
+    if (!idle && !early) this.governScale(delta, now); // a deliberate 1 FPS, or a frame painted early, is no evidence about the GPU
     this.renderFrame(dt, now);
   };
 
