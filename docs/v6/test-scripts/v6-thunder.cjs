@@ -85,14 +85,14 @@ async function logic(page) {
   const g = r.gates;
   ok(g.rain && !g.clear && !g.cafe && !g.silent, 'thunder needs rain that is both seen and heard', g);
   ok(!g.border && !g.space, 'none in The Border\'s snow or in space');
-  ok(r.first >= 90 && r.first <= 181, 'the first comes 1.5 to 3 minutes into the rain', r.first);
-  ok(r.gaps[0] >= 240 && r.gaps[1] <= 481, 'then one every 4 to 8 minutes', r.gaps);
+  ok(r.first >= 45 && r.first <= 91, 'the first comes 45 to 90 seconds into the rain', r.first);
+  ok(r.gaps[0] >= 180 && r.gaps[1] <= 361, 'then one every 3 to 6 minutes', r.gaps);
   ok(r.dry === 0, 'none once the rain has stopped');
   ok(r.glow.peak <= 1.05 && r.glow.step < 0.2 && r.glow.after === 0, 'the glow swells slowly and ends', r.glow);
   ok(r.rolls.every((x) => x.begins >= 3.4 && x.begins < 8), 'the roll follows the glow by a few seconds', r.rolls.map((x) => x.begins));
   ok(r.rolls.every((x) => x.riseSec >= 0.5), 'the roll rises gradually, no crack', r.rolls.map((x) => x.riseSec));
-  ok(r.rolls.every((x) => x.loudDb < -30 && x.loudDb > r.rainDb), 'the roll stays well under the music (about -19 dBFS)', { rain: r.rainDb, rolls: r.rolls.map((x) => [x.loudDb, x.peakDb]) });
-  ok(r.small.roll < r.small.rain + 3 && r.small.roll > r.small.rain - 14, 'on small speakers it is a murmur under the rain, not gone', r.small);
+  ok(r.rolls.every((x) => x.loudDb < -27 && x.loudDb > r.rainDb + 6), 'the roll stays well under the music (about -19 dBFS)', { rain: r.rainDb, rolls: r.rolls.map((x) => [x.loudDb, x.peakDb]) });
+  ok(r.small.roll < r.small.rain + 14 && r.small.roll > r.small.rain + 4, 'on small speakers it is still clearly over the rain', r.small);
 }
 
 async function app(browser, reducedMotion) {
