@@ -396,7 +396,7 @@ const BY_GENRE: Record<GenreId, readonly string[]> = {
   ],
   packout: [ // packout
     'HHE goes by sea, UAB goes by air, storage gets the winter coats. The good scissors go missing.', // packout
-    'Inventory item 47: “box, misc.” Nobody will ever know what is in box 47.', // packout
+    'Inventory item 42: “box, misc.” Nobody will ever know what is in box 42.', // packout
     'The hand-carry suitcase holds the passports, the orders and one stuffed rabbit. Non-negotiable.', // packout
     'The tape gun has been issued. It will not be returned.', // packout
     'The kids have labelled their toys DO NOT PACK. The movers have been briefed.', // packout
@@ -637,8 +637,8 @@ const FAR_STATION: readonly string[] = [
   'The transport shuttle was Fly America Act compliant.',
 ];
 /**
- * The Border (v6): lines from the crossing, shown only while it is the scene, on any station. Drafts for
- * the owner. The second list is for when snow has closed the road (rain falls as snow up there).
+ * The Border (v6): lines from the crossing, shown only while it is the scene, on any station.
+ * The second list is for when snow has closed the road (rain falls as snow up there).
  */
 const BORDER_POST: readonly string[] = [
   'Border guard reporting: one road, one lamp, many sudoku.',
@@ -664,7 +664,7 @@ const BORDER_SNOW: readonly string[] = [
   'The burn bag is now used for heat.',
   'Snow day at the border. Both countries have been informed by the same guard.',
 ];
-/** Embassy Window, Night Train, The Residence, Rain Corridor and Visa Window (v6): lines shown only while each is the scene. Drafts for the owner. */
+/** Embassy Window, Night Train, The Residence, Rain Corridor and Visa Window (v6): lines shown only while each is the scene. */
 const SCENE_LINES: Partial<Record<WorldId, readonly string[]>> = {
   studyWindow: [
     'Every light across the avenue is somebody else’s deadline.',
@@ -690,7 +690,7 @@ const SCENE_LINES: Partial<Record<WorldId, readonly string[]>> = {
     'Somebody important is by the window. Everyone is pretending not to know.',
     'The toast will be brief. This has been said before every toast.',
   ],
-  rainCorridor: [ // drafts for the owner
+  rainCorridor: [
     'The avenue goes on. So does the meeting it was built for.',
     'Forecast: rain. Outlook: also rain. Morale: dry.',
     'Every sign is lit. Nobody has translated the big one.',

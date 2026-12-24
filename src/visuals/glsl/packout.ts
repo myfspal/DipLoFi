@@ -69,7 +69,7 @@ const LABELS = [
   [4, -1, -1, -1, 0, 0],
   [5, 6, -1, -1, 1, 0],
   [7, 8, -1, -1, 2, 0],
-  [9, 10, -1, -1, 0, 0],
+  [9, 10, -1, -1, 0, 0], // 7: THIS SIDE / UP, always upside down (poBoxFace)
   [14, 15, 16, 17, 0, 0], // 8: SEND THIS TO / THE OPPOSITE / SIDE OF THE / WORLD
   [18, 19, -1, -1, 1, 0], // 9: MOLD / GOES HERE
   [20, -1, -1, -1, 2, 1], // 10: BOOKS
@@ -250,9 +250,12 @@ vec3 poBoxFace(vec2 lp, vec2 sz, int n, int num, int label, float px, float low,
   vec3 c = poCard(v) * (0.8 + 0.24 * smoothstep(0.0, sz.y, lp.y));
   // corrugation catching the light, very faint, and the paper itself
   if (low < 0.5) c *= poFibre(lp, v) * (0.985 + 0.015 * sin(lp.x * 900.0 + v * 9.0));
+  // THIS SIDE UP is stacked upside down (the owner's ask): all its print is, the light on it is not
+  bool over = label == 7;
+  vec2 pp = over ? sz - lp : lp;
   // printed handling marks, two arrows over a line, on some of them
-  vec2 hp = lp - vec2(sz.x - 0.017, sz.y - 0.02);
-  if (v > 0.35 && abs(hp.x) < 0.013 && abs(hp.y) < 0.013) {
+  vec2 hp = pp - vec2(sz.x - 0.017, sz.y - 0.02);
+  if ((v > 0.35 || over) && abs(hp.x) < 0.013 && abs(hp.y) < 0.013) {
     vec2 a = vec2(abs(hp.x) - 0.0052, hp.y);
     float ar = min(poRect(a, vec2(0.0, -0.0025), vec2(0.0011, 0.0055)), max(abs(a.x) * 0.9 + a.y - 0.0095, 0.0025 - a.y));
     ar = min(ar, poRect(hp, vec2(0.0, -0.0105), vec2(0.0095, 0.0009)));
@@ -264,15 +267,15 @@ vec3 poBoxFace(vec2 lp, vec2 sz, int n, int num, int label, float px, float low,
   c = mix(c, poTapeCol(vec2((lp.x - sz.x * 0.5) / 0.0075, lp.y), v * 9.0), tape * 0.88);
   // numbered inventory sticker
   vec2 sc = vec2(0.031, sz.y - 0.02);
-  float st = poFill(poRect(lp, sc, vec2(0.023, 0.012)), px);
+  float st = poFill(poRect(pp, sc, vec2(0.023, 0.012)), px);
   cell = PO_NONE; ink = vec3(0.08); amt = 0.0;
   if (st > 0.0) {
     c = mix(c, vec3(0.93, 0.92, 0.87) * (0.93 + 0.07 * smoothstep(-0.012, 0.012, lp.y - sc.y)), st);
-    cell = poNumberCell(lp - sc, num, 0.015, float(n), px);
+    cell = poNumberCell(pp - sc, num, 0.015, float(n), px);
     amt = st;
-  } else c *= 1.0 - 0.25 * smoothstep(0.003, 0.0, poRect(lp, sc + vec2(0.0006, -0.001), vec2(0.023, 0.012))); // its little shadow
+  } else c *= 1.0 - 0.25 * smoothstep(0.003, 0.0, poRect(pp, sc + vec2(0.0006, -0.001) * (over ? -1.0 : 1.0), vec2(0.023, 0.012))); // its little shadow
   // marker label
-  vec4 lc = poLabelCell(lp - vec2(sz.x * 0.5, 0.0), label, sz.x * 0.84, sz.y - 0.037, float(n) * 2.3, px);
+  vec4 lc = poLabelCell(pp - vec2(sz.x * 0.5, 0.0), label, sz.x * 0.84, sz.y - 0.037, float(n) * 2.3, px);
   if (lc.z > -100.0) { cell = lc; ink = poInkCol(PO_INK[label]); amt = 0.92; }
   // edges: a worn, lighter top edge, darker sides and foot
   float e = min(min(lp.x, sz.x - lp.x), lp.y);

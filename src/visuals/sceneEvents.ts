@@ -69,7 +69,7 @@ export const SCENE_EVENTS: Readonly<Record<EventWorld, readonly EventSpec[]>> = 
     },
     {
       id: 'rare:windowCourier', kind: 6, dur: 50, seen: 17, pose: 25, ok: always, rare: 'windowCourier',
-      lines: ['The diplomatic courier, going up. The front desk asked for a second form of ID.'], // draft
+      lines: ['The diplomatic courier, going up. The front desk asked for a second form of ID.'],
     },
   ],
   nightTrain: [
@@ -112,7 +112,6 @@ export const SCENE_EVENTS: Readonly<Record<EventWorld, readonly EventSpec[]>> = 
       lines: ['The lights dipped. Nobody stopped talking.', 'The lights went low for a moment. Three deals were nearly reached.'],
     },
   ],
-  // Rain Corridor: every line is a draft for the owner.
   rainCorridor: [
     {
       id: 'corridor:courier', kind: 1, dur: 48, seen: 12, pose: 20.5, ok: always,
@@ -136,10 +135,10 @@ export const SCENE_EVENTS: Readonly<Record<EventWorld, readonly EventSpec[]>> = 
     },
     {
       id: 'corridor:umbrellas', kind: 6, dur: 54, seen: 17, pose: 25, ok: (n) => n.rain,
-      lines: ['The wind has taken the umbrellas. Property Management has been informed.', 'Umbrellas, unaccompanied. The black one is on official business.'],
+      lines: ['The wind has taken the umbrellas. Please complete the DS-132 accordingly.', 'Umbrellas, unaccompanied. The blue one is on official business.'],
     },
   ],
-  // Visa Window's regular visitors, beside the line at the rope. Captions are drafts for the owner.
+  // Visa Window's regular visitors, beside the line at the rope.
   visaWindow: [
     {
       id: 'visa:cello', kind: 1, dur: 59, seen: 15, pose: 22, ok: open,
@@ -170,10 +169,10 @@ export const SCENE_EVENTS: Readonly<Record<EventWorld, readonly EventSpec[]>> = 
       lines: ['The guard is on rounds. All chairs present and accounted for.', 'A flashlight in the waiting room. The notice board has been read, for once.'],
     },
   ],
-  packout: [ // all draft copy
+  packout: [
     {
       id: 'packout:cat', kind: 1, dur: 58, seen: 21, pose: 30, ok: (n) => n.td < 2.6 || n.td > 3.4, // at midnight the carrier has gone ahead
-      lines: ['The cat has packed itself. Box 47 now reads: misc., one cat.', 'The cat is in the box. The inventory has been amended.'],
+      lines: ['The cat has packed itself. Box 42 now reads: misc., one cat.', 'The cat is in the box. The inventory has been amended.'],
     },
     {
       id: 'packout:movers', kind: 2, dur: 32, seen: 9, pose: 12, ok: (n) => n.td < 2.6 || n.td > 3.4,
@@ -193,7 +192,7 @@ export const SCENE_EVENTS: Readonly<Record<EventWorld, readonly EventSpec[]>> = 
     },
     {
       id: 'rare:packoutCourier', kind: 6, dur: 54, seen: 13, pose: 17, ok: always, rare: 'packoutCourier',
-      lines: ['The diplomatic courier stopped by about box 47. It is not one of his. He checked twice.'],
+      lines: ['The diplomatic courier stopped by about box 42. Not on the manifest.'],
     },
   ],
 };

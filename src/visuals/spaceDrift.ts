@@ -86,7 +86,7 @@ interface Encounter {
 const STRAY_LOG: Record<number, FieldKind> = { [SD_BOX]: 5, [SD_MOLD]: 6, [SD_SUITCASE]: 7 };
 /** Each kind's id in encounters.ts (SPACE_KINDS). */
 const SD_IDS: Record<number, string> = { [SD_BOX]: 'box', [SD_MOLD]: 'mold', [SD_SUITCASE]: 'suitcase', [SD_POUCH]: 'pouch', [SD_FLAG]: 'flag', [SD_MUG]: 'mug', [SD_TRANSFORMER]: 'transformer' };
-/** One quiet caption each, as it is seen. Drafts for the owner (23 Dec 2026). */
+/** One quiet caption each, as it is seen. */
 export const SD_LINES: Record<number, string> = {
   [SD_BOX]: 'A moving box drifts by, bound for the opposite side of the world. It overshot.',
   [SD_MOLD]: 'The box marked for mold goes by. Nobody has volunteered to open it.',

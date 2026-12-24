@@ -439,28 +439,28 @@ void rcEvent(inout vec3 col, inout float hitT, vec3 ro, vec3 rd, float pixA, flo
       }
     }
   } else if (kind == 6) {
-    // umbrellas on the wind, up from the street and past; the last is large, black and official
+    // umbrellas on the wind, up from the street and past; the last is large, blue and official (its caption says so, so no other is blue)
     float bT = wall; vec4 body = vec4(0.0);
     for (int i = 0; i < 13; i++) {
       float fi = float(i);
       float h = hashI(i * 17 + int(u_evE.z * 900.0)), h2 = fract(h * 13.7), h3 = fract(h * 71.3);
-      bool blk = i == 12;
-      float s = et - (blk ? 13.0 : fi * 1.55 + h * 1.2);
+      bool own = i == 12;
+      float s = et - (own ? 13.0 : fi * 1.55 + h * 1.2);
       if (s < 0.0) continue;
       float z = 23.0 - 0.72 * s - 0.006 * s * s;
       if (z < 0.5) continue;
-      float R = blk ? 0.40 : 0.27 + 0.05 * h2;
-      float lane = blk ? 0.15 * flip : (fract(fi * 0.618 + 0.1) - 0.5) * 2.5;
-      vec3 P = vec3(lane + 0.28 * sin(s * 0.42 + h * 9.0), ro.y - 3.4 + (blk ? 0.150 : 0.10 + 0.12 * h3) * s + 0.22 * sin(s * 0.7 + h2 * 8.0), z);
+      float R = own ? 0.40 : 0.27 + 0.05 * h2;
+      float lane = own ? 0.15 * flip : (fract(fi * 0.618 + 0.1) - 0.5) * 2.5;
+      vec3 P = vec3(lane + 0.28 * sin(s * 0.42 + h * 9.0), ro.y - 3.4 + (own ? 0.150 : 0.10 + 0.12 * h3) * s + 0.22 * sin(s * 0.7 + h2 * 8.0), z);
       vec3 dc = ro - P;
       float b = dot(dc, rd), cc = dot(dc, dc);
       float R2 = R * 1.75;
       if (b > 0.0 || cc - b * b > R2 * R2) continue;
-      float t1 = 0.5 * s + h * 6.28, t2 = blk ? 0.35 + 0.18 * sin(s * 0.5) : 0.65 + 0.55 * sin(s * 0.55 + h2 * 6.0);
+      float t1 = 0.5 * s + h * 6.28, t2 = own ? 0.35 + 0.18 * sin(s * 0.5) : 0.65 + 0.55 * sin(s * 0.55 + h2 * 6.0);
       vec3 ax = vec3(sin(t2) * cos(t1), cos(t2), sin(t2) * sin(t1));
       vec3 e1 = normalize(cross(ax, vec3(0.31, 0.2, 0.93))), e2 = cross(ax, e1);
       float vis = smoothstep(0.7, 1.7, z) * smoothstep(0.0, 2.0, s) * op;
-      vec3 hue = blk ? vec3(0.035, 0.037, 0.045) : h3 < 0.2 ? vec3(0.95, 0.20, 0.28) : h3 < 0.4 ? vec3(0.98, 0.70, 0.14) : h3 < 0.6 ? vec3(0.12, 0.62, 0.86) : h3 < 0.8 ? vec3(0.90, 0.30, 0.66) : vec3(0.22, 0.78, 0.60);
+      vec3 hue = own ? vec3(0.05, 0.17, 0.46) : h3 < 0.2 ? vec3(0.95, 0.20, 0.28) : h3 < 0.4 ? vec3(0.98, 0.70, 0.14) : h3 < 0.6 ? vec3(0.55, 0.36, 0.86) : h3 < 0.8 ? vec3(0.90, 0.30, 0.66) : vec3(0.22, 0.78, 0.60);
       // its handle: a thin shaft down the axis and a crook at the end
       vec3 C = P - ax * R * 0.45;                 // the canopy's sphere sits below its crown
       float w2 = pixA * max(-b, 0.3);
@@ -492,9 +492,9 @@ void rcEvent(inout vec3 col, inout float hitT, vec3 ro, vec3 rd, float pixA, flo
         bool inside = dot(n, rd) > 0.0;
         float rr = sqrt(max(1.0 - ca * ca, 0.0));
         float rib = lineAA((0.5 - fr) / 8.0 * 6.2832 * rr * RR, 0.0035, w2);
-        vec3 c = hue * (mod(floor(an), 2.0) < 0.5 || blk ? 1.0 : 0.72);
+        vec3 c = hue * (mod(floor(an), 2.0) < 0.5 || own ? 1.0 : 0.72);
         vec3 nn = inside ? -n : n;
-        c = reLit(c, nn, rd, night, blk ? 0.9 : 0.5) + (blk ? vec3(0.0) : hue * (inside ? 0.34 : 0.16) * (0.5 + 0.5 * night));   // the city's light through it
+        c = reLit(c, nn, rd, night, own ? 0.9 : 0.5) + (own ? vec3(0.0) : hue * (inside ? 0.34 : 0.16) * (0.5 + 0.5 * night));   // the city's light through it
         c = mix(c, inside ? vec3(0.5, 0.52, 0.56) : c * 0.55, rib * 0.8);
         c = mix(c, c * 1.5 + 0.03, lineAA(abs(ca - rim), 0.02, w2 / RR));
         float fg = 1.0 - exp(-t * fogK);
