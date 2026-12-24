@@ -79,25 +79,25 @@ export const ENDORSEMENTS = {
   window: { lines: ['VIEW FROM POST', 'FULLY REPORTED'], ink: 'blue', note: 'Saw everything that goes by the Embassy Window.' },
   train: { lines: ['ALL STATIONS', 'NO DELAYS NOTED'], ink: 'green', note: 'Saw everything there is to see from the Night Train.' },
   residence: { lines: ['GUEST OF HONOR', 'LAST TO LEAVE'], ink: 'red', note: 'Stayed for all of it at The Residence.' },
-  visaroom: { lines: ['ALL VISITORS', 'SEEN AND SIGNED IN'], ink: 'green', note: 'Saw every visitor at the Visa Window, by day and after hours.' }, // draft
-  // Asked for by the owner, 22 Dec 2026: WEATHERED / TOGETHER and INBOX ZERO are the owner's words, the rest is draft copy.
+  visaroom: { lines: ['ALL VISITORS', 'SEEN AND SIGNED IN'], ink: 'green', note: 'Saw every visitor at the Visa Window, by day and after hours.' },
+  // Asked for by the owner, 22 Dec 2026; the copy approved 24 Dec 2026, down to Packout Day's.
   weathered: { lines: ['WEATHERED', 'TOGETHER'], ink: 'blue', note: 'Flew through every chapter Above the Weather.' },
   inboxzero: { lines: ['INBOX ZERO'], ink: 'green', note: 'Made it through the whole day at the Inbox Desk.' },
   windowcourier: { lines: ['DELIVERED', 'BY ANOTHER ENTRANCE'], ink: 'red', note: 'The courier went up the building across from the Embassy Window.' },
   traincourier: { lines: ['POUCH ACCOMPANIED', 'COURIER ASLEEP'], ink: 'violet', note: 'A tunnel showed who else was in the compartment.' },
-  // Rain Corridor (v6). Draft copy for the owner.
+  // Rain Corridor (v6).
   corridor: { lines: ['WET SIGNATURE', 'DO NOT SMUDGE'], ink: 'violet', note: 'Saw everything that goes by in Rain Corridor.' },
   detour: { lines: ['DETOUR', 'APPROVED IN TRANSIT'], ink: 'blue', note: 'Turned a corner in Rain Corridor.' },
-  // Packout Day (v6): draft copy.
+  // Packout Day (v6).
   packout: { lines: ['HOUSE CLEARED', 'KEYS RETURNED'], ink: 'green', note: 'Saw everything that happens on Packout Day.' },
-  packoutcourier: { lines: ['BOX 47', 'NOT A POUCH'], ink: 'red', note: 'The courier came by about a box that was not his.' },
+  packoutcourier: { lines: ['BOX 42', 'CAT POUCH'], ink: 'red', note: 'The courier wanted the cat.' },
 } as const;
 export type EndorsementId = keyof typeof ENDORSEMENTS;
 
 /**
  * What a passport shows for a retired scene (owner, 23 Dec 2026): a stamp with an "Expired" sticker over it,
  * only for a bearer who has one of its encounters on file. It is drawn from those (encounters.ts,
- * RETIRED_IDS), so it is not an endorsement: it is in no count and can no longer be earned. Draft copy.
+ * RETIRED_IDS), so it is not an endorsement: it is in no count and can no longer be earned.
  */
 export const EXPIRED_STAMPS: ReadonlyArray<{ ids: readonly string[]; lines: readonly string[]; ink: 'blue' | 'red' | 'green' | 'violet' | 'grey'; note: string }> = [
   { ids: ['space:satellite', 'space:meteors'], lines: ['ORBITAL HORIZON', 'ENTRY ON FILE'], ink: 'blue', note: 'Kept a lookout at Orbital Horizon, before it retired.' },

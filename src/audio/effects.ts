@@ -19,6 +19,8 @@ export const LAYERS: LayerId[] = ['drums', 'bass', 'chords', 'melody', 'vocals',
 export type Mix = Record<LayerId, AudioNode> & {
   /** Extra-wet inputs: reverb only, still scaled by the layer slider. */
   wet: Record<LayerId, AudioNode>;
+  /** A station's own reverb: `from` taps each layer after its slider, `into` takes the reverb back to the mix. */
+  hall: { from: Record<LayerId, AudioNode>; into: AudioNode };
 };
 
 export interface LayerRouting {
@@ -293,7 +295,7 @@ export function createEffectsBus(ctx: BaseAudioContext): AudioEffectsBus {
         }
       }
       const ins: GainNode[] = [];
-      const mix = { wet: {} } as Mix;
+      const mix = { wet: {}, hall: { from: {}, into: lift } } as unknown as Mix;
       for (const id of LAYERS) {
         const dry = ctx.createGain();
         const wet = ctx.createGain();
@@ -302,6 +304,7 @@ export function createEffectsBus(ctx: BaseAudioContext): AudioEffectsBus {
         ins.push(dry, wet);
         mix[id] = dry;
         mix.wet[id] = wet;
+        mix.hall.from[id] = layers[id].duck;
       }
       currentEpoch = { ins };
       return mix;

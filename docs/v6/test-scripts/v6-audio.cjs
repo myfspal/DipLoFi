@@ -207,7 +207,7 @@ const ok = (c, m, d) => { console.log((c ? 'PASS ' : 'FAIL ') + m + (d === undef
       const toggled = await render(cfg, 70, [offAt(['nebula', 'pulse'], 30), look('at35', 35), offAt(['swells', 'beacon', 'motif'], 40), look('at52', 52), offAt(['nebula', 'pulse', 'swells', 'beacon', 'motif'], 55), look('at68', 68)], { every });
       const tdb = (w) => (w && w.n ? +(10 * Math.log10(w.e / w.n + 1e-15)).toFixed(1) : null);
       res.labTaps = [...taps.values()].map((tp) => ({ id: tp.id, on: tdb(tp.w.on), off: tdb(tp.w.off), back: tdb(tp.w.back) }));
-      const byId = (xs, want) => xs.length > 0 && xs.every((x) => (want(x.id) ? x.gain > 0.95 : x.gain < 0.001));
+      const byId = (xs, want) => xs.length > 0 && xs.every((x) => (want(x.id) ? x.gain > 0.95 * A.BUS_ON[x.id] : x.gain < 0.001));
       res.labBuses = {
         ids: [...new Set((levels.at68 ?? []).map((x) => x.id))].sort().join(','),
         at35: byId(levels.at35 ?? [], (id) => !['nebula', 'pulse'].includes(id)),
