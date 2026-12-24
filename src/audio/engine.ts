@@ -79,13 +79,13 @@ export const STATION_MIX_DB: Record<GenreId, Record<MixLayer, number>> = {
   liquid: { drums: -2.3, bass: -10.5, chords: -6.3, melody: 5.9, vocals: -12.5 },
   garage: { drums: -5.6, bass: -14.2, chords: -12.4, melody: 5.7, vocals: -15 },
   dub: { drums: -7.7, bass: -8.3, chords: 10.8, melody: 22.5, vocals: -2.7 },
-  ambient: { drums: 0, bass: -9.1, chords: 4.9, melody: -3.8, vocals: 0 }, // v6.2: audition-matched un-squashed ratios (strings lead, nebula warm, pulse/swells supportive); all trimmed together so the station plays 2 dB quieter
+  ambient: { drums: 0, bass: -9.1, chords: 4.9, melody: -3.8, vocals: -9.5 }, // v6.2: audition-matched un-squashed ratios (strings lead, nebula warm, pulse/swells supportive); all trimmed together so the station plays 2 dB quieter
   zen: { drums: -0.5, bass: -5.8, chords: 12.9, melody: 12.2, vocals: -11.2 },
   chiptune: { drums: -10.6, bass: -10.7, chords: 7.4, melody: 8.1, vocals: 0.6 },
   jazz: { drums: 7.5, bass: -4.1, chords: -1.1, melody: -4, vocals: -9.8 },
   downtempo: { drums: -15, bass: -8.7, chords: -10.4, melody: 12.1, vocals: -4.2 },
   packout: { drums: -4.7, bass: -6.2, chords: 1.5, melody: 4.4, vocals: -10.6 }, // packout
-  desert: { drums: -5.5, bass: 11.8, chords: 10.0, melody: 9.8, vocals: -6.9 }, // v6.1: recalibrated after stereo canyon, warm bass, bendir, ney & dusk vocals
+  desert: { drums: -5.5, bass: 11.8, chords: 10.0, melody: 9.8, vocals: 1.6 }, // v6.1: recalibrated after stereo canyon, warm bass, bendir, ney & dusk vocals
 };
 
 const SLIDER_OF: Record<MixLayer, 'drumsLevel' | 'bass' | 'chords' | 'melody' | 'vocals'> = {

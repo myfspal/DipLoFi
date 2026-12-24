@@ -15,7 +15,8 @@ The first three lines of the newest version are what the "What's new" card shows
 
 ### Added
 
-- A new station, Desert Acoustic (The Border): a double-course oud or a desert guitar, a canyon echo, a soft frame drum, a continuous drone, a breathy ney/duduk counter-voice, and optional wordless dusk voices on the **Voices** slider (off by default), with its own scene.
+- A new station, Desert Acoustic (The Border): a double-course oud or a desert guitar, a canyon echo, a soft frame drum, a continuous drone, a breathy ney/duduk counter-voice, and its own scene.
+- Desert Acoustic has singers: a low group chant with throat voices, and a raw solo voice that cries out over the pass now and then. Space Ambient has a voice too, one long breath from very far away, a few times a chapter. They sing no words in any language, they are made on your device like everything else (nothing is downloaded), and the **Voices** slider turns them up, down or off.
 - A new scene, The Border, where Desert Acoustic opens: a remote crossing under low-poly snow peaks, with a lit booth, a barrier arm, two made-up flags and a floodlight full of moths. Trucks come down the switchbacks for their papers, both flags are lowered together at dusk, and now and then a stranded traveller waits for the consulate's duty officer, or two gentlemen arrive on mules with a treaty. Rain falls as snow up here and closes the road; mist sits in the pass. During a dust storm the wind swells and the music tucks indoors until the air clears.
 - The Border has a life of its own. Beside the trucks (now in four liveries with three kinds of load), the flags and the dust storm, there is a shift change, the bus from the pass, a flock that sees no need for papers, tea at a table exactly half in each country, a snowplow that clears the road as far as the line, the diplomatic courier on a camel, and, on a clear night with the floodlight off, the Milky Way. Everything comes by once before anything repeats. A few things there are very rare.
 - Five new Passport stamps from The Border, and dispatches from the crossing, with a few kept for when the road is snowed in. Desert Acoustic has more lines of its own too.
@@ -55,7 +56,7 @@ The first three lines of the newest version are what the "What's new" card shows
 - At Far Station, the planet's rings fade into its shadow instead of stopping at a straight edge, the station's spokes are open between their braces, and far pods pass behind its spindle.
 - In Embassy Window, 8-Bit Woods, Packout Day and The Residence, what happens low in the picture is no longer lost in the dark behind the caption. Embassy Window sits a little farther back, so its avenue and its ledge show above the controls.
 - Small things drawn wrong: a brown fringe on the far clouds of Above the Weather at dusk, a square glow around Cascade Valley's lantern and a row of even patches in its night sky, red strips over Neon Grid City's towers and a blunt tail on its airship, and a flash in the Inbox Desk's list when day turns to night.
-- Space Ambient shows only the sliders that change its sound. Voices, Drums, Drum pattern and Chiptune are hidden there, because it has no beat and no voices.
+- Space Ambient shows only the sliders that change its sound. Drums, Drum pattern and Chiptune are hidden there, because it has no beat.
 - The keyboard can reach every link, box and button in the guide, not just its close button.
 - A station that can't load, because you went offline before it was saved for offline use, now says so. Pause and press play once you are back online, and it loads.
 - Skipping quickly through backdrops no longer leaves half-built ones behind. The picture gets its sharpness back sooner once a slow spell has passed.

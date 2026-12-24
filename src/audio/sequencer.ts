@@ -1309,6 +1309,7 @@ export class Sequencer {
     if (I <= 0.02) return;
     const step = this.step;
     const v = style.vocal;
+    if (v.own) return;
 
     // A bar with two chords (ChordStep.half): the choir holds each for half the bar, as the pad does (A5).
     const half = b.chord.half;

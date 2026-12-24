@@ -1,8 +1,11 @@
-import { playChoir, playVocalChop, StationVoice as Voice } from '../instruments';
+import { StationVoice as Voice } from '../instruments';
 import { midiToFreq, SCALES } from '../theory';
 import type { StationBarInfo, StationHooks, Tone } from '../styles';
 import type { StationStep } from './bossa';
 import type { StationModule } from './lazy';
+import type { SectionType } from '../arrangement';
+import { hushTakes, playTake, rehearseTakes } from '../singer';
+import { CHANT_BARS, chantTake, cryTake } from './chant';
 import { Keep, pick, placeIn } from './v6kit';
 
 /**
@@ -24,6 +27,8 @@ import { Keep, pick, placeIn } from './v6kit';
  *        bar-4 turnaround fills matching the oud's turns.
  *      • Breathy ney / duduk counter-voice (triangle + formant + pink air breath + scoop + delayed vibrato)
  *        improvising deterministically in the active scale (Phrygian or true Hijaz) across the song arc.
+ *      • Singers (Voices slider): a low group chant with throat voices, and a raw solo voice (chant.ts), rendered
+ *        ahead of time by singer.ts and played back.
  *  - Space: the stock hall, plus a wide stereo ping-pong canyon slapback (0.24 s L / 0.36 s R, darkened)
  *    on the chords, lead and ney. Every long-lived node is cleanly retired on teardown.
  *
@@ -594,9 +599,59 @@ const BENDIR_FILLS = [
   'D...t.t-D-ttt.-t',
 ];
 
-/** Keeps the continuous drone, stereo breeze, optional wordless dusk vocals and ney/duduk in sync on every bar. */
+/* ---------------------------------------------------------------------------
+ * The singers: when the low chant and the solo voice come in
+ * ------------------------------------------------------------------------- */
+
+type Sung = { kind: 'chant' | 'cry'; section: SectionType; bar: number };
+
+/** A chapter's singing, in the order it comes. Long stretches of every chapter have no voices at all. */
+const SUNG: readonly Sung[] = [
+  { kind: 'cry', section: 'intro', bar: 2 },
+  { kind: 'cry', section: 'grooveA', bar: 4 },
+  { kind: 'chant', section: 'peak', bar: 0 },
+  { kind: 'cry', section: 'peak', bar: 3 },
+  { kind: 'chant', section: 'breakdown', bar: 0 },
+  { kind: 'cry', section: 'breakdown', bar: 3 },
+  { kind: 'chant', section: 'peak2', bar: 0 },
+  { kind: 'chant', section: 'peak2', bar: 4 },
+  { kind: 'cry', section: 'peak2', bar: 3 },
+];
+const CRIES_SUNG = SUNG.filter((s) => s.kind === 'cry');
+const SECTION_ORDER: readonly SectionType[] = ['intro', 'grooveA', 'build', 'peak', 'breakdown', 'grooveB', 'build2', 'peak2', 'outro'];
+/** The absolute bar the solo voice sings until, per context. */
+const soloUntil = new WeakMap<Ctx, number>();
+
+/** Sings what this bar holds and gets the next phrases ready. True while the solo voice is singing. */
+function voices(info: StationBarInfo, seed: string, keyPc: number, scale: readonly number[]): boolean {
+  const { ctx, mix, cfg, time, barSec, section, barInSection, absBar, I } = info;
+  if (cfg.vocals < 0.02) return false;
+  const chapter = info.chapterIndex ?? 0;
+  const at = (s: Sung): number => SECTION_ORDER.indexOf(s.section) * 100 + s.bar;
+  const here = SECTION_ORDER.indexOf(section) * 100 + barInSection;
+  // Some chapters leave one of the cries out, so a long session never settles into a routine.
+  const plan = SUNG.filter((s, i) => s.kind === 'chant' || pick(seed, chapter, i, 221) < 0.72);
+  const takeOf = (s: Sung) => (s.kind === 'cry'
+    ? cryTake(seed, chapter * CRIES_SUNG.length + CRIES_SUNG.indexOf(s), keyPc, scale, barSec)
+    : { ...chantTake(seed, chapter + (s.section === 'breakdown' ? 1 : 0), keyPc, scale, barSec), bars: CHANT_BARS });
+  for (const s of plan) {
+    if (s.section !== section || s.bar !== barInSection) continue;
+    const take = takeOf(s);
+    if (take.bars > info.chapterBarsLeft) continue; // the next chapter may be in another key
+    if (s.kind === 'chant' && (info.sectionBars ?? 8) - barInSection < CHANT_BARS) continue;
+    const quiet = section === 'intro' || section === 'breakdown';
+    const level = (s.kind === 'cry' ? 1 : 1.12) * (quiet ? 0.8 : 1) * (0.7 + 0.3 * I.vocals);
+    // The solo voice comes in off the beat; the chant's own first syllable sits 0.14 s into its take.
+    const start = s.kind === 'cry' ? time + barSec * 0.25 * pick(seed, absBar, 223) : Math.max(ctx.currentTime, time - 0.14);
+    if (playTake(ctx, withEcho(ctx, mix.vocals), take, start, level) && s.kind === 'cry') soloUntil.set(ctx, absBar + take.bars);
+  }
+  rehearseTakes(ctx, plan.filter((s) => at(s) > here).sort((a, b) => at(a) - at(b)).slice(0, 4).map(takeOf));
+  return absBar < (soloUntil.get(ctx) ?? -1);
+}
+
+/** Keeps the continuous drone, stereo breeze, singers and ney/duduk in sync on every bar. */
 function bar(info: StationBarInfo): void {
-  const { ctx, mix, buffers, bank, cfg, time, barSec, key, section, barInSection, absBar, I, scale } = info;
+  const { ctx, mix, buffers, cfg, time, barSec, key, section, barInSection, absBar, I, scale } = info;
   const chordSeed = cfg.layerSeeds?.chords ?? cfg.seed;
   const melSeed = cfg.layerSeeds?.melody ?? cfg.seed;
   const keyPc = ((key % 12) + 12) % 12;
@@ -617,31 +672,8 @@ function bar(info: StationBarInfo): void {
   const windLvl = I.chords > 0.03 ? (0.055 * windShape * (0.4 + 0.6 * I.chords)) : 0.0001;
   ensureWind(ctx, mix.chords, buffers.pink, time, windLvl);
 
-  // Bespoke wordless dusk vocals (Voices slider; default 0 leaves Desert pure oud/ney/bendir).
-  // Modal open-fifth / octave chant avoids Western triad clashes with Phrygian flat-2 or Hijaz raised-3rd.
-  if (I.vocals > 0.04 && cfg.vocals >= 0.02) {
-    const vocalOut = withEcho(ctx, mix.vocals);
-    if (info.barInPhrase % 2 === 0) {
-      const rLow = placeIn(chordPc, 55);
-      const fifth = placeIn((chordPc + 7) % 12, 60);
-      const rHigh = placeIn(chordPc, 67);
-      const notes = quiet ? [rLow, fifth] : [rLow, fifth, rHigh];
-      const vowelPairs = [['oo', 'ah'], ['oh', 'ah'], ['oo', 'oh'], ['ah', 'oo']] as const;
-      const [vFrom, vTo] = vowelPairs[Math.floor(pick(melSeed, absBar, 127, 1) * vowelPairs.length)];
-      const choirDur = Math.min(barSec * 1.85, barSec * Math.max(1, info.chapterBarsLeft) * 0.92);
-      const choirVel = (quiet ? 0.36 : peak ? 0.52 : 0.44) * (0.45 + 0.55 * I.vocals);
-      playChoir(ctx, vocalOut, bank, buffers, notes, time, choirDur, choirVel, vFrom, vTo);
-    } else if (section === 'breakdown' || pick(melSeed, absBar, 131, 2) < (peak ? 0.62 : 0.36)) {
-      const sighDeg = Math.floor(pick(melSeed, absBar, 137, 3) * sc.length);
-      const sighMidi = scaleNoteNear(keyPc, sc, sighDeg, peak ? 71 : 67);
-      const sighPan = 0.18 + 0.22 * pick(melSeed, absBar, 139, 4); // opposite ney's left-of-center drift
-      const [sFrom, sTo] = pick(melSeed, absBar, 143, 6) < 0.55 ? (['oo', 'ah'] as const) : (['oh', 'oo'] as const);
-      const sighDelay = barSec * (0.12 + 0.25 * pick(melSeed, absBar, 149, 5));
-      const sighDur = barSec * 0.62;
-      const sighVel = (peak ? 0.44 : 0.36) * (0.5 + 0.5 * I.vocals);
-      playVocalChop(ctx, vocalOut, bank, buffers, sighMidi, time + sighDelay, sighDur, sighVel, { from: sFrom, to: sTo, scoop: 0.72, pan: sighPan });
-    }
-  }
+  // The singers (Voices slider): a low chant under breakdowns and peaks, and a solo voice that answers it.
+  const soloSings = voices(info, melSeed, keyPc, sc);
 
   // Subtle bar-level breath of the ney / duduk counter-voice, 100% deterministic per world seed.
   // Zero fixed loop: phrasing, density, register, rests and microtonal inflections unfold infinitely.
@@ -656,6 +688,7 @@ function bar(info: StationBarInfo): void {
     0.42; // grooveA / grooveB: sparse haunting call-and-response
 
   if (rGate > wantProb) return;
+  if (soloSings) return; // one breath at a time: the ney leaves the solo voice its room
 
   const neyOut = withEcho(ctx, mix.melody);
   const isHijaz = sc.includes(4) && sc.includes(1);
@@ -757,7 +790,7 @@ export function step(s: StationStep): void {
 }
 
 export const hooks: StationHooks = {
-  // Lead, ney and wordless dusk voices all sing into the wide stereo ping-pong canyon slapback.
+  // Lead, ney and singers all sing into the wide stereo ping-pong canyon slapback.
   out: (ctx, layer, out) => (layer === 'melody' || layer === 'vocals' ? withEcho(ctx, out) : out),
   bar,
   tone,
@@ -767,6 +800,8 @@ export const hooks: StationHooks = {
     windsByCtx.delete(ctx);
     echoesByCtx.delete(ctx);
     pos.delete(ctx);
+    soloUntil.delete(ctx);
+    hushTakes(ctx);
     keep.retire(ctx, 0.45, 2.6);
   },
   ownSectionFx: true,
