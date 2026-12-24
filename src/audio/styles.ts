@@ -577,7 +577,7 @@ export const STYLES: Record<GenreId, StyleSpec> = {
     grid: 'pulse',
     kit: { kick: 'deep', snare: 'brush', hat: 'tick', open: 'ride', p: 'wood', q: 'taiko', clapTail: 0.65 },
     swing: 0, humanize: 0.015, lateSnare: 0, form: 'drift', fill: 'none', riser: true, duck: 0.12, delayFeel: 'dotted',
-    routing: route([0.38, 0.15, 0], [0.04, 0, 0], [0.5, 0.3, 0.06], [0.6, 0.5, 0.05], [0.62, 0.36, 0.05]),
+    routing: route([0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]),
     bass: { tones: ['sub'], lo: 'R...............', hi: 'R...............', legato: 1, glide: true, sustain: true },
     chords: [
       { mode: 'pad', min: 0, pad: 'spaceBrass', attack: 3.4, bright: 0.44, gain: 0.74 },
@@ -854,13 +854,13 @@ export const STYLES: Record<GenreId, StyleSpec> = {
 
 
   desert: { // v6
-    // Desert acoustic (stations/desert.ts): a double-course oud (or a clean desert guitar) plucked from
-    // Karplus-Strong strings, a soft drone, a short canyon slapback, the bendir's dum and tek with Drums,
-    // and a quiet breeze. Phrygian, with true Hijaz (Phrygian dominant) chapters in bank B.
+    // Desert acoustic (stations/desert.ts): a double-course oud (or level-matched desert guitar) plucked from
+    // Karplus-Strong strings, continuous tanpura-like drone, stereo ping-pong canyon slapback, bendir with
+    // turnaround fills, wide breeze, and a seeded breathy ney/duduk counter-voice. Phrygian, with true Hijaz chapters.
     grid: 'station',
     kit: { kick: 'soft', snare: 'brush', hat: 'shaker', open: 'ride', p: 'rim', q: 'wood', clapTail: 0.1 },
     swing: 0.04, humanize: 0.006, lateSnare: 0, form: 'song', fill: 'none', riser: false, duck: 0, delayFeel: 'dotted',
-    routing: route([0.14, 0, 0], [0.06, 0, 0], [0.36, 0.04, 0], [0.42, 0.08, 0], [0.5, 0.14, 0]),
+    routing: route([0.14, 0, 0], [0.04, 0, 0], [0.34, 0, 0], [0.4, 0, 0], [0.45, 0, 0]),
     bass: { tones: ['upright'], lo: '................', hi: '................', legato: 1 },
     chords: [],
     lead: {
@@ -869,7 +869,7 @@ export const STYLES: Record<GenreId, StyleSpec> = {
     },
     vocal: {
       profile: { lo: 57, hi: 69, slots: [0, 8], count: [0, 0], durs: [8], chordOnly: true },
-      stutter: 0, oohs: 2, vowels: [['oo', 'oo']], chopGain: 0.5,
+      stutter: 0, oohs: 99, choirGain: 0, vowels: [['oo', 'oo']], chopGain: 0,
     },
     station: lazyHooks('desert'),
     stepHook: lazyStep('desert'),

@@ -213,7 +213,7 @@ const HARMONY: Record<GenreId, HarmonySpec> = {
     // in bank A, and a Lydian float on the relative bIII (bIII maj7#11 <-> IV, the Lydian
     // I <-> II) in bank B. Ten bars a chord (V4-24): at the default 64 BPM a move every 37 s,
     // and never under 30 s below 80 BPM. No dominant, no cadence.
-    scale: 'dorian', keys: [2, 4, 5, 7, 9, 0], barsPerChord: 10,
+    scale: 'dorian', keys: [2, 4, 5, 7, 9, 0], barsPerChord: 4,
     A: [
       [[0, 'min9'], [5, 'six9']],
       [[0, 'min11'], [10, 'add9']],
@@ -429,22 +429,24 @@ const HARMONY: Record<GenreId, HarmonySpec> = {
   }, // packout
   desert: { // v6
     // Phrygian on a pedal: i to the flat two and back, the flat seven as the way home; bank B leans on the
-    // flat two and the flat three (the flat-two major seventh gives it a Phrygian-dominant shade), and its
-    // last chord is a sus for the turn back to the drone.
+    // flat two, flat three and true Hijaz (Phrygian dominant) chapters so long sessions keep unfolding.
     scale: 'phrygian', melodyScale: 'phrygian', keys: [2, 4, 7, 9, 0], barsPerChord: 2,
     A: [
       [[0, 'min'], [1, 'maj'], [0, 'min'], [10, 'min']],
       [[0, 'min'], [0, 'min'], [1, 'maj'], [0, 'min']],
       [[0, 'min'], [10, 'min'], [8, 'maj'], [1, 'maj']],
       [[0, 'sus4'], [0, 'min'], [1, 'maj7'], [0, 'min']],
+      [[0, 'min'], [1, 'maj7'], [10, 'min'], [0, 'min']],
+      [[0, 'min'], [8, 'maj'], [10, 'min'], [1, 'maj']],
     ],
     B: [
       [[1, 'maj7'], [3, 'maj'], [1, 'maj'], [0, 'sus4']],
       [[8, 'maj'], [1, 'maj'], [10, 'min'], [0, 'sus4']],
       [[1, 'maj'], [0, 'min'], [3, 'maj'], [0, 'sus4']],
+      [[3, 'maj'], [1, 'maj7'], [8, 'maj'], [0, 'sus4']],
     ],
-    // True Hijaz (Phrygian dominant, the raised third): the tonic turns major and the lead sings the major
-    // third over it, against the flat two. I-bII-I-bvii, I-iv-bII-I, iv-bII-I(sus4)-I.
+    // True Hijaz (Phrygian dominant, the raised third): the tonic turns major and the lead & ney sing the major
+    // third over it, against the flat two.
     austereB: {
       scale: 'hijaz',
       lead: true,
@@ -452,6 +454,7 @@ const HARMONY: Record<GenreId, HarmonySpec> = {
         [[0, 'maj'], [1, 'maj'], [0, 'maj'], [10, 'min']],
         [[0, 'maj'], [5, 'min'], [1, 'maj'], [0, 'maj']],
         [[5, 'min'], [1, 'maj'], [0, 'sus4'], [0, 'maj']],
+        [[0, 'maj'], [1, 'maj'], [5, 'min'], [0, 'maj']],
       ],
     },
   },

@@ -311,7 +311,7 @@ export const GENRES: Record<GenreId, GenreMeta> = {
     defaultBpm: 60, bpmMin: 48, bpmMax: 80,
     defaultWorld: 'farStation', defaultTimeOfDay: 'midnight', defaultWeather: 'starlight', // v5 WO-1.4 step 5: Far Station (was deepField); links keep their own world
     driftJokes: false, // v5 WO-0.6: awe, not whimsy; "Postcards from the Pouch" brings the strays back
-    defaultMix: { vocals: 0, melody: 0.76, chords: 0.8, bass: 0.72, drumsLevel: 0, chiptune: 0, rain: 0.06, ambienceMode: 'cabin', vinyl: 0.06, warmth: 0.56, energy: 0.54, journey: 0.72, drumPattern: 'auto' },
+    defaultMix: { vocals: 0, melody: 0.80, chords: 0.72, bass: 0.74, drumsLevel: 0, chiptune: 0, rain: 0, ambienceMode: 'cabin', vinyl: 0, warmth: 0.86, energy: 0.54, journey: 0.72, drumPattern: 'auto' },
   },
   zen: {
     id: 'zen', name: 'Zen Garden', shortName: 'Zen', postTitle: 'The Tea Protocol',

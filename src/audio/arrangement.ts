@@ -68,7 +68,7 @@ const FORMS: Record<FormId, Array<[SectionType, number]>> = {
   ],
   // Space Ambient: the grooves and peaks hold two of its 30-second phrases, the intro, breakdown and outro one (MUS-01).
   drift: [
-    ['intro', 32], ['grooveA', 70], ['peak', 74], ['breakdown', 36], ['grooveB', 70], ['peak2', 76], ['outro', 28],
+    ['intro', 20], ['grooveA', 36], ['peak', 36], ['breakdown', 20], ['grooveB', 36], ['peak2', 40], ['outro', 20],
   ],
   // downtempo: a slow-burning scene. A long strings-and-sub intro, short tense builds, long peaks.
   scene: [

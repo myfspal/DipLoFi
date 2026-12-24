@@ -16,8 +16,8 @@ import { DEFAULT_SPACE_LAYERS, effectiveSeeds, type DipLoFiConfig, type SpaceLay
  *   5. beacon  -> mix.melody  (3.4 s semitone-gliding beacon + Phosphor Telemetry sonar blip)
  *   6. strings -> mix.melody  (bowed cello/viola/violin carrying a real 4-act musical arc)
  *
- * Deep-space hall: a 4-line Householder FDN with a 45 ms pre-delay, 115 Hz high-pass, and dark
- * ~2 kHz loop damping (RT60 = 7.5 s) matching the dark velvet audition IR at low CPU cost.
+ * Deep-space hall: a true stereo 7.5 s dark-velvet ConvolverNode IR (45 ms pre-delay, 115 Hz
+ * high-pass, progressive two-pole damping 1850 Hz -> 407 Hz) matching space_ambient_full_arc.html.
  *
  * Variety & determinism: every chapter rotates key, ascent path, horizon payoff family (including
  * occasional austere no-major-release chapters), pulse cell, CS-80 phrase, flourish choice, and
@@ -59,36 +59,64 @@ function scheduleUnplug(ctx: Ctx, delaySec: number, nodes: AudioNode[]): void {
 }
 
 /* ---------------------------------------------------------------------------
- * Dark velvet deep-space hall (45 ms pre-delay + 4-line FDN)
+ * Dark velvet deep-space hall (7.5 s stereo ConvolverNode IR, 45 ms pre-delay)
  * ------------------------------------------------------------------------- */
+
+const velvetIRCache = new Map<number, AudioBuffer>();
+
+function makeVelvetIR(ctx: Ctx): AudioBuffer {
+  const sr = ctx.sampleRate;
+  const hit = velvetIRCache.get(sr);
+  if (hit) return hit;
+  const len = Math.floor(sr * 7.5);
+  const pre = Math.floor(sr * 0.045);
+  const buf = ctx.createBuffer(2, len, sr);
+  for (let ch = 0; ch < 2; ch++) {
+    const data = buf.getChannelData(ch);
+    let lp = 0, lp2 = 0, hpS = 0, hpP = 0;
+    let seed = ch === 0 ? 123456789 : 987654321;
+    const rand = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 0xffffffff) * 2 - 1;
+    const hpA = Math.exp((-2 * Math.PI * 115) / sr);
+    for (let i = pre; i < len; i++) {
+      const p = (i - pre) / Math.max(1, len - pre);
+      const env = Math.pow(1 - p, 2.0) * Math.min(1, (i - pre) / (sr * 0.032));
+      const cutoff = 1850 * (0.22 + 0.78 * Math.pow(1 - p, 1.55));
+      const a = Math.min(0.95, (2 * Math.PI * cutoff) / sr);
+      const x0 = rand();
+      const x = hpA * (hpS + x0 - hpP);
+      hpP = x0;
+      hpS = x;
+      lp += a * (x - lp);
+      lp2 += a * 0.72 * (lp - lp2);
+      data[i] = lp2 * env * 0.78;
+    }
+  }
+  velvetIRCache.set(sr, buf);
+  return buf;
+}
 
 interface HallEntry {
   input: AudioNode;
-  send: AudioNode;
+  conv: ConvolverNode;
+  wet: GainNode;
   taps: Map<AudioNode, AudioNode>;
-  fbs: GainNode[];
   nodes: AudioNode[];
   dead: boolean;
 }
 
 const halls = new WeakMap<AudioNode, HallEntry>();
 const liveHalls = new WeakMap<Ctx, Map<string, HallEntry>>();
-const HALL_SEND = { chords: 0.72, melody: 0.78, bass: 0.16 } as const;
-const FDN_LINES = [0.0797, 0.1123, 0.1451, 0.1877];
-const RT60 = 7.5;
 
 function retireHall(ctx: Ctx, h: HallEntry): void {
   if (h.dead) return;
   h.dead = true;
   const now = ctx.currentTime;
-  for (const fb of h.fbs) {
-    fb.gain.cancelScheduledValues(now);
-    fb.gain.setTargetAtTime(0, now, 0.45);
-  }
-  scheduleUnplug(ctx, 6.5, h.nodes);
+  h.wet.gain.cancelScheduledValues(now);
+  h.wet.gain.setTargetAtTime(0, now, 0.45);
+  scheduleUnplug(ctx, 8, h.nodes);
 }
 
-function hall(ctx: Ctx, layer: keyof typeof HALL_SEND, out: AudioNode): AudioNode {
+function hall(ctx: Ctx, layer: 'chords' | 'melody' | 'bass', out: AudioNode): AudioNode {
   const existing = halls.get(out);
   if (existing) return existing.input;
 
@@ -100,74 +128,34 @@ function hall(ctx: Ctx, layer: keyof typeof HALL_SEND, out: AudioNode): AudioNod
   const prev = byLayer.get(layer);
   if (prev) retireHall(ctx, prev);
 
-  const nodes: AudioNode[] = [];
-  const fbs: GainNode[] = [];
   const inGain = ctx.createGain();
+  const conv = ctx.createConvolver();
+  conv.buffer = makeVelvetIR(ctx);
+  const wet = ctx.createGain();
+  wet.gain.value = layer === 'bass' ? 0.52 : 0.82;
+
   inGain.connect(out);
+  inGain.connect(conv);
+  conv.connect(wet);
+  wet.connect(out);
 
-  const preDelay = ctx.createDelay(0.15);
-  preDelay.delayTime.value = 0.045;
-  const send = ctx.createGain();
-  send.gain.value = HALL_SEND[layer] / FDN_LINES.length;
-  send.channelCount = 1;
-  send.channelCountMode = 'explicit';
-  const hp = ctx.createBiquadFilter();
-  hp.type = 'highpass';
-  hp.frequency.value = 115;
-
-  inGain.connect(preDelay);
-  preDelay.connect(send);
-  send.connect(hp);
-
-  const n = FDN_LINES.length;
-  const mixBus = ctx.createGain();
-  mixBus.gain.value = -2 / n;
-  const merger = ctx.createChannelMerger(2);
-  const ret = ctx.createGain();
-  ret.gain.value = layer === 'bass' ? 0.55 : 1.05;
-  merger.connect(ret);
-  ret.connect(out);
-  nodes.push(inGain, preDelay, send, hp, mixBus, merger, ret);
-
-  FDN_LINES.forEach((d, i) => {
-    const line = ctx.createDelay(0.5);
-    line.delayTime.value = d;
-    const damp = ctx.createBiquadFilter();
-    damp.type = 'lowpass';
-    damp.frequency.value = 2050 - i * 140;
-    damp.Q.value = -6;
-    const fb = ctx.createGain();
-    fb.gain.value = Math.pow(10, (-3 * d) / RT60);
-    const lineIn = ctx.createGain();
-    hp.connect(lineIn);
-    lineIn.connect(line);
-    line.connect(damp);
-    damp.connect(fb);
-    fb.connect(lineIn);
-    fb.connect(mixBus);
-    mixBus.connect(lineIn);
-    line.connect(merger, 0, i % 2);
-    fbs.push(fb);
-    nodes.push(line, damp, fb, lineIn);
-  });
-
-  const entry: HallEntry = { input: inGain, send, taps: new Map(), fbs, nodes, dead: false };
+  const entry: HallEntry = { input: inGain, conv, wet, taps: new Map(), nodes: [inGain, conv, wet], dead: false };
   halls.set(out, entry);
   byLayer.set(layer, entry);
   return inGain;
 }
 
-function hallWet(ctx: Ctx, layer: 'melody', out: AudioNode, wet: AudioNode): AudioNode {
+function hallWet(ctx: Ctx, layer: 'melody', out: AudioNode, wetOut: AudioNode): AudioNode {
   hall(ctx, layer, out);
   const h = halls.get(out)!;
-  let tap = h.taps.get(wet);
+  let tap = h.taps.get(wetOut);
   if (!tap) {
     const g = ctx.createGain();
     g.gain.value = 0.7;
-    g.connect(wet);
-    g.connect(h.send);
+    g.connect(wetOut);
+    g.connect(h.conv);
     tap = g;
-    h.taps.set(wet, tap);
+    h.taps.set(wetOut, tap);
     h.nodes.push(tap);
   }
   return tap;
@@ -179,12 +167,12 @@ function hallWet(ctx: Ctx, layer: 'melody', out: AudioNode, wet: AudioNode): Aud
 
 const BUS_TC = 0.18;
 export const BUS_ON: Record<SpaceLayerId, number> = {
-  nebula: 1.0,
-  pulse: 1.0,
-  motif: 1.0,
-  swells: 1.0,
-  beacon: 1.0,
-  strings: 1.0,
+  nebula: 0.90,
+  pulse: 0.44,
+  swells: 0.86,
+  motif: 0.64,
+  beacon: 0.72,
+  strings: 1.00,
 };
 
 const busesByDest = new WeakMap<AudioNode, Map<SpaceLayerId, GainNode>>();
@@ -314,7 +302,97 @@ function setLayers(ctx: Ctx, cfg: DipLoFiConfig): void {
   }
 }
 
+interface NebulaHandle {
+  amp: GainNode;
+  out: AudioNode;
+  rootMidi: number;
+  oscs: Array<{ osc: OscillatorNode; semi: number }>;
+  allOscs: OscillatorNode[];
+  nodes: AudioNode[];
+  dead: boolean;
+}
+
+const liveNebulas = new WeakMap<Ctx, NebulaHandle>();
+
+function retireNebula(ctx: Ctx, h: NebulaHandle): void {
+  if (h.dead) return;
+  h.dead = true;
+  const now = ctx.currentTime;
+  h.amp.gain.cancelScheduledValues(now);
+  h.amp.gain.setTargetAtTime(0.0001, now, 0.35);
+  for (const o of h.allOscs) {
+    try { o.stop(now + 2.4); } catch { /* already stopped */ }
+  }
+  scheduleUnplug(ctx, 2.8, h.nodes);
+}
+
+/** Continuous C1/C2 Deep Nebula drone matching space_ambient_full_arc.html, gliding cleanly between chapters. */
+function ensureNebula(ctx: Ctx, out: AudioNode, rootMidi: number, time: number, level: number): void {
+  let h = liveNebulas.get(ctx);
+  if (!h || h.dead || h.out !== out) {
+    if (h && !h.dead) retireNebula(ctx, h);
+    const amp = ctx.createGain();
+    amp.gain.setValueAtTime(0.0001, time);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 210;
+    lp.Q.value = 2.4;
+    const lfo = ctx.createOscillator();
+    lfo.frequency.value = 1 / 18;
+    const amt = ctx.createGain();
+    amt.gain.value = 165;
+    lfo.connect(amt);
+    amt.connect(lp.frequency);
+    const nebMix = ctx.createGain();
+    nebMix.gain.value = 0.65;
+    nebMix.connect(lp);
+    lp.connect(amp);
+    amp.connect(out);
+
+    const nodes: AudioNode[] = [amp, lp, lfo, amt, nebMix];
+    const oscs: Array<{ osc: OscillatorNode; semi: number }> = [];
+    const allOscs: OscillatorNode[] = [lfo];
+    const defs: Array<[OscillatorType, number, number, number, boolean]> = [
+      ['sine', -12, 0, 0.38, true],
+      ['sine', 0, 0, 0.32, true],
+      ['sawtooth', 0, -7, 0.16, false],
+      ['sawtooth', 0, 8, 0.16, false],
+      ['sawtooth', 7, 3, 0.10, false],
+    ];
+    for (const [type, semi, det, gv, dry] of defs) {
+      const o = ctx.createOscillator();
+      o.type = type;
+      o.frequency.setValueAtTime(midiToFreq(rootMidi + semi), time);
+      o.detune.value = det;
+      const g = ctx.createGain();
+      g.gain.value = gv;
+      o.connect(g);
+      g.connect(dry ? amp : nebMix);
+      o.start(time);
+      nodes.push(o, g);
+      allOscs.push(o);
+      oscs.push({ osc: o, semi });
+    }
+    lfo.start(time);
+    h = { amp, out, rootMidi, oscs, allOscs, nodes, dead: false };
+    liveNebulas.set(ctx, h);
+  } else if (h.rootMidi !== rootMidi) {
+    h.rootMidi = rootMidi;
+    for (const { osc, semi } of h.oscs) {
+      osc.frequency.cancelScheduledValues(time);
+      osc.frequency.setTargetAtTime(midiToFreq(rootMidi + semi), time, 0.6);
+    }
+  }
+  h.amp.gain.cancelScheduledValues(time);
+  h.amp.gain.setTargetAtTime(Math.max(0.0001, level), time, 0.9);
+}
+
 function teardown(ctx: Ctx): void {
+  const neb = liveNebulas.get(ctx);
+  if (neb) {
+    retireNebula(ctx, neb);
+    liveNebulas.delete(ctx);
+  }
   const byLayer = liveHalls.get(ctx);
   if (byLayer) {
     for (const h of byLayer.values()) retireHall(ctx, h);
@@ -810,11 +888,11 @@ function onBar(b: StationBarInfo): void {
   const useHighViolin = hash(chSeed * 17 + 6) < 0.78;
   const flourishKind = Math.floor(hash(b.absBar * 19 + chSeed) * 3); // 0=StarChart, 1=Phosphor, 2=HoloBloom
 
-  // Determine Act and harmonic chord (2 bars per chord in Ascent/Horizon for unhurried flow; 2-3 bars in Orbit)
+  // Determine Act and harmonic chord (2 bars per chord across the tightened 4-Act drift chapter)
   let act: 0 | 1 | 2 | 3 = 0;
   let chordObj: SpaceChord = orbitSet[0];
   let isChordStart = false;
-  let chordDurBars = 2;
+  const chordDurBars = 2;
   let arcEnergy = 0.14;
 
   if (sec === 'intro') {
@@ -822,30 +900,21 @@ function onBar(b: StationBarInfo): void {
     const i = Math.floor(b.barInSection / 2) % orbitSet.length;
     chordObj = orbitSet[i];
     isChordStart = b.barInSection % 2 === 0;
-    arcEnergy = 0.10 + (b.barInSection / secBars) * 0.08;
+    arcEnergy = 0.10 + (b.barInSection / secBars) * 0.10;
   } else if (sec === 'grooveA') {
-    // First half orbits; last 8 bars become Act II: The Ascent!
-    const ascentStart = Math.max(4, secBars - 8);
-    if (b.barInSection < ascentStart) {
-      act = 0;
-      const i = Math.floor(b.barInSection / 2) % orbitSet.length;
-      chordObj = orbitSet[i];
-      isChordStart = b.barInSection % 2 === 0;
-      arcEnergy = 0.16 + (b.barInSection / ascentStart) * 0.18;
-    } else {
-      act = 1;
-      const pos = b.barInSection - ascentStart;
-      const i = Math.floor(pos / 2) % ascentSet.length;
-      chordObj = ascentSet[i];
-      isChordStart = pos % 2 === 0;
-      arcEnergy = 0.42 + (pos / Math.max(1, secBars - ascentStart)) * 0.48;
-    }
+    // Full 8-bar Act II: The Ascent across all 4 chords of ascentSet
+    act = 1;
+    const i = Math.floor(b.barInSection / 2) % ascentSet.length;
+    chordObj = ascentSet[i];
+    isChordStart = b.barInSection % 2 === 0;
+    arcEnergy = 0.40 + (b.barInSection / Math.max(1, secBars)) * 0.48;
   } else if (sec === 'peak' || sec === 'peak2') {
+    // Full 8-bar Act III: The Horizon across all 4 chords of horizonSet
     act = 2;
     const i = Math.floor(b.barInSection / 2) % horizonSet.length;
     chordObj = horizonSet[i];
     isChordStart = b.barInSection % 2 === 0;
-    arcEnergy = sec === 'peak2' ? 1.0 : 0.90;
+    arcEnergy = sec === 'peak2' ? 1.0 : 0.92;
   } else if (sec === 'breakdown') {
     act = 3;
     const i = Math.floor(b.barInSection / 2) % orbitSet.length;
@@ -853,26 +922,27 @@ function onBar(b: StationBarInfo): void {
     isChordStart = b.barInSection % 2 === 0;
     arcEnergy = Math.max(0.12, 0.46 - (b.barInSection / secBars) * 0.34);
   } else if (sec === 'grooveB') {
-    const ascentStart = Math.max(4, secBars - 8);
+    // First half revisits Orbit; second half climbs back into peak2
+    const ascentStart = Math.max(2, Math.floor(secBars / 2));
     if (b.barInSection < ascentStart) {
       act = 0;
       const i = Math.floor(b.barInSection / 2) % orbitSet.length;
       chordObj = orbitSet[(i + 1) % orbitSet.length];
       isChordStart = b.barInSection % 2 === 0;
-      arcEnergy = 0.24 + (b.barInSection / ascentStart) * 0.22;
+      arcEnergy = 0.22 + (b.barInSection / ascentStart) * 0.20;
     } else {
       act = 1;
       const pos = b.barInSection - ascentStart;
       const i = Math.floor(pos / 2) % ascentSet.length;
       chordObj = ascentSet[i];
       isChordStart = pos % 2 === 0;
-      arcEnergy = 0.48 + (pos / Math.max(1, secBars - ascentStart)) * 0.48;
+      arcEnergy = 0.46 + (pos / Math.max(1, secBars - ascentStart)) * 0.46;
     }
   } else {
     // outro -> Return to Void
     act = 3;
     chordObj = b.barInSection < secBars - 2 ? orbitSet[2] : orbitSet[0];
-    isChordStart = b.barInSection === 0 || b.barInSection === secBars - 2;
+    isChordStart = b.barInSection === 0 || b.barInSection === Math.max(0, secBars - 2);
     arcEnergy = Math.max(0.08, 0.28 - (b.barInSection / secBars) * 0.2);
   }
 
@@ -896,16 +966,12 @@ function onBar(b: StationBarInfo): void {
   const beaconEcho = getPingPong(ctx, beaconBus, d8);
   const motifEcho = getPingPong(ctx, motifBus, d8);
 
-  const chapterEnd = b.time + b.chapterBarsLeft * b.barSec;
+  // 1. Deep C2 Nebula (continuous rig gliding smoothly across chapter keys; no phrase re-triggers)
+  const nebI = Math.max(0.35, I.bass);
+  const nebScale = act === 2 ? 1.08 : act === 3 ? 0.92 : 1.0;
+  ensureNebula(ctx, nebulaBus, rootMidi, b.time, (0.34 + 0.24 * nebI) * nebScale);
 
-  // 1. Deep C2 Nebula (always anchors from bar 0, including intro; Bass slider & Nebula switch govern its level)
-  if (b.barInPhrase === 0) {
-    const phraseSec = b.phraseBars * b.barSec;
-    const nebI = Math.max(0.35, I.bass);
-    playNebula(ctx, nebulaBus, rootMidi, b.time, phraseSec, 0.26 + nebI * 0.22, (b.absBar * 0.618) % 1, chapterEnd + 6, warmth);
-  }
-
-  // 2. Dark Analog Pulse (breathes right from bar 0, opens filter across Ascent/Horizon)
+  // 2. Dark Analog Pulse (subtle rhythmic undertone, opens filter across Ascent/Horizon)
   if (I.chords > 0.04) {
     for (let s = 0; s < 8; s++) {
       if (!pulsePat[s]) continue;
@@ -914,7 +980,7 @@ function onBar(b: StationBarInfo): void {
       const octaveLift = act === 2 && sec === 'peak2' && s % 4 === 2 ? 12 : 0;
       const midi = 48 + tonicPc + notePc + octaveLift;
       const breath = 0.72 + 0.28 * Math.sin(stepIdx * 0.22);
-      const vel = (0.095 + I.chords * 0.075) * (0.76 + energyNow * 0.5) * breath;
+      const vel = (0.095 + I.chords * 0.045) * (0.76 + energyNow * 0.5) * breath;
       playPulseNote(ctx, pulseBus, pulseEcho, midi, b.time + s * eighth, 1.35, vel, energyNow, warmth);
     }
   }
@@ -922,16 +988,16 @@ function onBar(b: StationBarInfo): void {
   // 3a. Austere Fifths / Chord Swells
   if (isChordStart && I.chords > 0.04) {
     const padMidis = chordObj.pad.map((iv) => 48 + tonicPc + iv);
-    playSwell(ctx, swellsBus, padMidis, b.time, b.barSec * chordDurBars * 1.08, 0.14 + I.chords * 0.11 + energyNow * 0.06, energyNow);
+    playSwell(ctx, swellsBus, padMidis, b.time, b.barSec * chordDurBars * 1.08, 0.16 + I.chords * 0.06 + energyNow * 0.06, energyNow);
   }
 
-  // 4a. CS-80 Lonely Mid-Register Motif (active in Orbit, Breakdown, and sparingly over Horizon)
+  // 4a. CS-80 Lonely Mid-Register Motif (Orbit, Breakdown, and sparingly over Horizon)
   if (I.melody > 0.04) {
     const inQuiet = act === 0 || act === 3;
     const speakHere = (inQuiet && b.barInPhrase % 4 < 2) || (act === 2 && b.barInSection % 4 === 0);
     if (speakHere) {
       const mRoot = placeIn(tonicPc, 60);
-      const baseVel = 0.11 + I.melody * 0.10;
+      const baseVel = 0.16 + I.melody * 0.08;
       if (b.barInSection % 2 === 0) {
         playMotif(ctx, motifBus, mRoot + motifCell[0], b.time + 2 * eighth, 2.8, baseVel);
         if (hash(b.absBar * 7 + chSeed) < 0.72) {
@@ -949,68 +1015,71 @@ function onBar(b: StationBarInfo): void {
     const upper = hash(b.absBar * 29 + chSeed) < 0.5 ? 7 : 3;
     const bm = placeIn(tonicPc + upper, 72);
     const offsetSec = b.absBar === 0 ? Math.min(2.1, b.barSec * 0.52) : 3 * eighth;
-    playBeacon(ctx, beaconBus, beaconEcho, bm, bm - 1, b.time + offsetSec, 0.09 + I.melody * 0.08);
+    playBeacon(ctx, beaconBus, beaconEcho, bm, bm - 1, b.time + offsetSec, 0.11 + I.melody * 0.05);
   }
 
   // Seeded Sci-Fi Flourishes (A: Star Chart Chime, B: Phosphor Telemetry, C: Low Drawn-Out Cold Holo-Bloom)
-  // Float softly in gaps every ~7-11 bars (~28-44 s), never taking over.
+  // Float softly in gaps every ~6 bars across the 44-bar chapter, never taking over.
   const flourishHash = hash(b.absBar * 31 + chSeed + 11);
-  if (b.absBar > 2 && b.absBar % 7 === 3 && flourishHash < 0.72) {
+  if (b.absBar > 2 && b.absBar % 6 === 3 && flourishHash < 0.72) {
     if (flourishKind === 0 && I.melody > 0.04) {
       // A. Star Chart Chime (warm 2:1 FM crystalline chime arp)
       const cell = STAR_CHART_CELLS[Math.floor(hash(b.absBar * 41 + chSeed) * STAR_CHART_CELLS.length)];
       const base = placeIn(tonicPc, 60);
-      playStarChart(ctx, motifBus, motifEcho, cell.map((iv) => base + iv), b.time + eighth * 2, 0.075 + I.melody * 0.05);
+      playStarChart(ctx, motifBus, motifEcho, cell.map((iv) => base + iv), b.time + eighth * 2, 0.08 + I.melody * 0.05);
     } else if (flourishKind === 1 && I.melody > 0.04) {
       // B. Phosphor Telemetry (subtle star-chart sonar ping)
       const pair = hash(b.absBar * 43 + chSeed) < 0.5 ? [84, 79] : [79, 72];
       const shift = tonicPc <= 6 ? tonicPc : tonicPc - 12;
-      playPhosphor(ctx, beaconBus, beaconEcho, pair[0] + shift, pair[1] + shift, b.time + eighth * 4, 0.09 + I.melody * 0.06);
+      playPhosphor(ctx, beaconBus, beaconEcho, pair[0] + shift, pair[1] + shift, b.time + eighth * 4, 0.095 + I.melody * 0.055);
     } else if (I.chords > 0.04) {
       // C. Cold Holo-Bloom — lower octave & drawn out longer (~9.5 s)
       const hChord = HOLO_CHORDS[Math.floor(hash(b.absBar * 47 + chSeed) * HOLO_CHORDS.length)];
       const base = placeIn(tonicPc, 48); // one octave lower
-      playHoloBloom(ctx, swellsBus, hChord.map((iv) => base + iv), b.time + eighth, 0.14 + I.chords * 0.09);
+      playHoloBloom(ctx, swellsBus, hChord.map((iv) => base + iv), b.time + eighth, 0.16 + I.chords * 0.09);
     }
   }
 
-  // 6. Horizon Strings — carries the real 4-Act thematic arc
+  // 6. Horizon Strings — lush bowed voices leading the real 4-Act thematic arc
   if (I.melody > 0.04) {
-    const sScale = 0.72 + I.melody * 0.45;
-    if (act === 0 && b.section === 'grooveA' && b.barInSection >= Math.max(4, secBars - 10) && b.barInSection % 4 === 3) {
-      // Faint cello shadow announcing Act II
-      playBowedString(ctx, stringsBus, 36 + tonicPc + chordObj.cello, b.time + 4 * eighth, b.barSec * 1.3, 0.09 * sScale, -0.32, 210, 720, 7);
+    const sScale = 0.78 + I.melody * 0.35;
+    if (act === 0 && sec === 'intro' && b.barInSection === secBars - 1) {
+      // Distant low cello shadow on bar 3 announcing Act II: Ascent
+      playBowedString(ctx, stringsBus, 36 + tonicPc + chordObj.cello, b.time + 4 * eighth, b.barSec * 1.35, 0.11 * sScale, -0.32, 210, 720, 7);
+    } else if (act === 0 && sec === 'grooveB' && b.barInSection === Math.max(2, Math.floor(secBars / 2)) - 1) {
+      // Distant cello breath before second Ascent
+      playBowedString(ctx, stringsBus, 36 + tonicPc + chordObj.cello, b.time + 4 * eighth, b.barSec * 1.25, 0.11 * sScale, -0.32, 210, 740, 7);
     } else if (act === 1) {
-      // Act II: Ascent — cello steps up, viola climbs rising theme, violin breathes softly before arrival
+      // Act II: Ascent — cello steps up, viola climbs rising theme, violin breathes softly on bars 4-7
       const cNote = 36 + tonicPc + chordObj.cello;
-      playBowedString(ctx, stringsBus, cNote, b.time, b.barSec * 1.15, (0.17 + energyNow * 0.08) * sScale, -0.32, 210, 760 + energyNow * 300, 7);
+      playBowedString(ctx, stringsBus, cNote, b.time, b.barSec * 1.15, (0.20 + energyNow * 0.07) * sScale, -0.32, 210, 760 + energyNow * 320, 7);
       const vn = chordObj.viola;
-      playBowedString(ctx, stringsBus, 48 + tonicPc + vn[0], b.time, b.barSec * 0.56, 0.13 * sScale * (0.75 + energyNow * 0.35), 0.12, 480, 1280 + energyNow * 420, 9);
-      playBowedString(ctx, stringsBus, 48 + tonicPc + vn[1 % vn.length], b.time + 4 * eighth, b.barSec * 0.58, 0.15 * sScale * (0.75 + energyNow * 0.35), 0.16, 480, 1380 + energyNow * 440, 10);
-      if (useHighViolin && energyNow > 0.65 && chordObj.violin.length) {
-        playBowedString(ctx, stringsBus, 48 + tonicPc + chordObj.violin[0], b.time + 2 * eighth, b.barSec * 1.0, 0.065 * sScale, 0.34, 900, 2000, 11);
+      playBowedString(ctx, stringsBus, 48 + tonicPc + vn[0], b.time, b.barSec * 0.56, (0.13 + energyNow * 0.07) * sScale, 0.12, 480, 1280 + energyNow * 480, 9.5);
+      playBowedString(ctx, stringsBus, 48 + tonicPc + vn[1 % vn.length], b.time + 4 * eighth, b.barSec * 0.58, (0.15 + energyNow * 0.07) * sScale, 0.16, 480, 1380 + energyNow * 480, 10);
+      if (useHighViolin && (energyNow > 0.55 || b.barInSection >= 4) && chordObj.violin.length) {
+        playBowedString(ctx, stringsBus, 48 + tonicPc + chordObj.violin[0], b.time + 2 * eighth, b.barSec * 1.0, (0.07 + energyNow * 0.04) * sScale, 0.36, 900, 2050, 12);
       }
     } else if (act === 2) {
       // Act III: Horizon — wide cello + fifth foundation, inner viola harmony, soaring high violin theme
       const octLift = sec === 'peak2' ? 12 : 0;
       const cNote = 36 + tonicPc + chordObj.cello;
-      playBowedString(ctx, stringsBus, cNote, b.time, b.barSec * 1.2, 0.23 * sScale, -0.34, 210, 980, 7);
-      playBowedString(ctx, stringsBus, cNote + 7, b.time, b.barSec * 1.15, 0.15 * sScale, 0.30, 280, 1060, 8);
+      playBowedString(ctx, stringsBus, cNote, b.time, b.barSec * 1.2, 0.29 * sScale, -0.34, 210, 1020, 7);
+      playBowedString(ctx, stringsBus, cNote + 7, b.time, b.barSec * 1.15, 0.19 * sScale, 0.30, 280, 1080, 8);
       const v0 = 48 + tonicPc + chordObj.viola[0];
-      playBowedString(ctx, stringsBus, v0, b.time, b.barSec * 1.1, 0.14 * sScale, -0.14, 480, 1520, 9);
+      playBowedString(ctx, stringsBus, v0, b.time, b.barSec * 1.1, 0.18 * sScale, -0.14, 480, 1560, 9.5);
       if (useHighViolin && chordObj.violin.length) {
         const hi = chordObj.violin;
-        playBowedString(ctx, stringsBus, 48 + tonicPc + hi[0] + (octLift && hi[0] < 24 ? 12 : 0), b.time, b.barSec * 0.62, 0.115 * sScale, 0.36, 900, 2120, 12);
+        playBowedString(ctx, stringsBus, 48 + tonicPc + hi[0] + (octLift && hi[0] < 24 ? 12 : 0), b.time, b.barSec * 0.62, 0.16 * sScale, 0.36, 900, 2150, 12);
         if (hi.length > 1) {
-          playBowedString(ctx, stringsBus, 48 + tonicPc + hi[1] + (octLift && hi[1] < 24 ? 12 : 0), b.time + 4 * eighth, b.barSec * 0.6, 0.105 * sScale, 0.32, 900, 2020, 11);
+          playBowedString(ctx, stringsBus, 48 + tonicPc + hi[1] + (octLift && hi[1] < 24 ? 12 : 0), b.time + 4 * eighth, b.barSec * 0.6, 0.145 * sScale, 0.32, 900, 2050, 11.5);
         }
       }
-    } else if (act === 3 && b.barInSection < 4) {
-      // Act IV: Return — high strings dissolve to a fading lone cello harmonic
-      const fade = 1 - b.barInSection / 4;
-      playBowedString(ctx, stringsBus, 36 + tonicPc + chordObj.cello, b.time, b.barSec * 1.35, 0.13 * fade * sScale, -0.25, 210, 680, 7);
+    } else if (act === 3 && b.barInSection < 3) {
+      // Act IV: Return — high strings dissolve over bars 0-2 to a fading lone cello harmonic
+      const fade = 1 - b.barInSection / 3;
+      playBowedString(ctx, stringsBus, 36 + tonicPc + chordObj.cello, b.time, b.barSec * 1.35, 0.16 * fade * sScale, -0.25, 210, 680, 7);
       if (b.barInSection < 2 && useHighViolin && chordObj.violin.length) {
-        playBowedString(ctx, stringsBus, 48 + tonicPc + chordObj.violin[0], b.time + 2 * eighth, b.barSec * 1.1, 0.045 * fade * sScale, 0.36, 900, 1750, 10);
+        playBowedString(ctx, stringsBus, 48 + tonicPc + chordObj.violin[0], b.time + 2 * eighth, b.barSec * 1.1, 0.065 * fade * sScale, 0.36, 900, 1780, 10);
       }
     }
   }
