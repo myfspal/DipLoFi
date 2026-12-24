@@ -840,7 +840,7 @@ vec3 renderBorderPost(vec2 uv) {
     guardWalk = (et > 1.0 && et < 8.0) || (et > 30.0 && et < 37.0) ? et * 7.0 : 0.0;
     // the other side's guard, in step, at the other pole
     g2On = guardOut; g2Theirs = true; g2Lamp = 1.0;
-    g2F = vec2(mix(0.33, mix(0.58, 0.54, port), o), mix(0.2, 0.145, o)); g2Walk = guardWalk;
+    g2F = mix(vec2(0.408, 0.243), vec2(mix(0.58, 0.54, port), 0.145), o); g2H = mix(0.083, 0.1, o); g2Walk = guardWalk;
     // a salute each once the flags are folded
     gArm = g2Arm = smoothstep(29.0, 29.6, et) * (1.0 - smoothstep(30.4, 31.0, et));
   } else if (kind > 2.5 && kind < 3.5) {
@@ -912,9 +912,9 @@ vec3 renderBorderPost(vec2 uv) {
     guardOut = step(1.0, et) * (1.0 - step(63.0, et));
     guardF = mix(vec2(-0.33, 0.185), vec2(0.225, 0.2), o);
     guardWalk = et < 14.0 || et > 50.0 ? et * 7.0 : 0.0;
-    float q2 = smoothstep(0.0, 15.0, et) * (1.0 - smoothstep(49.0, 64.0, et));
-    g2On = step(et, 64.0); g2Theirs = true;
-    g2F = mix(vec2(0.02, 0.328), vec2(0.355, 0.202), q2); g2H = mix(0.03, 0.1, q2);
+    float q2 = smoothstep(7.0, 15.0, et) * (1.0 - smoothstep(49.0, 57.0, et));
+    g2On = step(7.0, et) * step(et, 57.0); g2Theirs = true;
+    g2F = mix(vec2(0.408, 0.243), vec2(0.355, 0.202), q2); g2H = mix(0.083, 0.1, q2);
     g2Walk = et < 15.0 || et > 49.0 ? et * 7.0 : 0.0;
     teaOn = guardOut; gLamp = 0.0;
     gArm = g2Arm = 0.5 * bpSip(et);
@@ -967,9 +967,9 @@ vec3 renderBorderPost(vec2 uv) {
     guardOut = step(2.0, et) * (1.0 - step(81.0, et));
     guardF = mix(vec2(-0.33, 0.185), vec2(-0.06, 0.18), o);
     guardWalk = et < 10.0 || et > 72.0 ? et * 7.0 : 0.0;
-    float q2 = smoothstep(0.0, 13.0, et) * (1.0 - smoothstep(71.0, 84.0, et));
-    g2On = 1.0; g2Theirs = true;
-    g2F = mix(vec2(0.02, 0.328), vec2(0.13, 0.19), q2); g2H = mix(0.03, 0.1, q2);
+    float q2 = smoothstep(2.0, 13.0, et) * (1.0 - smoothstep(71.0, 82.0, et));
+    g2On = step(2.0, et) * step(et, 82.0); g2Theirs = true;
+    g2F = mix(vec2(0.408, 0.243), vec2(0.13, 0.19), q2); g2H = mix(0.083, 0.1, q2);
     g2Walk = et < 13.0 || et > 71.0 ? et * 7.0 : 0.0;
     gLamp = 1.0 - hush; g2Lamp = 1.0 - hush;
     // one of them points something out
@@ -1107,6 +1107,73 @@ vec3 renderBorderPost(vec2 uv) {
     }
     // the door
     col = mix(col, concrete * 0.45, bpFill(bpBox(P - vec2(-0.335, 0.235), vec2(0.018, 0.05), 0.001), aa));
+  }
+  // the other side's booth, past the free end of the arm: planks, a patch of tin, a roof held down by a tyre, and a
+  // timber that keeps it from finishing its lean. It has a stove, which ours does not.
+  if (P.x > 0.26 && P.x < 0.48 && P.y > 0.22 && P.y < 0.51) {
+    const float BS = 1.25;                                                  // drawn at 1 / BS of its size
+    vec2 bo = vec2(0.372, 0.245), p = (P - bo) / BS;
+    float ba = aa / BS;
+    vec2 q = vec2(p.x + p.y * 0.1, p.y);                                   // it leans toward the line
+    float lk = (0.2 + 0.8 * day + 0.42 * u_bpW.z + 0.06 * flood) * (1.0 - 0.3 * hush);
+    vec3 tinC = bpLin(vec3(0.56, 0.5, 0.47)) * lk, rust = bpLin(vec3(0.58, 0.31, 0.19)) * lk;
+    col *= 1.0 - 0.36 * bpShadow(P, bo + vec2(0.02, -0.002), vec2(0.105, 0.01)) * (1.0 - snow * 0.4);
+    // the timber propping it up
+    float prop = sdSeg2(p, vec2(-0.082, 0.0), vec2(-0.054, 0.075)) - 0.0022;
+    col = mix(col, bpLin(vec3(0.42, 0.3, 0.2)) * lk, bpFill(prop, ba));
+    // the stovepipe, bent, and its smoke
+    float pipe = min(sdSeg2(q, vec2(0.03, 0.1), vec2(0.03, 0.128)), sdSeg2(q, vec2(0.03, 0.128), vec2(0.037, 0.143))) - 0.0028;
+    col = mix(col, darkC * 1.8 + tinC * 0.2, bpFill(pipe, ba));
+    float su = p.y - 0.143;
+    if (su > 0.0 && su < 0.065) {
+      float sx = p.x - 0.024 - su * 0.35 - 0.005 * sin(su * 90.0 - tm * 0.9);
+      float puff = exp(-pow(sx / (0.003 + su * 0.16), 2.0)) * smoothstep(0.0, 0.008, su) * smoothstep(0.065, 0.02, su) * (0.5 + 0.7 * noise(vec2(p.x * 90.0, su * 70.0 - tm * 0.7)));
+      col = mix(col, mix(skyMid, skyHor, 0.5) * 1.1, clamp(puff, 0.0, 1.0) * 0.5);
+    }
+    // the walls: planks of whatever came to hand, some shorter than others
+    float pk = floor((q.x + 0.05) / 0.0125), pu = fract((q.x + 0.05) / 0.0125);
+    float ph = hash11(pk * 3.7 + 2.0);
+    float body = bpBox(q - vec2(0.0, 0.05), vec2(0.05, 0.052), 0.001);
+    body = max(body, 0.006 * hash11(pk + 5.0) - q.y);
+    vec3 wood = bpLin(ph < 0.35 ? vec3(0.62, 0.5, 0.38) : ph < 0.7 ? vec3(0.5, 0.39, 0.31) : vec3(0.46, 0.5, 0.47)) * lk;
+    wood *= mix(1.08, 0.72, smoothstep(-0.05, 0.05, q.x)) * (0.86 + 0.28 * noise(vec2(q.x * 420.0, q.y * 26.0)));
+    wood *= 1.0 - 0.5 * smoothstep(0.1, 0.0, min(pu, 1.0 - pu));
+    col = bpWashK(col, wood, body, ba, P, 71.0, 0.7);
+    // a patch of tin, rusting from the bottom
+    float patchD = bpBox(rot2(0.06) * (q - vec2(-0.028, 0.02)), vec2(0.021, 0.015), 0.001);
+    vec3 pc = mix(rust, tinC, smoothstep(0.008, 0.03, q.y + 0.01 * (noise(q * 160.0) - 0.5))) * (0.82 + 0.25 * sin(q.x * 900.0));
+    col = mix(col, pc, bpFill(patchD, ba));
+    col = bpInk(col, inkC, patchD, ba, P, 0.5);
+    col = bpInk(col, inkC, body, ba, P + 71.0, 0.75);
+    // the window: one pane, and one piece of cardboard. The bulb is not on a good circuit.
+    float buzz = 1.0 - 0.35 * step(0.82, noise(vec2(t * 7.0 * motion, 3.0))) * step(0.6, noise(vec2(t * 0.35 * motion, 9.0)));
+    float lit2 = mix(0.25, 0.8, lamps) * buzz * (1.0 - 0.94 * hush);
+    vec2 wq = q - vec2(-0.02, 0.065);
+    float win2 = bpBox(wq, vec2(0.021, 0.0165), 0.001);
+    vec3 w2 = mix(bpLin(vec3(0.42, 0.45, 0.46)) * (0.25 + day * 0.6), bpLin(vec3(0.95, 0.68, 0.34)) * 1.25, lit2);
+    w2 = mix(w2, bpLin(vec3(0.64, 0.5, 0.34)) * lk * (0.9 + 0.1 * step(0.5, fract(wq.y * 260.0))), step(0.001, wq.x));
+    w2 = mix(w2, darkC * 2.0, bpFill(abs(wq.x) - 0.0013, ba));
+    col = mix(col, w2, bpFill(win2, ba));
+    col = bpInk(col, inkC, win2, ba, P, 0.7);
+    // no door: a blanket in the country's own maroon, hung a little short
+    float dw = bpBox(q - vec2(0.028, 0.038), vec2(0.0135, 0.037), 0.001);
+    col = mix(col, mix(darkC, bpLin(vec3(0.9, 0.58, 0.28)), lit2 * 0.55), bpFill(dw, ba));
+    float bl = max(dw - 0.001, 0.012 + 0.002 * sin(q.x * 300.0) - q.y);
+    col = mix(col, bpLin(vec3(0.46, 0.15, 0.22)) * lk * (0.82 + 0.28 * sin(q.x * 620.0 + 0.4 * sin(tm * 0.8))), bpFill(bl, ba));
+    // the roof: one sheet of tin that sags, with a tyre and a stone on it against the wind
+    float ry = 0.104 + q.x * 0.1 + 14.0 * (q.x * q.x - 0.0012) * 0.12;
+    float rf2 = bpBox(vec2(q.x, q.y - ry), vec2(0.063, 0.0042), 0.0005);
+    vec3 rc2 = mix(tinC, rust, smoothstep(0.4, 0.65, noise(vec2(q.x * 55.0, 4.0)))) * (0.8 + 0.3 * sin(q.x * 640.0));
+    col = mix(col, mix(rc2, snowLit * (0.4 + 0.6 * day), snow * 0.85), bpFill(rf2, ba));
+    col = bpInk(col, inkC, rf2, ba, P + 73.0, 0.8);
+    float tyre = abs(length((q - vec2(-0.02, 0.1105)) * vec2(0.55, 1.35)) - 0.0065) - 0.0028;
+    col = mix(col, darkC * 1.7, bpFill(tyre, ba));
+    col = mix(col, earthC * 0.9, bpFill(length((q - vec2(0.008, 0.1095)) * vec2(0.8, 1.2)) - 0.005, ba));
+    // its sign (blank, as ours is), by the one nail that held
+    float sg = bpBox(rot2(-0.2) * (q - vec2(0.029, 0.0885)), vec2(0.0165, 0.0055), 0.001);
+    col = mix(col, bpLin(vec3(0.46, 0.15, 0.22)) * lk * 1.2, bpFill(sg, ba));
+    col = bpInk(col, inkC, sg, ba, P, 0.7);
+    col += warm * bpGlow(P, bo + vec2(-0.045, 0.08), 0.05) * 0.1 * lit2 * night;
   }
   // reflector posts down both sides of the road, catching the lamps
   for (int k = 0; k < 7; k++) {
