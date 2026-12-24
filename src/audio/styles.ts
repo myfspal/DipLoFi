@@ -869,7 +869,7 @@ export const STYLES: Record<GenreId, StyleSpec> = {
     },
     vocal: {
       profile: { lo: 57, hi: 69, slots: [0, 8], count: [0, 0], durs: [8], chordOnly: true },
-      stutter: 0, oohs: 99, choirGain: 0, vowels: [['oo', 'oo']], chopGain: 0,
+      stutter: 0, oohs: 2, vowels: [['oo', 'oo']], chopGain: 0.5,
     },
     station: lazyHooks('desert'),
     stepHook: lazyStep('desert'),

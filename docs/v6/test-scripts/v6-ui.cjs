@@ -64,7 +64,7 @@ async function run(browser, viewport, tag) {
     overflow: [...document.querySelectorAll('[data-space-layer]')].some((b) => b.scrollWidth > b.clientWidth + 1 || b.getBoundingClientRect().right > innerWidth),
   }));
   let L = await lab();
-  ok(L.shown && L.pills.length === 5 && L.pills.every(([, p]) => p === 'true'), `${tag}: Space Ambient shows its five layer pills, all on`, L);
+  ok(L.shown && L.pills.length === 6 && L.pills.every(([, p]) => p === 'true'), `${tag}: Space Ambient shows its six layer pills, all on`, L);
   ok(!L.overflow, `${tag}: the pills fit`, L);
   await page.locator('#space-layers-section').scrollIntoViewIfNeeded();
   await page.screenshot({ path: path.join(SHOTS, `${tag}-lab.jpg`), quality: 70 });
@@ -72,11 +72,11 @@ async function run(browser, viewport, tag) {
   await sleep(300);
   L = await lab();
   const decoded = (h) => JSON.parse(Buffer.from(h.slice(3), 'base64url').toString());
-  ok(L.pills.find(([id]) => id === 'pulse')[1] === 'false' && decoded(L.hash).sl === 31 - 2, `${tag}: a pill switches its layer off and the link says so`, L);
-  for (const id of ['nebula', 'motif', 'swells', 'beacon']) await page.click(`[data-space-layer="${id}"]`);
+  ok(L.pills.find(([id]) => id === 'pulse')[1] === 'false' && decoded(L.hash).sl === 64 + 63 - 2, `${tag}: a pill switches its layer off and the link says so`, L);
+  for (const id of ['nebula', 'motif', 'swells', 'beacon', 'strings']) await page.click(`[data-space-layer="${id}"]`);
   await sleep(300);
   L = await lab();
-  ok(L.hint && decoded(L.hash).sl === 0, `${tag}: all five off shows the hint`, L);
+  ok(L.hint && decoded(L.hash).sl === 64, `${tag}: all six off shows the hint`, L);
   await page.screenshot({ path: path.join(SHOTS, `${tag}-lab-all-off.jpg`), quality: 70 });
   // Reset Mix (in Fine-tune) brings them all back
   await page.click('#btn-fine-tune');
@@ -86,6 +86,12 @@ async function run(browser, viewport, tag) {
   await sleep(500);
   L = await lab();
   ok(L.pills.every(([, p]) => p === 'true') && !('sl' in decoded(L.hash)), `${tag}: Reset Mix turns every layer back on`, L);
+
+  // Space Ambient has no beat and no voices: the controls for them are not shown there (its other layers' are).
+  const rows = () => page.evaluate(() => Object.fromEntries(['slider-vocals', 'slider-drumsLevel', 'slider-chiptune', 'select-drum-pattern', 'slider-melody', 'slider-bass']
+    .map((id) => [id, !document.getElementById(id).closest('.slider-row').hidden]).concat([['beatLock', !document.querySelector('[data-lock="drums"]').hidden]])));
+  let shown = await rows();
+  ok(!shown['slider-vocals'] && !shown['slider-drumsLevel'] && !shown['slider-chiptune'] && !shown['select-drum-pattern'] && !shown.beatLock && shown['slider-melody'] && shown['slider-bass'], `${tag}: Space Ambient hides the controls that would do nothing`, shown);
 
   // The new station: its character choice
   const close = async () => {
@@ -111,6 +117,26 @@ async function run(browser, viewport, tag) {
     }));
     ok(st.genre === g && !st.lab && st.mode === heading, `${tag}: ${g} plays, with its own controls`, st);
     await page.screenshot({ path: path.join(SHOTS, `${tag}-${g}-mix.jpg`), quality: 70 });
+    shown = await rows();
+    ok(Object.values(shown).every(Boolean), `${tag}: ${g} shows every layer control again`, shown);
+    // Dragging a slider must not run the scene's clock ahead of the real one (drawing is stubbed: software GL is
+    // too slow to reach the frame rate where it used to show).
+    const drag = await page.evaluate(async () => {
+      const R = window.__renderer, el = document.getElementById('slider-vocals'), was = el.value;
+      const saved = [R.gl.drawArrays, R.gl.drawElements];
+      R.gl.drawArrays = R.gl.drawElements = () => {};
+      const s0 = R.simTime, t0 = performance.now();
+      let n = 0;
+      const h = setInterval(() => { el.value = String(n++ % 100); el.dispatchEvent(new Event('input', { bubbles: true })); }, 8);
+      await new Promise((r) => setTimeout(r, 2000));
+      clearInterval(h);
+      const rate = (R.simTime - s0) / ((performance.now() - t0) / 1000);
+      el.value = was;
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      [R.gl.drawArrays, R.gl.drawElements] = saved;
+      return +rate.toFixed(2);
+    });
+    ok(drag < 1.2, `${tag}: moving a slider leaves the scene at its own speed`, drag);
     await close();
   }
   await sleep(1500);

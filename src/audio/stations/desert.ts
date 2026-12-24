@@ -597,7 +597,7 @@ function bar(info: StationBarInfo): void {
   const peak = section === 'peak' || section === 'peak2';
 
   // Continuous tanpura/bowed drone follows `I.chords` cleanly (0 turns it down via chords slider).
-  const droneLvl = I.chords > 0.03 ? (0.042 + 0.038 * I.chords) * (peak ? 1.08 : 0.96) : 0.0001;
+  const droneLvl = I.chords > 0.03 ? (0.042 + 0.038 * I.chords) * (peak ? 1.0 : quiet ? 1.6 : 0.96) : 0.0001;
   ensureDrone(ctx, mix.chords, placeIn(keyPc, 38), time, droneLvl);
 
   // Stereo breeze breathes wider during intro / breakdown / outro and tucks softly under peaks.
@@ -624,7 +624,7 @@ function bar(info: StationBarInfo): void {
   const isHijaz = sc.includes(4) && sc.includes(1);
   const baseCenter = peak ? (isHijaz ? 78 : 74) : section === 'breakdown' ? 66 : 70;
   const pan = -0.34 + 0.28 * pick(seed, absBar, 83, 1); // gentle left-of-center drift opposite oud chords
-  const dyn = (peak ? 1.05 : section === 'breakdown' ? 0.66 : section === 'build' || section === 'build2' ? 0.84 : 0.7) * (0.55 + 0.45 * I.melody);
+  const dyn = (peak ? 0.8 : section === 'breakdown' ? 0.8 : section === 'build' || section === 'build2' ? 0.84 : 0.7) * (0.55 + 0.45 * I.melody);
   const chordPc = ((info.chord.rootPc % 12) + 12) % 12;
 
   // Choose phrase shape deterministically: single lingering breath, 2-note sigh, or 3-note stepwise climb.
@@ -682,7 +682,7 @@ export function step(s: StationStep): void {
     const ch = fig[st];
     if (ch && ch !== '.') {
       const v = chord.voicing.map((n) => placeIn(((n % 12) + 12) % 12, 55)).sort((a, b) => a - b);
-      const lift = peak ? 1.12 : 1.0;
+      const lift = peak ? 1.0 : quiet ? 1.45 : 1.0;
       const vel = (ch === 'o' ? 0.42 : ch === 'b' ? 0.62 : 0.55) * (0.55 + I.chords * 0.45) * lift * (0.9 + 0.2 * pick(seed, s.absBar, st, 2));
       const n = ch === 'b' ? placeIn(chord.rootPc, 50) : v[Math.floor(pick(seed, s.absBar, st, 5) * v.length)];
       const pan = ch === 'b' ? -0.32 : 0.34 + 0.2 * pick(seed, s.absBar, st, 6);
@@ -693,18 +693,19 @@ export function step(s: StationStep): void {
   // Deep warm low string: root on one and three, occasional pickup to next chord.
   if (I.bass >= 0.2 && s.cfg.bass >= 0.02 && (st === 0 || st === 8 || (st === 14 && pick(seed, s.absBar, 11) < 0.42))) {
     const n = st === 14 ? s.nextChord.rootMidi : chord.rootMidi;
-    const peakLift = peak ? 1.08 : 1.0;
+    const peakLift = peak ? 1.0 : quiet ? 1.12 : 1.0;
     pluck(ctx, mix.bass, n, time, six * (st === 14 ? 2 : 6.5), (st === 0 ? 0.88 : 0.66) * (0.7 + I.bass * 0.3) * peakLift, -0.1, 'bass', 'bass');
   }
 
   // Bendir frame drum with seeded bar-4 turnaround fills matching the oud's turns.
-  if (s.tier > 0) {
+  // Only on the Auto pattern: a picked beat plays instead of it, and None is silence.
+  if (s.tier > 0 && s.cfg.drumPattern === 'auto') {
     const isFill = !quiet && s.barInSection % 4 === 3 && s.tier >= 2;
     const lane = isFill
       ? BENDIR_FILLS[Math.floor(pick(seed, s.chapterIndex, s.absBar, 17) * BENDIR_FILLS.length)]
       : BENDIR[Math.min(3, s.tier - 1)];
     let ch = lane[st];
-    const dyn = (0.78 + I.drums * 0.26) * (peak ? 1.12 : 1.0);
+    const dyn = (0.78 + I.drums * 0.26) * (peak ? 1.02 : 1.0);
     const answer = s.barInSection % 2 === 1;
     if (!isFill && answer && ch === '.' && s.tier > 1 && (st === 6 || st === 14) && pick(seed, s.absBar, st, 7) < 0.5) ch = '-';
     if (ch === 'D') dum(ctx, mix.drums, s.buffers.pink, time, dyn * (st === 0 ? (answer ? 0.9 : 1) : 0.86), pick(seed, s.absBar, st, 9) * 5);

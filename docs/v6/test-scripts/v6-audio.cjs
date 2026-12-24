@@ -156,7 +156,7 @@ const ok = (c, m, d) => { console.log((c ? 'PASS ' : 'FAIL ') + m + (d === undef
       const raw = (h) => JSON.parse(atob(h.slice(3).replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - ((h.length - 3) % 4)) % 4)));
       const allOn = S.encodeConfigToHash(base);
       res.hashAllOn = !('sl' in raw(allOn));
-      const some = { ...base, spaceLayers: { nebula: true, pulse: false, motif: true, swells: false, beacon: true } };
+      const some = { ...base, spaceLayers: { nebula: true, pulse: false, motif: true, swells: false, beacon: true, strings: false } };
       const h = S.encodeConfigToHash(some);
       res.hashMask = raw(h).sl;
       res.hashRoundTrip = JSON.stringify(S.decodeConfigFromHash(h).spaceLayers) === JSON.stringify(some.spaceLayers);
@@ -164,7 +164,7 @@ const ok = (c, m, d) => { console.log((c ? 'PASS ' : 'FAIL ') + m + (d === undef
       delete legacy.sl;
       const legacyHash = '#v=' + btoa(JSON.stringify(legacy)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
       res.hashLegacy = Object.values(S.decodeConfigFromHash(legacyHash).spaceLayers).every(Boolean);
-      const bad = { ...legacy, sl: 99 };
+      const bad = { ...legacy, sl: 200 };
       res.hashBad = Object.values(S.decodeConfigFromHash('#v=' + btoa(JSON.stringify(bad))).spaceLayers).every(Boolean);
       // every older station's default link is unchanged by v6 (no new field)
       res.oldLinksClean = S.GENRE_ORDER.slice(0, 16).every((g) => !('sl' in raw(S.encodeConfigToHash(S.createDefaultConfig(g, 'X')))));
@@ -218,9 +218,9 @@ const ok = (c, m, d) => { console.log((c ? 'PASS ' : 'FAIL ') + m + (d === undef
       res.labSections = JSON.stringify(plain.sections) === JSON.stringify(toggled.sections);
       res.labJump = { plain: jump(plain, 1, 69), toggled: jump(toggled, 1, 69), aroundToggles: Math.max(jump(toggled, 29.5, 31), jump(toggled, 39.5, 41), jump(toggled, 54.5, 56)) };
       res.labRms = { on: rms(plain, 44, 54), off: rms(toggled, 44, 54) };
-      // The five layers are the station's ornaments around its pads and lead (5.3's balance), and the
-      // Motif and Beacon speak only in the later sections: measure over a whole first chapter.
-      const allOff = await render({ ...cfg, spaceLayers: { nebula: false, pulse: false, motif: false, swells: false, beacon: false } }, 200);
+      // The six layers are all of the station's own music (Drums and Voices are off here), and some speak only
+      // in the later sections: measure over a whole first chapter.
+      const allOff = await render({ ...cfg, drumsLevel: 0, spaceLayers: { nebula: false, pulse: false, motif: false, swells: false, beacon: false, strings: false } }, 200);
       const allOnLong = await render(cfg, 200);
       res.labAllOff = { on: rms(allOnLong, 5), off: rms(allOff, 5), offLevels: [...new Set(A.ambientBusLevels(allOff.ctx).map((x) => x.gain < 0.001))] };
       flatDynamics = false;
@@ -355,9 +355,9 @@ const ok = (c, m, d) => { console.log((c ? 'PASS ' : 'FAIL ') + m + (d === undef
       flatDynamics = true;
       const cfg = { ...S.createDefaultConfig('ambient', 'GENEVA-BRIEFING-042'), drumsLevel: 0.4 };
       const P = {
-        void: { nebula: true, pulse: false, motif: false, swells: true, beacon: false },
-        watch: { nebula: true, pulse: true, motif: true, swells: false, beacon: true },
-        cosmos: { nebula: true, pulse: true, motif: true, swells: true, beacon: true },
+        void: { nebula: true, pulse: false, motif: false, swells: true, beacon: false, strings: false },
+        watch: { nebula: true, pulse: true, motif: true, swells: false, beacon: true, strings: false },
+        cosmos: { nebula: true, pulse: true, motif: true, swells: true, beacon: true, strings: true },
       };
       // Each lab bus tapped after its own gain, and the master: the lab's share of the whole mix over the
       // render (energy of the five buses over the master's). Renders of one code are not sample-identical
@@ -405,10 +405,10 @@ const ok = (c, m, d) => { console.log((c ? 'PASS ' : 'FAIL ') + m + (d === undef
   console.log(JSON.stringify(R, null, 1).slice(0, 4000));
   // 1. links
   ok(R.hashAllOn, 'a link with every Space Ambient layer on carries no `sl`');
-  ok(R.hashMask === 1 + 4 + 16, 'a link encodes the layers as a bitmask (nebula 1, motif 4, beacon 16)', R.hashMask);
+  ok(R.hashMask === 64 + 1 + 4 + 16, 'a link encodes the layers as a bitmask (nebula 1, motif 4, beacon 16, and 64 for a six-layer link)', R.hashMask);
   ok(R.hashRoundTrip, 'the layers come back from a link exactly');
-  ok(R.hashLegacy, 'a link from before v6 (no `sl`) opens with all five layers on');
-  ok(R.hashBad, 'a link with a broken `sl` opens with all five layers on');
+  ok(R.hashLegacy, 'a link from before v6 (no `sl`) opens with all six layers on');
+  ok(R.hashBad, 'a link with a broken `sl` opens with all six layers on');
   ok(R.oldLinksClean, "every older station's default link is unchanged");
   ok(R.stationCount === 17 && R.grouped === 17, 'seventeen stations, every one in a group', R.groups);
   // 2. lab
@@ -417,7 +417,7 @@ const ok = (c, m, d) => { console.log((c ? 'PASS ' : 'FAIL ') + m + (d === undef
   ok(R.labBuses.ids.includes('nebula') && R.labBuses.ids.includes('swells') && R.labBuses.at35 && R.labBuses.at52 && R.labBuses.at68, 'each switch takes its own layer out and brings it back (bus levels after the glide)', R.labBuses);
   // A layer that sounded in a window must be at least 50 dB down once switched off, and sound again when back on.
   ok(R.labTaps.length >= 3 && R.labTaps.every((x) => x.off === null || x.off < -75 || (x.on !== null && x.off < x.on - 50)) && R.labTaps.some((x) => x.back !== null && x.back > -60), 'a switched-off layer is really gone, and comes back', R.labTaps);
-  ok(R.labAllOff.off > -40 && R.labAllOff.offLevels.join() === 'true', 'all five off: every lab bus is shut, and the pads and lead play on', R.labAllOff);
+  ok(R.labAllOff.off < -60 && R.labAllOff.offLevels.join() === 'true', 'all six off: every lab bus is shut, and the station is silent', R.labAllOff);
   // 3. leaks
   for (const [g, v] of Object.entries(R.leak)) ok(v.growthPerCycle <= 4 && v.ambient.halls === 0 && v.ambient.buses === 0, `${g}: switching away and back leaves nothing wired up`, v);
   // 4. determinism
@@ -438,7 +438,7 @@ const ok = (c, m, d) => { console.log((c ? 'PASS ' : 'FAIL ') + m + (d === undef
     const rmsSpread = Math.max(p.void.rms, p.watch.rms, p.cosmos.rms) - Math.min(p.void.rms, p.watch.rms, p.cosmos.rms);
     // Over a first chapter: every layer a preset keeps that sounded is plainly there (within 30 dB of the
     // drone on its bus), every layer it drops is gone, and the three stay within 2 dB of each other overall.
-    const want = { void: ['nebula', 'swells'], watch: ['nebula', 'pulse', 'motif', 'beacon'], cosmos: ['nebula', 'pulse', 'motif', 'swells', 'beacon'] };
+    const want = { void: ['nebula', 'swells'], watch: ['nebula', 'pulse', 'motif', 'beacon'], cosmos: ['nebula', 'pulse', 'motif', 'swells', 'beacon', 'strings'] };
     const blend = (k) => Object.entries(p[k].per).every(([id, db]) => (want[k].includes(id) ? db > p[k].per.nebula - 30 : db < -60));
     const heard = (k) => Object.keys(p[k].per).filter((id) => p[k].per[id] > -60).length >= Math.min(want[k].length, 2);
     ok(p && ['void', 'watch', 'cosmos'].every((k) => blend(k) && heard(k)) && rmsSpread <= 2, 'Sound Lab: Deep Void, Orbital Watch and Full Cosmos each keep only their own layers, plainly, at a balanced loudness', { ...p, rmsSpread });

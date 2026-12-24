@@ -194,11 +194,11 @@ vec3 fsPlanet(vec2 p, float aspect, vec3 L, out float cover) {
   vec3 ringCol = vec3(0.0);
   float ringA = 0.0;
   if (dens > 0.0) {
-    // the planet's shadow on the ring
-    // the planet's shadow on the ring, with a soft edge: how close the ray toward the sun passes the centre
+    // the planet's shadow on the ring, with a wide soft edge: how close the ray toward the sun passes the centre.
+    // The rings stay faintly visible inside it: a crisp black slice read as rings cut off along a straight line.
     float b = dot(P, L);
     float miss = sqrt(max(dot(P, P) - b * b, 0.0));
-    float shade = b < 0.0 ? mix(0.03, 1.0, smoothstep(0.985, 1.015, miss)) : 1.0;   // a crisp, dark slice
+    float shade = b < 0.0 ? mix(0.26, 1.0, smoothstep(0.72, 1.12, miss)) : 1.0;
     // sunlight on a thin ring goes with the angle it strikes; with the sun behind, a faint forward glow
     float behind = max(-L.z, 0.0);
     float lit = 0.06 + 0.95 * sqrt(abs(dot(N, L))) * (1.0 - 0.75 * behind) + 0.22 * behind * behind;
@@ -463,7 +463,7 @@ vec3 fsStation(vec2 q, float aa, vec3 L, float sun, out float cover) {
     float halfW = mix(0.013, 0.0085, along);
     float rail1 = sdSeg2(q, perpS * halfW, tip + perpS * (halfW * 0.6)) - 0.0028;
     float rail2 = sdSeg2(q, -perpS * halfW, tip - perpS * (halfW * 0.6)) - 0.0028;
-    float crossB = step(0.55, fract(along * 9.0)) * (abs(dot(q, perpS)) - halfW);
+    float crossB = max((abs(fract(along * 9.0) - 0.775) - 0.225) * lenS / 9.0, abs(dot(q, perpS)) - halfW);   // solid plates, open gaps between
     float d = min(min(rail1, rail2), max(crossB, sdSeg2(q, vec2(0.0), tip) - halfW));
     float m = aaFill(d, aa);
     if (m > 0.0) {
@@ -625,7 +625,7 @@ vec3 fsStation(vec2 q, float aa, vec3 L, float sun, out float cover) {
     float halfW = mix(0.0145, 0.0095, along);
     float rail1 = sdSeg2(q, perpS * halfW, tip + perpS * (halfW * 0.62)) - 0.0032;
     float rail2 = sdSeg2(q, -perpS * halfW, tip - perpS * (halfW * 0.62)) - 0.0032;
-    float crossB = step(0.54, fract(along * 9.0)) * (abs(dot(q, perpS)) - halfW);
+    float crossB = max((abs(fract(along * 9.0) - 0.775) - 0.225) * lenS / 9.0, abs(dot(q, perpS)) - halfW);   // solid plates, open gaps between
     float d = min(min(rail1, rail2), max(crossB, sdSeg2(q, vec2(0.0), tip) - halfW));
     float m = aaFill(d, aa) * smoothstep(-aa, aa, sdRBox2(q, vec2(0.095, 0.05), 0.02));
     if (m > 0.0) { col = mix(col, hullDark + hull * topLit * 0.88 + rimCol * fsSpokeRim(q, tip, d, aa, L) * sun, m); cover = max(cover, m); }
@@ -682,9 +682,11 @@ vec3 fsStation(vec2 q, float aa, vec3 L, float sun, out float cover) {
   for (int k = 0; k < 4; k++) {
     float pa = float(k) * 1.57 + 0.52 + (k == 2 ? 0.35 : 0.0) - spin;
     float s = sin(pa);
-    vec2 rp = vec2(cos(pa) * 1.03, s * B * 1.03 - (s < 0.0 ? H * 0.52 : 0.0));
-    float dep = s < 0.0 ? 1.0 : 0.68;
-    float pm = aaFill(sdRBox2(q - rp, vec2(0.036, 0.017) * (k % 2 == 0 ? 1.0 : 0.78), 0.006), aa);
+    float nearK = 1.0 - smoothstep(-0.2, 0.2, s);   // 1 on the near half, 0 on the far half: eased, so a pod never jumps at the ring's ends
+    vec2 rp = vec2(cos(pa) * 1.03, s * B * 1.03 - H * 0.52 * nearK);
+    float dep = mix(0.68, 1.0, nearK);
+    float clear = s < 0.0 ? 1.0 : 1.0 - aaFill(sdBox2(q - vec2(0.0, -0.06), vec2(0.032, 0.70)), aa);   // a far pod passes behind the spindle
+    float pm = aaFill(sdRBox2(q - rp, vec2(0.036, 0.017) * (k % 2 == 0 ? 1.0 : 0.78), 0.006), aa) * clear;
     if (pm > 0.0) {
       vec3 pc = hullDark + hull * sun * (0.28 + 0.65 * clamp(cos(pa) * L.x + 0.3, 0.0, 1.0)) * dep;
       col = mix(col, pc, pm);
@@ -693,7 +695,7 @@ vec3 fsStation(vec2 q, float aa, vec3 L, float sun, out float cover) {
     if (k == 0 || k == 3) {
       // small outer sensor antenna stub
       vec2 atTip = rp + normalize(vec2(cos(pa), s * 0.3)) * 0.052;
-      float ant = aaFill(sdSeg2(q, rp, atTip) - 0.002, aa);
+      float ant = aaFill(sdSeg2(q, rp, atTip) - 0.002, aa) * clear;
       col = mix(col, hullDark + hull * sun * 0.6 * dep, ant);
       cover = max(cover, ant);
     }
