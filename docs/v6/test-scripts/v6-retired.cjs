@@ -80,7 +80,7 @@ const T = 1700000000000;
       await page.setViewportSize({ width, height });
       await page.evaluate(() => document.getElementById('btn-tune-in').click());
       await page.waitForTimeout(600);
-      await page.evaluate(() => document.getElementById('btn-bar-passport').click());
+      await page.evaluate(() => (document.getElementById('btn-bar-passport').hidden ? document.getElementById('btn-passport') : document.getElementById('btn-bar-passport')).click());
       await page.waitForSelector('.pp-root');
       const s = await page.evaluate(async () => {
         const P = await import('/src/passport.ts');

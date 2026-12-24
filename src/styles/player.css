@@ -105,6 +105,22 @@ body.world-border .bar-scrim {
   }
 }
 
+body.is-resting.world-border .bar-scrim {
+  height: calc(var(--slim-h) + 150px);
+}
+
+@media (max-width: 760px) {
+  body.is-resting.world-border .bar-scrim {
+    height: calc(var(--slim-h) + 230px);
+  }
+}
+
+@media (max-height: 520px) and (min-width: 761px) {
+  body.is-resting.world-border .bar-scrim {
+    height: calc(var(--slim-h) + 100px);
+  }
+}
+
 /* Embassy Window, 8-Bit Woods, Packout Day, The Residence: their events happen low in the picture too, often right
    beside the caption, so the night gathers around the words themselves and leaves the rest of the picture alone. */
 body.world-low .bar-scrim {
@@ -129,6 +145,26 @@ body.world-low .dispatch-whisper {
     background:
       radial-gradient(ellipse 520px 86px at 180px calc(100% - var(--bar-h) - 30px), rgba(9, 13, 20, 0.86) 0%, rgba(9, 13, 20, 0.78) 45%, rgba(9, 13, 20, 0.42) 72%, rgba(9, 13, 20, 0) 100%),
       linear-gradient(to top, rgba(9, 13, 20, 0.9) 0, rgba(9, 13, 20, 0.4) var(--bar-h), rgba(9, 13, 20, 0) calc(var(--bar-h) + 40px));
+  }
+}
+
+body.is-resting.world-low .bar-scrim {
+  background:
+    radial-gradient(ellipse 580px 105px at 200px calc(100% - var(--slim-h) - 40px), rgba(9, 13, 20, 0.86) 0%, rgba(9, 13, 20, 0.76) 35%, rgba(9, 13, 20, 0.52) 56%, rgba(9, 13, 20, 0.2) 77%, rgba(9, 13, 20, 0) 100%),
+    linear-gradient(to top, rgba(9, 13, 20, 0.9) 0, rgba(9, 13, 20, 0.32) var(--slim-h), rgba(9, 13, 20, 0) calc(var(--slim-h) + 50px));
+}
+
+@media (max-width: 760px) {
+  body.is-resting.world-low .bar-scrim {
+    background: linear-gradient(to top, rgba(9, 13, 20, 0.92) 0, rgba(9, 13, 20, 0.86) calc(var(--slim-h) + 40px), rgba(9, 13, 20, 0.66) calc(var(--slim-h) + 88px), rgba(9, 13, 20, 0) calc(var(--slim-h) + 150px));
+  }
+}
+
+@media (max-height: 520px) and (min-width: 761px) {
+  body.is-resting.world-low .bar-scrim {
+    background:
+      radial-gradient(ellipse 520px 86px at 180px calc(100% - var(--slim-h) - 30px), rgba(9, 13, 20, 0.86) 0%, rgba(9, 13, 20, 0.78) 45%, rgba(9, 13, 20, 0.42) 72%, rgba(9, 13, 20, 0) 100%),
+      linear-gradient(to top, rgba(9, 13, 20, 0.9) 0, rgba(9, 13, 20, 0.4) var(--slim-h), rgba(9, 13, 20, 0) calc(var(--slim-h) + 40px));
   }
 }
 

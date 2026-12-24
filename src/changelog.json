@@ -1,5 +1,187 @@
 [
   {
+    "version": "6.0.0",
+    "date": "2026-12-24",
+    "items": [
+      {
+        "kind": "highlights",
+        "text": "New Desert Acoustic station (The Border) with its own watercolor mountain-pass scene, dusk events, snow closures, and sandstorm shelter audio."
+      },
+      {
+        "kind": "highlights",
+        "text": "Rebuilt Space Ambient with a 6-layer Sound Lab (adding Horizon Strings, 3 presets, live activity dots) and a fuller Far Station orbital view."
+      },
+      {
+        "kind": "highlights",
+        "text": "Faster switching with the Quick Switcher (/ or Cmd/Ctrl+K), a landing Resume button, clickable Passport Bid List posts, and live events across Embassy Window, Visa Window, Rain Corridor, Packout Day, Night Train, and The Residence."
+      },
+      {
+        "kind": "highlights",
+        "text": "Richer PCS Packout melodies with cello, warmer Lo-Fi Study nylon guitar and alto flute, and level-matched audio across all 17 stations."
+      },
+      {
+        "kind": "added",
+        "text": "A new station, Desert Acoustic (The Border): a double-course oud or a desert guitar, a canyon echo, a soft frame drum, a continuous drone, a breathy ney/duduk counter-voice, and optional wordless dusk voices on the Voices slider (off by default), with its own scene."
+      },
+      {
+        "kind": "added",
+        "text": "A new scene, The Border, where Desert Acoustic opens: a remote crossing under low-poly snow peaks, with a lit booth, a barrier arm, two made-up flags and a floodlight full of moths. Trucks come down the switchbacks for their papers, both flags are lowered together at dusk, and now and then a stranded traveller waits for the consulate's duty officer, or two gentlemen arrive on mules with a treaty. Rain falls as snow up here and closes the road; mist sits in the pass. During a dust storm the wind swells and the music tucks indoors until the air clears."
+      },
+      {
+        "kind": "added",
+        "text": "The Border has a life of its own. Beside the trucks (now in four liveries with three kinds of load), the flags and the dust storm, there is a shift change, the bus from the pass, a flock that sees no need for papers, tea at a table exactly half in each country, a snowplow that clears the road as far as the line, the diplomatic courier on a camel, and, on a clear night with the floodlight off, the Milky Way. Everything comes by once before anything repeats. A few things there are very rare."
+      },
+      {
+        "kind": "added",
+        "text": "Five new Passport stamps from The Border, and dispatches from the crossing, with a few kept for when the road is snowed in. Desert Acoustic has more lines of its own too."
+      },
+      {
+        "kind": "added",
+        "text": "A Quick Switcher (/ or Cmd/Ctrl+K) to jump straight to any station, backdrop, tasking, or saved mix."
+      },
+      {
+        "kind": "added",
+        "text": "A landing Resume [Last Station] pill to pick up where you left off in one click, a redesigned Backdrop picker split into Endless Journeys and Postcards, and clickable posts on the Passport Bid List."
+      },
+      {
+        "kind": "added",
+        "text": "Embassy Window, Night Train and The Residence have things happen in them now, one every six to ten minutes: a cat with no appointment, a village letting its lanterns go, a gift taller than the registry allows. The courier turns up in two of them, very rarely. Each scene has its own dispatches, and a Passport stamp for seeing everything there."
+      },
+      {
+        "kind": "added",
+        "text": "Things happen in Rain Corridor too, one every six to ten minutes: the courier in the next lane, a whale made of light that swims through the buildings, a noodle stall at anchor, deliveries in formation, umbrellas lost to the wind, and somebody's national day down the whole avenue. There is a Passport stamp for seeing them all, another for turning a corner, and dispatches from the avenue."
+      },
+      {
+        "kind": "added",
+        "text": "Visa Window has visitors beside the line: a cellist whose cello has its own ticket, newlyweds with confetti, a football team, a child with a drawing for the officer, and a pigeon that waits at the yellow line. After hours there is a floor polisher and a guard with a flashlight. There is a Passport stamp for seeing them all, and the scene has dispatches of its own."
+      },
+      {
+        "kind": "added",
+        "text": "Visa Window has been redrawn in more detail. Everyone in line has a face, a coat and a walk of their own, and there is a city in the window, daylight with dust in it, a polished terrazzo floor, travel posters, an information screen, and case files, passports and a stamp on the officer's desk."
+      },
+      {
+        "kind": "added",
+        "text": "Packout Day looks like a real room now. Sun comes through the leaves of a branch outside and lies across varnished boards that reflect the window, the lamp and the boxes. There is a proper hillside town in the window, a plant that is staying behind, a step-down transformer, everyone's heights in pencil on the door frame, and stickers on the hand-carry. After dark the lamp throws long shadows. The box marked THIS SIDE UP is, of course, upside down."
+      },
+      {
+        "kind": "added",
+        "text": "Things happen on Packout Day too: the cat packs itself, the movers pass the door, a neighbor's kite clears the rooftops, a moth finds the last lamp, and a card comes under the door. Each has its caption, there is a Passport stamp for seeing them all, and the courier has been known to ask about box 42."
+      },
+      {
+        "kind": "added",
+        "text": "When it rains, there is thunder now and then, far away: a soft glow in the clouds, and a few seconds later a low roll. It comes every three to six minutes, never as a crack or a flash, and follows the Rain slider. With reduced motion on, you hear it but the sky stays still."
+      },
+      {
+        "kind": "added",
+        "text": "The far-off launch and the fireworks over Endless Range each have a short caption."
+      },
+      {
+        "kind": "added",
+        "text": "Two stamps for staying to the end: one for flying through every chapter of Above the Weather, one for making it through the whole day at the Inbox Desk."
+      },
+      {
+        "kind": "added",
+        "text": "With reduced motion on, what happens at The Border and in these scenes appears as still pictures, and still counts in the Passport."
+      },
+      {
+        "kind": "added",
+        "text": "Space Ambient's second half of each chapter can now turn colder: four new Phrygian progressions with open fifths and thirdless chords join its warm Dorian and Lydian ones. A Space Ambient cable code from before may play different chords now."
+      },
+      {
+        "kind": "added",
+        "text": "Space Ambient has a Sound Lab in the Mix tab: switch its six layers (Nebula, Pulse, Swells, Motif, Beacon, and Horizon Strings) on and off while it plays, jump between three presets (Deep Void, Orbital Watch, Full Cosmos), and watch live activity dots respond as each layer sounds. A link keeps your choice."
+      },
+      {
+        "kind": "added",
+        "text": "Rain Corridor turns corners now. Every five to nine minutes the flight banks into a crossroads and flies on down a new avenue, forever. A maglev line runs low along each side, and now and then a train glides past."
+      },
+      {
+        "kind": "added",
+        "text": "Embassy Window has more city to look at: newer towers with slow red aircraft lights, the chancery's floodlit dome and flag, rooms that light up and go dark through the evening, curtains, a television's glow, someone crossing a room, shopfronts and cafés under awnings, and a tram on its wires every few minutes. In the rain, the lights blur on the glass."
+      },
+      {
+        "kind": "added",
+        "text": "Neon Grid City glows in wireframe after dark. Rooftop billboards, neon trim on the towers, slow hover traffic between them, the odd meteor, and motes of light rising off the floor."
+      },
+      {
+        "kind": "added",
+        "text": "Space Ambient's sky is fuller. A small moon circles the giant every seventeen minutes and casts its shadow as it crosses, a far moon hangs as a crescent, bright stars glint, and dust lanes break up the galaxy. The day side catches a soft glow along its edge at dawn and dusk. On the station you can see the hull plating now, its shadowed side takes the planet's cool light, and there are solar wings, a lift running the spindle, a work pod on the hull, the odd weld, a tug that docks every few minutes, and a convoy crossing far off."
+      },
+      {
+        "kind": "changed",
+        "text": "The Orbital Horizon scene has retired. Far Station has the view from orbit now, so links and saved mixes that used Orbital Horizon open there, with the same music. Its satellite and meteor shower went with it: a passport that has seen either shows an Orbital Horizon stamp with an \"Expired\" sticker, and the stamp for seeing every encounter no longer asks for them."
+      },
+      {
+        "kind": "changed",
+        "text": "What drifts past in Deep Field has a short caption now. On Space Ambient, where only an asteroid passes, it comes by every ten to fifteen minutes instead of once."
+      },
+      {
+        "kind": "changed",
+        "text": "PCS Packout has tunes you can hum. Each chapter's melody is written whole, eight bars at a time: an idea and its reply, the same again ending on a question, a climb to the top, and home. The cello has a line of its own under the guitar, chords open slowly from the bass up at the start of a phrase, and the guitar's thumb walks into some chord changes. A PCS Packout cable code from before keeps its chords and plays a new tune over them."
+      },
+      {
+        "kind": "changed",
+        "text": "The page loads faster on a slow connection: Café Jazz, PCS Packout and Desert Acoustic load the first time you tune in (and are kept for offline use), instead of with the page."
+      },
+      {
+        "kind": "changed",
+        "text": "The flute in Lo-Fi Study and Bossa Nova is a low alto flute now. It plays an octave lower, stays there through the peaks, and has breath in its tone, where the old one could sound thin and whistly."
+      },
+      {
+        "kind": "changed",
+        "text": "The nylon guitar that plays the chords in some Lo-Fi Study chapters is warm and round now, plucked with the thumb and level with the other keys, where the old one was thin and bright, like a harpsichord."
+      },
+      {
+        "kind": "changed",
+        "text": "Levels are matched across all seventeen stations, so changing station never jumps or drops in loudness."
+      },
+      {
+        "kind": "changed",
+        "text": "Lo-Fi Study keeps soft drums and bass going through its intros, breakdowns and endings, so its quiet stretches sit closer to its loud ones. One of its chord progressions turns home more smoothly, so a Lo-Fi cable code from before may play some different chords now."
+      },
+      {
+        "kind": "fixed",
+        "text": "Moving a slider no longer makes the scene race ahead until you let go."
+      },
+      {
+        "kind": "fixed",
+        "text": "At Far Station, the planet's rings fade into its shadow instead of stopping at a straight edge, the station's spokes are open between their braces, and far pods pass behind its spindle."
+      },
+      {
+        "kind": "fixed",
+        "text": "In Embassy Window, 8-Bit Woods, Packout Day and The Residence, what happens low in the picture is no longer lost in the dark behind the caption. Embassy Window sits a little farther back, so its avenue and its ledge show above the controls."
+      },
+      {
+        "kind": "fixed",
+        "text": "Small things drawn wrong: a brown fringe on the far clouds of Above the Weather at dusk, a square glow around Cascade Valley's lantern and a row of even patches in its night sky, red strips over Neon Grid City's towers and a blunt tail on its airship, and a flash in the Inbox Desk's list when day turns to night."
+      },
+      {
+        "kind": "fixed",
+        "text": "Space Ambient shows only the sliders that change its sound. Voices, Drums, Drum pattern and Chiptune are hidden there, because it has no beat and no voices."
+      },
+      {
+        "kind": "fixed",
+        "text": "The keyboard can reach every link, box and button in the guide, not just its close button."
+      },
+      {
+        "kind": "fixed",
+        "text": "A station that can't load, because you went offline before it was saved for offline use, now says so. Pause and press play once you are back online, and it loads."
+      },
+      {
+        "kind": "fixed",
+        "text": "Skipping quickly through backdrops no longer leaves half-built ones behind. The picture gets its sharpness back sooner once a slow spell has passed."
+      },
+      {
+        "kind": "fixed",
+        "text": "With reduced motion on, the courier can turn up at Visa Window too, as a still picture."
+      },
+      {
+        "kind": "fixed",
+        "text": "Restoring a passport from another browser also gives you the stamps that your combined hours have earned."
+      }
+    ]
+  },
+  {
     "version": "5.3.0",
     "date": "2026-12-20",
     "items": [
@@ -152,40 +334,6 @@
       {
         "kind": "changed",
         "text": "\"Nothing further to report\" now also needs Far Station's encounters. If you already have it, you keep it."
-      }
-    ]
-  },
-  {
-    "version": "5.1.0",
-    "date": "2026-12-18",
-    "items": [
-      {
-        "kind": "added",
-        "text": "The Diplomatic Passport is on the player bar, and a small note at the bottom right says when you earn a stamp."
-      },
-      {
-        "kind": "added",
-        "text": "Space Ambient opens on Deep Field, with only stars and stone drifting past. \"Postcards from the Pouch\" in Backdrop brings back the strays from moving day."
-      },
-      {
-        "kind": "added",
-        "text": "\"Keep screen awake\" in Backdrop keeps the scene on screen while music plays, where your browser allows it."
-      },
-      {
-        "kind": "added",
-        "text": "The guide (?) has a \"Trouble?\" section with the usual fixes, a \"Copy diagnostics\" button and a way to report a problem."
-      },
-      {
-        "kind": "added",
-        "text": "The guide shows which version you are on, and after an update a short \"What's new\" card says what changed, once."
-      },
-      {
-        "kind": "changed",
-        "text": "Updates never interrupt the music: a new version waits until the next time you open DipLoFi, or applies straight away with \"Restart now\" while paused."
-      },
-      {
-        "kind": "fixed",
-        "text": "Following a share link while DipLoFi was already open no longer says the link could not be read."
       }
     ]
   }

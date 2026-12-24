@@ -386,13 +386,13 @@ body.has-entered .sheet {
 }
 
 .lock-row {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  display: flex;
   gap: 6px;
 }
 
 .lock-btn {
   display: flex;
+  flex: 1 1 0;
   align-items: center;
   justify-content: space-between;
   gap: 4px;

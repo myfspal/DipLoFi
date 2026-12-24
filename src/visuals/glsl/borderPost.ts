@@ -361,7 +361,7 @@ vec3 renderBorderPost(vec2 uv) {
   // arm, both flags and the floodlight mast fit from 390 px wide: the view spans about x -0.56 .. 0.76.
   float land = smoothstep(0.6, 1.3, asp);
   float port = 1.0 - smoothstep(0.7, 0.85, asp);
-  float zoom = clamp(mix(1.05, 1.32, port) / asp, 1.0, 2.9);
+  float zoom = clamp(mix(1.32, 1.48, land) / asp, 1.0, 2.9);
   // The whole picture sits BP_LIFT up the screen, so what happens at the arm is clear of the caption and its scrim.
   P = vec2(P.x * zoom + mix(-0.1, 0.1, port) * (1.0 - land), (P.y - BP_LIFT - mix(0.25, 0.205, port) * (1.0 - land)) * zoom);
   aa *= zoom;
@@ -981,7 +981,7 @@ vec3 renderBorderPost(vec2 uv) {
   // the dust storm: the arm stays down, a ROAD CLOSED board hung on it from the roll-in until the air clears
   float closedBoard = snow;
   arm *= ef; phone *= ef; stampFlash *= ef;
-  if (isStorm) closedBoard = max(closedBoard, smoothstep(12.0, 16.0, et) * (1.0 - smoothstep(68.0, 74.0, et)));
+  if (isStorm) closedBoard = max(closedBoard, smoothstep(12.0, 16.0, et) * (1.0 - smoothstep(68.0, 74.0, et)) * ef);
   // lamps coming down the road
   if (roadLamp >= 0.0) {
     vec3 rp3 = bpRoadAt(roadLamp); rp3.z *= ef;
@@ -1001,8 +1001,9 @@ vec3 renderBorderPost(vec2 uv) {
   // =====================================================================
   float whip = stormPeak;
   for (int k = 0; k < 2; k++) {
-    // in portrait the poles stand closer in, so both flags stay on a phone's screen
-    float px = k == 0 ? mix(-0.72, -0.54, port) : mix(0.62, 0.58, port);
+    // in portrait (and gently on 4:3 / 1:1) the poles stand closer in, so both flags stay on screen
+    float tuck = max(port, (1.0 - smoothstep(0.85, 1.45, asp)) * 0.55);
+    float px = k == 0 ? mix(-0.72, -0.54, tuck) : mix(0.62, 0.58, tuck);
     float top = 0.62;
     col *= 1.0 - 0.3 * bpShadow(P, vec2(px + 0.02, 0.148), vec2(0.03, 0.006));
     float poleD = bpBox(P - vec2(px, 0.385), vec2(0.0022, 0.235), 0.001);
@@ -1111,7 +1112,7 @@ vec3 renderBorderPost(vec2 uv) {
   // the other side's booth, past the free end of the arm: the same plan as ours (stucco, slab roof, awning, one lit
   // window), farther off and years behind on its upkeep. The plaster has come off the brick, the roof sags, a pane is
   // boarded, the awning has slipped, and it has settled a little into the sand.
-  if (P.x > 0.27 && P.x < 0.48 && P.y > 0.22 && P.y < 0.47) {
+  if (P.x > 0.18 && P.x < 0.58 && P.y > 0.20 && P.y < 0.47) {
     vec2 b0 = vec2(0.375, 0.243);                                    // the middle of its foot
     vec2 q = P - b0;
     col *= 1.0 - 0.36 * bpShadow(P, b0 + vec2(0.022, -0.003), vec2(0.1, 0.01)) * (1.0 - snow * 0.4);
@@ -1192,19 +1193,21 @@ vec3 renderBorderPost(vec2 uv) {
     if (dr < 0.004 && q.y > -0.004) col = mix(col, mix(groundC * 0.92, mix(snowSh, snowLit, 0.4) * (0.3 + 0.7 * day), snow * 0.85), bpFill(dr + bpWob(P), aa) * smoothstep(-0.004, 0.0, q.y) * step(-0.085, q.x) * step(q.x, 0.02) * (1.0 - min(night * 1.5, 1.0)));   // by night it would sit dark in the floodlight's pool
   }
   // reflector posts down both sides of the road, catching the lamps
-  for (int k = 0; k < 7; k++) {
-    float z = 0.012 * pow(1.75, float(k));
-    float y = hor - z;
-    float cx = z * 0.25, hw = 0.0125 + z * 1.2 + 0.012 + z * 0.35;
-    float hgt = 0.006 + z * 0.22, wd = 0.0008 + z * 0.012;
-    for (int sd = 0; sd < 2; sd++) {
-      float x = cx + (sd == 0 ? -hw : hw);
-      if (abs(x - head.x) < 0.02 || (sd == 0 && x < -0.2)) continue;
-      float d = bpBox(P - vec2(x, y + hgt * 0.5), vec2(wd, hgt * 0.5), wd * 0.5);
-      col = mix(col, concrete * (0.5 + 0.7 * day + 0.2 * lamps), bpFill(d, aa));
-      vec2 rp = vec2(x, y + hgt * 0.8);
-      col = mix(col, bpLin(vec3(0.85, 0.2, 0.1)), bpFill(bpBox(P - rp, vec2(wd * 0.7, hgt * 0.08), 0.0), aa));
-      col += vec3(1.0, 0.3, 0.12) * bpGlow(P, rp, wd * 1.5 + 0.001) * 0.6 * lamps;
+  if (P.y < hor + 0.03) {
+    for (int k = 0; k < 7; k++) {
+      float z = 0.012 * pow(1.75, float(k));
+      float y = hor - z;
+      float cx = z * 0.25, hw = 0.0125 + z * 1.2 + 0.012 + z * 0.35;
+      float hgt = 0.006 + z * 0.22, wd = 0.0008 + z * 0.012;
+      for (int sd = 0; sd < 2; sd++) {
+        float x = cx + (sd == 0 ? -hw : hw);
+        if (abs(x - head.x) < 0.02 || (sd == 0 && x < -0.2)) continue;
+        float d = bpBox(P - vec2(x, y + hgt * 0.5), vec2(wd, hgt * 0.5), wd * 0.5);
+        col = mix(col, concrete * (0.5 + 0.7 * day + 0.2 * lamps), bpFill(d, aa));
+        vec2 rp = vec2(x, y + hgt * 0.8);
+        col = mix(col, bpLin(vec3(0.85, 0.2, 0.1)), bpFill(bpBox(P - rp, vec2(wd * 0.7, hgt * 0.08), 0.0), aa));
+        col += vec3(1.0, 0.3, 0.12) * bpGlow(P, rp, wd * 1.5 + 0.001) * 0.6 * lamps;
+      }
     }
   }
   // the booth's porch lamp and radio mast

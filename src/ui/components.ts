@@ -799,10 +799,13 @@ export class DipLoFiUI {
   }
 
   newVariation(): void {
-    const locks = this.store.get().config.locks;
-    const lockedCount = (locks.chords ? 1 : 0) + (locks.drums ? 1 : 0) + (locks.melody ? 1 : 0);
-    if (lockedCount === 3) {
-      this.showToast('All 3 parts are locked. The delegation refuses to budge: unlock one for a new variation.', 3600);
+    const cfg = this.store.get().config;
+    const locks = cfg.locks;
+    const beatless = (UNUSED_LAYERS[cfg.genre] ?? []).includes('drumsLevel');
+    const activeKeys: LockKey[] = beatless ? ['chords', 'melody'] : ['chords', 'drums', 'melody'];
+    const lockedCount = activeKeys.filter((k) => locks[k]).length;
+    if (lockedCount === activeKeys.length) {
+      this.showToast(`All ${activeKeys.length} parts are locked. The delegation refuses to budge: unlock one for a new variation.`, 3600);
       return;
     }
     this.changeMix(() => {

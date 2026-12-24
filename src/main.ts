@@ -59,7 +59,7 @@ function bootstrap(): void {
       ui?.showToast('Your device paused the audio. A higher authority, apparently. Press play to resume.', 5000);
     },
     onStationError: () => {
-      ui?.showToast('Station couldn’t load offline. Try again when connected.', 6000);
+      ui?.showToast('Station couldn’t load offline. Pause and press play once you’re back online.', 6000);
     },
   });
   // The hallway knock: D turns the music down to this share of the slider (its taper makes it about -18 dB).

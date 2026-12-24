@@ -115,9 +115,15 @@ function retireHall(ctx: Ctx): void {
   liveHalls.delete(ctx);
   const now = ctx.currentTime;
   // The layers it listens to carry on into the next piece, so the sends close at once and the tail fades.
-  for (const { send } of h.sends) send.gain.setTargetAtTime(0, now, 0.05);
-  h.wet.gain.setTargetAtTime(0, now, 0.45);
-  scheduleUnplug(ctx, 8, h.nodes, () => {
+  for (const { send } of h.sends) {
+    send.gain.cancelScheduledValues(now);
+    send.gain.setValueAtTime(send.gain.value, now);
+    send.gain.linearRampToValueAtTime(0, now + 0.02);
+  }
+  h.wet.gain.cancelScheduledValues(now);
+  h.wet.gain.setValueAtTime(h.wet.gain.value, now);
+  h.wet.gain.setTargetAtTime(0, now, 0.38);
+  scheduleUnplug(ctx, 4.8, h.nodes, () => {
     for (const { from, send } of h.sends) {
       try { from.disconnect(send); } catch { /* already gone */ }
     }
@@ -303,6 +309,7 @@ function retireNebula(ctx: Ctx, h: NebulaHandle): void {
   h.dead = true;
   const now = ctx.currentTime;
   h.amp.gain.cancelScheduledValues(now);
+  h.amp.gain.setValueAtTime(h.amp.gain.value, now);
   h.amp.gain.setTargetAtTime(0.0001, now, 0.35);
   for (const o of h.allOscs) {
     try { o.stop(now + 2.4); } catch { /* already stopped */ }
@@ -318,6 +325,7 @@ function ensureNebula(ctx: Ctx, out: AudioNode, rootMidi: number, time: number, 
   if (!h || fresh) {
     if (h && !h.dead) retireNebula(ctx, h);
     const amp = ctx.createGain();
+    amp.gain.value = 0.0001;
     amp.gain.setValueAtTime(0.0001, time);
     const lp = ctx.createBiquadFilter();
     lp.type = 'lowpass';
@@ -633,9 +641,11 @@ function playSwell(ctx: Ctx, out: AudioNode, midis: readonly number[], time: num
   lp.frequency.exponentialRampToValueAtTime(215, time + dur + 1.4);
 
   const amp = ctx.createGain();
+  amp.gain.value = 0.0001;
   amp.gain.setValueAtTime(0.0001, time);
   amp.gain.linearRampToValueAtTime(level, time + dur * 0.34);
-  amp.gain.setTargetAtTime(0.0001, time + dur * 0.72, 1.8);
+  amp.gain.setTargetAtTime(0.0001, time + dur * 0.72, 1.4);
+  amp.gain.setTargetAtTime(0.00001, time + dur + 4.3, 0.08);
   lp.connect(amp); amp.connect(out);
   sinks.push(lp, amp);
 
@@ -664,9 +674,11 @@ function playHoloBloom(ctx: Ctx, out: AudioNode, midis: readonly number[], time:
   bp.frequency.exponentialRampToValueAtTime(920, time + dur * 0.45);
   bp.frequency.exponentialRampToValueAtTime(340, time + dur);
   const amp = ctx.createGain();
+  amp.gain.value = 0.0001;
   amp.gain.setValueAtTime(0.0001, time);
   amp.gain.linearRampToValueAtTime(level, time + 2.4);
   amp.gain.setTargetAtTime(0.0001, time + 5.2, 2.2);
+  amp.gain.setTargetAtTime(0.00001, time + dur + 2.8, 0.08);
   bp.connect(amp); amp.connect(out);
   sinks.push(bp, amp);
   for (const m of midis) {
@@ -761,9 +773,11 @@ function playBeacon(ctx: Ctx, dryOut: AudioNode, echoOut: AudioNode, a: number, 
   o2.frequency.exponentialRampToValueAtTime(midiToFreq(bMidi) * 2.002, time + 3.4);
   const g2 = ctx.createGain(); g2.gain.value = 0.14;
   const amp = ctx.createGain();
+  amp.gain.value = 0.0001;
   amp.gain.setValueAtTime(0.0001, time);
   amp.gain.linearRampToValueAtTime(level, time + 0.52);
   amp.gain.setTargetAtTime(0.0001, time + 1.8, 1.6);
+  amp.gain.setTargetAtTime(0.00001, time + 7.2, 0.08);
   o.connect(amp); o2.connect(g2); g2.connect(amp);
   amp.connect(dryOut); amp.connect(echoOut);
   sinks.push(g2, amp);
@@ -816,7 +830,7 @@ function playBowedString(ctx: Ctx, out: AudioNode, midi: number, time: number, d
   const amp = ctx.createGain();
   amp.gain.setValueAtTime(0.0001, time);
   amp.gain.linearRampToValueAtTime(peak, time + atk);
-  amp.gain.setValueAtTime(peak * 0.92, time + dur * 0.62);
+  amp.gain.linearRampToValueAtTime(peak * 0.92, time + dur * 0.62);
   amp.gain.exponentialRampToValueAtTime(0.0001, time + dur + 0.6);
 
   const vib = ctx.createOscillator(); vib.frequency.value = 5.1;
@@ -851,8 +865,10 @@ function onBar(b: StationBarInfo): void {
   const { ctx, mix, cfg, I } = b;
   const chIdx = b.chapterIndex ?? 0;
   const secBars = Math.max(1, b.sectionBars ?? 8);
-  const seed = seedOffset(effectiveSeeds(cfg).melody);
-  const chSeed = seed + chIdx * 97;
+  const effSeeds = effectiveSeeds(cfg);
+  const chSeedC = seedOffset(effSeeds.chords) + chIdx * 97;
+  const chSeedM = seedOffset(effSeeds.melody) + chIdx * 97;
+  const chSeed = chSeedM;
   const tonicPc = ((b.key % 12) + 12) % 12;
   const rootMidi = 36 + tonicPc; // True C2..B2 anchor (never jumps C up to C3)
   const eighth = b.barSec / 8;
@@ -861,13 +877,13 @@ function onBar(b: StationBarInfo): void {
   const sec = b.section;
 
   // Deterministic chapter character (rotates every ~5-6 min chapter)
-  const orbitSet = C_ORBIT_SETS[Math.floor(hash(chSeed * 3 + 1) * C_ORBIT_SETS.length)];
-  const ascentSet = C_ASCENT_SETS[Math.floor(hash(chSeed * 5 + 2) * C_ASCENT_SETS.length)];
-  const horizonSet = C_HORIZON_SETS[Math.floor(hash(chSeed * 7 + 3) * C_HORIZON_SETS.length)];
-  const pulsePat = PULSE_PATTERNS[Math.floor(hash(chSeed * 11 + 4) * PULSE_PATTERNS.length)];
-  const motifCell = MOTIF_CELLS[Math.floor(hash(chSeed * 13 + 5) * MOTIF_CELLS.length)];
-  const useHighViolin = hash(chSeed * 17 + 6) < 0.78;
-  const flourishKind = Math.floor(hash(b.absBar * 19 + chSeed) * 3); // 0=StarChart, 1=Phosphor, 2=HoloBloom
+  const orbitSet = C_ORBIT_SETS[Math.floor(hash(chSeedC * 3 + 1) * C_ORBIT_SETS.length)];
+  const ascentSet = C_ASCENT_SETS[Math.floor(hash(chSeedC * 5 + 2) * C_ASCENT_SETS.length)];
+  const horizonSet = C_HORIZON_SETS[Math.floor(hash(chSeedC * 7 + 3) * C_HORIZON_SETS.length)];
+  const pulsePat = PULSE_PATTERNS[Math.floor(hash(chSeedC * 11 + 4) * PULSE_PATTERNS.length)];
+  const motifCell = MOTIF_CELLS[Math.floor(hash(chSeedM * 13 + 5) * MOTIF_CELLS.length)];
+  const useHighViolin = hash(chSeedM * 17 + 6) < 0.78;
+  const flourishKind = Math.floor(hash(b.absBar * 19 + chSeedM) * 3); // 0=StarChart, 1=Phosphor, 2=HoloBloom
 
   // Determine Act and harmonic chord (2 bars per chord across the tightened 4-Act drift chapter)
   let act: 0 | 1 | 2 | 3 = 0;
@@ -948,7 +964,8 @@ function onBar(b: StationBarInfo): void {
   // 1. Deep C2 Nebula (continuous rig gliding smoothly across chapter keys; no phrase re-triggers)
   const nebI = Math.max(0.35, I.bass);
   const nebScale = act === 2 ? 1.08 : act === 3 ? 0.92 : 1.0;
-  ensureNebula(ctx, nebulaBus, rootMidi, b.time, (0.34 + 0.24 * nebI) * nebScale);
+  const nebLvl = cfg.bass < 0.02 ? 0.0001 : (0.34 + 0.24 * nebI) * nebScale;
+  ensureNebula(ctx, nebulaBus, rootMidi, b.time, nebLvl);
 
   // 2. Dark Analog Pulse (subtle rhythmic undertone, opens filter across Ascent/Horizon)
   if (I.chords > 0.04) {
@@ -1014,7 +1031,7 @@ function onBar(b: StationBarInfo): void {
       const pair = hash(b.absBar * 43 + chSeed) < 0.5 ? [84, 79] : [79, 72];
       const shift = tonicPc <= 6 ? tonicPc : tonicPc - 12;
       playPhosphor(ctx, beaconBus, beaconEcho, pair[0] + shift, pair[1] + shift, b.time + eighth * 4, 0.095 + I.melody * 0.055);
-    } else if (I.chords > 0.04) {
+    } else if (flourishKind === 2 && I.chords > 0.04) {
       // C. Cold Holo-Bloom — lower octave & drawn out longer (~9.5 s)
       const hChord = HOLO_CHORDS[Math.floor(hash(b.absBar * 47 + chSeed) * HOLO_CHORDS.length)];
       const base = placeIn(tonicPc, 48); // one octave lower
@@ -1051,9 +1068,10 @@ function onBar(b: StationBarInfo): void {
       playBowedString(ctx, stringsBus, v0, b.time, b.barSec * 1.1, 0.18 * sScale, -0.14, 480, 1560, 9.5);
       if (useHighViolin && chordObj.violin.length) {
         const hi = chordObj.violin;
-        playBowedString(ctx, stringsBus, 48 + tonicPc + hi[0] + (octLift && hi[0] < 24 ? 12 : 0), b.time, b.barSec * 0.62, 0.16 * sScale, 0.36, 900, 2150, 12);
+        const vLift = octLift && hi.slice(0, 2).every((n) => n < 24) ? 12 : 0;
+        playBowedString(ctx, stringsBus, 48 + tonicPc + hi[0] + vLift, b.time, b.barSec * 0.62, 0.16 * sScale, 0.36, 900, 2150, 12);
         if (hi.length > 1) {
-          playBowedString(ctx, stringsBus, 48 + tonicPc + hi[1] + (octLift && hi[1] < 24 ? 12 : 0), b.time + 4 * eighth, b.barSec * 0.6, 0.145 * sScale, 0.32, 900, 2050, 11.5);
+          playBowedString(ctx, stringsBus, 48 + tonicPc + hi[1] + vLift, b.time + 4 * eighth, b.barSec * 0.6, 0.145 * sScale, 0.32, 900, 2050, 11.5);
         }
       }
     } else if (act === 3 && b.barInSection < 3) {

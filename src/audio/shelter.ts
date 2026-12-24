@@ -65,6 +65,7 @@ export class Shelter {
     lp.type = 'lowpass';
     lp.frequency.value = 900;
     const env = keep(ctx.createGain());
+    env.gain.value = 0;
     env.gain.setValueAtTime(0, t0);
     env.gain.setTargetAtTime(LEVEL * 0.55, t0 + 3 * k, 5 * k);
     env.gain.setTargetAtTime(LEVEL, peakIn - 4 * k, 3 * k);
@@ -97,7 +98,7 @@ export class Shelter {
     dry.gain.cancelScheduledValues(t0); dry.gain.setValueAtTime(dry.gain.value, t0);
     wet.gain.cancelScheduledValues(t0); wet.gain.setValueAtTime(wet.gain.value, t0);
     shLp.frequency.cancelScheduledValues(t0); shLp.frequency.setValueAtTime(1350, t0);
-    shLp.Q.setValueAtTime(0.7, t0);
+    shLp.Q.cancelScheduledValues(t0); shLp.Q.setValueAtTime(0.7, t0);
     dry.gain.setTargetAtTime(0.62, peakIn - 6 * k, 3 * k);
     wet.gain.setTargetAtTime(0.42, peakIn - 6 * k, 3 * k);
     dry.gain.setTargetAtTime(1, peakOut, 4 * k);
@@ -131,6 +132,7 @@ export class Shelter {
       p.setValueAtTime(p.value, t);
       p.setTargetAtTime(v, t, fade / 3);
     }
+    lp.Q.cancelScheduledValues(t);
     lp.Q.setValueAtTime(0.9, t + fade * 2);
     dry.gain.setValueAtTime(1, t + fade * 2);
     wet.gain.setValueAtTime(0, t + fade * 2);
@@ -148,10 +150,18 @@ export class Shelter {
     sink.gain.value = 0;
     timer.connect(sink).connect(ctx.destination);
     const drop = (): void => { timer.onended = null; timer.disconnect(); sink.disconnect(); };
-    timer.onended = () => { drop(); this.unplug(nodes); };
+    const cancel = (): void => {
+      drop();
+      try { timer.stop(); } catch { /* already stopped */ }
+    };
+    timer.onended = () => {
+      if (this.cancelCleanup === cancel) this.cancelCleanup = null;
+      drop();
+      this.unplug(nodes);
+    };
     timer.start(ctx.currentTime);
     timer.stop(Math.max(ctx.currentTime + 0.05, at));
-    return () => { drop(); timer.stop(); };
+    return cancel;
   }
 
   private unplug(nodes: AudioNode[]): void {

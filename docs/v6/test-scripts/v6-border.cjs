@@ -120,7 +120,7 @@ async function app(browser, viewport, tag) {
   const ctx = await browser.newContext({ viewport, hasTouch: viewport.width < 900 });
   const page = await ctx.newPage();
   const errs = watch(page);
-  await page.goto(BASE + '?rare=snowLeopard' + link({ w: 'borderPost' }));
+  await page.goto(BASE + '?rare=snowLeopard' + link({ sc: 'borderPost' }));
   await page.waitForSelector('#btn-tune-in');
   await page.click('#btn-tune-in');
   await page.waitForFunction(() => window.__renderer && window.__renderer.activeWorld === 17, null, { timeout: 30000 });
@@ -149,7 +149,7 @@ async function app(browser, viewport, tag) {
   const p2 = await c2.newPage();
   const e2 = watch(p2);
   await p2.addInitScript((pp) => { if (!localStorage.getItem('diplofi:passport')) localStorage.setItem('diplofi:passport', pp); }, full);
-  await p2.goto(BASE + link({ w: 'borderPost' }));
+  await p2.goto(BASE + link({ sc: 'borderPost' }));
   await p2.waitForSelector('#btn-tune-in');
   await p2.click('#btn-tune-in');
   await sleep(2500);

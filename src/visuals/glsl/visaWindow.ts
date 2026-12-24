@@ -984,6 +984,12 @@ vec3 renderVisaWindow(vec2 uv) {
       col = mix(col, tone, a);
       if (fg.y < ropeD && mir > 0.99) nearCov = max(nearCov, a);
     }
+    if (vDue) {
+      float vc = 0.0;
+      vvDraw(col, vc, r, cam, pm, lay, vDoor, low);
+      if (vZ < ropeD) nearCov = max(nearCov, vc);
+      vDue = false;
+    }
     if (u_evE.x > 2.5 && u_evE.x < 3.5) col += vec3(0.8, 0.86, 1.0) * 0.1 * u_evE.w * exp(-pow((u_evE.y - 24.0) / 0.35, 2.0));  // one photograph, softly
     col = mix(col, ropeC, ropeA * (1.0 - nearCov));
     if (u_evE.x > 3.5 && u_evE.x < 4.5) vvChild(col, vec2(p.x - mix(0.1, 0.17, lay), p.y - yC - sill), px, u_evE.y, u_evE.w);

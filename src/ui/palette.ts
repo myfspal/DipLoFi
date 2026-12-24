@@ -37,6 +37,20 @@ export class CommandPalette {
       e.preventDefault();
       e.stopPropagation();
       this.close();
+      return;
+    }
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      e.stopPropagation();
+      this.input.focus();
+      return;
+    }
+    if (e.target !== this.input) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End' || e.key === 'Enter') {
+        this.onKey(e);
+        return;
+      }
+      e.stopPropagation();
     }
   };
 
@@ -63,6 +77,9 @@ export class CommandPalette {
     this.input.addEventListener('input', () => { this.active = 0; this.render(); });
     this.input.addEventListener('keydown', (e) => this.onKey(e));
     this.root.addEventListener('pointerdown', (e) => { if (e.target === this.root) this.close(); });
+    this.root.querySelector('.palette')!.addEventListener('click', (e) => {
+      if (!(e.target as HTMLElement).closest('[role="option"]')) this.input.focus();
+    });
     this.list.addEventListener('pointermove', (e) => {
       const li = (e.target as HTMLElement).closest<HTMLLIElement>('[role="option"]');
       if (li && Number(li.dataset.i) !== this.active) { this.active = Number(li.dataset.i); this.highlight(); }

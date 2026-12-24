@@ -63,7 +63,7 @@ export class Thunder {
   private glowT0 = -1e9;
   /** Where along the skyline the glow is, 0..1 from the left; the roll leans the same way. */
   private x = 0.5;
-  private roll: { src: AudioBufferSourceNode; out: GainNode; nodes: AudioNode[] } | null = null;
+  private roll: { src: AudioBufferSourceNode; out: GainNode; nodes: AudioNode[]; t0: number } | null = null;
 
   constructor(private readonly ctx: BaseAudioContext, private readonly rainBed: AudioNode, private readonly brown: AudioBuffer) {}
 
@@ -113,7 +113,7 @@ export class Thunder {
     out.gain.value = LEVEL;
     src.connect(hp).connect(lp).connect(env).connect(pan).connect(out).connect(this.rainBed);
     const nodes: AudioNode[] = [src, hp, lp, env, pan, out];
-    const roll = { src, out, nodes };
+    const roll = { src, out, nodes, t0 };
     this.roll = roll;
     src.onended = () => {
       for (const n of nodes) n.disconnect();
@@ -130,8 +130,15 @@ export class Thunder {
     if (!r) return;
     this.roll = null;
     const t = this.ctx.currentTime;
-    r.out.gain.setTargetAtTime(0, t, fade / 4);
-    r.src.stop(t + fade);
+    r.out.gain.cancelScheduledValues(t);
+    if (t < r.t0) {
+      r.out.gain.setValueAtTime(0, t);
+    } else {
+      r.out.gain.setValueAtTime(r.out.gain.value, t);
+      r.out.gain.setTargetAtTime(0, t, fade / 4);
+    }
+    const stopAt = Math.max(r.t0 + 0.01, t + fade);
+    try { r.src.stop(stopAt); } catch { /* already stopped */ }
   }
 
   /** For the visuals: how bright the clouds are right now (0..1), and where along the skyline. */

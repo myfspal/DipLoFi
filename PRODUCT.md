@@ -35,10 +35,10 @@ Nothing is streamed: every note is synthesized with Web Audio and every scene is
 - 17 stations, each with a post title; 15 taskings that pick a station, a mix and a world in one step.
 - Mixer: Energy, Journey, Tone, Tempo; per-layer levels (Voices, Lead, Chords, Bass, Drums, Chiptune blend); a per-station sound choice; six focus atmospheres; vinyl; drum pattern.
 - Lock & Mutate: freeze chords, beat or melody and reroll the rest.
-- 15 worlds: six endless WebGL2 scenes and nine postcards; time of day, weather, living sky, CRT, Laptop saver.
+- 17 worlds: seven endless WebGL2 scenes and ten postcards; time of day, weather, living sky, CRT, Laptop saver.
 - Drafting Sprint timer (25/5, 50/10, 15/3, 90/15), Handover note, Quiet hours.
 - Cable codes (`26-DUBLIN-35921`), share links, a daily Duty Officer mix, a Diplomatic pouch of up to 12 saved mixes (local only).
-- About 360 dispatch lines that react to station, time, sprint and musical section.
+- About 510 dispatch lines that react to station, time, sprint and musical section.
 - Full keyboard control; a help overlay on `?`.
 - No accounts. No server. No build-time framework: Vite and plain TypeScript. Fonts are bundled, not fetched.
 - Strict Content-Security-Policy in production; the standalone build makes no third-party requests.
@@ -53,7 +53,7 @@ Nothing is streamed: every note is synthesized with Web Audio and every scene is
 ## Evidence on Hand
 
 - The running app and its copy: `src/ui/components.ts`, `src/dispatches.ts`, `src/state.ts`.
-- Real scenes to show: 15 worlds rendered live.
+- Real scenes to show: 17 worlds rendered live.
 - No testimonials, listener counts or press. Do not invent any.
 
 ## Product Principles

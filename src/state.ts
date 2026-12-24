@@ -923,10 +923,12 @@ export class Store {
   private listeners = new Set<Listener>();
   private prefs: Prefs;
   private saveTimer: number | null = null;
+  private hashTimer: number | null = null;
 
   /** `resumeTasking`: the opening mix is the last visit's, so the tasking it was picked by still stands. */
   constructor(initialConfig: DipLoFiConfig, prefs: Prefs, resumeTasking = false) {
     this.prefs = prefs;
+    window.addEventListener('pagehide', () => this.flushHash());
     const tasking = resumeTasking ? TASKINGS.find((t) => t.id === prefs.lastTasking && t.genre === initialConfig.genre) : undefined;
     // A resumed Staffer on Duty from before the link carried it keeps its laptop on the beach.
     const onCall = initialConfig.onCall || tasking?.id === ON_CALL_TASKING;
@@ -1063,6 +1065,30 @@ export class Store {
     return true; // questIntro
   } // questIntro
 
+  private flushHash(): void {
+    if (this.hashTimer !== null) {
+      window.clearTimeout(this.hashTimer);
+      this.hashTimer = null;
+    }
+    const hash = encodeConfigToHash(this.state.config);
+    if (hash && window.location.hash !== hash) {
+      try {
+        history.replaceState(null, '', hash);
+      } catch {
+        // Sandboxed iframes or file:// origins may restrict replaceState
+      }
+    }
+  }
+
+  private scheduleHash(immediate: boolean): void {
+    if (immediate) {
+      this.flushHash();
+      return;
+    }
+    if (this.hashTimer !== null) window.clearTimeout(this.hashTimer);
+    this.hashTimer = window.setTimeout(() => this.flushHash(), 150);
+  }
+
   updateConfig(patch: Partial<DipLoFiConfig>, syncUrl = true): void {
     this.state = { ...this.state, config: { ...this.state.config, ...patch } };
     // The fade itself never syncs the URL; any other change to the levels or station is the listener's.
@@ -1070,14 +1096,7 @@ export class Store {
       this.state = { ...this.state, quietHours: { ...this.state.quietHours, hushed: false } };
     }
     if (syncUrl) {
-      const hash = encodeConfigToHash(this.state.config);
-      if (hash && window.location.hash !== hash) {
-        try {
-          history.replaceState(null, '', hash);
-        } catch {
-          // Sandboxed iframes or file:// origins may restrict replaceState
-        }
-      }
+      this.scheduleHash('genre' in patch || 'seed' in patch);
     }
     const onCallChanged = this.state.config.onCall !== this.state.onCall;
     if (onCallChanged) this.state = { ...this.state, onCall: this.state.config.onCall };

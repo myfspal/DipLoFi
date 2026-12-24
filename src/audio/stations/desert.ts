@@ -1,4 +1,4 @@
-import { StationVoice as Voice } from '../instruments';
+import { playChoir, playVocalChop, StationVoice as Voice } from '../instruments';
 import { midiToFreq, SCALES } from '../theory';
 import type { StationBarInfo, StationHooks, Tone } from '../styles';
 import type { StationStep } from './bossa';
@@ -192,6 +192,7 @@ function ensureDrone(ctx: Ctx, out: AudioNode, rootMidi: number, time: number, l
   const fresh = !h || h.out !== out;
   if (!h || fresh) {
     const amp = ctx.createGain();
+    amp.gain.value = 0.0001;
     amp.gain.setValueAtTime(0.0001, time);
     const lp = ctx.createBiquadFilter();
     lp.type = 'lowpass';
@@ -257,6 +258,7 @@ function ensureWind(ctx: Ctx, out: AudioNode, pink: AudioBuffer, time: number, l
   const fresh = !w || w.out !== out; // as for the drone
   if (!w || fresh) {
     const amp = ctx.createGain();
+    amp.gain.value = 0.0001;
     amp.gain.setValueAtTime(0.0001, time);
     const nodes: AudioNode[] = [amp];
     const stops: AudioScheduledSourceNode[] = [];
@@ -398,7 +400,7 @@ function playNey(
   const relStart = Math.max(atk + 0.05, dur - 0.5);
   amp.gain.setValueAtTime(0.0001, time);
   amp.gain.linearRampToValueAtTime(0.24 * level, time + atk);
-  amp.gain.setValueAtTime(0.21 * level, time + relStart);
+  amp.gain.linearRampToValueAtTime(0.21 * level, time + relStart);
   amp.gain.exponentialRampToValueAtTime(0.0001, time + dur + 0.3);
 
   const osc = v.src(ctx.createOscillator());
@@ -407,7 +409,8 @@ function playNey(
   osc.frequency.setValueAtTime(midiToFreq(midi - 0.35), time);
   osc.frequency.exponentialRampToValueAtTime(f0, time + 0.14);
   if (bendCents !== 0) {
-    osc.detune.setValueAtTime(bendCents, time + 0.16);
+    osc.detune.setValueAtTime(0, time + 0.14);
+    osc.detune.linearRampToValueAtTime(bendCents, time + 0.24);
   }
 
   // Delayed vibrato routed into detune (never gain).
@@ -591,13 +594,19 @@ const BENDIR_FILLS = [
   'D...t.t-D-ttt.-t',
 ];
 
-/** Keeps the continuous drone, stereo breeze and gentle section transitions in sync on every bar boundary. */
+/** Keeps the continuous drone, stereo breeze, optional wordless dusk vocals and ney/duduk in sync on every bar. */
 function bar(info: StationBarInfo): void {
-  const { ctx, mix, buffers, cfg, time, barSec, key, section, barInSection, absBar, I, scale } = info;
-  const seed = cfg.layerSeeds?.chords ?? cfg.seed;
+  const { ctx, mix, buffers, bank, cfg, time, barSec, key, section, barInSection, absBar, I, scale } = info;
+  const chordSeed = cfg.layerSeeds?.chords ?? cfg.seed;
+  const melSeed = cfg.layerSeeds?.melody ?? cfg.seed;
   const keyPc = ((key % 12) + 12) % 12;
   const quiet = section === 'intro' || section === 'outro' || section === 'breakdown';
   const peak = section === 'peak' || section === 'peak2';
+  const sc: readonly number[] = scale && scale.length ? scale : SCALES.phrygian;
+  const chordPc = ((info.chord.rootPc % 12) + 12) % 12;
+
+  // Keep bar-level lead ornament context fresh (step() updates `st` as steps fire).
+  pos.set(ctx, { seed: melSeed, absBar, st: 0, key: keyPc, six: barSec / 16, scale: sc });
 
   // Continuous tanpura/bowed drone follows `I.chords` cleanly (0 turns it down via chords slider).
   const droneLvl = I.chords > 0.03 ? (0.042 + 0.038 * I.chords) * (peak ? 1.0 : quiet ? 1.6 : 0.96) : 0.0001;
@@ -608,11 +617,36 @@ function bar(info: StationBarInfo): void {
   const windLvl = I.chords > 0.03 ? (0.055 * windShape * (0.4 + 0.6 * I.chords)) : 0.0001;
   ensureWind(ctx, mix.chords, buffers.pink, time, windLvl);
 
+  // Bespoke wordless dusk vocals (Voices slider; default 0 leaves Desert pure oud/ney/bendir).
+  // Modal open-fifth / octave chant avoids Western triad clashes with Phrygian flat-2 or Hijaz raised-3rd.
+  if (I.vocals > 0.04 && cfg.vocals >= 0.02) {
+    const vocalOut = withEcho(ctx, mix.vocals);
+    if (info.barInPhrase % 2 === 0) {
+      const rLow = placeIn(chordPc, 55);
+      const fifth = placeIn((chordPc + 7) % 12, 60);
+      const rHigh = placeIn(chordPc, 67);
+      const notes = quiet ? [rLow, fifth] : [rLow, fifth, rHigh];
+      const vowelPairs = [['oo', 'ah'], ['oh', 'ah'], ['oo', 'oh'], ['ah', 'oo']] as const;
+      const [vFrom, vTo] = vowelPairs[Math.floor(pick(melSeed, absBar, 127, 1) * vowelPairs.length)];
+      const choirDur = Math.min(barSec * 1.85, barSec * Math.max(1, info.chapterBarsLeft) * 0.92);
+      const choirVel = (quiet ? 0.36 : peak ? 0.52 : 0.44) * (0.45 + 0.55 * I.vocals);
+      playChoir(ctx, vocalOut, bank, buffers, notes, time, choirDur, choirVel, vFrom, vTo);
+    } else if (section === 'breakdown' || pick(melSeed, absBar, 131, 2) < (peak ? 0.62 : 0.36)) {
+      const sighDeg = Math.floor(pick(melSeed, absBar, 137, 3) * sc.length);
+      const sighMidi = scaleNoteNear(keyPc, sc, sighDeg, peak ? 71 : 67);
+      const sighPan = 0.18 + 0.22 * pick(melSeed, absBar, 139, 4); // opposite ney's left-of-center drift
+      const [sFrom, sTo] = pick(melSeed, absBar, 143, 6) < 0.55 ? (['oo', 'ah'] as const) : (['oh', 'oo'] as const);
+      const sighDelay = barSec * (0.12 + 0.25 * pick(melSeed, absBar, 149, 5));
+      const sighDur = barSec * 0.62;
+      const sighVel = (peak ? 0.44 : 0.36) * (0.5 + 0.5 * I.vocals);
+      playVocalChop(ctx, vocalOut, bank, buffers, sighMidi, time + sighDelay, sighDur, sighVel, { from: sFrom, to: sTo, scoop: 0.72, pan: sighPan });
+    }
+  }
+
   // Subtle bar-level breath of the ney / duduk counter-voice, 100% deterministic per world seed.
   // Zero fixed loop: phrasing, density, register, rests and microtonal inflections unfold infinitely.
   if (I.melody <= 0.08) return;
-  const sc: readonly number[] = scale && scale.length ? scale : SCALES.phrygian;
-  const rGate = pick(seed, info.chapterIndex ?? 0, absBar, 71);
+  const rGate = pick(melSeed, info.chapterIndex ?? 0, absBar, 71);
   const wantProb =
     section === 'intro' ? (barInSection >= 2 ? 0.25 : 0.08) :
     section === 'outro' ? (barInSection === 0 ? 0.45 : 0.15) :
@@ -626,14 +660,13 @@ function bar(info: StationBarInfo): void {
   const neyOut = withEcho(ctx, mix.melody);
   const isHijaz = sc.includes(4) && sc.includes(1);
   const baseCenter = peak ? (isHijaz ? 78 : 74) : section === 'breakdown' ? 66 : 70;
-  const pan = -0.34 + 0.28 * pick(seed, absBar, 83, 1); // gentle left-of-center drift opposite oud chords
+  const pan = -0.34 + 0.28 * pick(melSeed, absBar, 83, 1); // gentle left-of-center drift opposite oud chords
   const dyn = (peak ? 0.8 : section === 'breakdown' ? 0.8 : section === 'build' || section === 'build2' ? 0.84 : 0.7) * (0.55 + 0.45 * I.melody);
-  const chordPc = ((info.chord.rootPc % 12) + 12) % 12;
 
   // Choose phrase shape deterministically: single lingering breath, 2-note sigh, or 3-note stepwise climb.
-  const shape = pick(seed, absBar, 89, 2);
-  const startDeg = Math.floor(pick(seed, absBar, 97, 3) * sc.length);
-  const dir = pick(seed, absBar, 101, 4) < 0.5 ? 1 : -1;
+  const shape = pick(melSeed, absBar, 89, 2);
+  const startDeg = Math.floor(pick(melSeed, absBar, 97, 3) * sc.length);
+  const dir = pick(melSeed, absBar, 101, 4) < 0.5 ? 1 : -1;
 
   if (peak && shape > 0.35) {
     // Expressive dusk line: 2 or 3 stepwise connected notes across the bar.
@@ -648,7 +681,7 @@ function bar(info: StationBarInfo): void {
       const iv = ((m - keyPc) % 12 + 12) % 12;
       // Gentle microtonal inflection on passing flat-2 / flat-6 tones (authentic desert color without clashing chords).
       const bend = (iv === 1 || iv === 8) && iv !== ((chordPc - keyPc + 12) % 12) ? -14 : 0;
-      playNey(ctx, neyOut, buffers.pink, m, time + i * slotDur * 0.94, slotDur * 1.08, dyn * (0.9 + 0.14 * pick(seed, absBar, i, 11)), pan, bend, pick(seed, absBar, i, 13) * 3.5);
+      playNey(ctx, neyOut, buffers.pink, m, time + i * slotDur * 0.94, slotDur * 1.08, dyn * (0.9 + 0.14 * pick(melSeed, absBar, i, 11)), pan, bend, pick(melSeed, absBar, i, 13) * 3.5);
     }
   } else if (shape > 0.52 && !quiet) {
     // Two-note call / sigh resolving stepwise toward the tonic or flat-2.
@@ -656,48 +689,51 @@ function bar(info: StationBarInfo): void {
     const m2 = scaleNoteNear(keyPc, sc, startDeg + dir, m1);
     const iv2 = ((m2 - keyPc) % 12 + 12) % 12;
     const bend2 = iv2 === 1 && iv2 !== ((chordPc - keyPc + 12) % 12) ? -14 : 0;
-    const split = 0.52 + 0.14 * pick(seed, absBar, 103, 5);
-    playNey(ctx, neyOut, buffers.pink, m1, time, barSec * split * 1.06, dyn * 0.9, pan, 0, pick(seed, absBar, 19) * 3.2);
-    playNey(ctx, neyOut, buffers.pink, m2, time + barSec * split, barSec * (1 - split) * 1.12, dyn * 0.78, pan + 0.08, bend2, pick(seed, absBar, 23) * 3.2);
+    const split = 0.52 + 0.14 * pick(melSeed, absBar, 103, 5);
+    playNey(ctx, neyOut, buffers.pink, m1, time, barSec * split * 1.06, dyn * 0.9, pan, 0, pick(melSeed, absBar, 19) * 3.2);
+    playNey(ctx, neyOut, buffers.pink, m2, time + barSec * split, barSec * (1 - split) * 1.12, dyn * 0.78, pan + 0.08, bend2, pick(melSeed, absBar, 23) * 3.2);
   } else {
     // Single held breathy dusk note (sparingly anchored to chord root or tonic fifth).
-    const anchor = pick(seed, absBar, 107, 6) < 0.6 ? chordPc : keyPc;
+    const anchor = pick(melSeed, absBar, 107, 6) < 0.6 ? chordPc : keyPc;
     let m = placeIn(anchor, baseCenter - 6);
-    if (pick(seed, absBar, 109, 7) < 0.35) m = scaleNoteNear(keyPc, sc, startDeg, baseCenter);
-    const delay = quiet ? barSec * 0.18 * pick(seed, absBar, 113, 8) : 0;
-    playNey(ctx, neyOut, buffers.pink, m, time + delay, Math.max(0.9, barSec * 0.92 - delay), dyn * 0.85, pan, 0, pick(seed, absBar, 29) * 3.4);
+    if (pick(melSeed, absBar, 109, 7) < 0.35) m = scaleNoteNear(keyPc, sc, startDeg, baseCenter);
+    const delay = quiet ? barSec * 0.18 * pick(melSeed, absBar, 113, 8) : 0;
+    playNey(ctx, neyOut, buffers.pink, m, time + delay, Math.max(0.9, barSec * 0.92 - delay), dyn * 0.85, pan, 0, pick(melSeed, absBar, 29) * 3.4);
   }
+  void chordSeed;
 }
 
 export function step(s: StationStep): void {
   const { ctx, mix, I, step: st, time, six, chord } = s;
-  const seed = s.seeds?.chords ?? s.cfg.seed;
+  const chordsSeed = s.seeds?.chords ?? s.cfg.seed;
+  const drumSeed = s.seeds?.drums ?? s.cfg.seed;
+  const melSeed = s.seeds?.melody ?? s.cfg.seed;
   const quiet = s.section === 'intro' || s.section === 'outro' || s.section === 'breakdown';
   const peak = s.section === 'peak' || s.section === 'peak2';
   const isGuitar = s.cfg.stationStyle === 'alt';
   if (guitar.get(ctx) !== isGuitar) guitar.set(ctx, isGuitar);
   const scale: readonly number[] = s.scale && s.scale.length ? s.scale : SCALES.phrygian;
-  pos.set(ctx, { seed, absBar: s.absBar, st, key: ((s.key ?? chord.rootPc) % 12 + 12) % 12, six, scale });
+  pos.set(ctx, { seed: melSeed, absBar: s.absBar, st, key: ((s.key ?? chord.rootPc) % 12 + 12) % 12, six, scale });
   const chords = withEcho(ctx, mix.chords);
 
   // The oud (or level-matched Desert Guitar) picks the chord with wider stereo placement.
   if (I.chords > 0.15) {
-    const fi = Math.floor(pick(seed, s.chapterIndex, Math.floor(s.barInSection / 4)) * FIGURES.length);
+    const fi = Math.floor(pick(chordsSeed, s.chapterIndex, Math.floor(s.barInSection / 4)) * FIGURES.length);
     const inFour = s.barInSection % 4;
     const fig = quiet ? QUIET_FIGURE : inFour === 3 ? TURNS[fi] : inFour % 2 === 1 ? ANSWERS[fi] : FIGURES[fi];
     const ch = fig[st];
     if (ch && ch !== '.') {
       const v = chord.voicing.map((n) => placeIn(((n % 12) + 12) % 12, 55)).sort((a, b) => a - b);
       const lift = peak ? 1.0 : quiet ? 1.45 : 1.0;
-      const vel = (ch === 'o' ? 0.42 : ch === 'b' ? 0.62 : 0.55) * (0.55 + I.chords * 0.45) * lift * (0.9 + 0.2 * pick(seed, s.absBar, st, 2));
-      const n = ch === 'b' ? placeIn(chord.rootPc, 50) : v[Math.floor(pick(seed, s.absBar, st, 5) * v.length)];
-      const pan = ch === 'b' ? -0.32 : 0.34 + 0.2 * pick(seed, s.absBar, st, 6);
+      const vel = (ch === 'o' ? 0.42 : ch === 'b' ? 0.62 : 0.55) * (0.55 + I.chords * 0.45) * lift * (0.9 + 0.2 * pick(chordsSeed, s.absBar, st, 2));
+      const n = ch === 'b' ? placeIn(chord.rootPc, 50) : v[Math.floor(pick(chordsSeed, s.absBar, st, 5) * v.length)];
+      const pan = ch === 'b' ? -0.32 : 0.34 + 0.2 * pick(chordsSeed, s.absBar, st, 6);
       pluck(ctx, chords, n, time, six * 3.1, vel, pan, isGuitar ? 'guitar' : 'oud', 'chord');
     }
   }
 
-  // Deep warm low string: root on one and three, occasional pickup to next chord.
-  if (I.bass >= 0.2 && s.cfg.bass >= 0.02 && (st === 0 || st === 8 || (st === 14 && pick(seed, s.absBar, 11) < 0.42))) {
+  // Deep warm low string: root on one and three, occasional pickup to next chord on chord-change bar.
+  if (I.bass >= 0.2 && s.cfg.bass >= 0.02 && (st === 0 || st === 8 || (st === 14 && s.chordBarsLeft === 1 && pick(chordsSeed, s.absBar, 11) < 0.42))) {
     const n = st === 14 ? s.nextChord.rootMidi : chord.rootMidi;
     const peakLift = peak ? 1.0 : quiet ? 1.12 : 1.0;
     pluck(ctx, mix.bass, n, time, six * (st === 14 ? 2 : 6.5), (st === 0 ? 0.88 : 0.66) * (0.7 + I.bass * 0.3) * peakLift, -0.1, 'bass', 'bass');
@@ -708,21 +744,21 @@ export function step(s: StationStep): void {
   if (s.tier > 0 && s.cfg.drumPattern === 'auto') {
     const isFill = !quiet && s.barInSection % 4 === 3 && s.tier >= 2;
     const lane = isFill
-      ? BENDIR_FILLS[Math.floor(pick(seed, s.chapterIndex, s.absBar, 17) * BENDIR_FILLS.length)]
+      ? BENDIR_FILLS[Math.floor(pick(drumSeed, s.chapterIndex, s.absBar, 17) * BENDIR_FILLS.length)]
       : BENDIR[Math.min(3, s.tier - 1)];
     let ch = lane[st];
     const dyn = (0.78 + I.drums * 0.26) * (peak ? 1.02 : 1.0);
     const answer = s.barInSection % 2 === 1;
-    if (!isFill && answer && ch === '.' && s.tier > 1 && (st === 6 || st === 14) && pick(seed, s.absBar, st, 7) < 0.5) ch = '-';
-    if (ch === 'D') dum(ctx, mix.drums, s.buffers.pink, time, dyn * (st === 0 ? (answer ? 0.9 : 1) : 0.86), pick(seed, s.absBar, st, 9) * 5);
-    else if (ch === 't') tek(ctx, mix.drums, s.buffers.pink, time, dyn * (answer && st === 12 ? 0.78 : 0.68), st % 8 === 4 ? 0.38 : -0.34, pick(seed, s.absBar, st) * 5);
-    else if (ch === '-') tek(ctx, mix.drums, s.buffers.pink, time, dyn * 0.3, 0.44, pick(seed, s.absBar, st, 1) * 5);
+    if (!isFill && answer && ch === '.' && s.tier > 1 && (st === 6 || st === 14) && pick(drumSeed, s.absBar, st, 7) < 0.5) ch = '-';
+    if (ch === 'D') dum(ctx, mix.drums, s.buffers.pink, time, dyn * (st === 0 ? (answer ? 0.9 : 1) : 0.86), pick(drumSeed, s.absBar, st, 9) * 5);
+    else if (ch === 't') tek(ctx, mix.drums, s.buffers.pink, time, dyn * (answer && st === 12 ? 0.78 : 0.68), st % 8 === 4 ? 0.38 : -0.34, pick(drumSeed, s.absBar, st) * 5);
+    else if (ch === '-') tek(ctx, mix.drums, s.buffers.pink, time, dyn * 0.3, 0.44, pick(drumSeed, s.absBar, st, 1) * 5);
   }
 }
 
 export const hooks: StationHooks = {
-  // Lead and ney both sing into the wide stereo ping-pong canyon slapback.
-  out: (ctx, layer, out) => (layer === 'melody' ? withEcho(ctx, out) : out),
+  // Lead, ney and wordless dusk voices all sing into the wide stereo ping-pong canyon slapback.
+  out: (ctx, layer, out) => (layer === 'melody' || layer === 'vocals' ? withEcho(ctx, out) : out),
   bar,
   tone,
   layers: (ctx, cfg) => { guitar.set(ctx, cfg.stationStyle === 'alt'); },
@@ -730,6 +766,7 @@ export const hooks: StationHooks = {
     dronesByCtx.delete(ctx);
     windsByCtx.delete(ctx);
     echoesByCtx.delete(ctx);
+    pos.delete(ctx);
     keep.retire(ctx, 0.45, 2.6);
   },
   ownSectionFx: true,

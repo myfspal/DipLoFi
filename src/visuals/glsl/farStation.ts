@@ -111,6 +111,10 @@ float fsOval(float lat, float lon, float lat0, float lon0, vec2 size, float spin
 // collar (the spin brings it round about every 26 minutes), a string of small pale ovals and hazy poles,
 // under a cold, hard grade. 'emit' is the storm's
 // lightning, which shows on the night side; it holds still under reduced motion.
+float fsBandNoise(vec2 p, float low) {
+  return low > 0.5 ? (noise(p) * 0.67 + noise(p * 2.03 + 17.1) * 0.33) : fbm(p);
+}
+
 vec3 fsBands(float lat, float lon, float low, out vec3 emit) {
   emit = vec3(0.0);
   vec3 teal = vec3(0.10, 0.11, 0.21);    // charcoal-indigo
@@ -118,12 +122,12 @@ vec3 fsBands(float lat, float lon, float low, out vec3 emit) {
   vec3 blue = vec3(0.30, 0.46, 0.52);    // icy silver-teal
   vec3 cream = vec3(0.60, 0.68, 0.75);   // pale ice
   vec2 q = vec2(lon * 1.6, lat * 3.0);
-  vec2 w1 = vec2(fbm(q * 1.7 + vec2(0.0, 3.1)), fbm(q * 1.7 + vec2(5.2, 1.3))) - 0.5;
+  vec2 w1 = vec2(fsBandNoise(q * 1.7 + vec2(0.0, 3.1), low), fsBandNoise(q * 1.7 + vec2(5.2, 1.3), low)) - 0.5;
   vec2 q2 = q + w1 * vec2(0.9, 0.16);
-  float w = fbm(q2) - 0.5;
+  float w = fsBandNoise(q2, low) - 0.5;
   float b = lat * 7.5 + w * 1.15;
   // eddies where the bands meet: the flow curls along each boundary
-  float eddy = fbm(q2 * vec2(5.0, 13.0) + 2.0) - 0.5;
+  float eddy = fsBandNoise(q2 * vec2(5.0, 13.0) + 2.0, low) - 0.5;
   b += eddy * 1.1 * pow(abs(cos(b)), 2.0);
   float s = 0.5 + 0.5 * sin(b);
   float s2 = 0.5 + 0.5 * sin(b * 2.3 + 1.7);
@@ -131,7 +135,7 @@ vec3 fsBands(float lat, float lon, float low, out vec3 emit) {
   col = mix(col, blue, smoothstep(0.55, 0.95, s2) * 0.75);
   col = mix(col, cream, smoothstep(0.86, 1.0, s) * 0.3);
   // fine filaments drawn out along the flow, strongest where the bands shear
-  float fil = fbm(q2 * vec2(9.0, 34.0) + vec2(eddy * 3.0, 0.0)) - 0.5;
+  float fil = fsBandNoise(q2 * vec2(9.0, 34.0) + vec2(eddy * 3.0, 0.0), low) - 0.5;
   float fil2 = low > 0.5 ? 0.0 : noise(vec2(lon * 40.0 + eddy * 8.0 + fil * 6.0, lat * 260.0)) - 0.5;
   float shear = 0.5 + 0.5 * pow(abs(cos(b)), 1.5);
   col *= 0.9 + 0.22 * fil * shear + 0.12 * fil2;
@@ -143,11 +147,11 @@ vec3 fsBands(float lat, float lon, float low, out vec3 emit) {
   vec2 e;
   float r = fsOval(lat, lon, -0.24, 0.42, vec2(0.25, 0.105), 3.2, e);
   float arms = mix(0.5, 0.5 + 0.5 * sin(atan(e.y, e.x) * 2.0 + length(e) * 7.0), smoothstep(0.0, 0.45, length(e)));
-  float tex = fbm(e * 2.6 + 7.0) * 0.6 + arms * 0.4;
+  float tex = fsBandNoise(e * 2.6 + 7.0, low) * 0.6 + arms * 0.4;
   vec3 storm = mix(vec3(0.06, 0.10, 0.24), vec3(0.42, 0.62, 0.74), smoothstep(0.35, 0.85, tex) * smoothstep(1.0, 0.1, r));
   col = mix(col, col * 0.4, smoothstep(0.75, 1.0, r) * smoothstep(1.6, 1.0, r));
   col = mix(col, storm, smoothstep(1.0, 0.7, r) * 0.92);
-  float wake = smoothstep(0.0, -2.8, e.x) * smoothstep(0.9, 0.0, abs(e.y)) * (fbm(vec2(lon * 12.0, lat * 40.0)) - 0.35);
+  float wake = smoothstep(0.0, -2.8, e.x) * smoothstep(0.9, 0.0, abs(e.y)) * (fsBandNoise(vec2(lon * 12.0, lat * 40.0), low) - 0.35);
   col = mix(col, cream, clamp(wake, 0.0, 1.0) * 0.5 * step(1.0, r));
   // lightning: now and then a flash in one cloud cell of the storm, striking and fading; each cell
   // keeps its own time, so they never strobe together. Under reduced motion they hold still.
@@ -166,7 +170,7 @@ vec3 fsBands(float lat, float lon, float low, out vec3 emit) {
     vec2 e2;
     float r2 = fsOval(lat, lon, 0.37, float(k) * 1.05 + 0.15, vec2(0.05, 0.03), 1.2, e2);
     if (r2 > 1.6) continue;
-    float ft = 0.6 + 0.4 * fbm(e2 * 3.0 + float(k));
+    float ft = 0.6 + 0.4 * fsBandNoise(e2 * 3.0 + float(k), low);
     col = mix(col, col * 0.88, smoothstep(0.7, 1.0, r2) * smoothstep(1.5, 1.0, r2));
     col = mix(col, vec3(0.62, 0.70, 0.76), smoothstep(1.0, 0.3, r2) * 0.4 * ft);
   }
@@ -463,7 +467,7 @@ vec3 fsStation(vec2 q, float aa, vec3 L, float sun, out float cover) {
     float halfW = mix(0.013, 0.0085, along);
     float rail1 = sdSeg2(q, perpS * halfW, tip + perpS * (halfW * 0.6)) - 0.0028;
     float rail2 = sdSeg2(q, -perpS * halfW, tip - perpS * (halfW * 0.6)) - 0.0028;
-    float crossB = max((abs(fract(along * 9.0) - 0.775) - 0.225) * lenS / 9.0, abs(dot(q, perpS)) - halfW);   // solid plates, open gaps between
+    float crossB = max((abs(fract(along * 9.0) - 0.5) - 0.225) * lenS / 9.0, abs(dot(q, perpS)) - halfW);   // solid plates, open gaps between
     float d = min(min(rail1, rail2), max(crossB, sdSeg2(q, vec2(0.0), tip) - halfW));
     float m = aaFill(d, aa);
     if (m > 0.0) {
@@ -625,7 +629,7 @@ vec3 fsStation(vec2 q, float aa, vec3 L, float sun, out float cover) {
     float halfW = mix(0.0145, 0.0095, along);
     float rail1 = sdSeg2(q, perpS * halfW, tip + perpS * (halfW * 0.62)) - 0.0032;
     float rail2 = sdSeg2(q, -perpS * halfW, tip - perpS * (halfW * 0.62)) - 0.0032;
-    float crossB = max((abs(fract(along * 9.0) - 0.775) - 0.225) * lenS / 9.0, abs(dot(q, perpS)) - halfW);   // solid plates, open gaps between
+    float crossB = max((abs(fract(along * 9.0) - 0.5) - 0.225) * lenS / 9.0, abs(dot(q, perpS)) - halfW);   // solid plates, open gaps between
     float d = min(min(rail1, rail2), max(crossB, sdSeg2(q, vec2(0.0), tip) - halfW));
     float m = aaFill(d, aa) * smoothstep(-aa, aa, sdRBox2(q, vec2(0.095, 0.05), 0.02));
     if (m > 0.0) { col = mix(col, hullDark + hull * topLit * 0.88 + rimCol * fsSpokeRim(q, tip, d, aa, L) * sun, m); cover = max(cover, m); }

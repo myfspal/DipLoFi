@@ -216,7 +216,7 @@ function bar(): string {
             <button type="button" class="icon-btn" id="btn-mute" title="Mute (M)" aria-label="Mute" aria-pressed="false">${ICONS.volume}</button>
             <input type="range" id="slider-volume" min="0" max="100" step="1" aria-label="Volume" />
           </div>
-          <button type="button" class="bar-btn b-sprint" id="btn-timer-pill" aria-expanded="false" aria-controls="briefing-drawer">
+          <button type="button" class="bar-btn b-sprint" id="btn-timer-pill" title="Drafting sprint timer (T)" aria-expanded="false" aria-controls="briefing-drawer">
             ${ICONS.timer}<span id="hud-timer-label">Sprint</span>
           </button>
           <!-- Hook: the mini player. Hidden until DipLoFiUI.registerPopOut() is given a handler. -->
@@ -226,7 +226,7 @@ function bar(): string {
           </button>
           <!-- Hook: the Passport, on the bar so it can be found. Hidden until DipLoFiUI.registerPassport() is given a handler. -->
           <button type="button" class="bar-btn b-passport" id="btn-bar-passport" title="Diplomatic Passport" hidden>${ICONS.passport}<span>Passport</span><i class="new-dot" aria-hidden="true"></i></button>
-          <button type="button" class="bar-btn b-more" id="btn-more" aria-haspopup="menu" aria-expanded="false" aria-controls="more-menu">
+          <button type="button" class="bar-btn b-more" id="btn-more" title="Share, Passport, display options and help" aria-haspopup="menu" aria-expanded="false" aria-controls="more-menu">
             ${ICONS.more}<span>More</span><i class="new-dot" aria-hidden="true"></i>
           </button>
         </div>
@@ -286,7 +286,7 @@ function stationsSheet(): string {
                 <li>
                   <button type="button" class="row" data-genre="${id}" title="${s.tagline}">
                     <span class="row-text"><span class="row-name">${s.name}</span><span class="row-sub">${s.postTitle.replace(/&/g, "&amp;")}</span></span>
-                    <span class="row-key"><span class="row-live">Playing</span>${GENRE_ORDER.indexOf(id) < 9 ? keycaps(stationKeys(id)) : ''}</span>
+                    <span class="row-key"><span class="row-live">Playing</span>${GENRE_ORDER.indexOf(id) < 10 ? keycaps(stationKeys(id)) : ''}</span>
                   </button>
                 </li>`;
             })

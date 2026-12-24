@@ -58,8 +58,8 @@ const SHELTERED_WORLDS = new Set([0, 6, 8, 13, 14, 16, 17]); // studyWindow (its
 const STORM_LIFT = 0.5;
 /** neonCity at midnight: its violet sky takes in little of the lift, so it gets more. */
 const STORM_LIFT_NEON = 1.2;
-/** No lift in the sky: cloudSea (above the weather; its storm cell glows instead), deskInbox (its sky is a wallpaper). */
-const NO_STORM_LIFT = new Set([6, 12]);
+/** No lift in the sky: cloudSea (above the weather; its storm cell glows instead), deepField (deep space), deskInbox (its sky is a wallpaper). */
+const NO_STORM_LIFT = new Set([6, 8, 12]);
 
 /** Raymarched worlds: rendered at 30 FPS and a conservative starting resolution. */
 const HEAVY_WORLDS = new Set([5, 6, 9]);
@@ -538,6 +538,7 @@ export class WorldRenderer {
   private switchWorld(world: number): void {
     const profileChanged = HEAVY_WORLDS.has(world) !== HEAVY_WORLDS.has(this.activeWorld);
     this.activeWorld = world;
+    this.storm.level = 0;
     this.sdFailed = false;
     if (world !== 10) this.pfNote?.stop(); // pfEncounter: the bottle's message goes with the woods
     if (world !== 16) { this.fsBoardEl?.stop(); this.fsLogEl?.stop(); this.fsEnc.cancelShadow(); } // farStation: the board goes with the shuttle

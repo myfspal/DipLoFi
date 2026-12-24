@@ -865,6 +865,7 @@ export const STYLES: Record<GenreId, StyleSpec> = {
     chords: [],
     lead: {
       tones: ['oud'],
+      noPeak2Lift: true,
       profile: { lo: 62, hi: 81, slots: [0, 2, 3, 4, 6, 8, 10, 11, 12, 14], weights: [4, 2, 2, 2, 3, 4, 2, 2, 3, 2], count: [2, 4], durs: [1, 2, 2, 3, 4, 6], leap: 0.12, space: 0.45 },
     },
     vocal: {
