@@ -639,9 +639,12 @@ function bar(info: StationBarInfo): void {
     // Expressive dusk line: 2 or 3 stepwise connected notes across the bar.
     const count = shape > 0.72 ? 3 : 2;
     const slotDur = barSec / count;
+    let prev = baseCenter;
     for (let i = 0; i < count; i++) {
       const deg = startDeg + i * dir;
-      const m = scaleNoteNear(keyPc, sc, deg, baseCenter + (i === count - 1 ? 0 : 1));
+      // Each step is placed nearest the note before it, so the line never jumps an octave to stay near its centre.
+      const m = scaleNoteNear(keyPc, sc, deg, i === 0 ? baseCenter + 1 : prev);
+      prev = m;
       const iv = ((m - keyPc) % 12 + 12) % 12;
       // Gentle microtonal inflection on passing flat-2 / flat-6 tones (authentic desert color without clashing chords).
       const bend = (iv === 1 || iv === 8) && iv !== ((chordPc - keyPc + 12) % 12) ? -14 : 0;
@@ -650,7 +653,7 @@ function bar(info: StationBarInfo): void {
   } else if (shape > 0.52 && !quiet) {
     // Two-note call / sigh resolving stepwise toward the tonic or flat-2.
     const m1 = scaleNoteNear(keyPc, sc, startDeg, baseCenter);
-    const m2 = scaleNoteNear(keyPc, sc, startDeg + dir, baseCenter - 1);
+    const m2 = scaleNoteNear(keyPc, sc, startDeg + dir, m1);
     const iv2 = ((m2 - keyPc) % 12 + 12) % 12;
     const bend2 = iv2 === 1 && iv2 !== ((chordPc - keyPc + 12) % 12) ? -14 : 0;
     const split = 0.52 + 0.14 * pick(seed, absBar, 103, 5);
