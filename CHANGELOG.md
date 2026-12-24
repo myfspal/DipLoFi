@@ -36,6 +36,7 @@ The first three lines of the newest version are what the "What's new" card shows
 - PCS Packout has tunes you can hum. Each chapter's melody is built on a short motif that comes back over the new chords, leaves room to breathe and ends at home. The guitar's thumb walks into some chord changes, the guitar keeps singing when the cello joins it, and the last peak adds a second guitar in harmony. A PCS Packout cable code keeps its chords, but plays a different tune than before.
 - The page loads faster on a slow connection: Café Jazz, PCS Packout and Desert Acoustic load the first time you tune in (and are kept for offline use), instead of with the page.
 - The flute in Lo-Fi Study and Bossa Nova is a low alto flute now. It plays an octave lower, stays there through the peaks, and has breath in its tone, where the old one could sound thin and whistly.
+- The nylon guitar that plays the chords in some Lo-Fi Study chapters is warm and round now, plucked with the thumb and level with the other keys, where the old one was thin and bright, like a harpsichord.
 - Levels are matched across all seventeen stations, so changing station never jumps or drops in loudness.
 - Lo-Fi Study keeps soft drums and bass going through its intros, breakdowns and endings, so its quiet stretches sit closer to its loud ones. One of its chord progressions turns home more smoothly, so a Lo-Fi cable code from before may play some different chords now.
 
