@@ -88,6 +88,23 @@ body.world-far .bar-scrim {
   }
 }
 
+/* The Border: everything happens low in the picture, so the night gathers only as high as the caption needs. */
+body.world-border .bar-scrim {
+  height: calc(var(--bar-h) + 150px);
+}
+
+@media (max-width: 760px) {
+  body.world-border .bar-scrim {
+    height: calc(var(--bar-h) + 230px);
+  }
+}
+
+@media (max-height: 520px) and (min-width: 761px) {
+  body.world-border .bar-scrim {
+    height: calc(var(--bar-h) + 100px);
+  }
+}
+
 /* Far Station: the notice board on the shuttle's window (fsBoard.ts): smoked glass, warm white type, one whole line. */
 .fs-board {
   position: fixed;
