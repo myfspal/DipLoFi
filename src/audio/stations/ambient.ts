@@ -1,4 +1,5 @@
 import type { StationBarInfo, StationHooks, Tone } from '../styles';
+import type { Mix } from '../effects';
 import { midiToFreq } from '../theory';
 import { DEFAULT_SPACE_LAYERS, effectiveSeeds, type DipLoFiConfig, type SpaceLayerId, type SpaceLayers } from '../../state';
 
@@ -40,7 +41,7 @@ function lifetime(sinks: AudioNode[]): (src: AudioScheduledSourceNode) => void {
   };
 }
 
-function scheduleUnplug(ctx: Ctx, delaySec: number, nodes: AudioNode[]): void {
+function scheduleUnplug(ctx: Ctx, delaySec: number, nodes: AudioNode[], also?: () => void): void {
   const now = ctx.currentTime;
   const timer = ctx.createConstantSource();
   timer.offset.value = 0;
@@ -53,6 +54,7 @@ function scheduleUnplug(ctx: Ctx, delaySec: number, nodes: AudioNode[]): void {
     for (const n of nodes) {
       try { n.disconnect(); } catch { /* noop */ }
     }
+    also?.();
   };
   timer.start(now);
   timer.stop(now + delaySec);
@@ -95,70 +97,52 @@ function makeVelvetIR(ctx: Ctx): AudioBuffer {
   return buf;
 }
 
+/** How much of each layer goes into the hall. */
+const HALL_SEND = { bass: 0.52, chords: 0.82, melody: 0.82 } as const;
+
 interface HallEntry {
-  input: AudioNode;
-  conv: ConvolverNode;
+  mix: Mix;
+  sends: Array<{ from: AudioNode; send: GainNode }>;
   wet: GainNode;
-  taps: Map<AudioNode, AudioNode>;
   nodes: AudioNode[];
-  dead: boolean;
 }
 
-const halls = new WeakMap<AudioNode, HallEntry>();
-const liveHalls = new WeakMap<Ctx, Map<string, HallEntry>>();
+const liveHalls = new WeakMap<Ctx, HallEntry>();
 
-function retireHall(ctx: Ctx, h: HallEntry): void {
-  if (h.dead) return;
-  h.dead = true;
+function retireHall(ctx: Ctx): void {
+  const h = liveHalls.get(ctx);
+  if (!h) return;
+  liveHalls.delete(ctx);
   const now = ctx.currentTime;
-  h.wet.gain.cancelScheduledValues(now);
+  // The layers it listens to carry on into the next piece, so the sends close at once and the tail fades.
+  for (const { send } of h.sends) send.gain.setTargetAtTime(0, now, 0.05);
   h.wet.gain.setTargetAtTime(0, now, 0.45);
-  scheduleUnplug(ctx, 8, h.nodes);
+  scheduleUnplug(ctx, 8, h.nodes, () => {
+    for (const { from, send } of h.sends) {
+      try { from.disconnect(send); } catch { /* already gone */ }
+    }
+  });
 }
 
-function hall(ctx: Ctx, layer: 'chords' | 'melody' | 'bass', out: AudioNode): AudioNode {
-  const existing = halls.get(out);
-  if (existing) return existing.input;
-
-  let byLayer = liveHalls.get(ctx);
-  if (!byLayer) {
-    byLayer = new Map();
-    liveHalls.set(ctx, byLayer);
-  }
-  const prev = byLayer.get(layer);
-  if (prev) retireHall(ctx, prev);
-
-  const inGain = ctx.createGain();
+/**
+ * The station's one hall, shared by bass, chords and melody (a convolver this long is most of the station's
+ * processing, so three of them cost three times as much for the same sound). It is fed after each layer's slider.
+ */
+function ensureHall(ctx: Ctx, mix: Mix): void {
+  if (liveHalls.get(ctx)?.mix === mix) return;
+  retireHall(ctx);
   const conv = ctx.createConvolver();
   conv.buffer = makeVelvetIR(ctx);
   const wet = ctx.createGain();
-  wet.gain.value = layer === 'bass' ? 0.52 : 0.82;
-
-  inGain.connect(out);
-  inGain.connect(conv);
-  conv.connect(wet);
-  wet.connect(out);
-
-  const entry: HallEntry = { input: inGain, conv, wet, taps: new Map(), nodes: [inGain, conv, wet], dead: false };
-  halls.set(out, entry);
-  byLayer.set(layer, entry);
-  return inGain;
-}
-
-function hallWet(ctx: Ctx, layer: 'melody', out: AudioNode, wetOut: AudioNode): AudioNode {
-  hall(ctx, layer, out);
-  const h = halls.get(out)!;
-  let tap = h.taps.get(wetOut);
-  if (!tap) {
-    const g = ctx.createGain();
-    g.gain.value = 0.7;
-    g.connect(wetOut);
-    g.connect(h.conv);
-    tap = g;
-    h.taps.set(wetOut, tap);
-    h.nodes.push(tap);
-  }
-  return tap;
+  conv.connect(wet).connect(mix.hall.into);
+  const sends = (Object.keys(HALL_SEND) as Array<keyof typeof HALL_SEND>).map((layer) => {
+    const from = mix.hall.from[layer];
+    const send = ctx.createGain();
+    send.gain.value = HALL_SEND[layer];
+    from.connect(send).connect(conv);
+    return { from, send };
+  });
+  liveHalls.set(ctx, { mix, sends, wet, nodes: [...sends.map((s) => s.send), conv, wet] });
 }
 
 /* ---------------------------------------------------------------------------
@@ -329,7 +313,9 @@ function retireNebula(ctx: Ctx, h: NebulaHandle): void {
 /** Continuous C1/C2 Deep Nebula drone matching space_ambient_full_arc.html, gliding cleanly between chapters. */
 function ensureNebula(ctx: Ctx, out: AudioNode, rootMidi: number, time: number, level: number): void {
   let h = liveNebulas.get(ctx);
-  if (!h || h.dead || h.out !== out) {
+  // A new rig fades in from silence: its quiet start is set at `time`, so it must not be cancelled below.
+  const fresh = !h || h.dead || h.out !== out;
+  if (!h || fresh) {
     if (h && !h.dead) retireNebula(ctx, h);
     const amp = ctx.createGain();
     amp.gain.setValueAtTime(0.0001, time);
@@ -383,7 +369,7 @@ function ensureNebula(ctx: Ctx, out: AudioNode, rootMidi: number, time: number, 
       osc.frequency.setTargetAtTime(midiToFreq(rootMidi + semi), time, 0.6);
     }
   }
-  h.amp.gain.cancelScheduledValues(time);
+  if (!fresh) h.amp.gain.cancelScheduledValues(time);
   h.amp.gain.setTargetAtTime(Math.max(0.0001, level), time, 0.9);
 }
 
@@ -393,11 +379,7 @@ function teardown(ctx: Ctx): void {
     retireNebula(ctx, neb);
     liveNebulas.delete(ctx);
   }
-  const byLayer = liveHalls.get(ctx);
-  if (byLayer) {
-    for (const h of byLayer.values()) retireHall(ctx, h);
-    byLayer.clear();
-  }
+  retireHall(ctx);
   const delays = liveDelays.get(ctx);
   if (delays && delays.length) {
     const oldDelays = delays.splice(0, delays.length);
@@ -413,7 +395,7 @@ function teardown(ctx: Ctx): void {
 }
 
 export function ambientLiveCounts(ctx: Ctx): { halls: number; buses: number } {
-  return { halls: liveHalls.get(ctx)?.size ?? 0, buses: liveBuses.get(ctx)?.size ?? 0 };
+  return { halls: liveHalls.has(ctx) ? 1 : 0, buses: liveBuses.get(ctx)?.size ?? 0 };
 }
 
 export function ambientBusLevels(ctx: Ctx): Array<{ id: SpaceLayerId; gain: number; node: GainNode }> {
@@ -951,16 +933,14 @@ function onBar(b: StationBarInfo): void {
   if (isChordStart) b.onChord?.(chordLabel(tonicPc, chordObj), b.time);
 
   // Route through the six honest Sound Lab sub-buses
-  const bassHall = hall(ctx, 'bass', mix.bass);
-  const chordsHall = hall(ctx, 'chords', mix.chords);
-  const melodyHall = hall(ctx, 'melody', mix.melody);
+  ensureHall(ctx, mix);
 
-  const nebulaBus = spaceBus(ctx, 'nebula', bassHall);
-  const pulseBus = spaceBus(ctx, 'pulse', chordsHall);
-  const swellsBus = spaceBus(ctx, 'swells', chordsHall);
-  const motifBus = spaceBus(ctx, 'motif', melodyHall);
-  const beaconBus = spaceBus(ctx, 'beacon', melodyHall);
-  const stringsBus = spaceBus(ctx, 'strings', melodyHall);
+  const nebulaBus = spaceBus(ctx, 'nebula', mix.bass);
+  const pulseBus = spaceBus(ctx, 'pulse', mix.chords);
+  const swellsBus = spaceBus(ctx, 'swells', mix.chords);
+  const motifBus = spaceBus(ctx, 'motif', mix.melody);
+  const beaconBus = spaceBus(ctx, 'beacon', mix.melody);
+  const stringsBus = spaceBus(ctx, 'strings', mix.melody);
 
   const pulseEcho = getPulseEcho(ctx, pulseBus, d8);
   const beaconEcho = getPingPong(ctx, beaconBus, d8);
@@ -1090,8 +1070,6 @@ function tone(_ctx: BaseAudioContext, _t: Tone, _out: AudioNode, _midi: number, 
 }
 
 export const AMBIENT_HOOKS: StationHooks = {
-  out: (ctx, layer, out) => (layer === 'vocals' ? out : hall(ctx, layer, out)),
-  wet: hallWet,
   tone,
   bar: onBar,
   ownSectionFx: true,
