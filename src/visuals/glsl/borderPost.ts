@@ -215,16 +215,6 @@ vec3 bpRoadAt(float s) {
   return vec3(p, vis);
 }
 
-// A standing figure: feet at f, height h. sway: a walking bob.
-float bpFigure(vec2 p, vec2 f, float h, float walk) {
-  vec2 q = (p - f) / h;
-  float head = length(q - vec2(0.0, 0.88)) - 0.09;
-  float body = bpBox(q - vec2(0.0, 0.57), vec2(0.13, 0.22), 0.07);
-  float ph = sin(walk) * 0.07;
-  float l1 = sdSeg2(q, vec2(-0.05, 0.36), vec2(-0.05 + ph, 0.0)) - 0.045;
-  float l2 = sdSeg2(q, vec2(0.05, 0.36), vec2(0.05 - ph, 0.0)) - 0.045;
-  return min(min(head, body), min(l1, l2)) * h;
-}
 // A mule with its rider, facing the camera's left; feet at f, height h (to the rider's head).
 float bpMule(vec2 p, vec2 f, float h, float walk) {
   vec2 q = (p - f) / h;
@@ -331,6 +321,8 @@ vec3 bpRider(vec3 col, vec2 P, vec2 f, float h, float walk, vec3 hide, vec3 coat
 float bpSip(float et) { return smoothstep(26.0, 27.5, et) * (1.0 - smoothstep(33.0, 34.5, et)) + smoothstep(39.0, 40.5, et) * (1.0 - smoothstep(44.0, 45.5, et)); }
 float bpGlow(vec2 p, vec2 c, float r) { vec2 d = p - c; return exp(-dot(d, d) / (r * r)); }
 
+const float BP_LIFT = 0.11;   // screen heights
+
 vec3 renderBorderPost(vec2 uv) {
   float t = u_time;
   float asp = u_resolution.x / u_resolution.y;
@@ -370,7 +362,8 @@ vec3 renderBorderPost(vec2 uv) {
   float land = smoothstep(0.6, 1.3, asp);
   float port = 1.0 - smoothstep(0.7, 0.85, asp);
   float zoom = clamp(mix(1.05, 1.32, port) / asp, 1.0, 2.9);
-  P = vec2(P.x * zoom + mix(-0.1, 0.1, port) * (1.0 - land), (P.y - mix(0.25, 0.205, port) * (1.0 - land)) * zoom);
+  // The whole picture sits BP_LIFT up the screen, so what happens at the arm is clear of the caption and its scrim.
+  P = vec2(P.x * zoom + mix(-0.1, 0.1, port) * (1.0 - land), (P.y - BP_LIFT - mix(0.25, 0.205, port) * (1.0 - land)) * zoom);
   aa *= zoom;
   float pxw = zoom / u_resolution.y; // one screen pixel in P
   bpPx = pxw;
@@ -402,7 +395,7 @@ vec3 renderBorderPost(vec2 uv) {
 
   // Sun low on the left (west) at golden and twilight; the moon high on the right at midnight.
   vec2 sunP = vec2(-0.75, mix(0.7, 0.5, u_bpW.z / max(u_bpW.y + u_bpW.z, 0.001)));
-  vec2 moonP = vec2(0.55, 0.86);
+  vec2 moonP = vec2(0.55, 0.805);
 
   vec3 col;
   // =====================================================================
@@ -804,7 +797,7 @@ vec3 renderBorderPost(vec2 uv) {
   // =====================================================================
   float arm = 0.0;                 // barrier lift 0..1
   vec2 guardF = vec2(-0.33, 0.185); // the guard's feet
-  float guardOut = 0.0;            // 1: out on the apron (else in the booth window)
+  float guardOut = 0.0;            // 1: out on the apron (else in the booth, unseen)
   float guardWalk = 0.0;
   float stampFlash = 0.0;
   float flagDown = 1.0 - u_bpS.w;   // 0 up, 1 down (the CPU's), the ceremony animates it
@@ -814,6 +807,7 @@ vec3 renderBorderPost(vec2 uv) {
   float walkerOn = 0.0; vec2 walkerF = vec2(0.0);
   float suvOn = 0.0; vec2 suvC = vec2(0.0); float suvS = 1.0; float suvAway = 1.0;
   float phone = 0.0;
+  float leave = 1.0;               // whatever drives or rides out past us fades over its last second
   // the crossing's people and their props: feet, height, walking phase, and which coat, hat and arm (bpWho)
   float gArm = 0.0;                                        // the guard's salute 0..1
   float g2On = 0.0; vec2 g2F = vec2(0.0); float g2H = 0.1, g2Walk = 0.0, g2Lamp = 0.0, g2Arm = 0.0; bool g2Theirs = false;
@@ -828,8 +822,9 @@ vec3 renderBorderPost(vec2 uv) {
     float app = smoothstep(18.0, 25.0, et);
     float go = smoothstep(46.0, 53.0, et);
     truckOn = step(18.0, et) * (1.0 - step(53.0, et));
+    leave = et < 53.0 ? 1.0 - smoothstep(52.0, 53.0, et) : 1.0;
     truckS = mix(mix(0.3, 1.0, app), 3.2, go * go);
-    truckC = mix(mix(vec2(0.0, 0.33), vec2(0.08, 0.215), app), vec2(-0.2, -0.35), go * go);
+    truckC = mix(mix(vec2(0.0, 0.33), vec2(0.08, 0.215), app), vec2(-0.2, -0.6), go * go);
     float o = smoothstep(25.0, 30.0, et) * (1.0 - smoothstep(36.0, 41.0, et));
     guardOut = step(25.0, et) * (1.0 - step(41.0, et));
     guardF = vec2(mix(-0.33, -0.05, o), 0.185);
@@ -860,9 +855,10 @@ vec3 renderBorderPost(vec2 uv) {
     float a1 = smoothstep(58.0, 72.0, et);
     float a2 = smoothstep(88.0, 100.0, et);
     suvOn = step(58.0, et) * (1.0 - step(100.0, et));
+    leave = et < 100.0 ? 1.0 - smoothstep(99.0, 100.0, et) : 1.0;
     suvAway = et < 86.0 ? 1.0 : 0.0;
     suvS = mix(mix(2.4, 1.0, a1), 2.6, a2);
-    suvC = mix(mix(vec2(0.95, -0.15), vec2(0.32, 0.125), a1), vec2(1.0, -0.2), a2);
+    suvC = mix(mix(vec2(0.95, -0.32), vec2(0.32, 0.125), a1), vec2(1.0, -0.36), a2);
     // the officer walks over, shakes hands, signs the logbook, and brings the traveller back to the car
     float o1 = smoothstep(72.0, 77.0, et);
     offOn = step(72.0, et) * (1.0 - step(87.0, et));
@@ -874,8 +870,9 @@ vec3 renderBorderPost(vec2 uv) {
     float app = smoothstep(30.0, 40.0, et);
     float go = smoothstep(58.0, 74.0, et);
     muleOn = step(30.0, et) * (1.0 - step(74.0, et));
+    leave = et < 74.0 ? 1.0 - smoothstep(73.0, 74.0, et) : 1.0;
     muleS = mix(mix(0.3, 1.0, app), 2.8, go * go);
-    muleC = mix(mix(vec2(0.0, 0.33), vec2(0.06, 0.215), app), vec2(-0.75, -0.2), go);
+    muleC = mix(mix(vec2(0.0, 0.33), vec2(0.06, 0.215), app), vec2(-0.85, -0.45), go);
     float o = smoothstep(40.0, 46.0, et) * (1.0 - smoothstep(60.0, 66.0, et));
     guardOut = step(40.0, et) * (1.0 - step(66.0, et));
     guardF = vec2(mix(-0.33, -0.04, o), 0.185);
@@ -897,8 +894,9 @@ vec3 renderBorderPost(vec2 uv) {
     roadLamp = et < 20.0 ? et / 20.0 : -1.0;
     float app = smoothstep(20.0, 28.0, et), go = smoothstep(60.0, 68.0, et);
     busOn = step(20.0, et) * (1.0 - step(68.0, et));
+    leave = et < 68.0 ? 1.0 - smoothstep(67.0, 68.0, et) : 1.0;
     truckS = mix(mix(0.3, 1.12, app), 3.4, go * go);
-    truckC = mix(mix(vec2(0.0, 0.33), vec2(0.1, 0.212), app), vec2(-0.2, -0.42), go * go);
+    truckC = mix(mix(vec2(0.0, 0.33), vec2(0.1, 0.212), app), vec2(-0.2, -0.75), go * go);
     stampFlash = bpGlow(vec2(et), vec2(39.0), 0.3) + bpGlow(vec2(et), vec2(42.5), 0.3) + bpGlow(vec2(et), vec2(46.0), 0.3);
     arm = smoothstep(56.0, 59.5, et) * (1.0 - smoothstep(67.0, 71.0, et));
   } else if (kind > 7.5 && kind < 8.5) {
@@ -938,8 +936,9 @@ vec3 renderBorderPost(vec2 uv) {
     roadLamp = et < 32.0 ? et / 32.0 : -1.0;
     float app = smoothstep(32.0, 43.0, et), go = smoothstep(63.0, 80.0, et);
     crownOn = step(32.0, et) * (1.0 - step(80.0, et));
+    leave = et < 80.0 ? 1.0 - smoothstep(79.0, 80.0, et) : 1.0;
     muleS = mix(mix(0.3, 1.1, app), 2.8, go * go);
-    muleC = mix(mix(vec2(0.0, 0.33), vec2(0.1, 0.212), app), vec2(-0.75, -0.2), go);
+    muleC = mix(mix(vec2(0.0, 0.33), vec2(0.1, 0.212), app), vec2(-0.85, -0.45), go);
     float o = smoothstep(43.0, 48.0, et) * (1.0 - smoothstep(64.0, 70.0, et));
     guardOut = step(43.0, et) * (1.0 - step(70.0, et));
     guardF = vec2(mix(-0.33, mix(-0.03, -0.07, smoothstep(55.0, 56.5, et)), o), 0.185);
@@ -953,8 +952,9 @@ vec3 renderBorderPost(vec2 uv) {
     roadLamp = et < 30.0 ? et / 30.0 : -1.0;
     float app = smoothstep(30.0, 41.0, et), go = smoothstep(60.0, 78.0, et);
     camelOn = step(30.0, et) * (1.0 - step(78.0, et));
+    leave = et < 78.0 ? 1.0 - smoothstep(77.0, 78.0, et) : 1.0;
     muleS = mix(mix(0.3, 1.15, app), 2.8, go * go);
-    muleC = mix(mix(vec2(0.0, 0.33), vec2(0.11, 0.205), app), vec2(-0.42, -0.5), go);
+    muleC = mix(mix(vec2(0.0, 0.33), vec2(0.11, 0.205), app), vec2(-0.42, -0.65), go);
     float o = smoothstep(39.0, 45.0, et) * (1.0 - smoothstep(66.0, 72.0, et));
     guardOut = step(39.0, et) * (1.0 - step(72.0, et));
     guardF = vec2(mix(-0.33, -0.1, o), 0.185);
@@ -1083,12 +1083,10 @@ vec3 renderBorderPost(vec2 uv) {
     float win = bpBox(P - wc, vec2(0.05, 0.033), 0.002);
     vec3 wcol = mix(bpLin(vec3(0.5, 0.56, 0.62)) * (0.5 + day * 0.6) * (1.0 - (0.9 - 0.35 * min(day, 1.0)) * hush), warm * (0.9 + phone * 0.25 * sin(t * 6.0)), boothLit);
     wcol += vec3(1.2, 1.1, 0.9) * stampFlash;
-    // mullions and the guard inside when not out on the apron
+    // mullions and the desk (nobody is drawn inside: the light says the guard is in)
     float mull = min(abs(P.x - wc.x), abs(P.y - wc.y - 0.004)) - 0.0015;
-    float inside = bpFigure(P, vec2(wc.x - 0.022, wc.y - 0.033), 0.058, 0.0);
     float desk = bpBox(P - vec2(wc.x + 0.02, wc.y - 0.022), vec2(0.018, 0.006), 0.001);
     vec3 wv = wcol;
-    wv = mix(wv, wcol * 0.25, bpFill(inside, aa) * (1.0 - guardOut * ef * (kind > 5.5 && kind < 6.5 ? step(et, 48.0) : 1.0)));
     wv = mix(wv, wcol * 0.45, bpFill(desk, aa));
     wv = mix(wv, darkC * 2.0, bpFill(mull, aa));
     col = mix(col, wv, bpFill(win, aa));
@@ -1431,8 +1429,8 @@ vec3 renderBorderPost(vec2 uv) {
       if (u <= 0.0 || u >= 1.0) continue;
       // they draw level at the arm half way, at 36 s
       vec2 f;
-      if (k == 0) f = u < 0.52 ? mix(vec2(-0.005, 0.331), vec2(-0.01, 0.222), u / 0.52) : mix(vec2(-0.01, 0.222), vec2(-0.17, -0.12), (u - 0.52) / 0.48);
-      else f = u < 0.5 ? mix(vec2(0.3, -0.14), vec2(0.1, 0.216), u / 0.5) : mix(vec2(0.1, 0.216), vec2(0.02, 0.331), (u - 0.5) / 0.5);
+      if (k == 0) f = u < 0.52 ? mix(vec2(-0.005, 0.331), vec2(-0.01, 0.222), u / 0.52) : mix(vec2(-0.01, 0.222), vec2(-0.24, -0.42), (u - 0.52) / 0.48);
+      else f = u < 0.5 ? mix(vec2(0.38, -0.42), vec2(0.1, 0.216), u / 0.5) : mix(vec2(0.1, 0.216), vec2(0.02, 0.331), (u - 0.5) / 0.5);
       float h = 0.028 + (0.332 - f.y) * 0.62;
       float a = smoothstep(0.0, 0.06, u) * smoothstep(1.0, 0.94, u);
       vec3 coat = bpLin(k == 0 ? vec3(0.38, 0.42, 0.5) : vec3(0.62, 0.5, 0.34)) * max(figL, 0.6);
@@ -1462,7 +1460,7 @@ vec3 renderBorderPost(vec2 uv) {
     }
   }
 
-  if (kind > 0.5 && ef < 1.0) col = mix(before, col, ef);
+  if (kind > 0.5 && ef * leave < 1.0) col = mix(before, col, ef * leave);
 
   // the barrier: post, counterweight, the striped arm and the lamp on its tip
   {
