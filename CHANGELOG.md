@@ -42,6 +42,9 @@ The first three lines of the newest version are what the "What's new" card shows
 
 ### Fixed
 
+- Moving a slider no longer makes the scene race ahead until you let go.
+- At Far Station, the planet's rings fade into its shadow instead of stopping at a straight edge, the station's spokes are open between their braces, and far pods pass behind its spindle.
+- Space Ambient shows only the sliders that change its sound. Voices, Drums, Drum pattern and Chiptune are hidden there, because it has no beat and no voices.
 - The keyboard can reach every link, box and button in the guide, not just its close button.
 - A station that can't load, because you went offline before it was saved for offline use, now says so. Pause and press play once you are back online, and it loads.
 - Skipping quickly through backdrops no longer leaves half-built ones behind. The picture gets its sharpness back sooner once a slow spell has passed.

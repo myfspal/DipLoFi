@@ -194,11 +194,11 @@ vec3 fsPlanet(vec2 p, float aspect, vec3 L, out float cover) {
   vec3 ringCol = vec3(0.0);
   float ringA = 0.0;
   if (dens > 0.0) {
-    // the planet's shadow on the ring
-    // the planet's shadow on the ring, with a soft edge: how close the ray toward the sun passes the centre
+    // the planet's shadow on the ring, with a wide soft edge: how close the ray toward the sun passes the centre.
+    // The rings stay faintly visible inside it: a crisp black slice read as rings cut off along a straight line.
     float b = dot(P, L);
     float miss = sqrt(max(dot(P, P) - b * b, 0.0));
-    float shade = b < 0.0 ? mix(0.03, 1.0, smoothstep(0.985, 1.015, miss)) : 1.0;   // a crisp, dark slice
+    float shade = b < 0.0 ? mix(0.26, 1.0, smoothstep(0.72, 1.12, miss)) : 1.0;
     // sunlight on a thin ring goes with the angle it strikes; with the sun behind, a faint forward glow
     float behind = max(-L.z, 0.0);
     float lit = 0.06 + 0.95 * sqrt(abs(dot(N, L))) * (1.0 - 0.75 * behind) + 0.22 * behind * behind;
