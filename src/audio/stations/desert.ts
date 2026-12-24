@@ -188,7 +188,9 @@ const dronesByCtx = new WeakMap<Ctx, DroneHandle>();
 /** Continuous bowed/tanpura harmonic fifth drone, gliding softly across chapter key changes. */
 function ensureDrone(ctx: Ctx, out: AudioNode, rootMidi: number, time: number, level: number): void {
   let h = dronesByCtx.get(ctx);
-  if (!h || h.out !== out) {
+  // A new drone fades in from silence: its quiet start is set at `time`, so it must not be cancelled below.
+  const fresh = !h || h.out !== out;
+  if (!h || fresh) {
     const amp = ctx.createGain();
     amp.gain.setValueAtTime(0.0001, time);
     const lp = ctx.createBiquadFilter();
@@ -239,7 +241,7 @@ function ensureDrone(ctx: Ctx, out: AudioNode, rootMidi: number, time: number, l
       osc.frequency.setTargetAtTime(midiToFreq(rootMidi + semi), time, 0.45);
     }
   }
-  h.amp.gain.cancelScheduledValues(time);
+  if (!fresh) h.amp.gain.cancelScheduledValues(time);
   h.amp.gain.setTargetAtTime(Math.max(0.0001, level), time, 0.65);
 }
 
@@ -252,7 +254,8 @@ const windsByCtx = new WeakMap<Ctx, WindHandle>();
 /** Wide stereo drifting desert breeze (two decorrelated bandpassed pink channels). */
 function ensureWind(ctx: Ctx, out: AudioNode, pink: AudioBuffer, time: number, level: number): void {
   let w = windsByCtx.get(ctx);
-  if (!w || w.out !== out) {
+  const fresh = !w || w.out !== out; // as for the drone
+  if (!w || fresh) {
     const amp = ctx.createGain();
     amp.gain.setValueAtTime(0.0001, time);
     const nodes: AudioNode[] = [amp];
@@ -287,7 +290,7 @@ function ensureWind(ctx: Ctx, out: AudioNode, pink: AudioBuffer, time: number, l
     w = { amp, out };
     windsByCtx.set(ctx, w);
   }
-  w.amp.gain.cancelScheduledValues(time);
+  if (!fresh) w.amp.gain.cancelScheduledValues(time);
   w.amp.gain.setTargetAtTime(Math.max(0.0001, level), time, 0.9);
 }
 
@@ -636,9 +639,12 @@ function bar(info: StationBarInfo): void {
     // Expressive dusk line: 2 or 3 stepwise connected notes across the bar.
     const count = shape > 0.72 ? 3 : 2;
     const slotDur = barSec / count;
+    let prev = baseCenter;
     for (let i = 0; i < count; i++) {
       const deg = startDeg + i * dir;
-      const m = scaleNoteNear(keyPc, sc, deg, baseCenter + (i === count - 1 ? 0 : 1));
+      // Each step is placed nearest the note before it, so the line never jumps an octave to stay near its centre.
+      const m = scaleNoteNear(keyPc, sc, deg, i === 0 ? baseCenter + 1 : prev);
+      prev = m;
       const iv = ((m - keyPc) % 12 + 12) % 12;
       // Gentle microtonal inflection on passing flat-2 / flat-6 tones (authentic desert color without clashing chords).
       const bend = (iv === 1 || iv === 8) && iv !== ((chordPc - keyPc + 12) % 12) ? -14 : 0;
@@ -647,7 +653,7 @@ function bar(info: StationBarInfo): void {
   } else if (shape > 0.52 && !quiet) {
     // Two-note call / sigh resolving stepwise toward the tonic or flat-2.
     const m1 = scaleNoteNear(keyPc, sc, startDeg, baseCenter);
-    const m2 = scaleNoteNear(keyPc, sc, startDeg + dir, baseCenter - 1);
+    const m2 = scaleNoteNear(keyPc, sc, startDeg + dir, m1);
     const iv2 = ((m2 - keyPc) % 12 + 12) % 12;
     const bend2 = iv2 === 1 && iv2 !== ((chordPc - keyPc + 12) % 12) ? -14 : 0;
     const split = 0.52 + 0.14 * pick(seed, absBar, 103, 5);
