@@ -136,14 +136,14 @@ export const BP_SPECS: Readonly<Record<number, Spec>> = {
   },
   [BP_COURIER]: {
     id: 'border:courier', dur: 82, seen: 46, pose: 51, ok: dry,
-    lines: [ // drafts
+    lines: [
       'The diplomatic courier, by camel. The pouch will not be opened. Neither will the camel.',
-      'Courier through, seals intact. The camel is travelling on its own papers.',
+      'Courier through, seals intact. The camel is traveling on its own papers.',
     ],
   },
   [BP_MILKYWAY]: {
     id: 'border:milkyway', dur: 84, seen: 26, pose: 38, ok: (n) => !n.snow && !n.mist && n.td > 2.6 && n.td < 3.5,
-    lines: [ // drafts
+    lines: [
       'Floodlight off, by mutual agreement. The Milky Way crossed without papers.',
       'Both guards are looking up. Neither side has claimed it.',
     ],
