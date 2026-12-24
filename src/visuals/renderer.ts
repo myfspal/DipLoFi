@@ -54,8 +54,10 @@ const WORLD_INDEX: Record<WorldId, number> = {
 const EVENT_WORLDS: Partial<Record<number, EventWorld>> = { 0: 'studyWindow', 7: 'nightTrain', 9: 'rainCorridor', 11: 'visaWindow', 13: 'residence', 14: 'packout' };
 const SHELTERED_WORLDS = new Set([0, 6, 8, 13, 14, 16, 17]); // studyWindow (its shader rains outside the glass), cloudSea, deepField, residence, packout, farStation, borderPost (its own snow)
 
-/** How far the glow before distant thunder lifts the sky colours at its brightest: faint, day or night. */
-const STORM_LIFT = 0.22;
+/** How far the glow before distant thunder lifts the sky colours at its brightest: easy to see, but soft and slow. */
+const STORM_LIFT = 0.5;
+/** neonCity at midnight: its violet sky takes in little of the lift, so it gets more. */
+const STORM_LIFT_NEON = 1.2;
 /** No lift in the sky: cloudSea (above the weather; its storm cell glows instead), deskInbox (its sky is a wallpaper). */
 const NO_STORM_LIFT = new Set([6, 12]);
 
@@ -1557,7 +1559,7 @@ export class WorldRenderer {
     if (this.activeWorld <= 3) { const g = this.postcardGlow(); gl.uniform2f(u.u_sprintGlow, g[0], g[1]); } // the classic postcards
     gl.uniform2f(u.u_pointer, this.pointerX, this.pointerY);
     gl.uniform1f(u.u_rain, this.wetness());
-    gl.uniform4f(u.u_storm, NO_STORM_LIFT.has(this.activeWorld) ? 0 : this.storm.level * STORM_LIFT, this.storm.x, this.storm.level, 0);
+    gl.uniform4f(u.u_storm, NO_STORM_LIFT.has(this.activeWorld) ? 0 : this.storm.level * (this.activeWorld === 3 ? STORM_LIFT + (STORM_LIFT_NEON - STORM_LIFT) * Math.max(0, (s.night - 0.7) / 0.3) : STORM_LIFT), this.storm.x, this.storm.level, 0);
     gl.uniform3fv(u.u_skyTop, s.skyTop);
     gl.uniform3fv(u.u_skyMid, s.skyMid);
     gl.uniform3fv(u.u_horizon, s.horizon);
