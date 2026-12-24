@@ -1,5 +1,5 @@
 /**
- * Distant thunder (v6.0): while it rains, a low roll every four to eight minutes, a few seconds after a faint
+ * Distant thunder (v6.0): while it rains, a low roll every three to six minutes, a few seconds after a soft
  * glow in the clouds (glsl/storm.ts draws it). Always far away: no crack, nothing sudden.
  *
  *  - "raining" means the rain can be both seen and heard: Rain weather with the Rain atmosphere up. The engine
@@ -13,14 +13,14 @@
 import type { DipLoFiConfig, WorldId } from '../state';
 
 /** Seconds from the start of the rain to the first roll, and from one roll to the next. */
-const FIRST: readonly [number, number] = [90, 180];
-const GAP: readonly [number, number] = [240, 480];
+const FIRST: readonly [number, number] = [45, 90];
+const GAP: readonly [number, number] = [180, 360];
 /** Seconds from the start of the glow to the start of the roll: a storm this quiet is some way off. */
 const DELAY: readonly [number, number] = [3.5, 6];
 /** How long the glow lasts (s). */
 export const GLOW_SEC = 4.2;
-/** The roll's level inside the rain bed: level with the rain on small speakers, and some 18 dB under the music. */
-const LEVEL = 0.85;
+/** The roll's level inside the rain bed: plainly over the rain, on small speakers too, and some 10 dB under the music. */
+const LEVEL = 2;
 
 /** Scenes without rain to thunder in: space, and The Border's snow. */
 const DRY_WORLDS: readonly WorldId[] = ['deepField', 'farStation', 'borderPost'];
@@ -100,8 +100,8 @@ export class Thunder {
     const lp = ctx.createBiquadFilter();
     lp.type = 'lowpass';
     lp.Q.value = 0.5;
-    lp.frequency.setValueAtTime(300, t0);
-    lp.frequency.linearRampToValueAtTime(120, t0 + sec);
+    lp.frequency.setValueAtTime(380, t0);
+    lp.frequency.linearRampToValueAtTime(140, t0 + sec);
     const env = ctx.createGain();
     env.gain.value = 0;
     env.gain.setValueCurveAtTime(rollCurve(sec), t0, sec);
