@@ -599,6 +599,46 @@ export function playNylonString(
   src.stop(time + Math.min(hold + (damp ? 0.2 : 0.45), buf.duration));
 }
 
+/**
+ * Lo-Fi Study's nylon guitar, for chords on worn tape (stations/lofi.ts pitches and filters it).
+ * Additive, not Karplus-Strong: a noise-excited string leaves the balance of its overtones to chance,
+ * and up in the keys' register they came out louder than the notes, thin and bright like a harpsichord.
+ * Here the fundamental always leads. The flesh of the thumb plucks over the soundhole, the overtones
+ * fall away fast and die first, and the wooden body blooms under the start of each note.
+ */
+export function lofiNylonNote(ctx: Ctx, midi: number): { buffer: AudioBuffer; rate: number } {
+  const base = Math.round(midi / 2) * 2;
+  const buffer = cachedBuf(ctx, `ac:nylonlofi:${base}`, () => {
+    const sr = renderRate(ctx);
+    const f0 = midiToFreq(base);
+    const len = Math.floor(sr * 2.6);
+    const buf = ctx.createBuffer(1, len, sr);
+    const out = buf.getChannelData(0);
+    const pluckAt = 0.29;
+    const tau0 = clamp(1.15 * Math.pow(220 / f0, 0.4), 0.6, 1.4);
+    for (let k = 1; k <= 12 && k * f0 < 3600; k++) {
+      const fk = k * f0 * Math.sqrt(1 + 0.00004 * k * k);
+      const amp = (0.08 + Math.abs(Math.sin(Math.PI * k * pluckAt))) / Math.pow(k, 1.6);
+      const tau = tau0 / (1 + 0.6 * Math.pow(k - 1, 1.15));
+      // Two polarisations of the string: most of the energy goes early, the rest sings on.
+      addMode(out, sr, fk, amp * 0.6, tau * 0.38, k * 2.1);
+      addMode(out, sr, fk * 1.0004, amp * 0.55, tau, k * 2.1);
+    }
+    for (const [bf, ba, bt] of [[104, 0.09, 0.09], [208, 0.1, 0.07], [392, 0.05, 0.045]] as const) {
+      addMode(out, sr, bf, ba, bt, bf * 0.02);
+    }
+    const rnd = noiseGen(base * 193 + 29);
+    const flesh = new Float32Array(Math.floor(sr * 0.018));
+    for (let i = 0; i < flesh.length; i++) flesh[i] = rnd() * Math.sin((Math.PI * i) / flesh.length) * Math.exp(-i / (sr * 0.005));
+    filterInPlace(flesh, sr, 'bp', 620, 0.8);
+    for (let i = 0; i < flesh.length; i++) out[i] += flesh[i] * 0.3;
+    edges(out, sr, 0.004, 0.3);
+    scale(out, 0.9 / peakOf(out, Math.floor(sr * 0.25)));
+    return buf;
+  });
+  return { buffer, rate: Math.pow(2, (midi - base) / 12) };
+}
+
 /** Steel-string dreadnought acoustic guitar for crisp Tropical House & breakdown strums. */
 function steelGuitarBuf(ctx: Ctx, midi: number): AudioBuffer {
   return cachedBuf(ctx, `ac:steel:${midi}`, () => {
