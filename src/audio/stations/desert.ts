@@ -188,7 +188,9 @@ const dronesByCtx = new WeakMap<Ctx, DroneHandle>();
 /** Continuous bowed/tanpura harmonic fifth drone, gliding softly across chapter key changes. */
 function ensureDrone(ctx: Ctx, out: AudioNode, rootMidi: number, time: number, level: number): void {
   let h = dronesByCtx.get(ctx);
-  if (!h || h.out !== out) {
+  // A new drone fades in from silence: its quiet start is set at `time`, so it must not be cancelled below.
+  const fresh = !h || h.out !== out;
+  if (!h || fresh) {
     const amp = ctx.createGain();
     amp.gain.setValueAtTime(0.0001, time);
     const lp = ctx.createBiquadFilter();
@@ -239,7 +241,7 @@ function ensureDrone(ctx: Ctx, out: AudioNode, rootMidi: number, time: number, l
       osc.frequency.setTargetAtTime(midiToFreq(rootMidi + semi), time, 0.45);
     }
   }
-  h.amp.gain.cancelScheduledValues(time);
+  if (!fresh) h.amp.gain.cancelScheduledValues(time);
   h.amp.gain.setTargetAtTime(Math.max(0.0001, level), time, 0.65);
 }
 
@@ -252,7 +254,8 @@ const windsByCtx = new WeakMap<Ctx, WindHandle>();
 /** Wide stereo drifting desert breeze (two decorrelated bandpassed pink channels). */
 function ensureWind(ctx: Ctx, out: AudioNode, pink: AudioBuffer, time: number, level: number): void {
   let w = windsByCtx.get(ctx);
-  if (!w || w.out !== out) {
+  const fresh = !w || w.out !== out; // as for the drone
+  if (!w || fresh) {
     const amp = ctx.createGain();
     amp.gain.setValueAtTime(0.0001, time);
     const nodes: AudioNode[] = [amp];
@@ -287,7 +290,7 @@ function ensureWind(ctx: Ctx, out: AudioNode, pink: AudioBuffer, time: number, l
     w = { amp, out };
     windsByCtx.set(ctx, w);
   }
-  w.amp.gain.cancelScheduledValues(time);
+  if (!fresh) w.amp.gain.cancelScheduledValues(time);
   w.amp.gain.setTargetAtTime(Math.max(0.0001, level), time, 0.9);
 }
 
