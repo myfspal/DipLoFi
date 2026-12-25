@@ -719,9 +719,12 @@ function playSygytV3(
   ovSrc.connect(bp1).connect(bp2).connect(ovAmp).connect(v.to(vocalOut, ovPan));
 }
 
-/** Schedules Desert Acoustic's Path 2 dusk vocals (Desert Cry + Kargyraa + Sygyt) for the current bar. */
-export function scheduleDesertVocals(info: StationBarInfo, vocalOut: AudioNode): void {
-  const { ctx, key, section, absBar, I } = info;
+/**
+ * The verses of Chants & Drone, where the oud leads: a short call answers every fourth bar (when `callFree`: no
+ * long cry is singing), and under the builds the throat voices murmur, well below the oud, as the chant comes near.
+ */
+export function scheduleDesertVocals(info: StationBarInfo, vocalOut: AudioNode, callFree: boolean): void {
+  const { ctx, key, section, barInSection, I } = info;
   const bus = getVocalBus(ctx, vocalOut);
   const bank = getBank(ctx);
   const inten = Math.max(0.25, Math.min(1, 0.35 + 0.65 * I.vocals));
@@ -734,25 +737,10 @@ export function scheduleDesertVocals(info: StationBarInfo, vocalOut: AudioNode):
   const baseRate = (bassHz / 73.416) * rateMul;
   const sygytHz = bassHz * rateMul;
 
-  // Chants & Drone (Path 2): weaves Kargyraa, Sygyt halo, and LF-glottal Desert Cry across the song arc
-  const quiet = section === 'intro' || section === 'outro';
-  const breakdown = section === 'breakdown';
-  const buildOrPeak = section === 'build' || section === 'build2' || section === 'peak' || section === 'peak2';
-  if (quiet) {
-    if ((info.chapterIndex ?? 0) % 2 === 1) playMonasteryV3(info, bus, bank, baseRate, inten, 0.62);
-    else playKargyraaV3(info, bus, bank, baseRate, inten, 0.68);
-    playSygytV3(info, bus, bank, baseRate, sygytHz, inten, 0.34);
-  } else if (breakdown) {
-    playDesertCryV3(info, bus, bank, inten, 0.94);
-    playSygytV3(info, bus, bank, baseRate, sygytHz, inten, 0.36);
-  } else if (buildOrPeak) {
-    playKargyraaV3(info, bus, bank, baseRate, inten, 0.62);
-    playSygytV3(info, bus, bank, baseRate, sygytHz, inten, 0.40);
-    playDesertCryV3(info, bus, bank, inten, 0.92);
-  } else {
-    // grooveA / grooveB: call-and-response between Kargyraa and Desert Cry + soft Sygyt halo
-    if (absBar % 2 === 0) playKargyraaV3(info, bus, bank, baseRate, inten, 0.64);
-    else playDesertCryV3(info, bus, bank, inten, 0.90);
-    playSygytV3(info, bus, bank, baseRate, sygytHz, inten, 0.36);
+  if (section === 'build' || section === 'build2') {
+    if ((info.chapterIndex ?? 0) % 4 === 2) playMonasteryV3(info, bus, bank, baseRate, inten, 0.2);
+    else playKargyraaV3(info, bus, bank, baseRate, inten, 0.24);
+    playSygytV3(info, bus, bank, baseRate, sygytHz, inten, 0.12);
   }
+  if (callFree && barInSection % 4 === 3) playDesertCryV3(info, bus, bank, inten, 0.95);
 }

@@ -546,6 +546,7 @@ function tone(ctx: Ctx, t: Tone, out: AudioNode, midi: number, time: number, dur
   const g = t === 'desertGuitar' || guitar.get(ctx) === true;
   const kind = g ? 'guitar' : 'oud';
   const p = pan * 0.58 + 0.14;
+  if (refrainByCtx.get(ctx)) return true; // the chant's stage: no oud
   const at = pos.get(ctx);
   const v = at && soloActive(ctx, at.absBar) ? vel * 0.44 : vel;
   if (at && dur >= 0.22 && v > 0.1) {
@@ -605,30 +606,42 @@ const BENDIR_FILLS = [
  * Dedicated 4.5 s canyon hall & Path 1 rare solo cry scheduling
  * ------------------------------------------------------------------------- */
 
-/** Strictly non-overlapping solo cry moments across a 3m43s chapter, with 20–45 s of open silence between phrases. */
-const CRIES_AT: ReadonlyArray<{ section: SectionType; bar: number; prob: number }> = [
-  { section: 'intro', bar: 2, prob: 1.0 },
-  { section: 'grooveA', bar: 4, prob: 0.65 },
-  { section: 'breakdown', bar: 1, prob: 1.0 },
-  { section: 'peak2', bar: 2, prob: 1.0 },
+type Slot = { section: SectionType; bar: number; prob: number; kind: 'cry' | 'chant' };
+/** Oud & Solo Cry: rare cries across a 3m43s chapter, with 20–45 s of open silence between phrases. */
+const CRIES_AT: readonly Slot[] = [
+  { section: 'intro', bar: 2, prob: 1.0, kind: 'cry' },
+  { section: 'grooveA', bar: 4, prob: 0.65, kind: 'cry' },
+  { section: 'breakdown', bar: 1, prob: 1.0, kind: 'cry' },
+  { section: 'peak2', bar: 2, prob: 1.0, kind: 'cry' },
 ];
 const SECTION_ORDER: readonly SectionType[] = ['intro', 'grooveA', 'build', 'peak', 'breakdown', 'grooveB', 'build2', 'peak2', 'outro'];
-/** The low group chant of Chants & Drone: four bars each. The other singers and the band leave it the room. */
-const CHANTS_AT: ReadonlyArray<{ section: SectionType; bar: number; prob: number }> = [
-  { section: 'intro', bar: 2, prob: 1.0 },
-  { section: 'grooveA', bar: 4, prob: 1.0 },
-  { section: 'peak', bar: 0, prob: 1.0 },
-  { section: 'breakdown', bar: 0, prob: 1.0 },
-  { section: 'grooveB', bar: 4, prob: 0.65 },
-  { section: 'peak2', bar: 0, prob: 1.0 },
-  { section: 'peak2', bar: 8, prob: 1.0 },
+/**
+ * Chants & Drone is a song with a refrain. In the refrain the low chant has the stage alone, each time answered by
+ * a cry: no oud, no ney, no bass, only the drone and a slow low drum. In the verses between, the oud plays and a
+ * short call answers every fourth bar; the only chanting there is a murmur under the builds.
+ */
+const REFRAIN: ReadonlySet<SectionType> = new Set<SectionType>(['intro', 'peak', 'peak2']);
+const REFRAIN_AT: readonly Slot[] = [
+  { section: 'intro', bar: 1, prob: 1.0, kind: 'chant' },
+  { section: 'intro', bar: 5, prob: 1.0, kind: 'cry' },
+  { section: 'peak', bar: 0, prob: 1.0, kind: 'chant' },
+  { section: 'peak', bar: 4, prob: 1.0, kind: 'cry' },
+  { section: 'breakdown', bar: 3, prob: 0.65, kind: 'cry' },
+  { section: 'peak2', bar: 0, prob: 1.0, kind: 'chant' },
+  { section: 'peak2', bar: 4, prob: 1.0, kind: 'cry' },
+  { section: 'peak2', bar: 8, prob: 1.0, kind: 'chant' },
+  { section: 'peak2', bar: 12, prob: 1.0, kind: 'cry' },
 ];
 const CRY_LEVEL = 4.2;
 const CHANT_LEVEL = 3.6;
+/** The cry that answers the chant, with no band to sing over. */
+const ANSWER_LEVEL = 2.9;
 const soloUntil = new WeakMap<Ctx, number>();
 const soloActive = (ctx: Ctx, absBar: number): boolean => absBar < (soloUntil.get(ctx) ?? -1);
 const chapterByCtx = new WeakMap<Ctx, number>();
 const activeModeByCtx = new WeakMap<Ctx, 'cry' | 'full'>();
+/** The chant has the stage: the oud, the ney and the bass are silent. */
+const refrainByCtx = new WeakMap<Ctx, boolean>();
 /** Voices was just turned up from silence: someone sings as soon as they can, not at the next planned moment. */
 const owedByCtx = new WeakMap<Ctx, boolean>();
 const silentByCtx = new WeakMap<Ctx, boolean>();
@@ -688,8 +701,8 @@ function withCanyon(ctx: Ctx, out: AudioNode): AudioNode {
   return into;
 }
 
-/** Sings a chapter's planned phrases (Path 1's rare solo cry, Path 2's low chant) and gets the next ones ready. True while one sounds. */
-function schedulePhrases(kind: 'cry' | 'full', info: StationBarInfo, seed: string, keyPc: number, scale: readonly number[]): boolean {
+/** Sings a chapter's planned cries and chants and gets the next ones ready. True while one sounds. */
+function schedulePhrases(mode: 'cry' | 'full', info: StationBarInfo, seed: string, keyPc: number, scale: readonly number[]): boolean {
   const { ctx, mix, cfg, time, barSec, section, barInSection, absBar, I } = info;
   if (cfg.vocals < 0.02) {
     silentByCtx.set(ctx, true);
@@ -708,26 +721,28 @@ function schedulePhrases(kind: 'cry' | 'full', info: StationBarInfo, seed: strin
   const chapter = info.chapterIndex ?? 0;
   const at = (s: { section: SectionType; bar: number }): number => SECTION_ORDER.indexOf(s.section) * 100 + s.bar;
   const here = SECTION_ORDER.indexOf(section) * 100 + barInSection;
-  const slots = kind === 'cry' ? CRIES_AT : CHANTS_AT;
+  const slots = mode === 'cry' ? CRIES_AT : REFRAIN_AT;
   const plan = slots.map((s, i) => ({ ...s, idx: i })).filter((s) => s.prob >= 1 || pick(seed, chapter, s.idx, 221) < s.prob);
-  const takeOf = (s: { idx: number }) => (kind === 'cry'
-    ? cryTake(seed, chapter * CRIES_AT.length + s.idx, keyPc, scale, barSec)
-    : chantTake(seed, chapter + s.idx, keyPc, scale, barSec));
+  const takeOf = (s: { idx: number; kind: Slot['kind'] }) => (s.kind === 'cry'
+    ? cryTake(seed, chapter * slots.length + s.idx, keyPc, scale, barSec)
+    : chantTake(seed, chapter, keyPc, scale, barSec)); // one chant per song: it is the refrain
 
   const planned = plan.find((s) => s.section === section && s.bar === barInSection);
-  const owed = owedByCtx.get(ctx) ? { idx: slots.length - 1 } : undefined;
+  const refrain = mode === 'full' && REFRAIN.has(section);
+  const owed = owedByCtx.get(ctx) ? { idx: slots.length - 1, kind: refrain ? 'chant' as const : 'cry' as const } : undefined;
   const nowSlot = planned ?? owed;
-  if (nowSlot && !soloActive(ctx, absBar)) {
+  // A chant may come in over the end of a cry; two cries never overlap.
+  if (nowSlot && (nowSlot.kind === 'chant' || !soloActive(ctx, absBar))) {
     const take = takeOf(nowSlot);
-    if (take.bars <= info.chapterBarsLeft) {
+    if (take.bars <= info.chapterBarsLeft && (nowSlot.kind === 'cry' || (info.sectionBars ?? 8) - barInSection >= take.bars)) {
       const quiet = section === 'intro' || section === 'breakdown';
-      const level = (kind === 'cry' ? CRY_LEVEL : CHANT_LEVEL) * (quiet ? 0.88 : 1.0) * (0.72 + 0.28 * I.vocals);
+      const level = (nowSlot.kind === 'chant' ? CHANT_LEVEL : refrain ? ANSWER_LEVEL : CRY_LEVEL) * (quiet ? 0.88 : 1.0) * (0.72 + 0.28 * I.vocals);
       // The cry comes in off the beat; the chant's first syllable sits 0.14 s into its take.
-      const start = kind === 'cry' ? time + barSec * 0.2 * pick(seed, absBar, 223) : Math.max(ctx.currentTime, time - 0.14);
+      const start = nowSlot.kind === 'cry' ? time + barSec * 0.2 * pick(seed, absBar, 223) : Math.max(ctx.currentTime, time - 0.14);
       if (playTake(ctx, withCanyon(ctx, mix.vocals), take, start, level)) {
         soloUntil.set(ctx, absBar + take.bars);
         owedByCtx.delete(ctx);
-      }
+      } else if (refrain) owedByCtx.set(ctx, true); // not ready yet on a slow device: the refrain still needs its singer
     }
   }
 
@@ -763,8 +778,11 @@ function bar(info: StationBarInfo): void {
   // Keep bar-level lead ornament context fresh (step() updates `st` as steps fire).
   pos.set(ctx, { seed: melSeed, absBar, st: 0, key: keyPc, six: barSec / 16, scale: sc });
 
-  // Continuous tanpura/bowed drone follows `I.chords`; Path 2 (Chants & Drone) deepens the drone bed.
-  const droneBoost = vocalMode === 'full' && vocalsOn ? 1.1 : 1.0;
+  const refrain = vocalMode === 'full' && vocalsOn && REFRAIN.has(section);
+  refrainByCtx.set(ctx, refrain);
+
+  // Continuous tanpura/bowed drone follows `I.chords`; under the chant it carries the music alone.
+  const droneBoost = refrain ? (peak ? 1.9 : 1.3) : 1.0;
   const droneLvl = I.chords > 0.03 ? (0.042 + 0.038 * I.chords) * (peak ? 1.0 : quiet ? 1.6 : 0.96) * droneBoost : 0.0001;
   ensureDrone(ctx, mix.chords, placeIn(keyPc, 38), time, droneLvl);
 
@@ -773,16 +791,12 @@ function bar(info: StationBarInfo): void {
   const windLvl = I.chords > 0.03 ? (0.055 * windShape * (0.4 + 0.6 * I.chords)) : 0.0001;
   ensureWind(ctx, mix.chords, buffers.pink, time, windLvl);
 
-  // Path 1 (`cry`): rare spacious solo canyon cry. Path 2 (`full`): the low group chant and, between its phrases,
-  // Desert Cry + Kargyraa + Sygyt, over a deeper drone.
   const crySinging = schedulePhrases(vocalMode, info, cfg.seed, keyPc, sc);
-  if (vocalMode === 'full' && vocalsOn && !crySinging) {
-    scheduleDesertVocals(info, withCanyon(ctx, mix.vocals));
-  }
+  if (vocalMode === 'full' && vocalsOn && !refrain) scheduleDesertVocals(info, withCanyon(ctx, mix.vocals), !crySinging);
 
   // Subtle bar-level breath of the ney / duduk counter-voice, 100% deterministic per world seed.
-  // Yields the stage while a solo cry or the low chant is singing so the canyon stays uncluttered.
-  if (I.melody <= 0.08 || crySinging) return;
+  // Yields the stage while anyone is singing so the canyon stays uncluttered.
+  if (I.melody <= 0.08 || crySinging || refrain) return;
   const rGate = pick(melSeed, info.chapterIndex ?? 0, absBar, 71);
   const baseProb =
     section === 'intro' ? (barInSection >= 2 ? 0.25 : 0.08) :
@@ -848,15 +862,16 @@ export function step(s: StationStep): void {
   const melSeed = s.seeds?.melody ?? s.cfg.seed;
   const quiet = s.section === 'intro' || s.section === 'outro' || s.section === 'breakdown';
   const peak = s.section === 'peak' || s.section === 'peak2';
-  const cryOpen = soloActive(ctx, s.absBar);
+  const refrain = refrainByCtx.get(ctx) === true;
+  const cryOpen = refrain || soloActive(ctx, s.absBar);
   const isGuitar = s.cfg.stationStyle === 'alt';
   if (guitar.get(ctx) !== isGuitar) guitar.set(ctx, isGuitar);
   const scale: readonly number[] = s.scale && s.scale.length ? s.scale : SCALES.phrygian;
   pos.set(ctx, { seed: melSeed, absBar: s.absBar, st, key: ((s.key ?? chord.rootPc) % 12 + 12) % 12, six, scale });
   const chords = withEcho(ctx, mix.chords);
 
-  // The oud (or level-matched Desert Guitar) picks the chord, stepping back gently while a solo cry or the low chant sings.
-  if (I.chords > 0.15) {
+  // The oud (or level-matched Desert Guitar) picks the chord, stepping back gently while a solo cry sings.
+  if (I.chords > 0.15 && !refrain) {
     const fi = Math.floor(pick(chordsSeed, s.chapterIndex, Math.floor(s.barInSection / 4)) * FIGURES.length);
     const inFour = s.barInSection % 4;
     const fig = quiet || cryOpen ? QUIET_FIGURE : inFour === 3 ? TURNS[fi] : inFour % 2 === 1 ? ANSWERS[fi] : FIGURES[fi];
@@ -872,7 +887,7 @@ export function step(s: StationStep): void {
   }
 
   // Deep warm low string: root on one and three, occasional pickup to next chord on chord-change bar.
-  if (I.bass >= 0.2 && s.cfg.bass >= 0.02 && (st === 0 || st === 8 || (st === 14 && s.chordBarsLeft === 1 && pick(chordsSeed, s.absBar, 11) < 0.42))) {
+  if (!refrain && I.bass >= 0.2 && s.cfg.bass >= 0.02 && (st === 0 || st === 8 || (st === 14 && s.chordBarsLeft === 1 && pick(chordsSeed, s.absBar, 11) < 0.42))) {
     const n = st === 14 ? s.nextChord.rootMidi : chord.rootMidi;
     const peakLift = peak ? 1.0 : quiet ? 1.12 : 1.0;
     pluck(ctx, mix.bass, n, time, six * (st === 14 ? 2 : 6.5), (st === 0 ? 0.88 : 0.66) * (0.7 + I.bass * 0.3) * peakLift, -0.1, 'bass', 'bass');
@@ -889,6 +904,7 @@ export function step(s: StationStep): void {
     const dyn = (0.78 + I.drums * 0.26) * (peak ? 1.02 : 1.0) * (cryOpen ? 0.72 : 1.0);
     const answer = s.barInSection % 2 === 1;
     if (!isFill && answer && ch === '.' && s.tier > 1 && (st === 6 || st === 14) && pick(drumSeed, s.absBar, st, 7) < 0.5) ch = '-';
+    if (refrain && st !== 0) ch = '.'; // one low stroke a bar under the chant
     if (ch === 'D') dum(ctx, mix.drums, s.buffers.pink, time, dyn * (st === 0 ? (answer ? 0.9 : 1) : 0.86), pick(drumSeed, s.absBar, st, 9) * 5);
     else if (ch === 't' && !cryOpen) tek(ctx, mix.drums, s.buffers.pink, time, dyn * (answer && st === 12 ? 0.78 : 0.68), st % 8 === 4 ? 0.38 : -0.34, pick(drumSeed, s.absBar, st) * 5);
     else if (ch === '-' && !cryOpen) tek(ctx, mix.drums, s.buffers.pink, time, dyn * 0.3, 0.44, pick(drumSeed, s.absBar, st, 1) * 5);
@@ -910,6 +926,7 @@ export const hooks: StationHooks = {
     if (mode !== 'full' || cfg.vocals < 0.02) {
       retireDesertVocals(ctx);
     }
+    if (mode !== 'full' || cfg.vocals < 0.02) refrainByCtx.delete(ctx);
     activeModeByCtx.set(ctx, mode);
   },
   teardown: (ctx) => {
@@ -920,6 +937,7 @@ export const hooks: StationHooks = {
     pos.delete(ctx);
     soloUntil.delete(ctx);
     chapterByCtx.delete(ctx);
+    refrainByCtx.delete(ctx);
     owedByCtx.delete(ctx);
     silentByCtx.delete(ctx);
     activeModeByCtx.delete(ctx);

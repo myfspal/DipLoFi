@@ -83,7 +83,7 @@ export type DesertVoiceId = 'journey' | 'cry' | 'full';
 export const DESERT_VOICES: ReadonlyArray<{ id: DesertVoiceId; label: string; sub: string; toast: string }> = [
   { id: 'journey', label: 'Journey', sub: 'Alternates Chants & Solo Cry', toast: 'Desert voices: Journey. Alternates Chants & Drone and Solo Cry each song.' },
   { id: 'cry', label: 'Oud & Solo Cry', sub: 'Rare canyon cry & silence', toast: 'Desert voices: Oud & Solo Cry. Rare solo cry in a canyon hall.' },
-  { id: 'full', label: 'Chants & Drone', sub: 'Low group chant & throat voices', toast: 'Desert voices: Chants & Drone. A low group chant, Desert Cry, Kargyraa throat chant and Sygyt halo.' },
+  { id: 'full', label: 'Chants & Drone', sub: 'Chant and oud take turns', toast: 'Desert voices: Chants & Drone. A low chant answered by a cry, then the oud.' },
 ];
 
 /** v6: Space Ambient's six layers, each switched on or off by the listener while it plays (the Sound tab's lab). */

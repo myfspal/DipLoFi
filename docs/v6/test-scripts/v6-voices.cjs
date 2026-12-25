@@ -45,11 +45,12 @@ const ok = (c, m, d) => { console.log((c ? 'PASS ' : 'FAIL ') + m + (d === undef
       const cfg = { ...S.createDefaultConfig(genre, seed), ...patch };
       const ctx = new OfflineAudioContext(2, 8000 * seconds, 8000);
       const bus = E.createEffectsBus(ctx);
-      const log = [];
+      const log = [], plucks = [];
       const start = AudioBufferSourceNode.prototype.start;
       AudioBufferSourceNode.prototype.start = function (t, ...r) {
         const sr = this.buffer?.sampleRate;
         if (sr === 32000 || sr === 24000) log.push([+t.toFixed(2), sr === 32000 ? 'cry' : this.buffer.numberOfChannels === 2 ? 'chant' : 'far']);
+        else if (!this.loop && this.buffer?.numberOfChannels === 1 && Math.abs(this.buffer.duration - 3.2) < 0.01) plucks.push(+t.toFixed(2)); // Desert's strings (KS_SECONDS)
         return start.call(this, t, ...r);
       };
       const seq = new Q.Sequencer(ctx, bus, I.createNoiseBuffers(ctx), new I.SampleBank(ctx), cfg, {});
@@ -61,10 +62,11 @@ const ok = (c, m, d) => { console.log((c ? 'PASS ' : 'FAIL ') + m + (d === undef
         seq.scheduleNext();
       }
       AudioBufferSourceNode.prototype.start = start;
-      return { log, takes: V.boothStats(ctx) };
+      return { log, plucks, takes: V.boothStats(ctx) };
     }
     res.desert = await sung('desert', 'OSLO-DEMARCHE-908', { desertVoice: 'cry', vocals: 0.6 }, 180);
-    res.chants = await sung('desert', 'OSLO-DEMARCHE-908', { desertVoice: 'full', vocals: 0.6 }, 180);
+    res.chants = await sung('desert', 'OSLO-DEMARCHE-908', { desertVoice: 'full', vocals: 0.6 }, 222);
+    res.chantsOff = await sung('desert', 'OSLO-DEMARCHE-908', { desertVoice: 'full', vocals: 0 }, 222);
     res.journey = await sung('desert', 'OSLO-DEMARCHE-908', { vocals: 0.6 }, 440);
     res.raisedCry = await sung('desert', 'OSLO-DEMARCHE-908', { desertVoice: 'cry', vocals: 0 }, 80, 48);
     res.raisedChant = await sung('desert', 'OSLO-DEMARCHE-908', { desertVoice: 'full', vocals: 0 }, 80, 48);
@@ -109,10 +111,13 @@ const ok = (c, m, d) => { console.log((c ? 'PASS ' : 'FAIL ') + m + (d === undef
   ok(R.same, 'the same phrase and singer give the same samples');
   const kinds = (r) => r.log.reduce((m, [, k]) => ({ ...m, [k]: (m[k] ?? 0) + 1 }), {});
   ok(kinds(R.desert).cry >= 2, "Desert Acoustic: the solo cry still sings", kinds(R.desert));
-  const every = (l, k) => l.log.every(([, x]) => x === k);
-  ok(kinds(R.chants).chant >= 4 && every(R.chants, 'chant'), 'Desert Acoustic, Chants & Drone: the low chant', kinds(R.chants));
-  const turn = R.journey.log.findIndex(([, k]) => k === 'cry');
-  ok(turn >= 4 && R.journey.log.slice(0, turn).every(([, k]) => k === 'chant') && R.journey.log.slice(turn).every(([, k]) => k === 'cry'), 'Journey: a song of chants, then a song of cries', R.journey.log);
+  // Chant song: 22.3 s sections (a chant starts 0.14 s early, on its breath); the refrain is intro, peak and peak2 (0, 67 and 156 s), everything between is the oud's.
+  const inRefrain = (t) => t < 22.3 || (t > 67 && t < 89.2) || (t > 156.3 && t < 200.8);
+  const chants = R.chants.log.filter(([, k]) => k === 'chant');
+  ok(chants.length === 4 && chants.every(([t]) => inRefrain(t + 0.2) && R.chants.log.some(([u, k]) => k === 'cry' && u > t + 10 && u < t + 15)), 'Chants & Drone: four chants, each answered by a cry', R.chants.log);
+  ok(R.chants.plucks.filter(inRefrain).length === 0 && R.chants.plucks.length > 100, 'no oud, guitar or bass while the chant has the stage', { inRefrain: R.chants.plucks.filter(inRefrain).slice(0, 5), elsewhere: R.chants.plucks.length });
+  ok(R.chantsOff.plucks.filter(inRefrain).length > 20, 'Voices at 0: the oud plays through the whole song', R.chantsOff.plucks.filter(inRefrain).length);
+  ok(R.journey.log.filter(([t, k]) => k === 'chant' && t < 223).length === 4 && R.journey.log.filter(([t]) => t > 223).length >= 3 && R.journey.log.every(([t, k]) => t < 223 || k === 'cry'), 'Journey: a chant song, then a song of cries', R.journey.log);
   ok(R.raisedCry.log[0]?.[0] < 53 && R.raisedChant.log[0]?.[0] < 53, 'Voices turned up mid-song: someone sings within two bars', [R.raisedCry.log, R.raisedChant.log]);
   ok(R.ooh.desert === 0 && R.ooh.lofi > 0, 'no stock "ooh" answers the slider on Desert', R.ooh);
   ok(JSON.stringify(R.ambient.log) === JSON.stringify(R.ambientAgain.log), 'the same cable code sings at the same moments');
