@@ -872,7 +872,7 @@ export const STYLES: Record<GenreId, StyleSpec> = {
     },
     vocal: {
       profile: { lo: 57, hi: 69, slots: [0, 8], count: [0, 0], durs: [8], chordOnly: true },
-      stutter: 0, oohs: 2, vowels: [['oo', 'oo']], own: (cfg) => cfg.desertVoice === 'singers', // the Canyon Choir of stations/desert.ts
+      stutter: 0, oohs: 2, vowels: [['oo', 'oo']], own: (cfg) => cfg.desertVoice === 'singers' || cfg.desertVoice === 'shuffle', // no stock chops over these singers
     },
     station: lazyHooks('desert'),
     stepHook: lazyStep('desert'),

@@ -582,7 +582,7 @@ export class DipLoFiUI {
     $('btn-reset-mix').addEventListener('click', () => {
       const meta = GENRES[this.store.get().config.genre];
       this.changeMix(() => {
-        this.store.loadMix({ ...meta.defaultMix, bpm: meta.defaultBpm, stationStyle: 'classic', spaceLayers: { ...DEFAULT_SPACE_LAYERS }, choirVoice: 'classic', desertVoice: 'full', ...(STATION_MODES[meta.id]?.key === 'pianoVoice' ? { pianoVoice: 'felt' as const } : {}) });
+        this.store.loadMix({ ...meta.defaultMix, bpm: meta.defaultBpm, stationStyle: 'classic', spaceLayers: { ...DEFAULT_SPACE_LAYERS }, choirVoice: 'classic', desertVoice: 'shuffle', ...(STATION_MODES[meta.id]?.key === 'pianoVoice' ? { pianoVoice: 'felt' as const } : {}) });
         return `${meta.name}: the whole mix is back to station defaults. Status quo ante.`;
       });
     });
@@ -1494,7 +1494,7 @@ export class DipLoFiUI {
     const isDesert = config.genre === 'desert';
     $('desert-voices-section').hidden = !isDesert;
     if (isDesert) {
-      const dv = config.desertVoice ?? 'full';
+      const dv = config.desertVoice ?? 'shuffle';
       this.root.querySelectorAll<HTMLButtonElement>('[data-desert-voice]').forEach((btn) => {
         const on = btn.dataset.desertVoice === dv;
         btn.classList.toggle('is-active', on);

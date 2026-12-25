@@ -66,6 +66,8 @@ const ok = (c, m, d) => { console.log((c ? 'PASS ' : 'FAIL ') + m + (d === undef
     res.desertAgain = await sung('desert', 'OSLO-DEMARCHE-908', choir, 420);
     res.desertOff = await sung('desert', 'OSLO-DEMARCHE-908', { ...choir, vocals: 0 }, 180);
     res.desertOther = await sung('desert', 'OSLO-DEMARCHE-908', { vocals: 0.6, desertVoice: 'cry' }, 180);
+    const D = await import('/src/audio/stations/desert.ts');
+    res.casts = ['OSLO-DEMARCHE-908', 'GENEVA-BRIEFING-042', 'LAGOS-ANNEX-317', 'HANOI-CABLE-511'].map((c) => Array.from({ length: 10 }, (_, i) => D.castOf('shuffle', c, i)));
     res.ambient = await sung('ambient', 'OSLO-DEMARCHE-908', {}, 420);
     const none = { nebula: false, pulse: false, motif: false, swells: false, beacon: false, strings: false };
     res.ambientLabOff = await sung('ambient', 'OSLO-DEMARCHE-908', { spaceLayers: none }, 180);
@@ -98,6 +100,8 @@ const ok = (c, m, d) => { console.log((c ? 'PASS ' : 'FAIL ') + m + (d === undef
   ok(R.desert.takes.takes <= R.desert.takes.cap, 'rendered phrases stay within their cap', R.desert.takes);
   ok(R.desertOff.log.length === 0, 'Voices at 0: nobody sings');
   ok(R.desertOther.log.length === 0, 'another desert voice picked: the choir stays away');
+  ok(R.casts.every((c) => c.filter((x) => x === 'singers').length === 5 && new Set(c).size === 6 && c.every((x, i) => !i || (x === 'singers') !== (c[i - 1] === 'singers'))), 'Shuffle: the choir and the modeled voices take turns, and all of them are heard in ten songs');
+  ok(new Set(R.casts.map((c) => c.join())).size === R.casts.length, 'Shuffle: another cable code, another order', R.casts);
   ok(R.link === 'singers', 'a link keeps the Canyon Choir', R.link);
   ok(kinds(R.ambient).far >= 4 && Object.keys(kinds(R.ambient)).length === 1, 'Space Ambient: the far voice, a few times a chapter', kinds(R.ambient));
   ok(R.ambientLabOff.log.length === 0, 'Space Ambient with all six layers off: the voice is silent too');

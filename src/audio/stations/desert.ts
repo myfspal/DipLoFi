@@ -2,6 +2,7 @@ import { StationVoice as Voice } from '../instruments';
 import { midiToFreq, SCALES } from '../theory';
 import type { StationBarInfo, StationHooks, Tone } from '../styles';
 import type { StationStep } from './bossa';
+import type { DesertVoiceId } from '../../state';
 import { retireDesertVocals, scheduleDesertVocals } from './desertVocals';
 import type { StationModule } from './lazy';
 import type { SectionType } from '../arrangement';
@@ -547,6 +548,7 @@ function tone(ctx: Ctx, t: Tone, out: AudioNode, midi: number, time: number, dur
   const kind = g ? 'guitar' : 'oud';
   const p = pan * 0.58 + 0.14;
   const at = pos.get(ctx);
+  if (at && onStage(ctx, at.absBar)) vel *= 0.35; // the Canyon Choir has the stage
   if (at && dur >= 0.22 && vel > 0.1) {
     const r = pick(at.seed, at.absBar, at.st, midi + 40);
     const lead = 0.045 + 0.02 * pick(at.seed, at.absBar, at.st, 3);
@@ -614,6 +616,8 @@ const SUNG: readonly Sung[] = [
   { kind: 'cry', section: 'peak', bar: 3 },
   { kind: 'chant', section: 'breakdown', bar: 0 },
   { kind: 'cry', section: 'breakdown', bar: 3 },
+  { kind: 'chant', section: 'grooveB', bar: 0 },
+  { kind: 'cry', section: 'grooveB', bar: 3 },
   { kind: 'chant', section: 'peak2', bar: 0 },
   { kind: 'chant', section: 'peak2', bar: 4 },
   { kind: 'cry', section: 'peak2', bar: 3 },
@@ -621,9 +625,74 @@ const SUNG: readonly Sung[] = [
 const CRIES_SUNG = SUNG.filter((s) => s.kind === 'cry');
 const SECTION_ORDER: readonly SectionType[] = ['intro', 'grooveA', 'build', 'peak', 'breakdown', 'grooveB', 'build2', 'peak2', 'outro'];
 /** Brings the choir to the audit's level for a layer; the station's mix trim is set for the modeled voices. */
-const CHOIR_LEVEL = 2.66;
+const CHOIR_LEVEL = 3;
 /** The absolute bar the solo voice sings until, per context. */
 const soloUntil = new WeakMap<Ctx, number>();
+/** The absolute bar until which the band leaves the choir the stage, per context. */
+const stageUntil = new WeakMap<Ctx, number>();
+const onStage = (ctx: Ctx, absBar: number): boolean => absBar < (stageUntil.get(ctx) ?? -1);
+
+/** The modeled voices of desertVocals.ts, for Shuffle. */
+const MODELED = ['full', 'cry', 'kargyraa', 'monastery', 'sygyt'] as const;
+
+/**
+ * Who sings this chapter. Shuffle alternates the Canyon Choir with the modeled voices, starting with either, and
+ * goes through all five of those before one comes back; the order is the cable code's.
+ */
+export function castOf(choice: DesertVoiceId | undefined, seed: string, chapter: number): Exclude<DesertVoiceId, 'shuffle'> {
+  if (choice && choice !== 'shuffle') return choice;
+  const turn = chapter + (pick(seed, 231) < 0.5 ? 0 : 1);
+  if (turn % 2 === 0) return 'singers';
+  const n = Math.floor(turn / 2), round = Math.floor(n / MODELED.length);
+  return [...MODELED].sort((a, b) => pick(seed, round, MODELED.indexOf(a), 233) - pick(seed, round, MODELED.indexOf(b), 233))[n % MODELED.length];
+}
+
+const canyonIRs = new Map<number, AudioBuffer>();
+/** Five seconds of canyon: a few walls close by, then a tail whose top fades first. */
+function canyonIR(ctx: Ctx): AudioBuffer {
+  const sr = ctx.sampleRate;
+  const hit = canyonIRs.get(sr);
+  if (hit) return hit;
+  const len = Math.floor(sr * 5), pre = Math.floor(sr * 0.03);
+  const buf = ctx.createBuffer(2, len, sr);
+  for (let ch = 0; ch < 2; ch++) {
+    const d = buf.getChannelData(ch);
+    let x = ch ? 77232917 : 32582657, lp = 0, hp = 0;
+    let energy = 0;
+    for (let i = pre; i < len; i++) {
+      x = (Math.imul(x, 1664525) + 1013904223) >>> 0;
+      const t = (i - pre) / sr;
+      const a = 1 - Math.exp((-2 * Math.PI * (500 + 5200 * Math.exp(-t / 0.9))) / sr);
+      lp += a * (x / 2147483648 - 1 - lp);
+      hp += 0.012 * (lp - hp); // no rumble in the tail
+      d[i] = (lp - hp) * Math.exp(-t / 0.95) * Math.min(1, t / 0.06);
+      energy += d[i] * d[i];
+    }
+    const k = 1 / Math.sqrt(energy);
+    for (let i = 0; i < len; i++) d[i] *= k;
+    for (const [t, g] of [[0.019, 0.2], [0.031, 0.17], [0.047, 0.16], [0.071, 0.11], [0.098, 0.09]]) d[Math.floor((t + 0.003 * ch) * sr) + pre] += g;
+  }
+  canyonIRs.set(sr, buf);
+  return buf;
+}
+
+const canyons = new WeakMap<Ctx, { out: AudioNode; into: AudioNode }>();
+/** The choir's way into the mix: the station's echo, and a long canyon hall of its own (made when it first sings). */
+function withCanyon(ctx: Ctx, out: AudioNode): AudioNode {
+  const have = canyons.get(ctx);
+  if (have && have.out === out) return have.into;
+  const into = ctx.createGain();
+  const conv = ctx.createConvolver();
+  conv.normalize = false;
+  conv.buffer = canyonIR(ctx);
+  const wet = ctx.createGain();
+  wet.gain.value = 0.55;
+  into.connect(withEcho(ctx, out));
+  into.connect(conv).connect(wet).connect(out);
+  keep.add(ctx, [into, conv, wet], [wet.gain]);
+  canyons.set(ctx, { out, into });
+  return into;
+}
 
 /** Sings what this bar holds and gets the next phrases ready. True while the solo voice is singing. */
 function voices(info: StationBarInfo, seed: string, keyPc: number, scale: readonly number[]): boolean {
@@ -646,7 +715,10 @@ function voices(info: StationBarInfo, seed: string, keyPc: number, scale: readon
     const level = CHOIR_LEVEL * (s.kind === 'cry' ? 1 : 1.12) * (quiet ? 0.8 : 1) * (0.7 + 0.3 * I.vocals);
     // The solo voice comes in off the beat; the chant's own first syllable sits 0.14 s into its take.
     const start = s.kind === 'cry' ? time + barSec * 0.25 * pick(seed, absBar, 223) : Math.max(ctx.currentTime, time - 0.14);
-    if (playTake(ctx, withEcho(ctx, mix.vocals), take, start, level) && s.kind === 'cry') soloUntil.set(ctx, absBar + take.bars);
+    if (playTake(ctx, withCanyon(ctx, mix.vocals), take, start, level)) {
+      stageUntil.set(ctx, Math.max(stageUntil.get(ctx) ?? 0, absBar + take.bars));
+      if (s.kind === 'cry') soloUntil.set(ctx, absBar + take.bars);
+    }
   }
   rehearseTakes(ctx, plan.filter((s) => at(s) > here).sort((a, b) => at(a) - at(b)).slice(0, 4).map(takeOf));
   return absBar < (soloUntil.get(ctx) ?? -1);
@@ -678,8 +750,9 @@ function bar(info: StationBarInfo): void {
   // Voices slider (default 0 leaves Desert pure oud/ney/bendir): the Canyon Choir of chant.ts, or one of the
   // physically modeled LF-glottal voices and throat chants of desertVocals.ts.
   let soloSings = false;
-  if (cfg.desertVoice === 'singers') soloSings = voices(info, melSeed, keyPc, sc);
-  else if (I.vocals > 0.04 && cfg.vocals >= 0.02) scheduleDesertVocals(info, withEcho(ctx, mix.vocals));
+  const cast = castOf(cfg.desertVoice, melSeed, info.chapterIndex ?? 0);
+  if (cast === 'singers') soloSings = voices(info, melSeed, keyPc, sc);
+  else if (I.vocals > 0.04 && cfg.vocals >= 0.02) scheduleDesertVocals({ ...info, cfg: { ...cfg, desertVoice: cast } }, withEcho(ctx, mix.vocals));
 
   // Subtle bar-level breath of the ney / duduk counter-voice, 100% deterministic per world seed.
   // Zero fixed loop: phrasing, density, register, rests and microtonal inflections unfold infinitely.
@@ -754,12 +827,14 @@ export function step(s: StationStep): void {
   const scale: readonly number[] = s.scale && s.scale.length ? s.scale : SCALES.phrygian;
   pos.set(ctx, { seed: melSeed, absBar: s.absBar, st, key: ((s.key ?? chord.rootPc) % 12 + 12) % 12, six, scale });
   const chords = withEcho(ctx, mix.chords);
+  // While the Canyon Choir sings, the band steps back: the oud keeps two notes a bar, the drum its low stroke.
+  const aside = onStage(ctx, s.absBar);
 
   // The oud (or level-matched Desert Guitar) picks the chord with wider stereo placement.
   if (I.chords > 0.15) {
     const fi = Math.floor(pick(chordsSeed, s.chapterIndex, Math.floor(s.barInSection / 4)) * FIGURES.length);
     const inFour = s.barInSection % 4;
-    const fig = quiet ? QUIET_FIGURE : inFour === 3 ? TURNS[fi] : inFour % 2 === 1 ? ANSWERS[fi] : FIGURES[fi];
+    const fig = quiet || aside ? QUIET_FIGURE : inFour === 3 ? TURNS[fi] : inFour % 2 === 1 ? ANSWERS[fi] : FIGURES[fi];
     const ch = fig[st];
     if (ch && ch !== '.') {
       const v = chord.voicing.map((n) => placeIn(((n % 12) + 12) % 12, 55)).sort((a, b) => a - b);
@@ -789,6 +864,7 @@ export function step(s: StationStep): void {
     const dyn = (0.78 + I.drums * 0.26) * (peak ? 1.02 : 1.0);
     const answer = s.barInSection % 2 === 1;
     if (!isFill && answer && ch === '.' && s.tier > 1 && (st === 6 || st === 14) && pick(drumSeed, s.absBar, st, 7) < 0.5) ch = '-';
+    if (aside && ch !== 'D') ch = '.';
     if (ch === 'D') dum(ctx, mix.drums, s.buffers.pink, time, dyn * (st === 0 ? (answer ? 0.9 : 1) : 0.86), pick(drumSeed, s.absBar, st, 9) * 5);
     else if (ch === 't') tek(ctx, mix.drums, s.buffers.pink, time, dyn * (answer && st === 12 ? 0.78 : 0.68), st % 8 === 4 ? 0.38 : -0.34, pick(drumSeed, s.absBar, st) * 5);
     else if (ch === '-') tek(ctx, mix.drums, s.buffers.pink, time, dyn * 0.3, 0.44, pick(drumSeed, s.absBar, st, 1) * 5);
@@ -802,8 +878,9 @@ export const hooks: StationHooks = {
   tone,
   layers: (ctx, cfg) => {
     guitar.set(ctx, cfg.stationStyle === 'alt');
-    if (cfg.desertVoice !== 'singers') { // another voice was picked: the choir stops mid-phrase, softly
+    if (cfg.desertVoice !== 'singers' && cfg.desertVoice !== 'shuffle') { // another voice was picked: the choir stops mid-phrase, softly
       soloUntil.delete(ctx);
+      stageUntil.delete(ctx);
       hushTakes(ctx);
     }
   },
@@ -813,6 +890,8 @@ export const hooks: StationHooks = {
     echoesByCtx.delete(ctx);
     pos.delete(ctx);
     soloUntil.delete(ctx);
+    stageUntil.delete(ctx);
+    canyons.delete(ctx);
     hushTakes(ctx);
     keep.retire(ctx, 0.45, 2.6);
     retireDesertVocals(ctx);

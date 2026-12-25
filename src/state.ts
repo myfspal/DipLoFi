@@ -79,8 +79,9 @@ export const CHOIR_VOICES: ReadonlyArray<{ id: ChoirVoiceId; label: string; sub:
 ];
 
 /** Desert Acoustic's physically modeled LF-glottal vocal modes (Mix tab). */
-export type DesertVoiceId = 'full' | 'cry' | 'kargyraa' | 'monastery' | 'sygyt' | 'singers';
+export type DesertVoiceId = 'shuffle' | 'full' | 'cry' | 'kargyraa' | 'monastery' | 'sygyt' | 'singers';
 export const DESERT_VOICES: ReadonlyArray<{ id: DesertVoiceId; label: string; sub: string; toast: string }> = [
+  { id: 'shuffle', label: 'Shuffle', sub: 'Different singers every song', toast: 'Desert voices: Shuffle. Different singers every song.' },
   { id: 'full', label: 'Full Dusk', sub: 'Cry + Kargyraa + Sygyt', toast: 'Desert voices: Full Dusk. Cry, Kargyraa and overtone halo.' },
   { id: 'cry', label: 'Desert Cry', sub: 'LF solo voice & exhale', toast: 'Desert voices: Desert Cry. Modal solo voice with breath exhale.' },
   { id: 'kargyraa', label: 'Kargyraa', sub: 'False-fold throat chant', toast: 'Desert voices: Kargyraa. Physical period-doubling throat chant.' },
@@ -533,7 +534,7 @@ export function createDefaultConfig(genre: GenreId = 'lofi', seed = generateDipl
     onCall: false,
     spaceLayers: { ...DEFAULT_SPACE_LAYERS },
     choirVoice: 'classic',
-    desertVoice: 'full',
+    desertVoice: 'shuffle',
   };
 }
 
@@ -649,7 +650,7 @@ export function encodeConfigToHash(cfg: DipLoFiConfig): string {
   if (cfg.pianoVoice === 'grand') compact.pv = 'grand';
   if (cfg.stationStyle === 'alt') compact.sv = 'alt';
   if (cfg.choirVoice && cfg.choirVoice !== 'classic') compact.cv = cfg.choirVoice;
-  if (cfg.desertVoice && cfg.desertVoice !== 'full') compact.dv = cfg.desertVoice;
+  if (cfg.desertVoice && cfg.desertVoice !== 'shuffle') compact.dv = cfg.desertVoice;
   if (cfg.onCall) compact.oc = 1;
   // v6: only when a Space Ambient layer is off, so every older (and every default) link stays as it was.
   const sl = spaceLayersMask(cfg.spaceLayers ?? DEFAULT_SPACE_LAYERS);
@@ -739,7 +740,7 @@ export function decodeConfigFromHash(hash: string): DipLoFiConfig | null {
       // Links from before v6 carry no `sl`: every layer on.
       spaceLayers: spaceLayersFromMask(f.sl ?? 63),
       choirVoice: f.cv === 'satb' || f.cv === 'baritone' ? f.cv : 'classic',
-      desertVoice: DESERT_VOICE_IDS.includes(f.dv as DesertVoiceId) ? (f.dv as DesertVoiceId) : 'full',
+      desertVoice: DESERT_VOICE_IDS.includes(f.dv as DesertVoiceId) ? (f.dv as DesertVoiceId) : 'shuffle',
     };
   } catch {
     return null;
