@@ -42,12 +42,14 @@ The first three lines of the newest version are what the "What's new" card shows
 
 ### Changed
 
+- **Café Jazz** has a new piano, rebuilt overtone by overtone from measurements of a real grand and in stereo. It is still made on your device: the measurements are about 4 KB, and no recording is downloaded. (Measured from the Salamander Grand Piano by Alexander Holm, CC BY 3.0.)
 - Felt Piano's post is now called Line Advance Haze. It was The Residence Salon.
 - The Orbital Horizon scene has retired. Far Station has the view from orbit now, so links and saved mixes that used Orbital Horizon open there, with the same music. Its satellite and meteor shower went with it: a passport that has seen either shows an Orbital Horizon stamp with an "Expired" sticker, and the stamp for seeing every encounter no longer asks for them.
 - What drifts past in Deep Field has a short caption now. On Space Ambient, where only an asteroid passes, it comes by every ten to fifteen minutes instead of once.
 - PCS Packout has tunes you can hum. Each chapter's melody is written whole, eight bars at a time: an idea and its reply, the same again ending on a question, a climb to the top, and home. The cello has a line of its own under the guitar, chords open slowly from the bass up at the start of a phrase, and the guitar's thumb walks into some chord changes. A PCS Packout cable code from before keeps its chords and plays a new tune over them.
 - The page loads faster on a slow connection: Café Jazz, PCS Packout and Desert Acoustic load the first time you tune in (and are kept for offline use), instead of with the page.
 - The flute in Lo-Fi Study and Bossa Nova is a low alto flute now. It plays an octave lower, stays there through the peaks, and has breath in its tone, where the old one could sound thin and whistly.
+- Bossa Nova's percussion is softer and closer to a real player's. The brush strokes the snare in time, where the old one was a wash of hiss that faded in and out, and the shaker, the cross-stick and the hi-hat foot no longer repeat one identical hit.
 - The nylon guitar that plays the chords in some Lo-Fi Study chapters is warm and round now, plucked with the thumb and level with the other keys, where the old one was thin and bright, like a harpsichord.
 - Levels are matched across the stations, so changing station doesn't jump in loudness. Space Ambient sits a little quieter than the rest, on purpose.
 - Lo-Fi Study keeps soft drums and bass going through its intros, breakdowns and endings, so its quiet stretches sit closer to its loud ones. One of its chord progressions turns home more smoothly, so a Lo-Fi cable code from before may play some different chords now.
