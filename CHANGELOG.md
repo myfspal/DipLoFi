@@ -41,6 +41,7 @@ The first three lines of the newest version are what the "What's new" card shows
 
 ### Changed
 
+- Felt Piano's post is now called Line Advance Haze. It was The Residence Salon.
 - The Orbital Horizon scene has retired. Far Station has the view from orbit now, so links and saved mixes that used Orbital Horizon open there, with the same music. Its satellite and meteor shower went with it: a passport that has seen either shows an Orbital Horizon stamp with an "Expired" sticker, and the stamp for seeing every encounter no longer asks for them.
 - What drifts past in Deep Field has a short caption now. On Space Ambient, where only an asteroid passes, it comes by every ten to fifteen minutes instead of once.
 - PCS Packout has tunes you can hum. Each chapter's melody is written whole, eight bars at a time: an idea and its reply, the same again ending on a question, a climb to the top, and home. The cello has a line of its own under the guitar, chords open slowly from the bass up at the start of a phrase, and the guitar's thumb walks into some chord changes. A PCS Packout cable code from before keeps its chords and plays a new tune over them.
@@ -55,7 +56,7 @@ The first three lines of the newest version are what the "What's new" card shows
 - Moving a slider no longer makes the scene race ahead until you let go.
 - At Far Station, the planet's rings fade into its shadow instead of stopping at a straight edge, the station's spokes are open between their braces, and far pods pass behind its spindle.
 - In Embassy Window, 8-Bit Woods, Packout Day and The Residence, what happens low in the picture is no longer lost in the dark behind the caption. Embassy Window sits a little farther back, so its avenue and its ledge show above the controls.
-- Small things drawn wrong: a brown fringe on the far clouds of Above the Weather at dusk, a square glow around Cascade Valley's lantern and a row of even patches in its night sky, red strips over Neon Grid City's towers and a blunt tail on its airship, and a flash in the Inbox Desk's list when day turns to night.
+- Small things drawn wrong: a streaky glow over the far peaks of Above the Weather, chipped cloud tops and an airliner's trail that ended too sharply, a square glow around Cascade Valley's lantern and a row of even patches in its night sky, red strips over Neon Grid City's towers and a blunt tail on its airship, and a flash in the Inbox Desk's list when day turns to night.
 - Space Ambient shows only the sliders that change its sound. Voices, Drums, Drum pattern and Chiptune are hidden there, because it has no beat and no voices.
 - The keyboard can reach every link, box and button in the guide, not just its close button.
 - A station that can't load, because you went offline before it was saved for offline use, now says so. Pause and press play once you are back online, and it loads.
