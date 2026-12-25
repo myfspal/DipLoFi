@@ -1,7 +1,7 @@
-import { playNylonString } from '../acoustic';
+import { addMode, filterInPlace, noiseGen, playNylonString } from '../acoustic';
 import type { Intensities } from '../arrangement';
 import type { Mix } from '../effects';
-import { playHat, type NoiseBuffers } from '../instruments';
+import type { NoiseBuffers } from '../instruments';
 import type { DipLoFiConfig } from '../../state';
 import type { SectionType } from '../arrangement';
 import type { ChordStep } from '../theory';
@@ -22,8 +22,8 @@ import type { Tone } from '../styles';
  *    bar each, ChordStep.half). The nylon strings are dry, the thumb darker and rounder than the
  *    fingers, and all of them go through one nylon guitar body (V4-21).
  *  - Percussion: tier 1 is the guitar and a soft cross-stick on the bossa timeline; from tier 2 a
- *    gentle shaker and a brush circling on the snare head (one sweep per half note); from tier 3 the
- *    shaker in sixteenths with its accent on the "and" and a hi-hat foot on 2 & 4.
+ *    gentle shaker and a brush stroking eighths on the snare head, leaning into 2 & 4; from tier 3
+ *    the shaker in sixteenths with its accent on the "and" and a hi-hat foot on 2 & 4.
  */
 
 /** What the sequencer hands a station's per-step hook. */
@@ -144,16 +144,6 @@ export function bossaTone(ctx: BaseAudioContext, tone: Tone, out: AudioNode, mid
   return true;
 }
 
-function kRate(f: BiquadFilterNode): BiquadFilterNode {
-  try {
-    f.frequency.automationRate = 'k-rate';
-    f.Q.automationRate = 'k-rate';
-  } catch {
-    /* a-rate fallback */
-  }
-  return f;
-}
-
 function guitar(s: StationStep): void {
   const I = s.I.chords;
   if (I <= 0.02) return;
@@ -201,120 +191,246 @@ function guitar(s: StationStep): void {
  * Percussion
  * ------------------------------------------------------------------------- */
 
-/** Unplugs a note's node chain once its last source has ended. */
-function sinkFor(ctx: BaseAudioContext, out: AudioNode, pan: number): { to: AudioNode; done: (n: AudioScheduledSourceNode) => void } {
+/** This station's own percussion sounds, rendered once per context (about six seconds of audio in all). */
+const PERC = new WeakMap<BaseAudioContext, Map<string, AudioBuffer>>();
+
+function percBuf(ctx: BaseAudioContext, key: string, sec: number, fill: (out: Float32Array, sr: number) => void): AudioBuffer {
+  let kit = PERC.get(ctx);
+  if (!kit) PERC.set(ctx, (kit = new Map()));
+  let buf = kit.get(key);
+  if (!buf) {
+    const len = Math.floor(ctx.sampleRate * sec);
+    buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    fill(buf.getChannelData(0), ctx.sampleRate);
+    kit.set(key, buf);
+  }
+  return buf;
+}
+
+/** Short fades at both ends and a peak of 0.9. */
+function finish(out: Float32Array, sr: number, fadeOut: number): void {
+  const n = Math.floor(sr * fadeOut);
+  for (let i = 0; i < n; i++) out[out.length - 1 - i] *= i / n;
+  let peak = 1e-6;
+  for (let i = 0; i < out.length; i++) peak = Math.max(peak, Math.abs(out[i]));
+  for (let i = 0; i < out.length; i++) out[i] *= 0.9 / peak;
+}
+
+/** How many takes each struck sound has, so no two neighbouring strokes are the same recording. */
+const TAKES = 5;
+const LAST_TAKE = new WeakMap<BaseAudioContext, Record<string, number>>();
+
+/** A take of `voice` other than the one just played. */
+function nextTake(ctx: BaseAudioContext, voice: string): number {
+  let last = LAST_TAKE.get(ctx);
+  if (!last) LAST_TAKE.set(ctx, (last = {}));
+  const prev = last[voice] ?? 0;
+  return (last[voice] = (prev + 1 + Math.floor(Math.random() * (TAKES - 1))) % TAKES);
+}
+
+/** Plays a buffer once and unplugs its nodes when it ends. */
+function strike(ctx: BaseAudioContext, out: AudioNode, buf: AudioBuffer, time: number, gain: number, pan: number, detune = 0.012): void {
+  const src = ctx.createBufferSource();
+  src.buffer = buf;
+  src.playbackRate.value = 1 + (Math.random() * 2 - 1) * detune;
+  const amp = ctx.createGain();
+  amp.gain.value = gain;
   const p = ctx.createStereoPanner();
   p.pan.value = pan;
-  p.connect(out);
-  const nodes: AudioNode[] = [p];
-  let pending = 0;
-  return {
-    to: p,
-    done: (n) => {
-      pending++;
-      n.onended = () => {
-        if (--pending > 0) return;
-        for (const x of nodes) x.disconnect();
-      };
-    },
+  src.connect(amp).connect(p).connect(out);
+  src.onended = () => {
+    src.disconnect();
+    amp.disconnect();
+    p.disconnect();
   };
+  src.start(Math.max(0, time));
 }
 
-/** Cross-stick: stick shoulder on the rim, a dry wooden "tock" with a short snare-shell ring. */
-function crossStick(ctx: BaseAudioContext, out: AudioNode, buffers: NoiseBuffers, time: number, level: number, pan: number): void {
+/** Cross-stick: the stick's shoulder on the rim. A dry wooden "tock" over the damped head and shell. */
+function crossStick(ctx: BaseAudioContext, out: AudioNode, time: number, level: number, pan: number): void {
   if (level <= 0.01) return;
-  const sink = sinkFor(ctx, out, pan);
-  const click = ctx.createBufferSource();
-  click.buffer = buffers.white;
-  const bp = kRate(ctx.createBiquadFilter());
-  bp.type = 'bandpass';
-  bp.frequency.value = 2300;
-  bp.Q.value = 1.4;
-  const ca = ctx.createGain();
-  ca.gain.setValueAtTime(0.0001, time);
-  ca.gain.linearRampToValueAtTime(0.9 * level, time + 0.0015);
-  ca.gain.exponentialRampToValueAtTime(0.0001, time + 0.028);
-  click.connect(bp).connect(ca).connect(sink.to);
-  click.start(time, Math.random() * 1.5);
-  click.stop(time + 0.04);
-  sink.done(click);
-  // Two shell modes, slightly inharmonic, falling a hair in pitch as the stick lifts.
-  for (const [f, amt, dec] of [[480, 0.55, 0.075], [1270, 0.3, 0.04]] as const) {
-    const o = ctx.createOscillator();
-    o.type = 'sine';
-    o.frequency.setValueAtTime(f * 1.04, time);
-    o.frequency.exponentialRampToValueAtTime(f, time + 0.02);
-    const a = ctx.createGain();
-    a.gain.setValueAtTime(0.0001, time);
-    a.gain.linearRampToValueAtTime(amt * level, time + 0.001);
-    a.gain.exponentialRampToValueAtTime(0.0001, time + dec);
-    o.connect(a).connect(sink.to);
-    o.start(time);
-    o.stop(time + dec + 0.02);
-    sink.done(o);
+  const take = nextTake(ctx, 'stick');
+  const buf = percBuf(ctx, `stick:${take}`, 0.16, (d, sr) => {
+    const rnd = noiseGen(1201 + take * 877);
+    const vary = (): number => 1 + rnd() * 0.012;
+    // The hand lies on the head, so the drum answers low and short; the stick and rim ring above it.
+    addMode(d, sr, 212 * vary(), 0.2, 0.02, 0.2);
+    addMode(d, sr, 455 * vary(), 0.52, 0.021, 0.1);
+    addMode(d, sr, 870 * vary(), 0.36 + rnd() * 0.05, 0.015, 0.8);
+    addMode(d, sr, 1390 * vary(), 0.3 + rnd() * 0.06, 0.011, 1.7);
+    addMode(d, sr, 2260 * vary(), 0.13 + rnd() * 0.03, 0.006, 0.4);
+    const tick = new Float32Array(Math.floor(sr * 0.02));
+    for (let i = 0; i < tick.length; i++) tick[i] = rnd() * Math.min(1, i / (sr * 0.0006)) * Math.exp(-i / (sr * 0.0026));
+    filterInPlace(tick, sr, 'bp', 1900, 0.8);
+    for (let i = 0; i < tick.length; i++) d[i] += tick[i] * 0.8;
+    // Wood on metal, softened: no edge above the "tock".
+    filterInPlace(d, sr, 'lp', 5200, 0.6);
+    finish(d, sr, 0.03);
+  });
+  strike(ctx, out, buf, time, 0.92 * level, pan);
+}
+
+/**
+ * Ganza: a small tube of seeds. The seeds are thrown across the tube and land over some tens of
+ * milliseconds, so a stroke gathers, lands and trails off instead of starting like a hi-hat. Each
+ * seed is its own tiny click; the push lands tighter and brighter, the pull back is looser.
+ */
+const GANZA_LAND = 0.026;
+function ganza(ctx: BaseAudioContext, out: AudioNode, time: number, level: number, pull: boolean, pan: number): void {
+  if (level <= 0.01) return;
+  const voice = pull ? 'pull' : 'push';
+  const take = nextTake(ctx, voice);
+  const buf = percBuf(ctx, `${voice}:${take}`, 0.15, (d, sr) => {
+    const rnd = noiseGen((pull ? 4243 : 2657) + take * 619);
+    const seeds = pull ? 300 : 380;
+    for (let k = 0; k < seeds; k++) {
+      // Two uniform draws give a bell of landings round the stroke; a quarter of the seeds roll on after it.
+      const spread = (rnd() + rnd()) * (pull ? 0.012 : 0.009);
+      const roll = k % 4 === 0 ? Math.abs(rnd()) * 0.05 : 0;
+      const at = Math.floor(sr * Math.max(0, GANZA_LAND + spread + roll));
+      const size = (0.25 + 0.75 * Math.abs(rnd())) * (roll ? 0.45 : 1);
+      addMode(d, sr, (pull ? 4300 : 4900) * Math.pow(1.75, rnd()), size * (rnd() > 0 ? 1 : -1), 0.0009 + 0.0007 * Math.abs(rnd()), 0, at);
+    }
+    filterInPlace(d, sr, 'hp', 3400, 0.7);
+    filterInPlace(d, sr, 'lp', 9000, 0.6);
+    finish(d, sr, 0.04);
+  });
+  // The landing, not the start of the throw, sits on the beat.
+  strike(ctx, out, buf, time - GANZA_LAND, 0.24 * level, pan, 0.03);
+}
+
+/** Hi-hat closed by the foot: two cymbals meeting, a soft low "chick" with no stick in it. */
+function hatFoot(ctx: BaseAudioContext, out: AudioNode, time: number, level: number, pan: number): void {
+  if (level <= 0.01) return;
+  const take = nextTake(ctx, 'foot');
+  const buf = percBuf(ctx, `foot:${take}`, 0.14, (d, sr) => {
+    const rnd = noiseGen(919 + take * 1033);
+    for (let k = 0; k < 22; k++) addMode(d, sr, 3600 * Math.pow(1.9, rnd()), rnd() * 0.06, 0.012 + 0.018 * Math.abs(rnd()), rnd() * 3);
+    const chick = new Float32Array(d.length);
+    for (let i = 0; i < d.length; i++) chick[i] = rnd() * Math.min(1, i / (sr * 0.005)) * Math.exp(-i / (sr * 0.017));
+    filterInPlace(chick, sr, 'bp', 1700, 0.8);
+    for (let i = 0; i < d.length; i++) d[i] += chick[i] * 1.1;
+    filterInPlace(d, sr, 'lp', 6400, 0.6);
+    finish(d, sr, 0.04);
+  });
+  strike(ctx, out, buf, time, 0.34 * level, pan);
+}
+
+/** Wires dragged over a coated snare head: a dense, dark crackle of small scrapes rather than smooth hiss. */
+const SWISH_SEC = 3;
+function swishBuf(ctx: BaseAudioContext): AudioBuffer {
+  return percBuf(ctx, 'swish', SWISH_SEC, (d, sr) => {
+    const rnd = noiseGen(7741);
+    let press = 0;
+    let scrape = 0;
+    for (let i = 0; i < d.length; i++) {
+      press += 0.0009 * (rnd() - press); // the hand never presses quite evenly
+      const density = 0.6 + 2 * Math.abs(press);
+      if (Math.abs(rnd()) < 0.09 * density) scrape += rnd() * 1.3;
+      scrape *= 0.82;
+      d[i] = rnd() * 0.3 * density + scrape;
+    }
+    filterInPlace(d, sr, 'hp', 620, 0.7);
+    filterInPlace(d, sr, 'lp', 4200, 0.6);
+    filterInPlace(d, sr, 'peak', 1900, 0.9, 3);
+    let sum = 0;
+    for (let i = 0; i < d.length; i++) sum += d[i] * d[i];
+    const k = 0.22 / Math.sqrt(sum / d.length);
+    // The loudest scrapes are rounded off so none jumps out of the texture.
+    for (let i = 0; i < d.length; i++) d[i] = 0.6 * Math.tanh((d[i] * k) / 0.6);
+  });
+}
+
+/**
+ * The brush for one half note of the feel (four eighths): it strokes out and back in eighths without
+ * leaving the head, so the sound swells and thins but never stops, and it leans into the second beat
+ * (2 or 4). Neighbouring half notes overlap by `LAP` and crossfade at the same level.
+ */
+const BRUSH_LEAN = [0.62, 0.5, 1, 0.56];
+const LAP = 0.05;
+function brushStrokes(ctx: BaseAudioContext, out: AudioNode, time: number, six: number, level: number): void {
+  if (level <= 0.01) return;
+  const dur = six * 4 + LAP;
+  const n = Math.ceil(dur * 160);
+  const env = new Float32Array(n);
+  const tone = new Float32Array(n);
+  const pan = new Float32Array(n);
+  const lean = BRUSH_LEAN.map((v) => v * (0.92 + Math.random() * 0.16));
+  for (let i = 0; i < n; i++) {
+    const t = (i / (n - 1)) * dur;
+    const pos = t / six;
+    const k = Math.min(3, Math.floor(pos));
+    const x = Math.min(1, pos - k);
+    const next = k === 3 ? BRUSH_LEAN[0] : lean[k + 1];
+    // Quick into the stroke, easing off towards the turn; the floor under it is the brush still touching the head.
+    const shape = x < 0.22 ? Math.sin((x / 0.22) * Math.PI * 0.5) : Math.pow(Math.cos(((x - 0.22) / 0.78) * Math.PI * 0.5), 1.2);
+    const floor = 0.2 + 0.06 * (lean[k] * (1 - x) + next * x);
+    const press = floor + (lean[k] - floor) * shape;
+    const outward = k % 2 === 0;
+    const lap = Math.min(1, t / LAP, Math.max(0, dur - t) / LAP);
+    env[i] = level * press * Math.sin(lap * Math.PI * 0.5);
+    tone[i] = (outward ? 2300 : 1800) + 1700 * press;
+    pan[i] = -0.1 + 0.14 * (outward ? -Math.cos(Math.PI * x) : Math.cos(Math.PI * x));
   }
-}
-
-/** Brush circling on the snare head: a soft swell of filtered noise with a tiny drag at the turn. */
-function brushSweep(ctx: BaseAudioContext, out: AudioNode, buffers: NoiseBuffers, time: number, dur: number, level: number, pan: number): void {
-  if (level <= 0.01) return;
-  const sink = sinkFor(ctx, out, pan);
   const src = ctx.createBufferSource();
-  src.buffer = buffers.pink;
-  const hp = kRate(ctx.createBiquadFilter());
-  hp.type = 'highpass';
-  hp.frequency.value = 1800;
-  const bp = kRate(ctx.createBiquadFilter());
-  bp.type = 'bandpass';
-  bp.Q.value = 0.7;
-  bp.frequency.setValueAtTime(3200, time);
-  bp.frequency.linearRampToValueAtTime(5200, time + dur * 0.55);
-  bp.frequency.linearRampToValueAtTime(3600, time + dur);
-  const a = ctx.createGain();
-  a.gain.setValueAtTime(0.0001, time);
-  a.gain.linearRampToValueAtTime(0.55 * level, time + dur * 0.12);
-  a.gain.linearRampToValueAtTime(0.8 * level, time + dur * 0.55);
-  a.gain.linearRampToValueAtTime(0.0001, time + dur);
-  src.connect(hp).connect(bp).connect(a).connect(sink.to);
-  src.start(time, Math.random() * 3);
-  src.stop(time + dur + 0.02);
-  sink.done(src);
+  src.buffer = swishBuf(ctx);
+  src.loop = true;
+  const lp = ctx.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.Q.value = 0.5;
+  lp.frequency.setValueCurveAtTime(tone, time, dur);
+  const amp = ctx.createGain();
+  amp.gain.value = 0;
+  amp.gain.setValueCurveAtTime(env, time, dur);
+  const p = ctx.createStereoPanner();
+  p.pan.setValueCurveAtTime(pan, time, dur);
+  src.connect(lp).connect(amp).connect(p).connect(out);
+  src.onended = () => {
+    src.disconnect();
+    lp.disconnect();
+    amp.disconnect();
+    p.disconnect();
+  };
+  src.start(time, Math.random() * SWISH_SEC);
+  src.stop(time + dur);
 }
 
 /** Bossa timeline (3-2) for the cross-stick; at peaks every other bar ends with a pickup (and-of-3, ghost on 4) into the next. */
 const CLAVE = ['x..x..x...x..x..', 'x..x..x...x..x..'];
 const CLAVE_PEAK = ['x..x..x...x..x..', 'x..x..x...x.x..o'];
-/** Shaker accents per beat of the feel: four sixteenths, the "and" leaning. */
-const SHAKE = [0.42, 0.2, 0.62, 0.3];
+/** Shaker accents per beat of the feel: four sixteenths, the "and" leaning, the ones between barely touched. */
+const SHAKE = [0.5, 0.17, 0.68, 0.24];
+/** The shaker breathes over a half note of the feel instead of repeating one beat. */
+const SHAKE_BEAT = [0.9, 1.06];
 
 function percussion(s: StationStep): void {
-  const { ctx, mix, buffers, step, six, time, tier } = s;
+  const { ctx, mix, step, six, time, tier } = s;
   if (tier === 0 || s.cfg.drumPattern !== 'auto') return;
   const out = mix.drums;
   const dyn = (0.84 + s.I.drums * 0.16) * (0.93 + Math.random() * 0.14);
   const peak = s.section === 'peak' || s.section === 'peak2';
 
-  // Tier 1 is the guitar and a soft cross-stick (V4-21); the brushes and a gentle shaker come in at tier 2.
+  // Tier 1 is the guitar and a soft cross-stick (V4-21); the brush and a gentle shaker come in at tier 2.
   if (tier >= 2) {
-    // Brush sweep, one circle per half note of the feel (4 eighths), alternating direction.
-    // (M1: with the whole band in, the brushes, shaker and hat stay about where they sat before v4, under the guitar.)
-    if (step % 4 === 0) brushSweep(ctx, out, buffers, time, six * 4.05, (tier === 2 ? 0.26 : 0.24) * dyn, step % 8 === 0 ? -0.18 : 0.08);
+    if (step % 4 === 0) brushStrokes(ctx, out, time, six, (tier === 2 ? 0.105 : 0.095) * dyn);
     // Shaker: eighths, softly, at tier 2; sixteenths of the feel from tier 3.
     const sub = tier >= 3 ? 2 : 1;
     for (let k = 0; k < sub; k++) {
-      const idx = (step % 2) * 2 + (sub === 2 ? k : 0);
-      const v = SHAKE[idx] * (tier === 2 ? 0.52 : 0.62) * dyn;
-      playHat(ctx, out, buffers, time + (k * six) / 2 + Math.random() * 0.004, v, 'shaker', 0.32);
+      const idx = (step % 2) * 2 + k;
+      const v = SHAKE[idx] * SHAKE_BEAT[(step >> 1) % 2] * (tier === 2 ? 0.52 : 0.6) * dyn;
+      // In eighths the hand pushes on the beat and pulls on the "and"; in sixteenths it goes twice as fast.
+      const pull = sub === 2 ? k === 1 : step % 2 === 1;
+      ganza(ctx, out, time + (k * six) / 2 + Math.random() * 0.005, v, pull, 0.32);
     }
   }
 
   // Cross-stick on the timeline, from tier 1.
   const lanes = peak ? CLAVE_PEAK : CLAVE;
   const ch = lanes[(s.absBar + s.variant) % 2][step];
-  if (ch !== '.') crossStick(ctx, out, buffers, time + Math.random() * 0.004, (ch === 'x' ? 0.62 : 0.4) * (tier === 1 ? 0.75 : 0.85) * dyn, -0.2);
+  if (ch !== '.') crossStick(ctx, out, time + Math.random() * 0.004, (ch === 'x' ? 0.62 : 0.36) * (tier === 1 ? 0.75 : 0.85) * dyn, -0.2);
 
   // Hi-hat foot on 2 and 4 of the feel: barely there once the groove is in, fuller with the whole band.
-  if (tier >= 3 && step % 4 === 2) playHat(ctx, out, buffers, time, (tier >= 4 ? 0.22 : 0.14) * dyn, 'closed', 0.18);
+  if (tier >= 3 && step % 4 === 2) hatFoot(ctx, out, time, (tier >= 4 ? 0.26 : 0.18) * dyn, 0.18);
 }
 
 /** The station's per-step hook (wired up through StyleSpec.stepHook). */
