@@ -1,6 +1,8 @@
 import type { StationBarInfo, StationHooks, Tone } from '../styles';
 import type { Mix } from '../effects';
 import { midiToFreq } from '../theory';
+import { hushTakes, playTake, rehearseTakes, type Take } from '../singer';
+import { farVoiceTake } from './farVoice';
 import { DEFAULT_SPACE_LAYERS, effectiveSeeds, type DipLoFiConfig, type SpaceLayerId, type SpaceLayers } from '../../state';
 
 /**
@@ -16,6 +18,9 @@ import { DEFAULT_SPACE_LAYERS, effectiveSeeds, type DipLoFiConfig, type SpaceLay
  *   4. motif   -> mix.melody  (mid-register A3-E5 CS-80 motif + Star Chart Chime FM flourish)
  *   5. beacon  -> mix.melody  (3.4 s semitone-gliding beacon + Phosphor Telemetry sonar blip)
  *   6. strings -> mix.melody  (bowed cello/viola/violin carrying a real 4-act musical arc)
+ *
+ * Beside the six there is a far-off voice on the Voices slider (mix.vocals): one long breath a few times a
+ * chapter, mostly hall. It is silent when all six layers are off, so an empty lab is still true silence.
  *
  * Deep-space hall: a true stereo 7.5 s dark-velvet ConvolverNode IR (45 ms pre-delay, 115 Hz
  * high-pass, progressive two-pole damping 1850 Hz -> 407 Hz) matching space_ambient_full_arc.html.
@@ -98,7 +103,7 @@ function makeVelvetIR(ctx: Ctx): AudioBuffer {
 }
 
 /** How much of each layer goes into the hall. */
-const HALL_SEND = { bass: 0.52, chords: 0.82, melody: 0.82 } as const;
+const HALL_SEND = { bass: 0.52, chords: 0.82, melody: 0.82, vocals: 1.5 } as const;
 
 interface HallEntry {
   mix: Mix;
@@ -131,7 +136,7 @@ function retireHall(ctx: Ctx): void {
 }
 
 /**
- * The station's one hall, shared by bass, chords and melody (a convolver this long is most of the station's
+ * The station's one hall, shared by bass, chords, melody and the voice (a convolver this long is most of the station's
  * processing, so three of them cost three times as much for the same sound). It is fed after each layer's slider.
  */
 function ensureHall(ctx: Ctx, mix: Mix): void {
@@ -284,6 +289,7 @@ function setLayers(ctx: Ctx, cfg: DipLoFiConfig): void {
   const prev = layerState.get(ctx);
   layerState.set(ctx, next);
   if (prev && (Object.keys(next) as SpaceLayerId[]).every((k) => prev[k] === next[k])) return;
+  if (!Object.values(next).some(Boolean)) hushTakes(ctx); // an empty lab is silent, the far-off voice too
   const now = ctx.currentTime;
   for (const { id, g } of liveBuses.get(ctx) ?? []) {
     g.gain.cancelScheduledValues(now);
@@ -382,6 +388,8 @@ function ensureNebula(ctx: Ctx, out: AudioNode, rootMidi: number, time: number, 
 }
 
 function teardown(ctx: Ctx): void {
+  hushTakes(ctx);
+  farUntil.delete(ctx);
   const neb = liveNebulas.get(ctx);
   if (neb) {
     retireNebula(ctx, neb);
@@ -859,6 +867,47 @@ function playBowedString(ctx: Ctx, out: AudioNode, midi: number, time: number, d
  * Bar scheduler — maps DipLoFi's drift form onto the 4-Act journey
  * ------------------------------------------------------------------------- */
 
+/* ---------------------------------------------------------------------------
+ * The far-off voice (Voices slider)
+ * ------------------------------------------------------------------------- */
+
+type Act = 'orbit' | 'ascent' | 'horizon';
+/** Where the voice may come in, in the order of a chapter: which chords it sings over (two bars each). */
+const FAR_VOICE: ReadonlyArray<{ section: StationBarInfo['section']; bar: number; set: Act; chords: readonly number[]; chance: number; lift: number }> = [
+  { section: 'intro', bar: 2, set: 'orbit', chords: [1], chance: 0.9, lift: 0 },
+  { section: 'grooveA', bar: 4, set: 'ascent', chords: [2, 3], chance: 0.6, lift: 2 },
+  { section: 'peak', bar: 4, set: 'horizon', chords: [2, 3], chance: 0.7, lift: 4 },
+  { section: 'breakdown', bar: 0, set: 'orbit', chords: [2, 3], chance: 1, lift: 0 },
+  { section: 'breakdown', bar: 6, set: 'orbit', chords: [1], chance: 0.6, lift: -3 },
+  { section: 'grooveB', bar: 2, set: 'orbit', chords: [2], chance: 0.5, lift: 0 },
+  { section: 'peak2', bar: 2, set: 'horizon', chords: [1, 2], chance: 0.75, lift: 5 },
+  { section: 'outro', bar: 0, set: 'orbit', chords: [2], chance: 0.8, lift: -4 },
+];
+const FAR_ORDER: ReadonlyArray<StationBarInfo['section']> = ['intro', 'grooveA', 'build', 'peak', 'breakdown', 'grooveB', 'build2', 'peak2', 'outro'];
+/** The absolute bar the voice sings until, per context. */
+const farUntil = new WeakMap<Ctx, number>();
+
+/** Sings what this bar holds and gets the next phrases ready. True while the voice is out there. */
+function farVoice(b: StationBarInfo, seed: string, sets: Record<Act, readonly SpaceChord[]>, tonicPc: number): boolean {
+  const { ctx, cfg } = b;
+  if (cfg.vocals < 0.02) return false;
+  const lab = { ...DEFAULT_SPACE_LAYERS, ...(cfg.spaceLayers ?? {}) };
+  if (!Object.values(lab).some(Boolean)) return false;
+  const chapter = b.chapterIndex ?? 0;
+  const place = (section: StationBarInfo['section'], bar: number): number => FAR_ORDER.indexOf(section) * 100 + bar;
+  const here = place(b.section, b.barInSection);
+  const plan = FAR_VOICE.map((s, i) => ({ ...s, slot: chapter * FAR_VOICE.length + i }))
+    .filter((s) => hash(seedOffset(seed) + s.slot * 53 + 17) < s.chance);
+  const takeOf = (s: (typeof plan)[number]): Take => farVoiceTake(seed, s.slot, tonicPc, s.chords.map((c) => sets[s.set][c % sets[s.set].length].pad), b.barSec, s.lift);
+  const now = plan.find((s) => s.section === b.section && s.bar === b.barInSection);
+  if (now) {
+    const bars = now.chords.length * 2;
+    if (bars <= Math.min(b.chapterBarsLeft, Math.max(1, b.sectionBars ?? 8) - b.barInSection) && playTake(ctx, b.mix.vocals, takeOf(now), b.time, 0.75 + 0.25 * b.I.vocals)) farUntil.set(ctx, b.absBar + bars);
+  }
+  rehearseTakes(ctx, plan.filter((s) => place(s.section, s.bar) > here).slice(0, 4).map(takeOf));
+  return b.absBar < (farUntil.get(ctx) ?? -1);
+}
+
 const chordLabel = (tonicPc: number, ch: SpaceChord): string => `${NOTE_NAMES[(tonicPc + ch.root) % 12]}${ch.quality}`;
 
 function onBar(b: StationBarInfo): void {
@@ -961,6 +1010,9 @@ function onBar(b: StationBarInfo): void {
   const beaconEcho = getPingPong(ctx, beaconBus, d8);
   const motifEcho = getPingPong(ctx, motifBus, d8);
 
+  // The far-off voice; the CS-80 leaves it the room while it sings.
+  const sung = farVoice(b, effSeeds.melody, { orbit: orbitSet, ascent: ascentSet, horizon: horizonSet }, tonicPc);
+
   // 1. Deep C2 Nebula (continuous rig gliding smoothly across chapter keys; no phrase re-triggers)
   const nebI = Math.max(0.35, I.bass);
   const nebScale = act === 2 ? 1.08 : act === 3 ? 0.92 : 1.0;
@@ -991,7 +1043,7 @@ function onBar(b: StationBarInfo): void {
   if (I.melody > 0.04) {
     const inQuiet = act === 0 || act === 3;
     const speakHere = (inQuiet && b.barInPhrase % 4 < 2) || (act === 2 && b.barInSection % 4 === 0);
-    if (speakHere) {
+    if (speakHere && !sung) {
       // The whole phrase moves by octaves to sit around G4, so it stays mid-register with every interval as written.
       const written = placeIn(tonicPc, 60);
       const centre = written + (motifCell[0] + motifCell[1] + motifCell[2]) / 3;
