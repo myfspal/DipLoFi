@@ -1,3 +1,4 @@
+import type { ChoirVoiceId } from '../state';
 import type { AudioEffectsBus } from './effects';
 import { midiToFreq } from './theory';
 import { playRollingBass } from './stations/indie'; // indie
@@ -1078,6 +1079,15 @@ function noiseSource(v: Voice, ctx: Ctx, buffer: AudioBuffer, time: number, seco
   return src;
 }
 
+function loopNoiseSource(v: Voice, ctx: Ctx, buffer: AudioBuffer, time: number, seconds: number): AudioBufferSourceNode {
+  const src = v.src(ctx.createBufferSource());
+  src.buffer = buffer;
+  src.loop = true;
+  src.start(time, Math.random() * buffer.duration * 0.7);
+  src.stop(time + seconds + 0.05);
+  return src;
+}
+
 /* =========================================================================
  * KEYS, STRINGS, MALLETS
  * ========================================================================= */
@@ -1896,6 +1906,7 @@ const FORMANT_GAIN = [1.0, 0.64, 0.28, 0.11];
 const FORMANT_Q = [3.1, 4.6, 5.8, 6.5];
 
 const glottalWaveCache = new WeakMap<Ctx, PeriodicWave>();
+const pressedGlottalWaveCache = new WeakMap<Ctx, PeriodicWave>();
 
 /**
  * Rosenberg / LF-style glottal pulse wave (~-12 dB/oct vocal fold rolloff):
@@ -1927,18 +1938,49 @@ function getGlottalWave(ctx: Ctx): PeriodicWave {
   return w;
 }
 
-function formantBank(ctx: Ctx, source: AudioNode, a: Vowel, b: Vowel, time: number, morphSec: number): GainNode {
+/** Pressed glottal wave with richer upper chest harmonics for low baritone chants. */
+function getPressedGlottalWave(ctx: Ctx): PeriodicWave {
+  let w = pressedGlottalWaveCache.get(ctx);
+  if (!w) {
+    const K = 30;
+    const real = new Float32Array(K + 1);
+    const imag = new Float32Array(K + 1);
+    let power = 0;
+    for (let k = 1; k <= K; k++) {
+      const a = (k === 1 ? 1.05 : Math.pow(k, -1.12)) * Math.exp(-k / 16);
+      const ph = k * 0.65;
+      real[k] = a * Math.cos(ph);
+      imag[k] = a * Math.sin(ph);
+      power += (a * a) / 2;
+    }
+    const norm = 0.55 / Math.sqrt(power);
+    for (let k = 1; k <= K; k++) {
+      real[k] *= norm;
+      imag[k] *= norm;
+    }
+    w = ctx.createPeriodicWave(real, imag, { disableNormalization: true });
+    pressedGlottalWaveCache.set(ctx, w);
+  }
+  return w;
+}
+
+function formantBank(
+  ctx: Ctx, source: AudioNode, a: Vowel, b: Vowel, time: number, morphSec: number,
+  tractScale = 1.0, qScale = 1.0, extraPresence = 0
+): GainNode {
   const sum = ctx.createGain();
   const va = VOWELS[a];
   const vb = VOWELS[b];
   for (let i = 0; i < 4; i++) {
     const bp = biquad(ctx);
     bp.type = 'bandpass';
-    bp.Q.value = FORMANT_Q[i];
-    bp.frequency.setValueAtTime(va[i], time);
-    if (a !== b) bp.frequency.exponentialRampToValueAtTime(vb[i], time + morphSec);
+    bp.Q.value = FORMANT_Q[i] * qScale;
+    const fa = Math.min(5800, va[i] * tractScale);
+    const fb = Math.min(5800, vb[i] * tractScale);
+    bp.frequency.setValueAtTime(fa, time);
+    if (fa !== fb) bp.frequency.exponentialRampToValueAtTime(fb, time + Math.max(0.08, morphSec));
     const g = ctx.createGain();
-    g.gain.value = FORMANT_GAIN[i];
+    g.gain.value = FORMANT_GAIN[i] * (i === 2 ? 1 + extraPresence : 1);
     source.connect(bp);
     bp.connect(g);
     g.connect(sum);
@@ -2027,11 +2069,145 @@ export function playVocalChop(
   vib.stop(stop);
 }
 
-/** Sustained warm wordless choir ("ooh" / "ah") using Rosenberg glottal voices + airy pink breath. */
+/** Sustained warm wordless choir ("ooh" / "ah") with Classic, Wide SATB, and Baritone Chant variants. */
 export function playChoir(
   ctx: Ctx, out: AudioNode, _bank: SampleBank, buffers: NoiseBuffers, notes: number[], time: number, duration: number,
-  velocity: number, vowel: Vowel = 'oo', toVowel: Vowel = 'ah'
+  velocity: number, vowel: Vowel = 'oo', toVowel: Vowel = 'ah', variant: ChoirVoiceId = 'classic'
 ): void {
+  if (variant === 'satb') {
+    const v = new Voice(ctx);
+    const base = notes.length >= 4
+      ? [...notes.slice(-4)].sort((a, b) => a - b)
+      : [Math.max(40, Math.min(55, (notes[0] ?? 57) - 12)), ...notes].sort((a, b) => a - b);
+    const tracts = [0.78, 0.90, 1.00, 1.14]; // Bass, Tenor, Alto, Soprano
+    const pans = [-0.76, -0.26, 0.26, 0.76];
+    const gains = [0.30, 0.25, 0.24, 0.22];
+    const wave = getGlottalWave(ctx);
+
+    base.forEach((midi, idx) => {
+      const slot = Math.min(3, idx);
+      const f0 = midiToFreq(midi);
+      for (let s = 0; s < 2; s++) {
+        const delay = slot * 0.018 + s * 0.036 + Math.random() * 0.02;
+        const ts = time + delay;
+        const stop = ts + duration + 1.5;
+        const src = ctx.createGain();
+
+        const o = v.src(ctx.createOscillator());
+        o.setPeriodicWave(wave);
+        o.frequency.setValueAtTime(f0 * Math.pow(2, -0.18 / 12), ts);
+        o.frequency.exponentialRampToValueAtTime(f0, ts + 0.18);
+        o.detune.value = (s === 0 ? -7.5 : 7.5) + (Math.random() - 0.5) * 6;
+        o.connect(src);
+        o.start(ts);
+        o.stop(stop);
+
+        const vib = v.src(ctx.createOscillator());
+        vib.frequency.value = 4.2 + slot * 0.32 + s * 0.28 + Math.random() * 0.25;
+        const vg = ctx.createGain();
+        vg.gain.setValueAtTime(0, ts);
+        vg.gain.linearRampToValueAtTime(slot === 0 ? 5.5 : 10.5, ts + 0.75 + s * 0.25);
+        vib.connect(vg).connect(o.detune);
+        vib.start(ts);
+        vib.stop(stop);
+
+        const br = loopNoiseSource(v, ctx, buffers.pink, ts, duration + 1.2);
+        const bh = biquad(ctx);
+        bh.type = 'highpass';
+        bh.frequency.value = 700;
+        const bg = ctx.createGain();
+        bg.gain.value = slot === 3 ? 0.48 : 0.32;
+        br.connect(bh);
+        bh.connect(bg);
+        bg.connect(src);
+
+        const formants = formantBank(ctx, src, vowel, toVowel, ts, duration * 0.75, tracts[slot], 1.15, slot === 3 ? 0.18 : 0);
+        const lp = biquad(ctx);
+        lp.type = 'lowpass';
+        lp.frequency.value = slot === 0 ? 2200 : 4200;
+        const amp = ctx.createGain();
+        const peak = gains[slot] * velocity * 1.18;
+        amp.gain.setValueAtTime(0.0001, ts);
+        amp.gain.linearRampToValueAtTime(peak, ts + Math.min(0.95 + slot * 0.1, duration * 0.48));
+        amp.gain.setTargetAtTime(0.0001, ts + duration * 0.88, 0.42);
+        formants.connect(lp);
+        lp.connect(amp);
+        amp.connect(v.to(out, Math.max(-0.9, Math.min(0.9, pans[slot] + (s === 0 ? -0.14 : 0.14)))));
+      }
+    });
+    return;
+  }
+
+  if (variant === 'baritone') {
+    const v = new Voice(ctx);
+    const wave = getPressedGlottalWave(ctx);
+    const pc = (((notes[0] ?? 50) % 12) + 12) % 12;
+    const root = 36 + pc; // C2..B2
+    const chord = [root, root + 7, root + 12, root + 19]; // Open fifths & octaves
+    const pans = [0, -0.58, 0.58, 0];
+    const gains = [0.56, 0.36, 0.35, 0.21];
+
+    chord.forEach((midi, idx) => {
+      const f0 = midiToFreq(midi);
+      const ts = time + idx * 0.035;
+      const stop = ts + duration + 1.6;
+      const src = ctx.createGain();
+
+      for (const det of [-5.5, 5.5]) {
+        const o = v.src(ctx.createOscillator());
+        o.setPeriodicWave(wave);
+        o.frequency.setValueAtTime(f0 * Math.pow(2, -0.35 / 12), ts);
+        o.frequency.exponentialRampToValueAtTime(f0, ts + 0.42);
+        o.detune.value = det + (Math.random() - 0.5) * 3;
+        o.connect(src);
+        o.start(ts);
+        o.stop(stop);
+      }
+      if (idx === 0) {
+        const sub = v.src(ctx.createOscillator());
+        sub.type = 'sine';
+        sub.frequency.value = f0;
+        const sg = ctx.createGain();
+        sg.gain.value = 0.28;
+        sub.connect(sg);
+        sg.connect(src);
+        sub.start(ts);
+        sub.stop(stop);
+      }
+
+      const br = loopNoiseSource(v, ctx, buffers.pink, ts, duration + 1.3);
+      const blp = biquad(ctx);
+      blp.type = 'lowpass';
+      blp.frequency.value = 1400;
+      const bg = ctx.createGain();
+      bg.gain.value = 0.34;
+      br.connect(blp);
+      blp.connect(bg);
+      bg.connect(src);
+
+      const tract = 0.74 + idx * 0.03;
+      const formants = formantBank(ctx, src, 'oh', idx % 2 === 0 ? 'ah' : 'oo', ts, duration * 0.85, tract, 1.3);
+      const chest = biquad(ctx);
+      chest.type = 'peaking';
+      chest.frequency.value = 155;
+      chest.Q.value = 1.25;
+      chest.gain.value = 5.5;
+      const lp = biquad(ctx);
+      lp.type = 'lowpass';
+      lp.frequency.value = 1950;
+      const amp = ctx.createGain();
+      const peak = gains[idx] * velocity * 0.95;
+      amp.gain.setValueAtTime(0.0001, ts);
+      amp.gain.linearRampToValueAtTime(peak, ts + Math.min(0.95, duration * 0.45));
+      amp.gain.setTargetAtTime(0.0001, ts + duration * 0.88, 0.48);
+      formants.connect(chest);
+      chest.connect(lp);
+      lp.connect(amp);
+      amp.connect(v.to(out, pans[idx]));
+    });
+    return;
+  }
+
   const v = new Voice(ctx);
   const src = ctx.createGain();
   const stop = time + duration + 1.35;

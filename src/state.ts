@@ -70,6 +70,26 @@ export type PianoVoiceId = 'felt' | 'grand';
 /** Contextual per-station timbre/ensemble character toggle (e.g. Brushes vs Ride in Jazz, Nylon vs electric piano in Bossa). */
 export type StationStyleId = 'classic' | 'alt';
 
+/** Global choir voice character for choir-enabled stations (Fine-tune -> Layers). */
+export type ChoirVoiceId = 'classic' | 'satb' | 'baritone';
+export const CHOIR_VOICES: ReadonlyArray<{ id: ChoirVoiceId; label: string; sub: string; toast: string }> = [
+  { id: 'classic', label: 'Classic', sub: 'Warm alto choir', toast: 'Choir voice: Classic. Warm alto blend.' },
+  { id: 'satb', label: 'Wide SATB', sub: 'Stereo cathedral', toast: 'Choir voice: Wide SATB. Eight-voice stereo cathedral.' },
+  { id: 'baritone', label: 'Baritone', sub: 'Deep modal 5ths', toast: 'Choir voice: Baritone. Low chest open fifths.' },
+];
+
+/** Desert Acoustic's physically modeled LF-glottal vocal modes (Mix tab). */
+export type DesertVoiceId = 'full' | 'cry' | 'kargyraa' | 'monastery' | 'sygyt' | 'singers';
+export const DESERT_VOICES: ReadonlyArray<{ id: DesertVoiceId; label: string; sub: string; toast: string }> = [
+  { id: 'full', label: 'Full Dusk', sub: 'Cry + Kargyraa + Sygyt', toast: 'Desert voices: Full Dusk. Cry, Kargyraa and overtone halo.' },
+  { id: 'cry', label: 'Desert Cry', sub: 'LF solo voice & exhale', toast: 'Desert voices: Desert Cry. Modal solo voice with breath exhale.' },
+  { id: 'kargyraa', label: 'Kargyraa', sub: 'False-fold throat chant', toast: 'Desert voices: Kargyraa. Physical period-doubling throat chant.' },
+  { id: 'monastery', label: 'Monastery', sub: '5 unique chanters', toast: 'Desert voices: Monastery. Five staggered throats in stone hall.' },
+  { id: 'sygyt', label: 'Sygyt', sub: 'Overtones H6–H12', toast: 'Desert voices: Sygyt. Pressed drone and harmonic whistle.' },
+  { id: 'singers', label: 'Canyon Choir', sub: 'Low chant & solo cries', toast: 'Desert voices: Canyon Choir. A low chant, and a cry over the pass.' },
+];
+const DESERT_VOICE_IDS: readonly DesertVoiceId[] = DESERT_VOICES.map((v) => v.id);
+
 /** v6: Space Ambient's six layers, each switched on or off by the listener while it plays (the Sound tab's lab). */
 export type SpaceLayerId = 'nebula' | 'pulse' | 'motif' | 'swells' | 'beacon' | 'strings';
 export type SpaceLayers = Record<SpaceLayerId, boolean>;
@@ -353,7 +373,7 @@ export const GENRES: Record<GenreId, GenreMeta> = {
     tagline: 'Double-course oud, canyon slapback and a soft frame drum at dusk.',
     defaultBpm: 86, bpmMin: 72, bpmMax: 100,
     defaultWorld: 'borderPost', defaultTimeOfDay: 'twilight', defaultWeather: 'clear',
-    defaultMix: { vocals: 0.6, melody: 0.68, chords: 0.72, bass: 0.6, drumsLevel: 0.52, chiptune: 0, rain: 0.08, ambienceMode: 'brown', vinyl: 0.06, warmth: 0.66, energy: 0.48, journey: 0.58, drumPattern: 'auto' },
+    defaultMix: { vocals: 0.0, melody: 0.68, chords: 0.72, bass: 0.6, drumsLevel: 0.52, chiptune: 0, rain: 0.08, ambienceMode: 'brown', vinyl: 0.06, warmth: 0.66, energy: 0.48, journey: 0.58, drumPattern: 'auto' },
   },
 };
 
@@ -471,6 +491,10 @@ export interface DipLoFiConfig {
   onCall: boolean;
   /** v6: Space Ambient's five layers (the Sound tab's lab). A listener preference, kept across stations. */
   spaceLayers: SpaceLayers;
+  /** Global choir voice character for choir-enabled stations. Kept across stations. */
+  choirVoice: ChoirVoiceId;
+  /** Desert Acoustic's physically modeled LF-glottal vocal mode. Kept across stations. */
+  desertVoice: DesertVoiceId;
 }
 
 export const BPM_MIN = 48;
@@ -508,6 +532,8 @@ export function createDefaultConfig(genre: GenreId = 'lofi', seed = generateDipl
     stationStyle: 'classic',
     onCall: false,
     spaceLayers: { ...DEFAULT_SPACE_LAYERS },
+    choirVoice: 'classic',
+    desertVoice: 'full',
   };
 }
 
@@ -622,6 +648,8 @@ export function encodeConfigToHash(cfg: DipLoFiConfig): string {
   // Only written when it differs from the default, so older links stay compact.
   if (cfg.pianoVoice === 'grand') compact.pv = 'grand';
   if (cfg.stationStyle === 'alt') compact.sv = 'alt';
+  if (cfg.choirVoice && cfg.choirVoice !== 'classic') compact.cv = cfg.choirVoice;
+  if (cfg.desertVoice && cfg.desertVoice !== 'full') compact.dv = cfg.desertVoice;
   if (cfg.onCall) compact.oc = 1;
   // v6: only when a Space Ambient layer is off, so every older (and every default) link stays as it was.
   const sl = spaceLayersMask(cfg.spaceLayers ?? DEFAULT_SPACE_LAYERS);
@@ -710,6 +738,8 @@ export function decodeConfigFromHash(hash: string): DipLoFiConfig | null {
       onCall: f.oc === 1 || f.oc === true,
       // Links from before v6 carry no `sl`: every layer on.
       spaceLayers: spaceLayersFromMask(f.sl ?? 63),
+      choirVoice: f.cv === 'satb' || f.cv === 'baritone' ? f.cv : 'classic',
+      desertVoice: DESERT_VOICE_IDS.includes(f.dv as DesertVoiceId) ? (f.dv as DesertVoiceId) : 'full',
     };
   } catch {
     return null;
@@ -1142,6 +1172,8 @@ export class Store {
     next.skyDrift = cur.skyDrift;
     next.pianoVoice = cur.pianoVoice;
     next.spaceLayers = cur.spaceLayers;
+    next.choirVoice = cur.choirVoice;
+    next.desertVoice = cur.desertVoice;
     if (!this.state.followStation) {
       next.world = cur.world;
       next.timeOfDay = cur.timeOfDay;
@@ -1172,6 +1204,8 @@ export class Store {
     next.lowPower = cur.lowPower;
     next.pianoVoice = cur.pianoVoice;
     next.spaceLayers = cur.spaceLayers;
+    next.choirVoice = cur.choirVoice;
+    next.desertVoice = cur.desertVoice;
     if (!this.state.followStation) {
       next.world = cur.world;
       next.timeOfDay = cur.timeOfDay;
@@ -1204,6 +1238,8 @@ export class Store {
     config.lowPower = cur.lowPower;
     config.pianoVoice = cur.pianoVoice;
     config.spaceLayers = cur.spaceLayers;
+    config.choirVoice = cur.choirVoice;
+    config.desertVoice = cur.desertVoice;
     config.skyDrift = cur.skyDrift;
     // A pinned backdrop stays, as it does for a station change.
     if (!this.state.followStation) {

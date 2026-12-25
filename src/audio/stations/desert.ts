@@ -2,6 +2,7 @@ import { StationVoice as Voice } from '../instruments';
 import { midiToFreq, SCALES } from '../theory';
 import type { StationBarInfo, StationHooks, Tone } from '../styles';
 import type { StationStep } from './bossa';
+import { retireDesertVocals, scheduleDesertVocals } from './desertVocals';
 import type { StationModule } from './lazy';
 import type { SectionType } from '../arrangement';
 import { hushTakes, playTake, rehearseTakes } from '../singer';
@@ -600,7 +601,7 @@ const BENDIR_FILLS = [
 ];
 
 /* ---------------------------------------------------------------------------
- * The singers: when the low chant and the solo voice come in
+ * The Canyon Choir: when the low chant and the solo voice come in
  * ------------------------------------------------------------------------- */
 
 type Sung = { kind: 'chant' | 'cry'; section: SectionType; bar: number };
@@ -619,6 +620,8 @@ const SUNG: readonly Sung[] = [
 ];
 const CRIES_SUNG = SUNG.filter((s) => s.kind === 'cry');
 const SECTION_ORDER: readonly SectionType[] = ['intro', 'grooveA', 'build', 'peak', 'breakdown', 'grooveB', 'build2', 'peak2', 'outro'];
+/** Brings the choir to the audit's level for a layer; the station's mix trim is set for the modeled voices. */
+const CHOIR_LEVEL = 2.66;
 /** The absolute bar the solo voice sings until, per context. */
 const soloUntil = new WeakMap<Ctx, number>();
 
@@ -640,7 +643,7 @@ function voices(info: StationBarInfo, seed: string, keyPc: number, scale: readon
     if (take.bars > info.chapterBarsLeft) continue; // the next chapter may be in another key
     if (s.kind === 'chant' && (info.sectionBars ?? 8) - barInSection < CHANT_BARS) continue;
     const quiet = section === 'intro' || section === 'breakdown';
-    const level = (s.kind === 'cry' ? 1 : 1.12) * (quiet ? 0.8 : 1) * (0.7 + 0.3 * I.vocals);
+    const level = CHOIR_LEVEL * (s.kind === 'cry' ? 1 : 1.12) * (quiet ? 0.8 : 1) * (0.7 + 0.3 * I.vocals);
     // The solo voice comes in off the beat; the chant's own first syllable sits 0.14 s into its take.
     const start = s.kind === 'cry' ? time + barSec * 0.25 * pick(seed, absBar, 223) : Math.max(ctx.currentTime, time - 0.14);
     if (playTake(ctx, withEcho(ctx, mix.vocals), take, start, level) && s.kind === 'cry') soloUntil.set(ctx, absBar + take.bars);
@@ -672,8 +675,11 @@ function bar(info: StationBarInfo): void {
   const windLvl = I.chords > 0.03 ? (0.055 * windShape * (0.4 + 0.6 * I.chords)) : 0.0001;
   ensureWind(ctx, mix.chords, buffers.pink, time, windLvl);
 
-  // The singers (Voices slider): a low chant under breakdowns and peaks, and a solo voice that answers it.
-  const soloSings = voices(info, melSeed, keyPc, sc);
+  // Voices slider (default 0 leaves Desert pure oud/ney/bendir): the Canyon Choir of chant.ts, or one of the
+  // physically modeled LF-glottal voices and throat chants of desertVocals.ts.
+  let soloSings = false;
+  if (cfg.desertVoice === 'singers') soloSings = voices(info, melSeed, keyPc, sc);
+  else if (I.vocals > 0.04 && cfg.vocals >= 0.02) scheduleDesertVocals(info, withEcho(ctx, mix.vocals));
 
   // Subtle bar-level breath of the ney / duduk counter-voice, 100% deterministic per world seed.
   // Zero fixed loop: phrasing, density, register, rests and microtonal inflections unfold infinitely.
@@ -794,7 +800,13 @@ export const hooks: StationHooks = {
   out: (ctx, layer, out) => (layer === 'melody' || layer === 'vocals' ? withEcho(ctx, out) : out),
   bar,
   tone,
-  layers: (ctx, cfg) => { guitar.set(ctx, cfg.stationStyle === 'alt'); },
+  layers: (ctx, cfg) => {
+    guitar.set(ctx, cfg.stationStyle === 'alt');
+    if (cfg.desertVoice !== 'singers') { // another voice was picked: the choir stops mid-phrase, softly
+      soloUntil.delete(ctx);
+      hushTakes(ctx);
+    }
+  },
   teardown: (ctx) => {
     dronesByCtx.delete(ctx);
     windsByCtx.delete(ctx);
@@ -803,6 +815,7 @@ export const hooks: StationHooks = {
     soloUntil.delete(ctx);
     hushTakes(ctx);
     keep.retire(ctx, 0.45, 2.6);
+    retireDesertVocals(ctx);
   },
   ownSectionFx: true,
 };

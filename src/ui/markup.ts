@@ -1,6 +1,8 @@
 import {
   AMBIENCE_META,
   AMBIENCE_MODES,
+  CHOIR_VOICES,
+  DESERT_VOICES,
   DRUM_PATTERNS,
   DrumPatternId,
   FEATURED_TASKINGS,
@@ -424,6 +426,22 @@ function drawer(): string {
               </button>
             </div>
           </section>
+          <section class="control-section" id="desert-voices-section" hidden>
+            <h2 class="section-heading" id="lbl-desert-voices">Desert voices</h2>
+            <div class="option-grid-2 desert-voices-grid" role="group" aria-labelledby="lbl-desert-voices">
+              ${DESERT_VOICES.map((v) => `<button type="button" class="choice-btn" data-desert-voice="${v.id}" aria-pressed="false">
+                <strong>${v.label}</strong>
+                <span class="choice-sub">${v.sub}</span>
+              </button>`).join('')}
+            </div>
+            <div class="slider-row">
+              <label class="slider-label-row" for="slider-desert-vocals">
+                <span>Voices</span>
+                <span class="slider-val" id="val-desert-vocals">Off</span>
+              </label>
+              <input type="range" id="slider-desert-vocals" min="0" max="100" step="1" />
+            </div>
+          </section>
           <section class="control-section" id="space-layers-section" hidden>
             <h2 class="section-heading" id="lbl-space-layers">Space Ambient layers</h2>
             <div class="space-presets" role="group" aria-label="Sound Lab presets">
@@ -476,6 +494,15 @@ function drawer(): string {
               <h2 class="section-heading">Layers</h2>
               <p class="section-note">Each slider is that part’s volume. Raise one and you will hear it straight away.</p>
               ${LAYER_SLIDERS.map(sliderRow).join('')}
+              <div class="slider-row" id="choir-voice-row" hidden>
+                <span class="slider-label-row" id="lbl-choir-voice">
+                  <span>Choir voice</span>
+                  <span class="slider-val" id="val-choir-voice">Classic</span>
+                </span>
+                <div class="option-grid-3" role="group" aria-labelledby="lbl-choir-voice">
+                  ${CHOIR_VOICES.map((v) => `<button type="button" class="choice-btn is-centered" data-choir-voice="${v.id}" aria-pressed="false" title="${v.sub}">${v.label}</button>`).join('')}
+                </div>
+              </div>
               <div class="slider-row">
                 <label class="slider-label-row" for="select-drum-pattern"><span>Drum pattern</span></label>
                 <select class="styled-select" id="select-drum-pattern">${drumOptions}</select>

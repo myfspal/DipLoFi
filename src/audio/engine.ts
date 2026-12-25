@@ -85,7 +85,7 @@ export const STATION_MIX_DB: Record<GenreId, Record<MixLayer, number>> = {
   jazz: { drums: 7.5, bass: -4.1, chords: -1.1, melody: -4, vocals: -9.8 },
   downtempo: { drums: -15, bass: -8.7, chords: -10.4, melody: 12.1, vocals: -4.2 },
   packout: { drums: -4.7, bass: -6.2, chords: 1.5, melody: 4.4, vocals: -10.6 }, // packout
-  desert: { drums: -5.5, bass: 11.8, chords: 10.0, melody: 9.8, vocals: 1.6 }, // v6.1: recalibrated after stereo canyon, warm bass, bendir, ney & dusk vocals
+  desert: { drums: -5.5, bass: 11.8, chords: 10.0, melody: 9.8, vocals: -6.9 }, // v6.1: recalibrated after stereo canyon, warm bass, bendir, ney & dusk vocals
 };
 
 const SLIDER_OF: Record<MixLayer, 'drumsLevel' | 'bass' | 'chords' | 'melody' | 'vocals'> = {

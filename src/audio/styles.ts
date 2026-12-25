@@ -287,8 +287,8 @@ export interface StyleSpec {
     vowels: Array<[Vowel, Vowel]>;
     chopGain?: number;
     choirGain?: number;
-    /** The station sings in its own bar hook (no stock chops or choir). */
-    own?: boolean;
+    /** True when the station sings in its own bar hook, with no stock chops or choir. */
+    own?: (cfg: import('../state').DipLoFiConfig) => boolean;
     /** Station-owned chop voice replacing the shared one (same arguments as playVocalChop). */
     voice?: typeof playFutureChop; // stutter
     /** Chance of a reversed vocal swell into a chord change (needs voices.reverseChop). */ // garage
@@ -872,7 +872,7 @@ export const STYLES: Record<GenreId, StyleSpec> = {
     },
     vocal: {
       profile: { lo: 57, hi: 69, slots: [0, 8], count: [0, 0], durs: [8], chordOnly: true },
-      stutter: 0, oohs: 2, vowels: [['oo', 'oo']], own: true, // the singers of stations/desert.ts
+      stutter: 0, oohs: 2, vowels: [['oo', 'oo']], own: (cfg) => cfg.desertVoice === 'singers', // the Canyon Choir of stations/desert.ts
     },
     station: lazyHooks('desert'),
     stepHook: lazyStep('desert'),
