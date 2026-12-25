@@ -121,6 +121,10 @@ npm run audit:audio -- --leads 110
 
 solos the melody once for each lead instrument a station can pick. A new chapter may bring a different lead, so the instruments of one station have to match each other; the corrections live in `lead.trim` in `src/audio/styles.ts`. Run the plain audit or `--leads` on a second cable code with `AUDIT_SEED=LISBON-1207` in front before trusting a number. See [`docs/SKEPTIC_RUNBOOK.md`](docs/SKEPTIC_RUNBOOK.md) for the full review protocol and [`docs/SKEPTIC_REVIEW_V1.md`](docs/SKEPTIC_REVIEW_V1.md) for the first review.
 
+## Sound credits
+
+Every sound is synthesized on the device. Café Jazz's piano (`src/audio/clubPiano.ts`) is synthesized from measurements of the [Salamander Grand Piano V3](https://archive.org/details/SalamanderGrandPianoV3) by Alexander Holm, licensed [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/): the level, tuning and decay of each overtone of 17 keys, about 4 KB. No recording ships with the app.
+
 ## Free Hosting on GitHub Pages
 
 This repository includes `.github/workflows/deploy.yml` configured for automatic GitHub Pages deployment:
