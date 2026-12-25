@@ -1317,7 +1317,7 @@ export class Sequencer {
       const top = choirAt.voicing.slice(-3).map((n) => foldInto(n, 57, 74));
       const [from, to] = this.rng.pick(v.vowels);
       const chordSec = half ? 8 * six : b.chordBarsLeft * six * 16;
-      playChoir(ctx, this.layerOut('vocals'), this.bank, buffers, top, human(), chordSec * 0.92, (0.55 + I * 0.35) * (v.choirGain ?? 1), from === 'ee' ? 'ah' : from, to === 'ee' ? 'oo' : to, this.cfg.choirVoice);
+      playChoir(ctx, this.layerOut('vocals'), this.bank, buffers, top, human(), chordSec * 0.92, (0.55 + I * 0.35) * (v.choirGain ?? 1), from === 'ee' ? 'ah' : from, to === 'ee' ? 'oo' : to, this.cfg.choirVoice, choirAt);
     }
 
     if (v.reverse && step === 8 && I >= 0.25) this.reverseSwell(this.nextTime, six); // garage

@@ -11,7 +11,7 @@ The first three lines of the newest version are what the "What's new" card shows
 - New **Desert Acoustic** station (The Border) with its own watercolor mountain-pass scene, dusk events, snow closures, and sandstorm shelter audio.
 - Rebuilt **Space Ambient** with a 6-layer **Sound Lab** (adding Horizon Strings, 3 presets, live activity dots) and a fuller **Far Station** orbital view.
 - Faster switching with the **Quick Switcher** (`/` or `Cmd`/`Ctrl+K`), a landing **Resume** button, clickable Passport Bid List posts, and live events across Embassy Window, Visa Window, Rain Corridor, Packout Day, Night Train, and The Residence.
-- Richer **PCS Packout** melodies with cello, warmer **Lo-Fi Study** nylon guitar and alto flute, and level-matched audio across all 17 stations.
+- Richer **PCS Packout** melodies with cello, warmer **Lo-Fi Study** nylon guitar and alto flute, and levels matched from station to station.
 
 ### Added
 
@@ -33,7 +33,7 @@ The first three lines of the newest version are what the "What's new" card shows
 - The far-off launch and the fireworks over Endless Range each have a short caption.
 - Two stamps for staying to the end: one for flying through every chapter of Above the Weather, one for making it through the whole day at the Inbox Desk.
 - With reduced motion on, what happens at The Border and in these scenes appears as still pictures, and still counts in the Passport.
-- Space Ambient's second half of each chapter can now turn colder: four new Phrygian progressions with open fifths and thirdless chords join its warm Dorian and Lydian ones. A Space Ambient cable code from before may play different chords now.
+- Space Ambient has been composed again from the ground up, with bowed strings among its layers. Every Space Ambient cable code from before plays new music now.
 - Space Ambient has a **Sound Lab** in the Mix tab: switch its six layers (Nebula, Pulse, Swells, Motif, Beacon, and Horizon Strings) on and off while it plays, jump between three presets (Deep Void, Orbital Watch, Full Cosmos), and watch live activity dots respond as each layer sounds. A link keeps your choice.
 - Rain Corridor turns corners now. Every five to nine minutes the flight banks into a crossroads and flies on down a new avenue, forever. A maglev line runs low along each side, and now and then a train glides past.
 - Embassy Window has more city to look at: newer towers with slow red aircraft lights, the chancery's floodlit dome and flag, rooms that light up and go dark through the evening, curtains, a television's glow, someone crossing a room, shopfronts and cafés under awnings, and a tram on its wires every few minutes. In the rain, the lights blur on the glass.
@@ -48,7 +48,7 @@ The first three lines of the newest version are what the "What's new" card shows
 - The page loads faster on a slow connection: Café Jazz, PCS Packout and Desert Acoustic load the first time you tune in (and are kept for offline use), instead of with the page.
 - The flute in Lo-Fi Study and Bossa Nova is a low alto flute now. It plays an octave lower, stays there through the peaks, and has breath in its tone, where the old one could sound thin and whistly.
 - The nylon guitar that plays the chords in some Lo-Fi Study chapters is warm and round now, plucked with the thumb and level with the other keys, where the old one was thin and bright, like a harpsichord.
-- Levels are matched across all seventeen stations, so changing station never jumps or drops in loudness.
+- Levels are matched across the stations, so changing station doesn't jump in loudness. Space Ambient sits a little quieter than the rest, on purpose.
 - Lo-Fi Study keeps soft drums and bass going through its intros, breakdowns and endings, so its quiet stretches sit closer to its loud ones. One of its chord progressions turns home more smoothly, so a Lo-Fi cable code from before may play some different chords now.
 
 ### Fixed

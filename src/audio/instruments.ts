@@ -2070,7 +2070,8 @@ export function playVocalChop(
 /** Sustained warm wordless choir ("ooh" / "ah") with Classic, Wide SATB, and Baritone Chant variants. */
 export function playChoir(
   ctx: Ctx, out: AudioNode, _bank: SampleBank, buffers: NoiseBuffers, notes: number[], time: number, duration: number,
-  velocity: number, vowel: Vowel = 'oo', toVowel: Vowel = 'ah', variant: ChoirVoiceId = 'classic'
+  velocity: number, vowel: Vowel = 'oo', toVowel: Vowel = 'ah', variant: ChoirVoiceId = 'classic',
+  chord: { rootPc: number; pcs: number[] } | null = null
 ): void {
   if (variant === 'satb') {
     const v = new Voice(ctx);
@@ -2139,13 +2140,16 @@ export function playChoir(
   if (variant === 'baritone') {
     const v = new Voice(ctx);
     const wave = getPressedGlottalWave(ctx);
-    const pc = (((notes[0] ?? 50) % 12) + 12) % 12;
+    // `notes` are the top of the voicing, so the chord itself says where the root is.
+    const pc = chord?.rootPc ?? (((notes[0] ?? 50) % 12) + 12) % 12;
     const root = 36 + pc; // C2..B2
-    const chord = [root, root + 7, root + 12, root + 19]; // Open fifths & octaves
+    // Open fifths & octaves; a chord with an altered fifth keeps its own.
+    const fifth = [7, 6, 8].find((iv) => chord?.pcs.includes((pc + iv) % 12)) ?? 7;
+    const stack = [root, root + fifth, root + 12, root + 12 + fifth];
     const pans = [0, -0.58, 0.58, 0];
     const gains = [0.56, 0.36, 0.35, 0.21];
 
-    chord.forEach((midi, idx) => {
+    stack.forEach((midi, idx) => {
       const f0 = midiToFreq(midi);
       const ts = time + idx * 0.035;
       const stop = ts + duration + 1.6;
