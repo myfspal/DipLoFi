@@ -1,16 +1,14 @@
 import { runNow, runSliced, slicesChanged, type SliceJob } from './slices';
 
 /**
- * A singing voice made from arithmetic: no samples, no downloads.
+ * A solo singing voice made from arithmetic: no samples, no downloads.
  *
- * A glottal pulse (the Liljencrants-Fant model, from pressed to breathy) runs through a chain of moving
- * resonances, the way a throat and a mouth shape it. What makes it sing is the performance laid on top: slides
- * into notes, vibrato that arrives late, breath between syllables, small cracks into the upper register, and
- * the false-fold growl of a throat singer.
+ * A Liljencrants-Fant (LF) glottal pulse runs through a chain of moving vocal-tract resonances with
+ * syllabic onsets/releases, slides into notes, delayed vibrato, breath between syllables, and small
+ * register cracks. Phrases are rendered once into mono buffers in small main-thread slices (slices.ts)
+ * and cached in a small LRU booth, so playback costs next to nothing while singing.
  *
- * A phrase is rendered once into a buffer, a few milliseconds of work at a time (slices.ts), and then only
- * played back, so a voice costs next to nothing while it sounds. The same phrase and singer always give the
- * same samples: the noise in here comes from the singer's seed, never from Math.random.
+ * Deterministic: all noise comes from the singer's seed, never Math.random().
  */
 
 export type Vowel = 'a' | 'A' | 'e' | 'E' | 'o' | 'u' | 'i';
@@ -18,44 +16,31 @@ type Nasal = 'm' | 'n';
 export type Onset = Nasal | 'h' | 'y' | 'w' | 'r' | 'd' | '';
 
 export interface Syllable {
-  /** Seconds from the start of the phrase, and how long it is held. */
   at: number;
   dur: number;
   on: Onset;
-  /** The vowel it opens on, and the one it drifts to. */
   from: Vowel;
   to: Vowel;
-  /** Closes on a hum, or is cut off in the throat. */
   end?: Nasal | 'cut';
 }
 
 export interface Phrase {
   seconds: number;
   syllables: Syllable[];
-  /** [time, MIDI pitch, glide in ms]: each pitch is reached by its own slide. */
   pitch: Array<[number, number, number]>;
-  /** [time, effort 0..1]: loudness and brightness together, as in a real voice. */
   effort: Array<[number, number]>;
-  /** [time, cents] of vibrato. */
   vibrato?: Array<[number, number]>;
-  /** [time, 0..1] of extra breath in the tone. */
   breath?: Array<[number, number]>;
-  /** [time, semitones, seconds]: a crack into the upper register. */
   cracks?: Array<[number, number, number]>;
 }
 
 export interface Singer {
   seed: number;
-  /** Size of the head: 1 is a man, about 1.13 a woman. */
   size: number;
   vibratoHz?: number;
-  /** Roughness from cycle to cycle (0.003 is a steady voice). */
   jitter?: number;
-  /** Throat-singing growl, 0..1. */
   growl?: number;
-  /** Tighter (positive) or softer (negative) voice. */
   press?: number;
-  /** Draws the upper resonances together, for a voice that carries. */
   ring?: number;
   late?: number;
   cents?: number;
@@ -66,8 +51,7 @@ export interface Singer {
 const RD_MIN = 0.3, RD_MAX = 2.7, RD_N = 17, TAB_N = 2048;
 let pulses: { tab: Float32Array; open: Float32Array } | null = null;
 
-/** One period of the glottal flow derivative for each voice quality, `RD_MIN` pressed to `RD_MAX` breathy. */
-function pulseTable(): { tab: Float32Array; open: Float32Array } {
+function* pulseTable(): Generator<void, { tab: Float32Array; open: Float32Array }, void> {
   if (pulses) return pulses;
   const tab = new Float32Array(RD_N * (TAB_N + 1));
   const open = new Float32Array(RD_N);
@@ -84,7 +68,6 @@ function pulseTable(): { tab: Float32Array; open: Float32Array } {
     const w = Math.PI / tp;
     const tail = Math.exp(-e * (1 - te));
     const sinTe = Math.sin(w * te);
-    // Net flow over a period must be zero: find the growth rate that balances the return phase.
     const back = -((1 - tail) / e - (1 - te) * tail) / (e * ta);
     const area = (a: number): number => {
       const k = a * a + w * w;
@@ -104,6 +87,7 @@ function pulseTable(): { tab: Float32Array; open: Float32Array } {
         : -(Math.exp(-e * (t - te)) - tail) / (e * ta);
     }
     open[r] = te;
+    yield;
   }
   pulses = { tab, open };
   return pulses;
@@ -111,14 +95,11 @@ function pulseTable(): { tab: Float32Array; open: Float32Array } {
 
 /* --------------------------------------------------------------------------- the performance */
 
-/** Control points per second. */
 const CR = 250;
-/** First four resonances (Hz) of each vowel, for a size of 1. */
 const VOWELS: Record<Vowel, readonly number[]> = {
   a: [720, 1180, 2550, 3400], A: [640, 1050, 2500, 3350], e: [500, 1780, 2550, 3450], E: [590, 1600, 2550, 3450],
   o: [480, 860, 2450, 3300], u: [340, 790, 2300, 3300], i: [310, 2150, 2900, 3550],
 };
-/** The same for hums, with the note the closed mouth swallows. */
 const NASALS: Record<Nasal, readonly number[]> = { m: [300, 1050, 2200, 3300, 900], n: [300, 1480, 2500, 3400, 1650] };
 const UPPER = [4300, 5300, 6350, 7400, 8500, 9600, 10800];
 const UPPER_BW = [190, 260, 340, 420, 520, 640, 760];
@@ -135,7 +116,6 @@ function rng(seed: number): () => number {
   };
 }
 
-/** Straight lines between [time, value] points, sampled at the control rate. */
 function curve(points: Array<readonly [number, number]>, n: number, late = 0): Float32Array {
   const p = [...points].sort((a, b) => a[0] - b[0]);
   const out = new Float32Array(n);
@@ -149,7 +129,6 @@ function curve(points: Array<readonly [number, number]>, n: number, late = 0): F
   return out;
 }
 
-/** Rounds a curve's corners over about `ms`. */
 function soften(x: Float32Array, ms: number): Float32Array {
   const h = Math.max(1, Math.round((ms * CR) / 2000));
   const w: number[] = [];
@@ -169,7 +148,6 @@ function soften(x: Float32Array, ms: number): Float32Array {
   return out;
 }
 
-/** Slow wandering around zero, changing direction about every `ms`: no voice holds perfectly still. */
 function wander(rnd: () => number, n: number, ms: number): Float32Array {
   const out = new Float32Array(n);
   const step = Math.max(1, (ms * CR) / 1000);
@@ -184,13 +162,12 @@ function wander(rnd: () => number, n: number, ms: number): Float32Array {
 
 /** Sings a phrase. A generator: every step is about a millisecond of work. */
 export function* sing(phrase: Phrase, who: Singer, sr: number): Generator<void, Float32Array<ArrayBuffer>, void> {
-  const { tab, open } = pulseTable();
+  const { tab, open } = yield* pulseTable();
   const rnd = rng(who.seed);
   const n = Math.ceil(phrase.seconds * CR) + 2;
   const late = who.late ?? 0;
   const size = who.size;
 
-  // Pitch: slides, then vibrato and drift.
   const pts = [...phrase.pitch].sort((a, b) => a[0] - b[0]);
   const midi = new Float32Array(n).fill(pts[0][1]);
   for (const [at, m, ms] of pts) {
@@ -221,7 +198,6 @@ export function* sing(phrase: Phrase, who: Singer, sr: number): Generator<void, 
   }
   yield;
 
-  // Syllables: where the mouth is, how open the voice and the nose are, how much breath.
   const mouth: Array<[number, readonly number[]]> = [];
   const vk: Array<[number, number]> = [[0, 0]], nk: Array<[number, number]> = [[0, 0]], ak: Array<[number, number]> = [[0, 0]];
   const notch = new Float32Array(n).fill(900);
@@ -255,7 +231,6 @@ export function* sing(phrase: Phrase, who: Singer, sr: number): Generator<void, 
       mouth.push([t - 0.07, q], [t - 0.005, q]);
       vk.push([t - 0.085, 0.8], [t - 0.06, 0.13], [t - 0.008, 0.13], [t + 0.03, 1]);
     } else {
-      // No consonant: the voice comes in over a little breath.
       mouth.push([t - 0.05, a]);
       vk.push([t - 0.03, 0], [t + 0.045, 1]);
       ak.push([t - 0.06, 0], [t - 0.01, 0.8], [t + 0.06, 0]);
@@ -292,7 +267,6 @@ export function* sing(phrase: Phrase, who: Singer, sr: number): Generator<void, 
   for (let i = 0; i < n; i++) {
     const e = clamp(effort[i], 0, 1) * (1 + 0.022 * we[i]);
     let f1 = F[0][i] * size * (1 + 0.012 * w1[i]) * (1 + 0.12 * (e - 0.5));
-    // Singers open the mouth to follow a high note.
     if (nose[i] < 0.5) f1 = Math.max(f1, f0[i] * 1.04);
     F[0][i] = f1;
     F[1][i] = Math.max(F[1][i] * size * (1 + 0.012 * wd[i]), f1 + 220 * size);
@@ -306,7 +280,6 @@ export function* sing(phrase: Phrase, who: Singer, sr: number): Generator<void, 
   }
   yield;
 
-  // The voice itself.
   const N = Math.floor(phrase.seconds * sr);
   const out = new Float32Array(N);
   const upper = UPPER.map((f, i) => [(ring ? (i ? f : 3650) : f) * size, UPPER_BW[i] * size]).filter(([f]) => f < sr * 0.44);
@@ -323,18 +296,17 @@ export function* sing(phrase: Phrase, who: Singer, sr: number): Generator<void, 
   const growl = who.growl ?? 0;
   const nr = Math.exp(-Math.PI * 110 * T);
   const pc = -nr * nr, pb = 2 * nr * Math.cos(PI2T * 270), pa = 1 - pb - pc;
-  // The breath is bright by the ear's measure, whatever the sample rate.
   const hissK = 0.045 * Math.sqrt(sr / 88200);
   let zb = 0, za = 1;
   let ph = 0, odd = false, jf = 1, ja = 1, slow = 0, hp = 0, hx = 0, py1 = 0, py2 = 0, zx1 = 0, zx2 = 0;
-  const norm = (): number => rnd() + rnd() + rnd() + rnd() - 2; // about 0.58 wide
+  const norm = (): number => rnd() + rnd() + rnd() + rnd() - 2;
   for (let i = 0; i < N; i++) {
     const x = (i / sr) * CR;
     const k = x | 0, u = x - k;
     if ((i & 15) === 0) {
       if ((i & 511) === 0 && i) yield;
       if (gain[k] === 0 && gain[k + 1] === 0 && hiss[k] === 0 && hiss[k + 1] === 0 && Math.abs(y1[NF - 1]) < 1e-7) {
-        i += 15; // silence between phrases costs nothing
+        i += 15;
         continue;
       }
       const e = clamp(effort[k], 0, 1), no = nose[k];
@@ -368,7 +340,6 @@ export function* sing(phrase: Phrase, who: Singer, sr: number): Generator<void, 
     hx = w;
     const g = gain[k] + (gain[k + 1] - gain[k]) * u, h = hiss[k] + (hiss[k + 1] - hiss[k]) * u;
     let v = g * s + h * hp * hissK * (0.35 + (ph < te ? 1.1 * Math.sin((Math.PI * ph) / te) : 0));
-    // The nose: one resonance and one gap.
     const y = pa * v + pb * py1 + pc * py2;
     py2 = py1; py1 = y;
     const z = (y - zb * zx1 - pc * zx2) / za;
@@ -384,23 +355,26 @@ export function* sing(phrase: Phrase, who: Singer, sr: number): Generator<void, 
   return out;
 }
 
-/** Evens out a solo voice (loud cries come down toward the quiet ones) and sets its level. */
-export function levelled(x: Float32Array<ArrayBuffer>, sr: number, level: number, ratio = 2.6): Float32Array<ArrayBuffer> {
+/** Evens out a solo voice in sliced steps so long phrases never drop a frame. */
+export function* levelled(x: Float32Array<ArrayBuffer>, sr: number, level: number, ratio = 2.6): Generator<void, Float32Array<ArrayBuffer>, void> {
   const hop = Math.floor(sr * 0.02);
   const m = Math.ceil(x.length / hop) + 1;
   const env = new Float32Array(m);
   for (let k = 0; k < m; k++) {
+    if ((k & 127) === 0 && k) yield;
     let s = 0;
     const a = Math.max(0, (k - 1) * hop), b = Math.min(x.length, (k + 1) * hop);
     for (let i = a; i < b; i++) s += x[i] * x[i];
     env[k] = Math.sqrt(s / Math.max(1, b - a));
   }
+  yield;
   const top = env.reduce((a, b) => Math.max(a, b), 1e-9);
   const loud = env.filter((e) => e > top * 0.05);
   const ref = Math.sqrt(loud.reduce((a, e) => a + e * e, 0) / Math.max(1, loud.length)) || 1e-9;
   const knee = ref * 0.55;
   const g = env.map((e) => (e > knee ? (e / knee) ** (1 / ratio - 1) : 1));
   for (let i = 0; i < x.length; i++) {
+    if ((i & 16383) === 0 && i) yield;
     const k = (i / hop) | 0, u = i / hop - k;
     x[i] *= ((g[k] + (g[Math.min(m - 1, k + 1)] - g[k]) * u) * level) / knee;
   }
@@ -409,7 +383,6 @@ export function levelled(x: Float32Array<ArrayBuffer>, sr: number, level: number
 
 /* --------------------------------------------------------------------------- rendered phrases */
 
-/** Something to sing, and the name it is kept under. */
 export interface Take {
   key: string;
   render: (ctx: BaseAudioContext) => Generator<void, AudioBuffer, void>;
@@ -419,18 +392,19 @@ interface Booth {
   takes: Map<string, AudioBuffer>;
   queue: Take[];
   working: boolean;
+  cancel: (() => void) | null;
   live: boolean;
   playing: Set<{ src: AudioBufferSourceNode; g: GainNode }>;
 }
 
-/** Rendered phrases kept at once (each is 1 to 2.5 MB). */
-const KEEP_TAKES = 10;
+/** Rendered mono cries kept at once (~1.5 MB each). */
+const KEEP_TAKES = 6;
 const booths = new WeakMap<BaseAudioContext, Booth>();
 
 function booth(ctx: BaseAudioContext): Booth {
   let b = booths.get(ctx);
   if (!b) {
-    b = { takes: new Map(), queue: [], working: false, live: typeof AudioContext !== 'undefined' && ctx instanceof AudioContext, playing: new Set() };
+    b = { takes: new Map(), queue: [], working: false, cancel: null, live: typeof AudioContext !== 'undefined' && ctx instanceof AudioContext, playing: new Set() };
     booths.set(ctx, b);
   }
   return b;
@@ -448,21 +422,22 @@ function* rehearse(ctx: BaseAudioContext, b: Booth): SliceJob {
     }
   } finally {
     b.working = false;
+    b.cancel = null;
   }
 }
 
-/** The phrases coming up, soonest first. A live context renders them in idle moments, well before their bar. */
+/** Pre-renders upcoming phrases in idle slices on live contexts. */
 export function rehearseTakes(ctx: BaseAudioContext, takes: Take[]): void {
   const b = booth(ctx);
-  if (!b.live) return; // an offline render makes each one as it is sung
+  if (!b.live) return;
   b.queue = takes.filter((t) => !b.takes.has(t.key));
   if (b.queue.length && !b.working) {
     b.working = true;
-    runSliced(rehearse(ctx, b));
+    b.cancel = runSliced(rehearse(ctx, b));
   } else slicesChanged();
 }
 
-/** Sings a take at `time`. On a live context a phrase that is not ready is left out rather than holding up the music. */
+/** Sings a take at `time`. On live contexts an unready phrase is skipped rather than stalling playback. */
 export function playTake(ctx: BaseAudioContext, out: AudioNode, take: Take, time: number, gain: number): boolean {
   const b = booth(ctx);
   let buf = b.takes.get(take.key);
@@ -471,7 +446,7 @@ export function playTake(ctx: BaseAudioContext, out: AudioNode, take: Take, time
     buf = runNow(take.render(ctx));
     keepTake(b, take.key, buf);
   } else {
-    b.takes.delete(take.key); // most recently used last
+    b.takes.delete(take.key);
     b.takes.set(take.key, buf);
   }
   const src = ctx.createBufferSource();
@@ -490,21 +465,26 @@ export function playTake(ctx: BaseAudioContext, out: AudioNode, take: Take, time
   return true;
 }
 
-/** The singers fall silent (the piece ends, or its station asks), and nothing more is rendered until asked for. */
-export function hushTakes(ctx: BaseAudioContext): void {
+/** Silences active singers and cancels any in-flight background render immediately. */
+export function hushTakes(ctx: BaseAudioContext, clearCache = false): void {
   const b = booths.get(ctx);
   if (!b) return;
   b.queue = [];
+  if (b.cancel) {
+    b.cancel();
+    b.cancel = null;
+  }
+  b.working = false;
+  if (clearCache) b.takes.clear();
   const now = ctx.currentTime;
   for (const { src, g } of b.playing) {
     g.gain.cancelScheduledValues(now);
     g.gain.setValueAtTime(g.gain.value, now);
-    g.gain.setTargetAtTime(0, now, 0.15);
-    try { src.stop(now + 0.9); } catch { /* already over */ }
+    g.gain.setTargetAtTime(0, now, 0.14);
+    try { src.stop(now + 0.85); } catch { /* already over */ }
   }
 }
 
-/** Development and tests. */
 export function boothStats(ctx: BaseAudioContext): { takes: number; queued: number; playing: number; cap: number } {
   const b = booth(ctx);
   return { takes: b.takes.size, queued: b.queue.length + (b.working ? 1 : 0), playing: b.playing.size, cap: KEEP_TAKES };

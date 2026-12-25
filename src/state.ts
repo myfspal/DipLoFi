@@ -78,18 +78,13 @@ export const CHOIR_VOICES: ReadonlyArray<{ id: ChoirVoiceId; label: string; sub:
   { id: 'baritone', label: 'Baritone', sub: 'Deep modal 5ths', toast: 'Choir voice: Baritone. Low chest open fifths.' },
 ];
 
-/** Desert Acoustic's physically modeled LF-glottal vocal modes (Mix tab). */
-export type DesertVoiceId = 'shuffle' | 'full' | 'cry' | 'kargyraa' | 'monastery' | 'sygyt' | 'singers';
+/** Desert Acoustic's vocal paths (Mix tab): alternating Journey, rare canyon solo cry, or chants & deep drone. */
+export type DesertVoiceId = 'journey' | 'cry' | 'full';
 export const DESERT_VOICES: ReadonlyArray<{ id: DesertVoiceId; label: string; sub: string; toast: string }> = [
-  { id: 'shuffle', label: 'Shuffle', sub: 'Different singers every song', toast: 'Desert voices: Shuffle. Different singers every song.' },
-  { id: 'full', label: 'Full Dusk', sub: 'Cry + Kargyraa + Sygyt', toast: 'Desert voices: Full Dusk. Cry, Kargyraa and overtone halo.' },
-  { id: 'cry', label: 'Desert Cry', sub: 'LF solo voice & exhale', toast: 'Desert voices: Desert Cry. Modal solo voice with breath exhale.' },
-  { id: 'kargyraa', label: 'Kargyraa', sub: 'False-fold throat chant', toast: 'Desert voices: Kargyraa. Physical period-doubling throat chant.' },
-  { id: 'monastery', label: 'Monastery', sub: '5 unique chanters', toast: 'Desert voices: Monastery. Five staggered throats in stone hall.' },
-  { id: 'sygyt', label: 'Sygyt', sub: 'Overtones H6–H12', toast: 'Desert voices: Sygyt. Pressed drone and harmonic whistle.' },
-  { id: 'singers', label: 'Canyon Choir', sub: 'Low chant & solo cries', toast: 'Desert voices: Canyon Choir. A low chant, and a cry over the pass.' },
+  { id: 'journey', label: 'Journey', sub: 'Alternates Solo Cry & Chants', toast: 'Desert voices: Journey. Alternates Solo Cry and Chants & Drone each song.' },
+  { id: 'cry', label: 'Oud & Solo Cry', sub: 'Rare canyon cry & silence', toast: 'Desert voices: Oud & Solo Cry. Rare solo cry in a canyon hall.' },
+  { id: 'full', label: 'Chants & Drone', sub: 'Desert Cry, Kargyraa & Sygyt', toast: 'Desert voices: Chants & Drone. Desert Cry, Kargyraa throat chant and Sygyt halo.' },
 ];
-const DESERT_VOICE_IDS: readonly DesertVoiceId[] = DESERT_VOICES.map((v) => v.id);
 
 /** v6: Space Ambient's six layers, each switched on or off by the listener while it plays (the Sound tab's lab). */
 export type SpaceLayerId = 'nebula' | 'pulse' | 'motif' | 'swells' | 'beacon' | 'strings';
@@ -534,7 +529,7 @@ export function createDefaultConfig(genre: GenreId = 'lofi', seed = generateDipl
     onCall: false,
     spaceLayers: { ...DEFAULT_SPACE_LAYERS },
     choirVoice: 'classic',
-    desertVoice: 'shuffle',
+    desertVoice: 'journey',
   };
 }
 
@@ -650,7 +645,7 @@ export function encodeConfigToHash(cfg: DipLoFiConfig): string {
   if (cfg.pianoVoice === 'grand') compact.pv = 'grand';
   if (cfg.stationStyle === 'alt') compact.sv = 'alt';
   if (cfg.choirVoice && cfg.choirVoice !== 'classic') compact.cv = cfg.choirVoice;
-  if (cfg.desertVoice && cfg.desertVoice !== 'shuffle') compact.dv = cfg.desertVoice;
+  if (cfg.desertVoice && cfg.desertVoice !== 'journey') compact.dv = cfg.desertVoice;
   if (cfg.onCall) compact.oc = 1;
   // v6: only when a Space Ambient layer is off, so every older (and every default) link stays as it was.
   const sl = spaceLayersMask(cfg.spaceLayers ?? DEFAULT_SPACE_LAYERS);
@@ -740,7 +735,7 @@ export function decodeConfigFromHash(hash: string): DipLoFiConfig | null {
       // Links from before v6 carry no `sl`: every layer on.
       spaceLayers: spaceLayersFromMask(f.sl ?? 63),
       choirVoice: f.cv === 'satb' || f.cv === 'baritone' ? f.cv : 'classic',
-      desertVoice: DESERT_VOICE_IDS.includes(f.dv as DesertVoiceId) ? (f.dv as DesertVoiceId) : 'shuffle',
+      desertVoice: f.dv === 'full' || f.dv === 'kargyraa' || f.dv === 'monastery' || f.dv === 'sygyt' ? 'full' : f.dv === 'cry' ? 'cry' : 'journey',
     };
   } catch {
     return null;

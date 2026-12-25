@@ -273,9 +273,23 @@ function getThroatComp(ctx: Ctx, out: AudioNode): DynamicsCompressorNode {
   return comp;
 }
 
-/** Retires long-lived Desert vocal compressor nodes cleanly on station teardown. */
+const vocalBusByCtx = new WeakMap<Ctx, { out: AudioNode; bus: GainNode }>();
+
+function getVocalBus(ctx: Ctx, out: AudioNode): GainNode {
+  const have = vocalBusByCtx.get(ctx);
+  if (have && have.out === out) return have.bus;
+  const bus = ctx.createGain();
+  bus.gain.value = 1;
+  bus.connect(out);
+  vocalBusByCtx.set(ctx, { out, bus });
+  vocalKeep.add(ctx, [bus], [bus.gain]);
+  return bus;
+}
+
+/** Retires long-lived Desert vocal compressor and master bus nodes cleanly on station teardown or mode switch. */
 export function retireDesertVocals(ctx: Ctx): void {
   throatByCtx.delete(ctx);
+  vocalBusByCtx.delete(ctx);
   vocalKeep.retire(ctx, 0.45, 2.2);
 }
 
@@ -694,10 +708,10 @@ function playSygytV3(
   ovSrc.connect(bp1).connect(bp2).connect(ovAmp).connect(v.to(vocalOut, ovPan));
 }
 
-/** Schedules Desert Acoustic's physically modeled dusk vocals for the current bar. */
+/** Schedules Desert Acoustic's Path 2 dusk vocals (Desert Cry + Kargyraa + Sygyt) for the current bar. */
 export function scheduleDesertVocals(info: StationBarInfo, vocalOut: AudioNode): void {
-  const { ctx, cfg, key, section, absBar, I } = info;
-  const mode = cfg.desertVoice ?? 'full';
+  const { ctx, key, section, absBar, I } = info;
+  const bus = getVocalBus(ctx, vocalOut);
   const bank = getBank(ctx);
   const inten = Math.max(0.25, Math.min(1, 0.35 + 0.65 * I.vocals));
   const keyPc = ((key % 12) + 12) % 12;
@@ -709,34 +723,25 @@ export function scheduleDesertVocals(info: StationBarInfo, vocalOut: AudioNode):
   const baseRate = (bassHz / 73.416) * rateMul;
   const sygytHz = bassHz * rateMul;
 
-  if (mode === 'cry') {
-    playDesertCryV3(info, vocalOut, bank, inten, 1.0);
-  } else if (mode === 'kargyraa') {
-    playKargyraaV3(info, vocalOut, bank, baseRate, inten, 1.0);
-  } else if (mode === 'monastery') {
-    playMonasteryV3(info, vocalOut, bank, baseRate, inten, 1.0);
-  } else if (mode === 'sygyt') {
-    playSygytV3(info, vocalOut, bank, baseRate, sygytHz, inten, 1.0);
+  // Chants & Drone (Path 2): weaves Kargyraa, Sygyt halo, and LF-glottal Desert Cry across the song arc
+  const quiet = section === 'intro' || section === 'outro';
+  const breakdown = section === 'breakdown';
+  const buildOrPeak = section === 'build' || section === 'build2' || section === 'peak' || section === 'peak2';
+  if (quiet) {
+    if ((info.chapterIndex ?? 0) % 2 === 1) playMonasteryV3(info, bus, bank, baseRate, inten, 0.62);
+    else playKargyraaV3(info, bus, bank, baseRate, inten, 0.68);
+    playSygytV3(info, bus, bank, baseRate, sygytHz, inten, 0.34);
+  } else if (breakdown) {
+    playDesertCryV3(info, bus, bank, inten, 0.94);
+    playSygytV3(info, bus, bank, baseRate, sygytHz, inten, 0.36);
+  } else if (buildOrPeak) {
+    playKargyraaV3(info, bus, bank, baseRate, inten, 0.62);
+    playSygytV3(info, bus, bank, baseRate, sygytHz, inten, 0.40);
+    playDesertCryV3(info, bus, bank, inten, 0.92);
   } else {
-    // Full Dusk hybrid woven across the song arc
-    const quiet = section === 'intro' || section === 'outro';
-    const breakdown = section === 'breakdown';
-    const buildOrPeak = section === 'build' || section === 'build2' || section === 'peak' || section === 'peak2';
-    if (quiet) {
-      playKargyraaV3(info, vocalOut, bank, baseRate, inten, 0.68);
-      playSygytV3(info, vocalOut, bank, baseRate, sygytHz, inten, 0.34);
-    } else if (breakdown) {
-      playDesertCryV3(info, vocalOut, bank, inten, 0.9);
-      playSygytV3(info, vocalOut, bank, baseRate, sygytHz, inten, 0.36);
-    } else if (buildOrPeak) {
-      playKargyraaV3(info, vocalOut, bank, baseRate, inten, 0.62);
-      playSygytV3(info, vocalOut, bank, baseRate, sygytHz, inten, 0.42);
-      playDesertCryV3(info, vocalOut, bank, inten, 0.88);
-    } else {
-      // grooveA / grooveB: call-and-response between Kargyraa and Desert Cry + soft Sygyt halo
-      if (absBar % 2 === 0) playKargyraaV3(info, vocalOut, bank, baseRate, inten, 0.64);
-      else playDesertCryV3(info, vocalOut, bank, inten, 0.86);
-      playSygytV3(info, vocalOut, bank, baseRate, sygytHz, inten, 0.36);
-    }
+    // grooveA / grooveB: call-and-response between Kargyraa and Desert Cry + soft Sygyt halo
+    if (absBar % 2 === 0) playKargyraaV3(info, bus, bank, baseRate, inten, 0.64);
+    else playDesertCryV3(info, bus, bank, inten, 0.90);
+    playSygytV3(info, bus, bank, baseRate, sygytHz, inten, 0.36);
   }
 }

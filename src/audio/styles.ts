@@ -287,8 +287,6 @@ export interface StyleSpec {
     vowels: Array<[Vowel, Vowel]>;
     chopGain?: number;
     choirGain?: number;
-    /** True when the station sings in its own bar hook, with no stock chops or choir. */
-    own?: (cfg: import('../state').DipLoFiConfig) => boolean;
     /** Station-owned chop voice replacing the shared one (same arguments as playVocalChop). */
     voice?: typeof playFutureChop; // stutter
     /** Chance of a reversed vocal swell into a chord change (needs voices.reverseChop). */ // garage
@@ -862,7 +860,7 @@ export const STYLES: Record<GenreId, StyleSpec> = {
     grid: 'station',
     kit: { kick: 'soft', snare: 'brush', hat: 'shaker', open: 'ride', p: 'rim', q: 'wood', clapTail: 0.1 },
     swing: 0.04, humanize: 0.006, lateSnare: 0, form: 'song', fill: 'none', riser: false, duck: 0, delayFeel: 'dotted',
-    routing: route([0.14, 0, 0], [0.04, 0, 0], [0.34, 0, 0], [0.4, 0, 0], [0.45, 0, 0]),
+    routing: route([0.14, 0, 0], [0.04, 0, 0], [0.34, 0, 0], [0.4, 0, 0], [0.06, 0, 0]),
     bass: { tones: ['upright'], lo: '................', hi: '................', legato: 1 },
     chords: [],
     lead: {
@@ -872,7 +870,7 @@ export const STYLES: Record<GenreId, StyleSpec> = {
     },
     vocal: {
       profile: { lo: 57, hi: 69, slots: [0, 8], count: [0, 0], durs: [8], chordOnly: true },
-      stutter: 0, oohs: 2, vowels: [['oo', 'oo']], own: (cfg) => cfg.desertVoice === 'singers' || cfg.desertVoice === 'shuffle', // no stock chops over these singers
+      stutter: 0, oohs: 2, vowels: [['oo', 'oo']], chopGain: 0.5,
     },
     station: lazyHooks('desert'),
     stepHook: lazyStep('desert'),

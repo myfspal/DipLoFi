@@ -21,15 +21,15 @@
       },
       {
         "kind": "added",
-        "text": "A new station, Desert Acoustic (The Border): a double-course oud or a desert guitar, a canyon echo, a soft frame drum, a continuous drone, a breathy ney/duduk counter-voice, and physically modeled Desert voices (Shuffle, a different set of singers every song, or Full Dusk, Desert Cry, Kargyraa, Monastery, Sygyt, Canyon Choir) in the Mix tab (off by default), with its own scene."
-      },
-      {
-        "kind": "added",
-        "text": "A Choir voice selector (Classic, Wide SATB, Baritone) in Fine-tune → Layers on choir-enabled stations, kept across stations and share links."
+        "text": "A new station, Desert Acoustic (The Border): a double-course oud or a desert guitar, a canyon echo, a soft frame drum, a continuous drone, a breathy ney/duduk counter-voice, and physically modeled Desert voices (Journey alternating per song, Oud & Solo Cry, and Chants & Drone weaving Desert Cry, Kargyraa, Monastery, and Sygyt) in a clean canyon hall in the Mix tab (off by default), with its own scene."
       },
       {
         "kind": "added",
         "text": "Space Ambient has a voice: one long breath from very far away, a few times a chapter, on the Voices slider. Like every voice here it is made on your device, with nothing downloaded."
+      },
+      {
+        "kind": "added",
+        "text": "A Choir voice selector (Classic, Wide SATB, Baritone) in Fine-tune → Layers on choir-enabled stations, kept across stations and share links."
       },
       {
         "kind": "added",

@@ -1,4 +1,4 @@
-// The singers (src/audio/singer.ts, stations/chant.ts): Desert Acoustic's chant and cries, Space Ambient's far voice.
+// Space Ambient's far-off voice (stations/farVoice.ts), and that Desert's solo cry still sings on the engine they share.
 //   npm run dev -- --port 5173      (another terminal)
 //   node docs/v6/test-scripts/v6-voices.cjs [http://localhost:5173/]
 const { chromium } = require('playwright');
@@ -19,17 +19,17 @@ const ok = (c, m, d) => { console.log((c ? 'PASS ' : 'FAIL ') + m + (d === undef
     const Q = await import('/src/audio/sequencer.ts');
     const G = await import('/src/audio/engine.ts');
     const V = await import('/src/audio/singer.ts');
-    const C = await import('/src/audio/stations/chant.ts');
+    const C = await import('/src/audio/stations/farVoice.ts');
     await (await import('/src/audio/stations/lazy.ts')).preloadStations();
     const res = {};
     // ---- 1. Every phrase, over keys, scales and tempos: finite, at a level, in tune where it is held.
     const ctx0 = new OfflineAudioContext(2, 4410, 44100);
     const run = (t) => { const g = t.render(ctx0); let slowest = 0, r; do { const a = performance.now(); r = g.next(); slowest = Math.max(slowest, performance.now() - a); } while (!r.done); return { b: r.value, slowest }; };
-    const phrygian = [0, 1, 3, 5, 7, 8, 10], hijaz = [0, 1, 4, 5, 7, 8, 10];
-    const takes = [];
-    for (let i = 0; i < 5; i++) takes.push(C.cryTake('GENEVA', i, [2, 4, 7, 9, 0][i], i % 2 ? hijaz : phrygian, [2.4, 2.8, 3.33][i % 3]));
-    takes.push(C.chantTake('GENEVA', 0, 7, hijaz, 2.4), C.chantTake('GENEVA', 1, 0, phrygian, 3.33));
-    takes.push(C.farVoiceTake('GENEVA', 3, 9, [[1, 8, 12, 19], [7, 12, 14, 19]], 4, 0), C.farVoiceTake('GENEVA', 4, 4, [[5, 12, 19, 20]], 5, -3));
+    const takes = [
+      C.farVoiceTake('GENEVA', 3, 9, [[1, 8, 12, 19], [7, 12, 14, 19]], 4, 0),
+      C.farVoiceTake('GENEVA', 4, 4, [[5, 12, 19, 20]], 5, -3),
+      C.farVoiceTake('LAGOS', 7, 0, [[0, 7, 12, 16], [5, 9, 12]], 4.4, 4),
+    ];
     res.takes = takes.map((t) => {
       const { b, slowest } = run(t);
       let bad = 0, peak = 0, sum = 0, n = 0;
@@ -37,8 +37,7 @@ const ok = (c, m, d) => { console.log((c ? 'PASS ' : 'FAIL ') + m + (d === undef
       const d = b.getChannelData(0);
       return { key: t.key, bad, peak: +peak.toFixed(2), rms: +Math.sqrt(sum / n).toFixed(3), ends: Math.max(Math.abs(d[0]), Math.abs(d[d.length - 1])), slowest: +slowest.toFixed(1), seconds: +b.duration.toFixed(1) };
     });
-    res.distinct = new Set(takes.slice(0, 5).map((t) => t.key.split(':')[1])).size;
-    const a = run(takes[0]).b.getChannelData(0), b = run(C.cryTake('GENEVA', 0, 2, phrygian, 2.4)).b.getChannelData(0);
+    const a = run(takes[0]).b.getChannelData(0), b = run(C.farVoiceTake('GENEVA', 3, 9, [[1, 8, 12, 19], [7, 12, 14, 19]], 4, 0)).b.getChannelData(0);
     res.same = a.length === b.length && a.every((x, i) => x === b[i]);
 
     // ---- 2. In the stations: what is sung, and when.
@@ -50,7 +49,7 @@ const ok = (c, m, d) => { console.log((c ? 'PASS ' : 'FAIL ') + m + (d === undef
       const start = AudioBufferSourceNode.prototype.start;
       AudioBufferSourceNode.prototype.start = function (t, ...r) {
         const sr = this.buffer?.sampleRate;
-        if (sr === 32000 || sr === 24000) log.push([+t.toFixed(2), sr === 32000 ? 'cry' : this.buffer.numberOfChannels === 2 ? 'chant' : 'far']);
+        if (sr === 32000 || sr === 24000) log.push([+t.toFixed(2), sr === 32000 ? 'cry' : 'far']);
         return start.call(this, t, ...r);
       };
       const seq = new Q.Sequencer(ctx, bus, I.createNoiseBuffers(ctx), new I.SampleBank(ctx), cfg, {});
@@ -60,22 +59,17 @@ const ok = (c, m, d) => { console.log((c ? 'PASS ' : 'FAIL ') + m + (d === undef
       AudioBufferSourceNode.prototype.start = start;
       return { log, takes: V.boothStats(ctx) };
     }
-    const choir = { desertVoice: 'singers', vocals: 0.6 };
-    res.link = S.decodeConfigFromHash('#' + S.encodeConfigToHash({ ...S.createDefaultConfig('desert', 'OSLO-DEMARCHE-908'), ...choir }).replace(/^#/, ''))?.desertVoice;
-    res.desert = await sung('desert', 'OSLO-DEMARCHE-908', choir, 420);
-    res.desertAgain = await sung('desert', 'OSLO-DEMARCHE-908', choir, 420);
-    res.desertOff = await sung('desert', 'OSLO-DEMARCHE-908', { ...choir, vocals: 0 }, 180);
-    res.desertOther = await sung('desert', 'OSLO-DEMARCHE-908', { vocals: 0.6, desertVoice: 'cry' }, 180);
-    const D = await import('/src/audio/stations/desert.ts');
-    res.casts = ['OSLO-DEMARCHE-908', 'GENEVA-BRIEFING-042', 'LAGOS-ANNEX-317', 'HANOI-CABLE-511'].map((c) => Array.from({ length: 10 }, (_, i) => D.castOf('shuffle', c, i)));
+    res.desert = await sung('desert', 'OSLO-DEMARCHE-908', { desertVoice: 'cry', vocals: 0.6 }, 180);
     res.ambient = await sung('ambient', 'OSLO-DEMARCHE-908', {}, 420);
+    res.ambientAgain = await sung('ambient', 'OSLO-DEMARCHE-908', {}, 420);
+    res.ambientOff = await sung('ambient', 'OSLO-DEMARCHE-908', { vocals: 0 }, 180);
     const none = { nebula: false, pulse: false, motif: false, swells: false, beacon: false, strings: false };
     res.ambientLabOff = await sung('ambient', 'OSLO-DEMARCHE-908', { spaceLayers: none }, 180);
 
     // ---- 3. Live: phrases are ready in time without long stalls, and the singers stop with the station.
     const live = new AudioContext();
     await live.resume();
-    const t = [takes[1], takes[5]];
+    const t = [takes[0], takes[1]];
     let longest = 0, last = performance.now();
     const beat = setInterval(() => { const now = performance.now(); longest = Math.max(longest, now - last - 5); last = now; }, 5);
     const t0 = performance.now();
@@ -92,17 +86,12 @@ const ok = (c, m, d) => { console.log((c ? 'PASS ' : 'FAIL ') + m + (d === undef
     return res;
   });
   for (const t of R.takes) ok(!t.bad && t.peak < 1 && t.rms > 0.02 && t.ends < 0.01, `phrase ${t.key}`, t);
-  ok(R.distinct === 5, 'five cries in a row are five different cries');
   ok(R.same, 'the same phrase and singer give the same samples');
   const kinds = (r) => r.log.reduce((m, [, k]) => ({ ...m, [k]: (m[k] ?? 0) + 1 }), {});
-  ok(kinds(R.desert).cry >= 3 && kinds(R.desert).chant >= 3, 'Desert Acoustic: cries and chants in seven minutes', kinds(R.desert));
-  ok(JSON.stringify(R.desert.log) === JSON.stringify(R.desertAgain.log), 'the same cable code sings at the same moments');
-  ok(R.desert.takes.takes <= R.desert.takes.cap, 'rendered phrases stay within their cap', R.desert.takes);
-  ok(R.desertOff.log.length === 0, 'Voices at 0: nobody sings');
-  ok(R.desertOther.log.length === 0, 'another desert voice picked: the choir stays away');
-  ok(R.casts.every((c) => c.filter((x) => x === 'singers').length === 5 && new Set(c).size === 6 && c.every((x, i) => !i || (x === 'singers') !== (c[i - 1] === 'singers'))), 'Shuffle: the choir and the modeled voices take turns, and all of them are heard in ten songs');
-  ok(new Set(R.casts.map((c) => c.join())).size === R.casts.length, 'Shuffle: another cable code, another order', R.casts);
-  ok(R.link === 'singers', 'a link keeps the Canyon Choir', R.link);
+  ok(kinds(R.desert).cry >= 2, "Desert Acoustic: the solo cry still sings", kinds(R.desert));
+  ok(JSON.stringify(R.ambient.log) === JSON.stringify(R.ambientAgain.log), 'the same cable code sings at the same moments');
+  ok(R.ambient.takes.takes <= R.ambient.takes.cap, 'rendered phrases stay within their cap', R.ambient.takes);
+  ok(R.ambientOff.log.length === 0, 'Voices at 0: nobody sings');
   ok(kinds(R.ambient).far >= 4 && Object.keys(kinds(R.ambient)).length === 1, 'Space Ambient: the far voice, a few times a chapter', kinds(R.ambient));
   ok(R.ambientLabOff.log.length === 0, 'Space Ambient with all six layers off: the voice is silent too');
   ok(!R.live.early && R.live.played && R.live.readyMs < 15000 && R.live.longestStall < 60, 'live: an unready phrase is skipped, and rendering never stalls the page', R.live);

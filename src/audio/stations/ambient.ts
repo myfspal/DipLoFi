@@ -2,7 +2,7 @@ import type { StationBarInfo, StationHooks, Tone } from '../styles';
 import type { Mix } from '../effects';
 import { midiToFreq } from '../theory';
 import { hushTakes, playTake, rehearseTakes, type Take } from '../singer';
-import { farVoiceTake } from './chant';
+import { farVoiceTake } from './farVoice';
 import { DEFAULT_SPACE_LAYERS, effectiveSeeds, type DipLoFiConfig, type SpaceLayerId, type SpaceLayers } from '../../state';
 
 /**

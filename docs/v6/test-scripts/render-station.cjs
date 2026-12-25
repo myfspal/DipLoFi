@@ -1,9 +1,9 @@
 // Renders a station offline to a WAV file, for listening and measuring. Needs the dev server on 5173 (restart it
 // after editing source). Options are name=value:
 //   node docs/v6/test-scripts/render-station.cjs out=/tmp/a.wav [station=desert] [code=OSLO-DEMARCHE-908]
-//     [seconds=60] [vocals=0.68] [voice=shuffle|singers|full|cry|kargyraa|monastery|sygyt] [solo=vocals] [chops=off]
-// solo keeps one layer (drums, bass, chords, melody, vocals, fx); chops=off silences the shared stock vocal chops
-// on Desert. Prints the level of every 4 seconds in dBFS.
+//     [seconds=60] [vocals=0.68] [voice=journey|cry|full] [solo=vocals]
+// solo keeps one layer (drums, bass, chords, melody, vocals, fx); voice is
+// Desert's. Prints the level of every 4 seconds in dBFS.
 const { chromium } = require('playwright');
 const fs = require('fs');
 const o = { station: 'desert', code: 'OSLO-DEMARCHE-908', seconds: '60', ...Object.fromEntries(process.argv.slice(2).map((a) => [a.slice(0, a.indexOf('=')), a.slice(a.indexOf('=') + 1)])) };
@@ -16,9 +16,8 @@ if (!o.out) { console.error('out=<file.wav> is required'); process.exit(1); }
   await page.route('**/__render__', (r) => r.fulfill({ contentType: 'text/html', body: '<!doctype html>' }));
   await page.goto('http://localhost:5173/__render__');
   const r = await page.evaluate(async (o) => {
-    const [S, E, I, Q, G, L, ST] = await Promise.all(['state', 'audio/effects', 'audio/instruments', 'audio/sequencer', 'audio/engine', 'audio/stations/lazy', 'audio/styles'].map((m) => import(`/src/${m}.ts`)));
+    const [S, E, I, Q, G, L] = await Promise.all(['state', 'audio/effects', 'audio/instruments', 'audio/sequencer', 'audio/engine', 'audio/stations/lazy'].map((m) => import(`/src/${m}.ts`)));
     await L.preloadStations();
-    if (o.chops === 'off') ST.STYLES.desert.vocal.own = () => true;
     const sr = 44100, secs = +o.seconds;
     const cfg = { ...S.createDefaultConfig(o.station, o.code) };
     if (o.vocals !== undefined) cfg.vocals = +o.vocals;
