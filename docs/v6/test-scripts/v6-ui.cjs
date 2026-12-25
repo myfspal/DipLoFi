@@ -87,11 +87,11 @@ async function run(browser, viewport, tag) {
   L = await lab();
   ok(L.pills.every(([, p]) => p === 'true') && !('sl' in decoded(L.hash)), `${tag}: Reset Mix turns every layer back on`, L);
 
-  // Space Ambient has no beat and no voices: the controls for them are not shown there (its other layers' are).
+  // Space Ambient has no beat: the controls for it are not shown there (its other layers' are).
   const rows = () => page.evaluate(() => Object.fromEntries(['slider-vocals', 'slider-drumsLevel', 'slider-chiptune', 'select-drum-pattern', 'slider-melody', 'slider-bass']
     .map((id) => [id, !document.getElementById(id).closest('.slider-row').hidden]).concat([['beatLock', !document.querySelector('[data-lock="drums"]').hidden]])));
   let shown = await rows();
-  ok(!shown['slider-vocals'] && !shown['slider-drumsLevel'] && !shown['slider-chiptune'] && !shown['select-drum-pattern'] && !shown.beatLock && shown['slider-melody'] && shown['slider-bass'], `${tag}: Space Ambient hides the controls that would do nothing`, shown);
+  ok(shown['slider-vocals'] && !shown['slider-drumsLevel'] && !shown['slider-chiptune'] && !shown['select-drum-pattern'] && !shown.beatLock && shown['slider-melody'] && shown['slider-bass'], `${tag}: Space Ambient hides the controls that would do nothing`, shown);
 
   // The new station: its character choice
   const close = async () => {

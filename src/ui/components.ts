@@ -123,7 +123,7 @@ const LOW_WORLDS: ReadonlySet<string> = new Set(['studyWindow', 'pixelForest', '
 const UNUSED_LAYERS: Partial<Record<GenreId, readonly PctKey[]>> = {
   jazz: ['chiptune'],
   packout: ['chiptune'],
-  ambient: ['vocals', 'drumsLevel', 'chiptune'], // no beat and no voices: its six layers are in the Sound Lab
+  ambient: ['drumsLevel', 'chiptune'], // no beat: its six layers are in the Sound Lab, its far-off voice on Voices
 };
 export class DipLoFiUI {
   private toastTimeout: number | null = null;

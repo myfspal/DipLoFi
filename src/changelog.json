@@ -25,6 +25,10 @@
       },
       {
         "kind": "added",
+        "text": "Space Ambient has a voice: one long breath from very far away, a few times a chapter, on the Voices slider. Like every voice here it is made on your device, with nothing downloaded."
+      },
+      {
+        "kind": "added",
         "text": "A Choir voice selector (Classic, Wide SATB, Baritone) in Fine-tune → Layers on choir-enabled stations, kept across stations and share links."
       },
       {
@@ -161,7 +165,7 @@
       },
       {
         "kind": "fixed",
-        "text": "Space Ambient shows only the sliders that change its sound. Voices, Drums, Drum pattern and Chiptune are hidden there, because it has no beat and no voices."
+        "text": "Space Ambient shows only the sliders that change its sound. Drums, Drum pattern and Chiptune are hidden there, because it has no beat."
       },
       {
         "kind": "fixed",
