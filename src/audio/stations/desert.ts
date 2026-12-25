@@ -616,22 +616,74 @@ const CRIES_AT: readonly Slot[] = [
 ];
 const SECTION_ORDER: readonly SectionType[] = ['intro', 'grooveA', 'build', 'peak', 'breakdown', 'grooveB', 'build2', 'peak2', 'outro'];
 /**
- * Chants & Drone is a song with a refrain. In the refrain the low chant has the stage alone, each time answered by
- * a cry: no oud, no ney, no bass, only the drone and a slow low drum. In the verses between, the oud plays and a
- * short call answers every fourth bar; the only chanting there is a murmur under the builds.
+ * Chants & Drone is a song with a refrain. In the refrain the low chant has the stage with a cry before or after it:
+ * no oud, no ney, no bass, only the drone and a slow low drum. In the verses between, the oud plays, with short calls
+ * and now and then a long cry; the only chanting there is a murmur just before a refrain.
+ * Where the refrains fall, and what happens in each, changes from song to song.
  */
-const REFRAIN: ReadonlySet<SectionType> = new Set<SectionType>(['intro', 'peak', 'peak2']);
-const REFRAIN_AT: readonly Slot[] = [
-  { section: 'intro', bar: 1, prob: 1.0, kind: 'chant' },
-  { section: 'intro', bar: 5, prob: 1.0, kind: 'cry' },
-  { section: 'peak', bar: 0, prob: 1.0, kind: 'chant' },
-  { section: 'peak', bar: 4, prob: 1.0, kind: 'cry' },
-  { section: 'breakdown', bar: 3, prob: 0.65, kind: 'cry' },
-  { section: 'peak2', bar: 0, prob: 1.0, kind: 'chant' },
-  { section: 'peak2', bar: 4, prob: 1.0, kind: 'cry' },
-  { section: 'peak2', bar: 8, prob: 1.0, kind: 'chant' },
-  { section: 'peak2', bar: 12, prob: 1.0, kind: 'cry' },
+const FORMS: ReadonlyArray<readonly SectionType[]> = [
+  ['intro', 'peak', 'peak2'],
+  ['grooveA', 'breakdown', 'peak2'],
+  ['intro', 'breakdown', 'build2'],
+  ['intro', 'grooveB', 'outro'],
+  ['grooveA', 'peak', 'outro'],
+  ['build', 'grooveB', 'peak2'], // the oud has the first 45 s to itself: never the first song
 ];
+/** What a refrain of eight bars holds, as [bar, singer]. The last leaves the chant alone, with room around it. */
+const REFRAINS: ReadonlyArray<ReadonlyArray<readonly [number, Slot['kind']]>> = [
+  [[0, 'chant'], [4, 'cry']],
+  [[0, 'cry'], [4, 'chant']],
+  [[0, 'chant'], [4, 'chant']],
+  [[2, 'chant']],
+];
+
+interface ChantSong { form: ReadonlySet<SectionType>; slots: readonly Slot[] }
+const songs = new Map<string, ChantSong>();
+
+/** The layout of a cable code's chant song number `nth` (counting only the chant songs). */
+export function chantSong(seed: string, nth: number): ChantSong {
+  const key = `${seed}:${nth}`;
+  const hit = songs.get(key);
+  if (hit) return hit;
+  // A shuffle-bag: all the layouts are heard before one comes back, and never the same one twice running.
+  const bag = (round: number): number[] => {
+    const order = FORMS.map((_, i) => i).sort((a, b) => pick(seed, round, a, 241) - pick(seed, round, b, 241));
+    const late = FORMS.length - 1;
+    if (round === 0 && order[0] === late) order.push(order.shift()!);
+    return order;
+  };
+  const round = Math.floor(nth / FORMS.length), k = nth % FORMS.length;
+  const order = bag(round);
+  if (round > 0) {
+    const last = bag(round - 1)[FORMS.length - 1];
+    if (order[0] === last) order.push(order.shift()!);
+  }
+  const form = FORMS[order[k]];
+  const slots: Slot[] = [];
+  let before = -1;
+  const refrain = (section: SectionType, from: number, n: number): void => {
+    // Never the same refrain twice running, and a code's very first is the plain one: chant, then cry.
+    const free = REFRAINS.map((_, i) => i).filter((i) => i !== before);
+    const which = nth === 0 && !slots.length ? 0 : free[Math.floor(pick(seed, nth, n, 251) * free.length)];
+    before = which;
+    for (const [bar, kind] of REFRAINS[which]) {
+      // The intro's first bar is the drone's.
+      slots.push({ section, bar: from + (section === 'intro' && bar === 0 ? 1 : section === 'intro' && bar === 4 && kind === 'cry' ? 5 : bar), prob: 1, kind });
+    }
+  };
+  form.forEach((section, n) => {
+    refrain(section, 0, n);
+    if (section === 'peak2') refrain(section, 8, n + 10);
+  });
+  // One long cry over the oud in about two songs of three, in a verse of its own choosing.
+  const verses = (['grooveA', 'breakdown', 'grooveB', 'peak', 'outro'] as SectionType[]).filter((v) => !form.includes(v));
+  if (pick(seed, nth, 257) < 0.68) slots.push({ section: verses[Math.floor(pick(seed, nth, 263) * verses.length)], bar: 1 + Math.floor(pick(seed, nth, 269) * 3), prob: 1, kind: 'cry' });
+  const song: ChantSong = { form: new Set(form), slots: slots.sort((a, b) => SECTION_ORDER.indexOf(a.section) - SECTION_ORDER.indexOf(b.section) || a.bar - b.bar) };
+  if (songs.size > 32) songs.clear();
+  songs.set(key, song);
+  return song;
+}
+
 const CRY_LEVEL = 4.2;
 const CHANT_LEVEL = 3.6;
 /** The cry that answers the chant, with no band to sing over. */
@@ -646,12 +698,19 @@ const refrainByCtx = new WeakMap<Ctx, boolean>();
 const owedByCtx = new WeakMap<Ctx, boolean>();
 const silentByCtx = new WeakMap<Ctx, boolean>();
 
-/** Resolves the active Desert vocal path for a chapter (`journey` alternates Chants & Drone and Solo Cry per song, chants first). */
-export function resolveDesertVoice(choice: DesertVoiceId | undefined, chapter: number): 'cry' | 'full' {
+/**
+ * Resolves the active Desert vocal path for a chapter. `journey` pairs a chant song with a solo-cry song: the first
+ * pair opens with the chants, the later ones in either order, so two of a kind may follow each other but never three.
+ */
+export function resolveDesertVoice(choice: DesertVoiceId | undefined, chapter: number, seed: string): 'cry' | 'full' {
   if (choice === 'cry') return 'cry';
   if (choice === 'full') return 'full';
-  return chapter % 2 === 0 ? 'full' : 'cry';
+  const pair = Math.floor(chapter / 2);
+  const chantFirst = pair === 0 || pick(seed, pair, 239) < 0.5;
+  return (chapter % 2 === 0) === chantFirst ? 'full' : 'cry';
 }
+/** Which of the code's chant songs this chapter is. */
+const chantSongNo = (choice: DesertVoiceId | undefined, chapter: number): number => (choice === 'full' ? chapter : Math.floor(chapter / 2));
 
 const canyonIRs = new Map<number, AudioBuffer>();
 function canyonIR(ctx: Ctx): AudioBuffer {
@@ -721,14 +780,17 @@ function schedulePhrases(mode: 'cry' | 'full', info: StationBarInfo, seed: strin
   const chapter = info.chapterIndex ?? 0;
   const at = (s: { section: SectionType; bar: number }): number => SECTION_ORDER.indexOf(s.section) * 100 + s.bar;
   const here = SECTION_ORDER.indexOf(section) * 100 + barInSection;
-  const slots = mode === 'cry' ? CRIES_AT : REFRAIN_AT;
+  const songNo = chantSongNo(cfg.desertVoice, chapter);
+  const song = mode === 'full' ? chantSong(seed, songNo) : null;
+  const slots = song ? song.slots : CRIES_AT;
   const plan = slots.map((s, i) => ({ ...s, idx: i })).filter((s) => s.prob >= 1 || pick(seed, chapter, s.idx, 221) < s.prob);
   const takeOf = (s: { idx: number; kind: Slot['kind'] }) => (s.kind === 'cry'
-    ? cryTake(seed, chapter * slots.length + s.idx, keyPc, scale, barSec)
-    : chantTake(seed, chapter, keyPc, scale, barSec)); // one chant per song: it is the refrain
+    // At most five cries a song, and five cries in a shuffle-bag: no song has the same one twice.
+    ? cryTake(seed, chapter * 5 + Math.min(4, slots.slice(0, s.idx).filter((x) => x.kind === 'cry').length), keyPc, scale, barSec)
+    : chantTake(seed, songNo, slots.slice(0, s.idx).filter((x) => x.kind === 'chant').length % 3, keyPc, scale, barSec)); // one chant per song, with three endings
 
   const planned = plan.find((s) => s.section === section && s.bar === barInSection);
-  const refrain = mode === 'full' && REFRAIN.has(section);
+  const refrain = song?.form.has(section) ?? false;
   const owed = owedByCtx.get(ctx) ? { idx: slots.length - 1, kind: refrain ? 'chant' as const : 'cry' as const } : undefined;
   const nowSlot = planned ?? owed;
   // A chant may come in over the end of a cry; two cries never overlap.
@@ -765,7 +827,7 @@ function bar(info: StationBarInfo): void {
   const chordPc = ((info.chord.rootPc % 12) + 12) % 12;
   const chapter = info.chapterIndex ?? 0;
   chapterByCtx.set(ctx, chapter);
-  const vocalMode = resolveDesertVoice(cfg.desertVoice, chapter);
+  const vocalMode = resolveDesertVoice(cfg.desertVoice, chapter, cfg.seed);
   const prevMode = activeModeByCtx.get(ctx);
   if (prevMode && prevMode !== vocalMode) {
     soloUntil.delete(ctx);
@@ -778,11 +840,12 @@ function bar(info: StationBarInfo): void {
   // Keep bar-level lead ornament context fresh (step() updates `st` as steps fire).
   pos.set(ctx, { seed: melSeed, absBar, st: 0, key: keyPc, six: barSec / 16, scale: sc });
 
-  const refrain = vocalMode === 'full' && vocalsOn && REFRAIN.has(section);
+  const song = vocalMode === 'full' && vocalsOn ? chantSong(cfg.seed, chantSongNo(cfg.desertVoice, chapter)) : null;
+  const refrain = song?.form.has(section) ?? false;
   refrainByCtx.set(ctx, refrain);
 
   // Continuous tanpura/bowed drone follows `I.chords`; under the chant it carries the music alone.
-  const droneBoost = refrain ? (peak ? 1.9 : 1.3) : 1.0;
+  const droneBoost = refrain ? (quiet ? 1.3 : 1.9) : 1.0;
   const droneLvl = I.chords > 0.03 ? (0.042 + 0.038 * I.chords) * (peak ? 1.0 : quiet ? 1.6 : 0.96) * droneBoost : 0.0001;
   ensureDrone(ctx, mix.chords, placeIn(keyPc, 38), time, droneLvl);
 
@@ -792,7 +855,8 @@ function bar(info: StationBarInfo): void {
   ensureWind(ctx, mix.chords, buffers.pink, time, windLvl);
 
   const crySinging = schedulePhrases(vocalMode, info, cfg.seed, keyPc, sc);
-  if (vocalMode === 'full' && vocalsOn && !refrain) scheduleDesertVocals(info, withCanyon(ctx, mix.vocals), !crySinging);
+  const next = SECTION_ORDER[SECTION_ORDER.indexOf(section) + 1];
+  if (song && !refrain) scheduleDesertVocals(info, withCanyon(ctx, mix.vocals), !crySinging, song.form.has(next));
 
   // Subtle bar-level breath of the ney / duduk counter-voice, 100% deterministic per world seed.
   // Yields the stage while anyone is singing so the canyon stays uncluttered.
@@ -918,7 +982,7 @@ export const hooks: StationHooks = {
   tone,
   layers: (ctx, cfg) => {
     guitar.set(ctx, cfg.stationStyle === 'alt');
-    const mode = resolveDesertVoice(cfg.desertVoice, chapterByCtx.get(ctx) ?? 0);
+    const mode = resolveDesertVoice(cfg.desertVoice, chapterByCtx.get(ctx) ?? 0, cfg.seed);
     if (cfg.vocals < 0.02 || (activeModeByCtx.get(ctx) ?? mode) !== mode) {
       soloUntil.delete(ctx);
       hushTakes(ctx);

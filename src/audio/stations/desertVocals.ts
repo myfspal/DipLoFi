@@ -720,11 +720,13 @@ function playSygytV3(
 }
 
 /**
- * The verses of Chants & Drone, where the oud leads: a short call answers every fourth bar (when `callFree`: no
- * long cry is singing), and under the builds the throat voices murmur, well below the oud, as the chant comes near.
+ * The verses of Chants & Drone, where the oud leads: a short call in most phrases of four bars, never sure where
+ * (when `callFree`: no long cry is singing), and when the chant comes `next` the throat voices may murmur, well
+ * below the oud.
  */
-export function scheduleDesertVocals(info: StationBarInfo, vocalOut: AudioNode, callFree: boolean): void {
-  const { ctx, key, section, barInSection, I } = info;
+export function scheduleDesertVocals(info: StationBarInfo, vocalOut: AudioNode, callFree: boolean, next: boolean): void {
+  const { ctx, cfg, key, absBar, barInSection, I } = info;
+  const chapter = info.chapterIndex ?? 0;
   const bus = getVocalBus(ctx, vocalOut);
   const bank = getBank(ctx);
   const inten = Math.max(0.25, Math.min(1, 0.35 + 0.65 * I.vocals));
@@ -737,10 +739,12 @@ export function scheduleDesertVocals(info: StationBarInfo, vocalOut: AudioNode, 
   const baseRate = (bassHz / 73.416) * rateMul;
   const sygytHz = bassHz * rateMul;
 
-  if (section === 'build' || section === 'build2') {
-    if ((info.chapterIndex ?? 0) % 4 === 2) playMonasteryV3(info, bus, bank, baseRate, inten, 0.2);
+  if (next && pick(cfg.seed, chapter, absBar - barInSection, 271) < 0.7) {
+    if (pick(cfg.seed, chapter, 273) < 0.4) playMonasteryV3(info, bus, bank, baseRate, inten, 0.2);
     else playKargyraaV3(info, bus, bank, baseRate, inten, 0.24);
     playSygytV3(info, bus, bank, baseRate, sygytHz, inten, 0.12);
   }
-  if (callFree && barInSection % 4 === 3) playDesertCryV3(info, bus, bank, inten, 0.95);
+  const phrase = absBar - (barInSection % 4), where = pick(cfg.seed, chapter, phrase, 277);
+  const callAt = where < 0.42 ? 3 : where < 0.6 ? 2 : where < 0.74 ? 1 : -1;
+  if (callFree && barInSection % 4 === callAt) playDesertCryV3(info, bus, bank, inten, 0.95);
 }
