@@ -279,10 +279,21 @@ function getVocalBus(ctx: Ctx, out: AudioNode): GainNode {
   const have = vocalBusByCtx.get(ctx);
   if (have && have.out === out) return have.bus;
   const bus = ctx.createGain();
-  bus.gain.value = 1;
-  bus.connect(out);
+  bus.gain.value = 0.8;
+  // Half of the throat voices' energy sits under 300 Hz, where the drone and the bass already are and small
+  // speakers play nothing: there it only makes the mix louder. Less of it, and more of the vowels.
+  const low = ctx.createBiquadFilter();
+  low.type = 'lowshelf';
+  low.frequency.value = 220;
+  low.gain.value = -8;
+  const vowel = ctx.createBiquadFilter();
+  vowel.type = 'peaking';
+  vowel.frequency.value = 900;
+  vowel.Q.value = 0.6;
+  vowel.gain.value = 2;
+  bus.connect(low).connect(vowel).connect(out);
   vocalBusByCtx.set(ctx, { out, bus });
-  vocalKeep.add(ctx, [bus], [bus.gain]);
+  vocalKeep.add(ctx, [bus, low, vowel], [bus.gain]);
   return bus;
 }
 

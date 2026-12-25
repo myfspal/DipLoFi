@@ -1,4 +1,4 @@
-// Space Ambient's far-off voice (stations/farVoice.ts), and that Desert's solo cry still sings on the engine they share.
+// The singers: Space Ambient's far-off voice (stations/farVoice.ts), Desert's low chant and solo cry (desertChant.ts, desertCry.ts).
 //   npm run dev -- --port 5173      (another terminal)
 //   node docs/v6/test-scripts/v6-voices.cjs [http://localhost:5173/]
 const { chromium } = require('playwright');
@@ -41,7 +41,7 @@ const ok = (c, m, d) => { console.log((c ? 'PASS ' : 'FAIL ') + m + (d === undef
     res.same = a.length === b.length && a.every((x, i) => x === b[i]);
 
     // ---- 2. In the stations: what is sung, and when.
-    async function sung(genre, seed, patch, seconds) {
+    async function sung(genre, seed, patch, seconds, raiseAt) {
       const cfg = { ...S.createDefaultConfig(genre, seed), ...patch };
       const ctx = new OfflineAudioContext(2, 8000 * seconds, 8000);
       const bus = E.createEffectsBus(ctx);
@@ -49,17 +49,37 @@ const ok = (c, m, d) => { console.log((c ? 'PASS ' : 'FAIL ') + m + (d === undef
       const start = AudioBufferSourceNode.prototype.start;
       AudioBufferSourceNode.prototype.start = function (t, ...r) {
         const sr = this.buffer?.sampleRate;
-        if (sr === 32000 || sr === 24000) log.push([+t.toFixed(2), sr === 32000 ? 'cry' : 'far']);
+        if (sr === 32000 || sr === 24000) log.push([+t.toFixed(2), sr === 32000 ? 'cry' : this.buffer.numberOfChannels === 2 ? 'chant' : 'far']);
         return start.call(this, t, ...r);
       };
       const seq = new Q.Sequencer(ctx, bus, I.createNoiseBuffers(ctx), new I.SampleBank(ctx), cfg, {});
       G.applyMixer(bus, cfg);
       seq.nextTime = 0.05;
-      while (seq.nextTime < seconds) seq.scheduleNext(); // never rendered: only what is scheduled
+      let raised = false;
+      while (seq.nextTime < seconds) { // never rendered: only what is scheduled
+        if (raiseAt && !raised && seq.nextTime >= raiseAt) { raised = true; seq.setConfig({ ...cfg, vocals: 0.68 }); seq.touch('vocals'); }
+        seq.scheduleNext();
+      }
       AudioBufferSourceNode.prototype.start = start;
       return { log, takes: V.boothStats(ctx) };
     }
     res.desert = await sung('desert', 'OSLO-DEMARCHE-908', { desertVoice: 'cry', vocals: 0.6 }, 180);
+    res.chants = await sung('desert', 'OSLO-DEMARCHE-908', { desertVoice: 'full', vocals: 0.6 }, 180);
+    res.journey = await sung('desert', 'OSLO-DEMARCHE-908', { vocals: 0.6 }, 440);
+    res.raisedCry = await sung('desert', 'OSLO-DEMARCHE-908', { desertVoice: 'cry', vocals: 0 }, 80, 48);
+    res.raisedChant = await sung('desert', 'OSLO-DEMARCHE-908', { desertVoice: 'full', vocals: 0 }, 80, 48);
+    // The shared "ooh" chop answers a raised slider, but not on Desert, which has its own singers.
+    const oohs = (genre) => {
+      const ctx = new OfflineAudioContext(2, 8000, 8000);
+      const seq = new Q.Sequencer(ctx, E.createEffectsBus(ctx), I.createNoiseBuffers(ctx), new I.SampleBank(ctx), { ...S.createDefaultConfig(genre, 'OSLO-DEMARCHE-908'), vocals: 0.68 }, {});
+      let n = 0;
+      seq.chop = () => { n++; };
+      seq.nextTime = 0.05;
+      seq.touch('vocals');
+      for (let k = 0; k < 64; k++) seq.scheduleNext();
+      return n;
+    };
+    res.ooh = { desert: oohs('desert'), lofi: oohs('lofi') };
     res.ambient = await sung('ambient', 'OSLO-DEMARCHE-908', {}, 420);
     res.ambientAgain = await sung('ambient', 'OSLO-DEMARCHE-908', {}, 420);
     res.ambientOff = await sung('ambient', 'OSLO-DEMARCHE-908', { vocals: 0 }, 180);
@@ -89,6 +109,12 @@ const ok = (c, m, d) => { console.log((c ? 'PASS ' : 'FAIL ') + m + (d === undef
   ok(R.same, 'the same phrase and singer give the same samples');
   const kinds = (r) => r.log.reduce((m, [, k]) => ({ ...m, [k]: (m[k] ?? 0) + 1 }), {});
   ok(kinds(R.desert).cry >= 2, "Desert Acoustic: the solo cry still sings", kinds(R.desert));
+  const every = (l, k) => l.log.every(([, x]) => x === k);
+  ok(kinds(R.chants).chant >= 4 && every(R.chants, 'chant'), 'Desert Acoustic, Chants & Drone: the low chant', kinds(R.chants));
+  const turn = R.journey.log.findIndex(([, k]) => k === 'cry');
+  ok(turn >= 4 && R.journey.log.slice(0, turn).every(([, k]) => k === 'chant') && R.journey.log.slice(turn).every(([, k]) => k === 'cry'), 'Journey: a song of chants, then a song of cries', R.journey.log);
+  ok(R.raisedCry.log[0]?.[0] < 53 && R.raisedChant.log[0]?.[0] < 53, 'Voices turned up mid-song: someone sings within two bars', [R.raisedCry.log, R.raisedChant.log]);
+  ok(R.ooh.desert === 0 && R.ooh.lofi > 0, 'no stock "ooh" answers the slider on Desert', R.ooh);
   ok(JSON.stringify(R.ambient.log) === JSON.stringify(R.ambientAgain.log), 'the same cable code sings at the same moments');
   ok(R.ambient.takes.takes <= R.ambient.takes.cap, 'rendered phrases stay within their cap', R.ambient.takes);
   ok(R.ambientOff.log.length === 0, 'Voices at 0: nobody sings');

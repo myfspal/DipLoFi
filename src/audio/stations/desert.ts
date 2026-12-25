@@ -5,6 +5,7 @@ import { hushTakes, playTake, rehearseTakes } from '../singer';
 import { midiToFreq, SCALES } from '../theory';
 import type { StationBarInfo, StationHooks, Tone } from '../styles';
 import type { StationStep } from './bossa';
+import { chantTake } from './desertChant';
 import { cryTake } from './desertCry';
 import { retireDesertVocals, scheduleDesertVocals } from './desertVocals';
 import type { StationModule } from './lazy';
@@ -612,17 +613,31 @@ const CRIES_AT: ReadonlyArray<{ section: SectionType; bar: number; prob: number 
   { section: 'peak2', bar: 2, prob: 1.0 },
 ];
 const SECTION_ORDER: readonly SectionType[] = ['intro', 'grooveA', 'build', 'peak', 'breakdown', 'grooveB', 'build2', 'peak2', 'outro'];
+/** The low group chant of Chants & Drone: four bars each. The other singers and the band leave it the room. */
+const CHANTS_AT: ReadonlyArray<{ section: SectionType; bar: number; prob: number }> = [
+  { section: 'intro', bar: 2, prob: 1.0 },
+  { section: 'grooveA', bar: 4, prob: 1.0 },
+  { section: 'peak', bar: 0, prob: 1.0 },
+  { section: 'breakdown', bar: 0, prob: 1.0 },
+  { section: 'grooveB', bar: 4, prob: 0.65 },
+  { section: 'peak2', bar: 0, prob: 1.0 },
+  { section: 'peak2', bar: 8, prob: 1.0 },
+];
 const CRY_LEVEL = 4.2;
+const CHANT_LEVEL = 3.6;
 const soloUntil = new WeakMap<Ctx, number>();
 const soloActive = (ctx: Ctx, absBar: number): boolean => absBar < (soloUntil.get(ctx) ?? -1);
 const chapterByCtx = new WeakMap<Ctx, number>();
 const activeModeByCtx = new WeakMap<Ctx, 'cry' | 'full'>();
+/** Voices was just turned up from silence: someone sings as soon as they can, not at the next planned moment. */
+const owedByCtx = new WeakMap<Ctx, boolean>();
+const silentByCtx = new WeakMap<Ctx, boolean>();
 
-/** Resolves the active Desert vocal path for a chapter (`journey` alternates Solo Cry and Chants & Drone per song). */
+/** Resolves the active Desert vocal path for a chapter (`journey` alternates Chants & Drone and Solo Cry per song, chants first). */
 export function resolveDesertVoice(choice: DesertVoiceId | undefined, chapter: number): 'cry' | 'full' {
   if (choice === 'cry') return 'cry';
   if (choice === 'full') return 'full';
-  return chapter % 2 === 0 ? 'cry' : 'full';
+  return chapter % 2 === 0 ? 'full' : 'cry';
 }
 
 const canyonIRs = new Map<number, AudioBuffer>();
@@ -673,9 +688,16 @@ function withCanyon(ctx: Ctx, out: AudioNode): AudioNode {
   return into;
 }
 
-/** Schedules Path 1 (rare solo canyon cry) and pre-renders upcoming cries in the current chapter. */
-function scheduleSoloCry(info: StationBarInfo, seed: string, keyPc: number, scale: readonly number[]): boolean {
+/** Sings a chapter's planned phrases (Path 1's rare solo cry, Path 2's low chant) and gets the next ones ready. True while one sounds. */
+function schedulePhrases(kind: 'cry' | 'full', info: StationBarInfo, seed: string, keyPc: number, scale: readonly number[]): boolean {
   const { ctx, mix, cfg, time, barSec, section, barInSection, absBar, I } = info;
+  if (cfg.vocals < 0.02) {
+    silentByCtx.set(ctx, true);
+    owedByCtx.delete(ctx);
+  } else if (silentByCtx.get(ctx)) {
+    silentByCtx.delete(ctx);
+    owedByCtx.set(ctx, true);
+  }
   if (cfg.vocals < 0.02 || I.vocals <= 0.04) {
     if (soloUntil.has(ctx)) {
       soloUntil.delete(ctx);
@@ -686,24 +708,32 @@ function scheduleSoloCry(info: StationBarInfo, seed: string, keyPc: number, scal
   const chapter = info.chapterIndex ?? 0;
   const at = (s: { section: SectionType; bar: number }): number => SECTION_ORDER.indexOf(s.section) * 100 + s.bar;
   const here = SECTION_ORDER.indexOf(section) * 100 + barInSection;
-  const plan = CRIES_AT.map((s, i) => ({ ...s, idx: i })).filter((s) => s.prob >= 1 || pick(seed, chapter, s.idx, 221) < s.prob);
-  const takeOf = (s: { idx: number }) => cryTake(seed, chapter * CRIES_AT.length + s.idx, keyPc, scale, barSec);
+  const slots = kind === 'cry' ? CRIES_AT : CHANTS_AT;
+  const plan = slots.map((s, i) => ({ ...s, idx: i })).filter((s) => s.prob >= 1 || pick(seed, chapter, s.idx, 221) < s.prob);
+  const takeOf = (s: { idx: number }) => (kind === 'cry'
+    ? cryTake(seed, chapter * CRIES_AT.length + s.idx, keyPc, scale, barSec)
+    : chantTake(seed, chapter + s.idx, keyPc, scale, barSec));
 
-  const nowSlot = plan.find((s) => s.section === section && s.bar === barInSection);
+  const planned = plan.find((s) => s.section === section && s.bar === barInSection);
+  const owed = owedByCtx.get(ctx) ? { idx: slots.length - 1 } : undefined;
+  const nowSlot = planned ?? owed;
   if (nowSlot && !soloActive(ctx, absBar)) {
     const take = takeOf(nowSlot);
     if (take.bars <= info.chapterBarsLeft) {
       const quiet = section === 'intro' || section === 'breakdown';
-      const level = CRY_LEVEL * (quiet ? 0.88 : 1.0) * (0.72 + 0.28 * I.vocals);
-      const start = time + barSec * 0.2 * pick(seed, absBar, 223);
+      const level = (kind === 'cry' ? CRY_LEVEL : CHANT_LEVEL) * (quiet ? 0.88 : 1.0) * (0.72 + 0.28 * I.vocals);
+      // The cry comes in off the beat; the chant's first syllable sits 0.14 s into its take.
+      const start = kind === 'cry' ? time + barSec * 0.2 * pick(seed, absBar, 223) : Math.max(ctx.currentTime, time - 0.14);
       if (playTake(ctx, withCanyon(ctx, mix.vocals), take, start, level)) {
         soloUntil.set(ctx, absBar + take.bars);
+        owedByCtx.delete(ctx);
       }
     }
   }
 
   // Queue upcoming cries in the current chapter (`intro` bar 0 already leaves ~5.6 s to render the true next chapter key).
   const upcoming = plan.filter((s) => at(s) > here).map((s) => takeOf(s));
+  if (owed && owedByCtx.get(ctx)) upcoming.unshift(takeOf(owed));
   rehearseTakes(ctx, upcoming.slice(0, 3));
   return soloActive(ctx, absBar);
 }
@@ -723,12 +753,9 @@ function bar(info: StationBarInfo): void {
   const vocalMode = resolveDesertVoice(cfg.desertVoice, chapter);
   const prevMode = activeModeByCtx.get(ctx);
   if (prevMode && prevMode !== vocalMode) {
-    if (prevMode === 'cry') {
-      soloUntil.delete(ctx);
-      hushTakes(ctx);
-    } else {
-      retireDesertVocals(ctx);
-    }
+    soloUntil.delete(ctx);
+    hushTakes(ctx);
+    if (prevMode === 'full') retireDesertVocals(ctx);
   }
   activeModeByCtx.set(ctx, vocalMode);
   const vocalsOn = I.vocals > 0.04 && cfg.vocals >= 0.02;
@@ -737,7 +764,7 @@ function bar(info: StationBarInfo): void {
   pos.set(ctx, { seed: melSeed, absBar, st: 0, key: keyPc, six: barSec / 16, scale: sc });
 
   // Continuous tanpura/bowed drone follows `I.chords`; Path 2 (Chants & Drone) deepens the drone bed.
-  const droneBoost = vocalMode === 'full' && vocalsOn ? 1.32 : 1.0;
+  const droneBoost = vocalMode === 'full' && vocalsOn ? 1.1 : 1.0;
   const droneLvl = I.chords > 0.03 ? (0.042 + 0.038 * I.chords) * (peak ? 1.0 : quiet ? 1.6 : 0.96) * droneBoost : 0.0001;
   ensureDrone(ctx, mix.chords, placeIn(keyPc, 38), time, droneLvl);
 
@@ -746,16 +773,15 @@ function bar(info: StationBarInfo): void {
   const windLvl = I.chords > 0.03 ? (0.055 * windShape * (0.4 + 0.6 * I.chords)) : 0.0001;
   ensureWind(ctx, mix.chords, buffers.pink, time, windLvl);
 
-  // Path 1 (`cry`): rare spacious solo canyon cry; Path 2 (`full`): Desert Cry + Kargyraa + Sygyt over deeper drone.
-  let crySinging = false;
-  if (vocalMode === 'cry') {
-    crySinging = scheduleSoloCry(info, cfg.seed, keyPc, sc);
-  } else if (vocalsOn) {
+  // Path 1 (`cry`): rare spacious solo canyon cry. Path 2 (`full`): the low group chant and, between its phrases,
+  // Desert Cry + Kargyraa + Sygyt, over a deeper drone.
+  const crySinging = schedulePhrases(vocalMode, info, cfg.seed, keyPc, sc);
+  if (vocalMode === 'full' && vocalsOn && !crySinging) {
     scheduleDesertVocals(info, withCanyon(ctx, mix.vocals));
   }
 
   // Subtle bar-level breath of the ney / duduk counter-voice, 100% deterministic per world seed.
-  // Yields the stage while Path 1's solo cry is singing so the canyon stays uncluttered.
+  // Yields the stage while a solo cry or the low chant is singing so the canyon stays uncluttered.
   if (I.melody <= 0.08 || crySinging) return;
   const rGate = pick(melSeed, info.chapterIndex ?? 0, absBar, 71);
   const baseProb =
@@ -829,7 +855,7 @@ export function step(s: StationStep): void {
   pos.set(ctx, { seed: melSeed, absBar: s.absBar, st, key: ((s.key ?? chord.rootPc) % 12 + 12) % 12, six, scale });
   const chords = withEcho(ctx, mix.chords);
 
-  // The oud (or level-matched Desert Guitar) picks the chord, stepping back gently while a solo cry sings.
+  // The oud (or level-matched Desert Guitar) picks the chord, stepping back gently while a solo cry or the low chant sings.
   if (I.chords > 0.15) {
     const fi = Math.floor(pick(chordsSeed, s.chapterIndex, Math.floor(s.barInSection / 4)) * FIGURES.length);
     const inFour = s.barInSection % 4;
@@ -877,7 +903,7 @@ export const hooks: StationHooks = {
   layers: (ctx, cfg) => {
     guitar.set(ctx, cfg.stationStyle === 'alt');
     const mode = resolveDesertVoice(cfg.desertVoice, chapterByCtx.get(ctx) ?? 0);
-    if (mode !== 'cry' || cfg.vocals < 0.02) {
+    if (cfg.vocals < 0.02 || (activeModeByCtx.get(ctx) ?? mode) !== mode) {
       soloUntil.delete(ctx);
       hushTakes(ctx);
     }
@@ -894,6 +920,8 @@ export const hooks: StationHooks = {
     pos.delete(ctx);
     soloUntil.delete(ctx);
     chapterByCtx.delete(ctx);
+    owedByCtx.delete(ctx);
+    silentByCtx.delete(ctx);
     activeModeByCtx.delete(ctx);
     canyonIRs.clear();
     hushTakes(ctx, true);
