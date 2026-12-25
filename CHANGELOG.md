@@ -42,6 +42,7 @@ The first three lines of the newest version are what the "What's new" card shows
 
 ### Changed
 
+- **Café Jazz** has a new piano, rebuilt overtone by overtone from measurements of a real grand and in stereo. It is still made on your device: the measurements are about 4 KB, and no recording is downloaded. (Measured from the Salamander Grand Piano by Alexander Holm, CC BY 3.0.)
 - Felt Piano's post is now called Line Advance Haze. It was The Residence Salon.
 - The Orbital Horizon scene has retired. Far Station has the view from orbit now, so links and saved mixes that used Orbital Horizon open there, with the same music. Its satellite and meteor shower went with it: a passport that has seen either shows an Orbital Horizon stamp with an "Expired" sticker, and the stamp for seeing every encounter no longer asks for them.
 - What drifts past in Deep Field has a short caption now. On Space Ambient, where only an asteroid passes, it comes by every ten to fifteen minutes instead of once.

@@ -2,7 +2,8 @@ import type { Intensities, SectionType } from '../arrangement';
 import type { Mix } from '../effects';
 import { playVocalChop, StationVoice as Voice, type NoiseBuffers, type SampleBank } from '../instruments';
 import { SeededRng } from '../prng';
-import { grandHard, grandReady, grandWant, playGrand, prewarmGrandIdle, type GrandKey, type GrandNote } from '../grandPiano';
+import { grandHard, grandReady, grandWant, playGrand, prewarmGrandIdle, setClubPiano, type GrandKey, type GrandNote } from '../grandPiano';
+import { renderClubKey } from '../clubPiano';
 import { runNow, runSliced, slicesChanged, type SliceJob } from '../slices';
 import { clubRoomIR, convolver } from '../roomIR';
 import { midiToFreq, type ChordStep, type Progression } from '../theory';
@@ -856,11 +857,13 @@ function playBass(ctx: BaseAudioContext, out: AudioNode, midi: number, time: num
 }
 
 /* =========================================================================
- * Piano: the shared acoustic grand (src/audio/grandPiano.ts)
+ * Piano: the club grand (src/audio/clubPiano.ts), played through grandPiano.ts
  * ========================================================================= */
 
 /** How bright the band's piano is voiced (playGrand's `bright`). */
 const KEYS_BRIGHT = 0.42;
+
+setClubPiano(renderClubKey);
 
 /** One piano key. `dur` is how long the key is held; `pedal` lifts the dampers (ballads). */
 function playKeys(ctx: BaseAudioContext, out: AudioNode, midi: number, time: number, dur: number, vel: number, pan: number, pedal = false, gain = 1): GrandNote | null {
@@ -869,10 +872,10 @@ function playKeys(ctx: BaseAudioContext, out: AudioNode, midi: number, time: num
     // next: close to the border between the layers, both are written down.
     const vel01 = clamp(vel, 0.04, 1);
     const layers = new Set([grandHard(vel01 * 0.86, KEYS_BRIGHT), grandHard(vel01, KEYS_BRIGHT), grandHard(Math.min(1, vel01 * 1.16), KEYS_BRIGHT)]);
-    for (const hard of layers) noting.grand.push({ midi, hard, pedal });
+    for (const hard of layers) noting.grand.push({ midi, hard, pedal, club: true });
     return null;
   }
-  return playGrand(ctx, out, midi, time, dur, vel, { pan, pedal, bright: KEYS_BRIGHT, gain });
+  return playGrand(ctx, out, midi, time, dur, vel, { pan, pedal, bright: KEYS_BRIGHT, gain, club: true });
 }
 
 /* =========================================================================
@@ -1338,10 +1341,10 @@ function warm(ctx: BaseAudioContext, lineup: LineUp): void {
   if (!isLive(ctx)) return;
   const insts = [lineup.lead, lineup.comp, lineup.second];
   if (insts.includes('piano')) {
-    prewarmGrandIdle(ctx, PIANO_REACH, { hard: [false] });
+    prewarmGrandIdle(ctx, PIANO_REACH, { hard: [false], club: true });
     const keys: number[] = [];
     for (let m = 48; m <= 86; m += 2) keys.push(m);
-    prewarmGrandIdle(ctx, keys);
+    prewarmGrandIdle(ctx, keys, { hard: [false], club: true });
   }
   const { wants } = noted(ctx, () => {
     if (insts.includes('guitar')) {
