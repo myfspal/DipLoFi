@@ -38,7 +38,7 @@ async function logic(page) {
 
     // the roll through the rain bed at Lo-Fi's default level, next to the rain itself
     const sr = 22050;
-    const render = async (what, small = false) => {
+    const render = async (what, small = false, rainAt = 0.42) => {
       const ctx = new OfflineAudioContext(2, sr * 22, sr);
       const end = ctx.createBiquadFilter(); // a laptop's or phone's small speaker: little below 200 Hz
       end.type = small ? 'highpass' : 'allpass';
@@ -49,10 +49,9 @@ async function logic(page) {
         const bus = { ambienceIn: end };
         new I.AmbienceBed(ctx, bus, buf).setLevels(ctx, 0.42, 0, true, 'rain');
       } else {
-        const bed = ctx.createGain();
-        bed.gain.value = 0.42 * 0.42 * 0.5;
-        bed.connect(end);
-        new T.Thunder(ctx, bed, buf.brown).strike();
+        const th = new T.Thunder(ctx, end, buf.brown);
+        th.setLevel(rainAt);
+        th.strike();
       }
       const out = await ctx.startRendering();
       const l = out.getChannelData(0), rr = out.getChannelData(1);
@@ -70,7 +69,7 @@ async function logic(page) {
     const mean = (a) => Math.sqrt(a.reduce((s, x) => s + x * x, 0) / a.length);
     res.rainDb = db(mean(rain.env.slice(20)));
     const loudest = (e) => Math.max(...e.map((_, i) => mean(e.slice(Math.max(0, i - 2), i + 3))));
-    res.small = { rain: db(mean((await render('rain', true)).env.slice(20))), roll: db(loudest((await render('thunder', true)).env)) };
+    res.small = { rain: db(mean((await render('rain', true)).env.slice(20))), roll: db(loudest((await render('thunder', true)).env)), lightRain: db(loudest((await render('thunder', true, 0.28)).env)) };
     res.rolls = [];
     for (let k = 0; k < 6; k++) {
       const th = await render('thunder');
@@ -91,8 +90,9 @@ async function logic(page) {
   ok(r.glow.peak <= 1.05 && r.glow.step < 0.2 && r.glow.after === 0, 'the glow swells slowly and ends', r.glow);
   ok(r.rolls.every((x) => x.begins >= 3.4 && x.begins < 8), 'the roll follows the glow by a few seconds', r.rolls.map((x) => x.begins));
   ok(r.rolls.every((x) => x.riseSec >= 0.5), 'the roll rises gradually, no crack', r.rolls.map((x) => x.riseSec));
-  ok(r.rolls.every((x) => x.loudDb < -27 && x.loudDb > r.rainDb + 6), 'the roll stays well under the music (about -19 dBFS)', { rain: r.rainDb, rolls: r.rolls.map((x) => [x.loudDb, x.peakDb]) });
-  ok(r.small.roll < r.small.rain + 14 && r.small.roll > r.small.rain + 4, 'on small speakers it is still clearly over the rain', r.small);
+  ok(r.rolls.every((x) => x.loudDb < -12 && x.loudDb > -20 && x.peakDb < -1), 'the roll is loud enough to hear through music, with headroom', { rain: r.rainDb, rolls: r.rolls.map((x) => [x.loudDb, x.peakDb]) });
+  ok(r.small.roll > r.small.rain + 15, 'on small speakers it is well over the rain', r.small);
+  ok(r.small.roll - r.small.lightRain < 4, 'a station with light rain still has thunder one can hear', r.small);
 }
 
 async function app(browser, reducedMotion) {
@@ -123,8 +123,56 @@ async function app(browser, reducedMotion) {
   const tag = reducedMotion === 'reduce' ? 'reduced motion' : 'app';
   if (reducedMotion === 'reduce') ok(r.heard > 0.5 && r.seen === 0, `${tag}: the roll is played, the sky stays still`, r);
   else ok(r.seen > 0.3 && r.after < 0.2, `${tag}: the glow reaches the sky and fades`, r);
-  ok(r.nodes === 6 && r.cut.nodes === 0 && r.cut.nextAt === -1 && r.cut.level === 0, `${tag}: clearing skies end it`, r.cut);
+  ok(r.nodes === 7 && r.cut.nodes === 0 && r.cut.nextAt === -1 && r.cut.level === 0, `${tag}: clearing skies end it`, r.cut);
   ok(errs.length === 0, `${tag}: no errors`, errs);
+  await ctx.close();
+}
+
+/** In the running app: the roll against the music in 120-500 Hz, where both the ear and small speakers hear it, and the mix's headroom. */
+async function overMusic(browser, g) {
+  const ctx = await browser.newContext({ viewport: { width: 320, height: 180 } });
+  const page = await ctx.newPage();
+  await page.goto(BASE + '#v=' + Buffer.from(JSON.stringify({ s: 'GENEVA-BRIEFING-042', g, wt: 'rain', am: 'rain' })).toString('base64url'));
+  await page.waitForSelector('#btn-tune-in');
+  await page.evaluate(() => { window.__renderer.setAudioOnly(true); document.querySelector('#btn-tune-in').click(); });
+  await page.waitForFunction(() => window.__audio.playing);
+  const r = await page.evaluate(async () => {
+    const wait = (ms) => new Promise((f) => setTimeout(f, ms));
+    const { Thunder } = await import('/src/audio/thunder.ts');
+    const A = window.__audio, ctx = A.ctx;
+    A.thunder.tick = () => {};
+    const tap = (from, band) => {
+      let n = from;
+      if (band) for (const [type, f] of [['highpass', 120], ['highpass', 120], ['lowpass', 500], ['lowpass', 500]]) { const q = ctx.createBiquadFilter(); q.type = type; q.frequency.value = f; n.connect(q); n = q; }
+      const a = ctx.createAnalyser();
+      a.fftSize = 8192;
+      n.connect(a);
+      const d = new Float32Array(8192);
+      return () => { a.getFloatTimeDomainData(d); let e = 0, p = 0; for (const x of d) { e += x * x; p = Math.max(p, Math.abs(x)); } return { e: e / d.length, p }; };
+    };
+    // the roll on its own, played beside the app's own so that it can be measured apart from the music
+    const solo = ctx.createGain();
+    const mute = ctx.createGain();
+    mute.gain.value = 0;
+    solo.connect(mute).connect(ctx.destination);
+    const th = new Thunder(ctx, solo, A.buffers.brown);
+    th.setLevel(A.config.rain);
+    solo.connect(A.bus.ambienceIn);
+    const music = tap(A.bus.masterGain, true), roll = tap(solo, true), all = tap(A.bus.masterGain, false);
+    await wait(18000); // past the intro
+    const v = A.bus.masterGain.gain.value;
+    let m = 0;
+    for (let i = 0; i < 80; i++) { await wait(100); m += music().e / 80; }
+    th.strike();
+    const rolls = [];
+    let peak = 0;
+    for (let i = 0; i < 190; i++) { await wait(100); rolls.push(roll().e); peak = Math.max(peak, all().p / v); }
+    rolls.sort((a, b) => b - a);
+    const loud = rolls.slice(0, 30).reduce((a, x) => a + x / 30, 0);
+    const db = (x) => +(10 * Math.log10(x)).toFixed(1);
+    return { music: db(m / (v * v)), roll: db(loud), peak: +peak.toFixed(2) };
+  });
+  ok(r.roll > r.music - 12 && r.roll < r.music, `${g}: the roll is heard through the music, and stays under it`, r);
   await ctx.close();
 }
 
@@ -133,6 +181,7 @@ async function app(browser, reducedMotion) {
   const page = await browser.newPage();
   await logic(page);
   await page.close();
+  await Promise.all(['lofi', 'garage', 'synthwave'].map((g) => overMusic(browser, g)));
   await app(browser, 'no-preference');
   await app(browser, 'reduce');
   await browser.close();
