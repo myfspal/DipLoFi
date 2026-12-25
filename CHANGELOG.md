@@ -11,11 +11,12 @@ The first three lines of the newest version are what the "What's new" card shows
 - New **Desert Acoustic** station (The Border) with its own watercolor mountain-pass scene, dusk events, snow closures, and sandstorm shelter audio.
 - Rebuilt **Space Ambient** with a 6-layer **Sound Lab** (adding Horizon Strings, 3 presets, live activity dots) and a fuller **Far Station** orbital view.
 - Faster switching with the **Quick Switcher** (`/` or `Cmd`/`Ctrl+K`), a landing **Resume** button, clickable Passport Bid List posts, and live events across Embassy Window, Visa Window, Rain Corridor, Packout Day, Night Train, and The Residence.
-- Richer **PCS Packout** melodies with cello, warmer **Lo-Fi Study** nylon guitar and alto flute, and level-matched audio across all 17 stations.
+- Richer **PCS Packout** melodies with cello, warmer **Lo-Fi Study** nylon guitar and alto flute, and levels matched from station to station.
 
 ### Added
 
 - A new station, Desert Acoustic (The Border): a double-course oud or a desert guitar, a canyon echo, a soft frame drum, a continuous drone, a breathy ney/duduk counter-voice, and physically modeled **Desert voices** (`Journey` alternating per song, `Oud & Solo Cry`, and `Chants & Drone` weaving Desert Cry, Kargyraa, Monastery, and Sygyt) in a clean canyon hall in the Mix tab (off by default), with its own scene.
+- Space Ambient has a voice: one long breath from very far away, a few times a chapter, on the **Voices** slider. Like every voice here it is made on your device, with nothing downloaded.
 - A **Choir voice** selector (`Classic`, `Wide SATB`, `Baritone`) in **Fine-tune → Layers** on choir-enabled stations, kept across stations and share links.
 - A new scene, The Border, where Desert Acoustic opens: a remote crossing under low-poly snow peaks, with a lit booth, a barrier arm, two made-up flags and a floodlight full of moths. Trucks come down the switchbacks for their papers, both flags are lowered together at dusk, and now and then a stranded traveller waits for the consulate's duty officer, or two gentlemen arrive on mules with a treaty. Rain falls as snow up here and closes the road; mist sits in the pass. During a dust storm the wind swells and the music tucks indoors until the air clears.
 - The Border has a life of its own. Beside the trucks (now in four liveries with three kinds of load), the flags and the dust storm, there is a shift change, the bus from the pass, a flock that sees no need for papers, tea at a table exactly half in each country, a snowplow that clears the road as far as the line, the diplomatic courier on a camel, and, on a clear night with the floodlight off, the Milky Way. Everything comes by once before anything repeats. A few things there are very rare.
@@ -28,11 +29,11 @@ The first three lines of the newest version are what the "What's new" card shows
 - Visa Window has been redrawn in more detail. Everyone in line has a face, a coat and a walk of their own, and there is a city in the window, daylight with dust in it, a polished terrazzo floor, travel posters, an information screen, and case files, passports and a stamp on the officer's desk.
 - Packout Day looks like a real room now. Sun comes through the leaves of a branch outside and lies across varnished boards that reflect the window, the lamp and the boxes. There is a proper hillside town in the window, a plant that is staying behind, a step-down transformer, everyone's heights in pencil on the door frame, and stickers on the hand-carry. After dark the lamp throws long shadows. The box marked THIS SIDE UP is, of course, upside down.
 - Things happen on Packout Day too: the cat packs itself, the movers pass the door, a neighbor's kite clears the rooftops, a moth finds the last lamp, and a card comes under the door. Each has its caption, there is a Passport stamp for seeing them all, and the courier has been known to ask about box 42.
-- When it rains, there is thunder now and then, far away: a soft glow in the clouds, and a few seconds later a low roll. It comes every three to six minutes, never as a crack or a flash, and follows the Rain slider. With reduced motion on, you hear it but the sky stays still.
+- When it rains, there is thunder now and then, far away: a soft glow in the clouds, and a few seconds later a low roll you can hear through the music, on laptop speakers too. It comes every three to six minutes, never as a crack or a flash, and follows the Rain slider. With reduced motion on, you hear it but the sky stays still.
 - The far-off launch and the fireworks over Endless Range each have a short caption.
 - Two stamps for staying to the end: one for flying through every chapter of Above the Weather, one for making it through the whole day at the Inbox Desk.
 - With reduced motion on, what happens at The Border and in these scenes appears as still pictures, and still counts in the Passport.
-- Space Ambient's second half of each chapter can now turn colder: four new Phrygian progressions with open fifths and thirdless chords join its warm Dorian and Lydian ones. A Space Ambient cable code from before may play different chords now.
+- Space Ambient has been composed again from the ground up, with bowed strings among its layers. Every Space Ambient cable code from before plays new music now.
 - Space Ambient has a **Sound Lab** in the Mix tab: switch its six layers (Nebula, Pulse, Swells, Motif, Beacon, and Horizon Strings) on and off while it plays, jump between three presets (Deep Void, Orbital Watch, Full Cosmos), and watch live activity dots respond as each layer sounds. A link keeps your choice.
 - Rain Corridor turns corners now. Every five to nine minutes the flight banks into a crossroads and flies on down a new avenue, forever. A maglev line runs low along each side, and now and then a train glides past.
 - Embassy Window has more city to look at: newer towers with slow red aircraft lights, the chancery's floodlit dome and flag, rooms that light up and go dark through the evening, curtains, a television's glow, someone crossing a room, shopfronts and cafés under awnings, and a tram on its wires every few minutes. In the rain, the lights blur on the glass.
@@ -48,7 +49,7 @@ The first three lines of the newest version are what the "What's new" card shows
 - The page loads faster on a slow connection: Café Jazz, PCS Packout and Desert Acoustic load the first time you tune in (and are kept for offline use), instead of with the page.
 - The flute in Lo-Fi Study and Bossa Nova is a low alto flute now. It plays an octave lower, stays there through the peaks, and has breath in its tone, where the old one could sound thin and whistly.
 - The nylon guitar that plays the chords in some Lo-Fi Study chapters is warm and round now, plucked with the thumb and level with the other keys, where the old one was thin and bright, like a harpsichord.
-- Levels are matched across all seventeen stations, so changing station never jumps or drops in loudness.
+- Levels are matched across the stations, so changing station doesn't jump in loudness. Space Ambient sits a little quieter than the rest, on purpose.
 - Lo-Fi Study keeps soft drums and bass going through its intros, breakdowns and endings, so its quiet stretches sit closer to its loud ones. One of its chord progressions turns home more smoothly, so a Lo-Fi cable code from before may play some different chords now.
 
 ### Fixed
@@ -57,7 +58,7 @@ The first three lines of the newest version are what the "What's new" card shows
 - At Far Station, the planet's rings fade into its shadow instead of stopping at a straight edge, the station's spokes are open between their braces, and far pods pass behind its spindle.
 - In Embassy Window, 8-Bit Woods, Packout Day and The Residence, what happens low in the picture is no longer lost in the dark behind the caption. Embassy Window sits a little farther back, so its avenue and its ledge show above the controls.
 - Small things drawn wrong: a streaky glow over the far peaks of Above the Weather, chipped cloud tops and an airliner's trail that ended too sharply, a square glow around Cascade Valley's lantern and a row of even patches in its night sky, red strips over Neon Grid City's towers and a blunt tail on its airship, and a flash in the Inbox Desk's list when day turns to night.
-- Space Ambient shows only the sliders that change its sound. Voices, Drums, Drum pattern and Chiptune are hidden there, because it has no beat and no voices.
+- Space Ambient shows only the sliders that change its sound. Drums, Drum pattern and Chiptune are hidden there, because it has no beat.
 - The keyboard can reach every link, box and button in the guide, not just its close button.
 - A station that can't load, because you went offline before it was saved for offline use, now says so. Pause and press play once you are back online, and it loads.
 - Skipping quickly through backdrops no longer leaves half-built ones behind. The picture gets its sharpness back sooner once a slow spell has passed.
