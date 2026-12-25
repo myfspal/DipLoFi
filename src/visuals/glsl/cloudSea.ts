@@ -320,16 +320,16 @@ vec3 renderCloudSea(vec2 uv) {
   float hit = -1.0;
   float pt = t;
   float pd = 1.0;
-  int nSteps = lowP ? 40 : 60;
-  float grow = lowP ? 0.016 : 0.009;
+  // steps short enough not to skip over a far crest, which leaves chips along the skyline
+  int nSteps = lowP ? 54 : 90;
+  float grow = lowP ? 0.009 : 0.004;
   // March, then refine the bracketed crossing by regula falsi in the same loop
   // (one seaM call site); a pinned crossing has no contour-like banding.
   int ref = 0;
   int nRef = lowP ? 1 : 2;
   float a0 = 0.0, a1 = 0.0, d0 = 0.0, d1 = 0.0;
-  float minD = 1.0;   // the closest this ray came to a crest on its way, as clearance over distance
   if (rd.y < 0.0 || ro.y < maxH) {
-    for (int i = 0; i < 62; i++) {
+    for (int i = 0; i < 92; i++) {
       vec3 p = ro + rd * t;
       if (ref == 0) {
         if (rd.y > 0.0 && p.y > maxH) break;
@@ -351,10 +351,9 @@ vec3 renderCloudSea(vec2 uv) {
         t = mix(a0, a1, d0 / (d0 - d1));
         continue;
       }
-      if (t > 0.6) minD = min(minD, d / t);
       pt = t;
       pd = d;
-      t += d * 0.5 + grow * t + 0.006;
+      t += d * 0.42 + grow * t + 0.006;
       if (t > C_TMAX) break;
     }
   }
@@ -509,12 +508,6 @@ vec3 renderCloudSea(vec2 uv) {
     col = mix(col, mix(u_horizon, u_skyMid * 1.15, 0.3), exp(-max(rd.y, 0.0) * 30.0 / (1.0 + mist)) * 0.55);
     col += dawnC * 0.8;
     if (bolt > 0.0) col += vec3(0.5, 0.55, 0.8) * bolt * 0.12 * exp(-max(rd.y, 0.0) * 25.0) * smoothstep(0.75, 0.97, dot(normalize(rd.xz), normalize(cellP)));
-    // vapor at the deck's edge: a ray that just cleared a crest passes through its thin veil
-    float vap = exp(-max(minD, 0.0) * 34.0);
-    // (it is the light in it that shows: once the sun is down it melts into the sky, or crests get a brown fringe)
-    vec3 vapC = mix(mix(u_horizon, u_skyMid * 1.25, 0.5) * (0.7 + u_sky.z * 0.6), u_sunCol * 1.3 * sunPow, 0.25 + 0.6 * pow(sd, 3.0));
-    vapC = mix(col, vapC, smoothstep(0.0, 0.5, sunPow));
-    col = mix(col, vapC, vap * (0.32 + 0.4 * pow(sd, 3.0)));
   }
   float tHit = hit > 0.0 ? hit : 1e5;
 
@@ -562,10 +555,10 @@ vec3 renderCloudSea(vec2 uv) {
       float pix = tl / (focal * u_resolution.y);
       float dist = length(ro + rd * tl - lp);
       float wid = 0.05 + max(age, 0.0) * 0.012 + pix;
-      float trail = exp(-dist * dist / (wid * wid)) * exp(-age * 0.08) * smoothstep(0.0, 1.5, age) * step(0.0, 26.0 - age);
+      float trail = exp(-dist * dist / (wid * wid)) * exp(-age * 0.08) * smoothstep(0.0, 1.5, age) * smoothstep(26.0, 9.0, age);   // gone before the segment ends
       vec3 tcol = mix(vec3(1.0), u_sunCol, 0.35 + 0.4 * pow(sd, 3.0)) * (0.6 + u_sky.z * 0.75);
       float on = smoothstep(-0.05, 0.1, evP.x) * smoothstep(1.2, 0.95, evP.x);
-      col = mix(col, seaFog(tcol, tl, 0.2), clamp(trail * (0.06 / wid + 0.6), 0.0, 0.8) * on * (1.0 - u_sky.x * 0.85));
+      col = mix(col, max(col, seaFog(tcol, tl, 0.2)), clamp(trail * (0.06 / wid + 0.6), 0.0, 0.8) * on * (1.0 - u_sky.x * 0.85));
       // a glint by day; by night the near wing-tip light, steady
       float dh = length(cross(vec3(head, Y, evP.y) - ro, rd)) / max(pix, 1e-4);
       vec3 navC = evP.z > 0.0 ? vec3(1.0, 0.3, 0.22) : vec3(0.3, 1.0, 0.45);

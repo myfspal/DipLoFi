@@ -186,7 +186,7 @@ export class DipLoFiAudioEngine {
     const shade = createShade(ctx, this.bus.analyser); // farStation, borderPost
     this.shadow = new ShadowSwell(ctx, shade, this.bus.masterGain); // farStation
     this.shelter = new Shelter(ctx, shade, this.bus.masterGain, this.buffers.pink); // borderPost
-    this.thunder = new Thunder(ctx, this.ambience.rainBed, this.buffers.brown);
+    this.thunder = new Thunder(ctx, this.bus.ambienceIn, this.buffers.brown);
     ctx.addEventListener('statechange', () => this.handleStateChange());
     this.applyRealtimeParams();
   }
@@ -541,6 +541,7 @@ export class DipLoFiAudioEngine {
     applyMixer(this.bus, this.config);
     if (this.isPlaying) this.bus.setMasterVolume(this.volume, this.muted);
     this.ambience.setLevels(this.ctx, this.config.rain, this.config.vinyl, this.isPlaying, this.config.ambienceMode);
+    if (thunderWeather(this.config)) this.thunder?.setLevel(this.config.rain);
   }
 
   /** The latest kick heard, as an envelope: the sequencer schedules ahead, so its times are compared with the output clock. */

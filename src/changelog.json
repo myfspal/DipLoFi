@@ -17,7 +17,7 @@
       },
       {
         "kind": "highlights",
-        "text": "Richer PCS Packout melodies with cello, warmer Lo-Fi Study nylon guitar and alto flute, and level-matched audio across all 17 stations."
+        "text": "Richer PCS Packout melodies with cello, warmer Lo-Fi Study nylon guitar and alto flute, and levels matched from station to station."
       },
       {
         "kind": "added",
@@ -77,7 +77,7 @@
       },
       {
         "kind": "added",
-        "text": "When it rains, there is thunder now and then, far away: a soft glow in the clouds, and a few seconds later a low roll. It comes every three to six minutes, never as a crack or a flash, and follows the Rain slider. With reduced motion on, you hear it but the sky stays still."
+        "text": "When it rains, there is thunder now and then, far away: a soft glow in the clouds, and a few seconds later a low roll you can hear through the music, on laptop speakers too. It comes every three to six minutes, never as a crack or a flash, and follows the Rain slider. With reduced motion on, you hear it but the sky stays still."
       },
       {
         "kind": "added",
@@ -93,7 +93,7 @@
       },
       {
         "kind": "added",
-        "text": "Space Ambient's second half of each chapter can now turn colder: four new Phrygian progressions with open fifths and thirdless chords join its warm Dorian and Lydian ones. A Space Ambient cable code from before may play different chords now."
+        "text": "Space Ambient has been composed again from the ground up, with bowed strings among its layers. Every Space Ambient cable code from before plays new music now."
       },
       {
         "kind": "added",
@@ -121,6 +121,10 @@
       },
       {
         "kind": "changed",
+        "text": "Felt Piano's post is now called Line Advance Haze. It was The Residence Salon."
+      },
+      {
+        "kind": "changed",
         "text": "The Orbital Horizon scene has retired. Far Station has the view from orbit now, so links and saved mixes that used Orbital Horizon open there, with the same music. Its satellite and meteor shower went with it: a passport that has seen either shows an Orbital Horizon stamp with an \"Expired\" sticker, and the stamp for seeing every encounter no longer asks for them."
       },
       {
@@ -141,11 +145,15 @@
       },
       {
         "kind": "changed",
+        "text": "Bossa Nova's percussion is softer and closer to a real player's. The brush strokes the snare in time, where the old one was a wash of hiss that faded in and out, and the shaker, the cross-stick and the hi-hat foot no longer repeat one identical hit."
+      },
+      {
+        "kind": "changed",
         "text": "The nylon guitar that plays the chords in some Lo-Fi Study chapters is warm and round now, plucked with the thumb and level with the other keys, where the old one was thin and bright, like a harpsichord."
       },
       {
         "kind": "changed",
-        "text": "Levels are matched across all seventeen stations, so changing station never jumps or drops in loudness."
+        "text": "Levels are matched across the stations, so changing station doesn't jump in loudness. Space Ambient sits a little quieter than the rest, on purpose."
       },
       {
         "kind": "changed",
@@ -165,7 +173,7 @@
       },
       {
         "kind": "fixed",
-        "text": "Small things drawn wrong: a brown fringe on the far clouds of Above the Weather at dusk, a square glow around Cascade Valley's lantern and a row of even patches in its night sky, red strips over Neon Grid City's towers and a blunt tail on its airship, and a flash in the Inbox Desk's list when day turns to night."
+        "text": "Small things drawn wrong: a streaky glow over the far peaks of Above the Weather, chipped cloud tops and an airliner's trail that ended too sharply, a square glow around Cascade Valley's lantern and a row of even patches in its night sky, red strips over Neon Grid City's towers and a blunt tail on its airship, and a flash in the Inbox Desk's list when day turns to night."
       },
       {
         "kind": "fixed",

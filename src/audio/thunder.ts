@@ -4,7 +4,10 @@
  *
  *  - "raining" means the rain can be both seen and heard: Rain weather with the Rain atmosphere up. The engine
  *    decides that (`thunderWeather`); in orbit, and at The Border where rain falls as snow, there is none;
- *  - it plays into the rain's own bed, so the Rain slider, a change of atmosphere, mute and pause all apply;
+ *  - it plays beside the rain, not under it: it follows the Rain slider, but more gently than the rain does, so
+ *    a station with light rain still has thunder one can hear. Mute, pause and a change of atmosphere apply;
+ *  - it has to be heard through the music. What counts there is 120-500 Hz, which small speakers can play too:
+ *    in that range the roll's loudest seconds sit 2 to 5 dB under the music (docs/v6/test-scripts/v6-thunder.cjs);
  *  - outside the composition: a cable code's notes never change;
  *  - it runs on the audio clock from the scheduler's tick, so it carries on in a hidden tab and in Audio only,
  *    and time spent paused does not count.
@@ -19,8 +22,13 @@ const GAP: readonly [number, number] = [180, 360];
 const DELAY: readonly [number, number] = [3.5, 6];
 /** How long the glow lasts (s). */
 export const GLOW_SEC = 4.2;
-/** The roll's level inside the rain bed: plainly over the rain, on small speakers too, and some 10 dB under the music. */
-const LEVEL = 2;
+/** The roll's level with the Rain slider at Lo-Fi's 42 %. */
+const LEVEL = 0.46;
+
+/** The roll's level for a Rain slider position (0..1). */
+export function thunderLevel(rain: number): number {
+  return LEVEL * Math.min(1.3, Math.sqrt(Math.max(0, rain) / 0.42));
+}
 
 /** Scenes without rain to thunder in: space, and The Border's snow. */
 const DRY_WORLDS: readonly WorldId[] = ['deepField', 'farStation', 'borderPost'];
@@ -42,15 +50,19 @@ export function glowAt(t: number): number {
 
 /** The roll's loudness over its length, 0..1: a slow rise, a few overlapping rumbles, a long tail. */
 function rollCurve(sec: number): Float32Array<ArrayBuffer> {
-  const n = Math.ceil(sec * 12);
+  const n = Math.ceil(sec * 20);
   const lobes = [0, 1, 2, 3].map((i) => ({ at: 0.16 + i * 0.17 + Math.random() * 0.06, w: 0.07 + Math.random() * 0.05, g: (1 - i * 0.2) * (0.7 + Math.random() * 0.3) }));
+  // the rumble's own unevenness: slow flutter at three unrelated rates, so it reads as thunder and not as wind
+  const flutter = [1.3, 2.9, 4.7].map((hz) => ({ hz, ph: Math.random() * 6.28 }));
   const c = new Float32Array(new ArrayBuffer(n * 4));
   let peak = 0;
   for (let i = 0; i < n; i++) {
     const x = i / (n - 1);
     let v = 0.35 * (1 - x);
     for (const l of lobes) v += l.g * Math.exp(-(((x - l.at) / l.w) ** 2));
-    c[i] = v * smooth((x * sec) / 2.2) * smooth((1 - x) / 0.4);
+    let f = 1;
+    for (const w of flutter) f += 0.14 * Math.sin(6.28 * w.hz * x * sec + w.ph);
+    c[i] = v * f * smooth((x * sec) / 2.2) * smooth((1 - x) / 0.4);
     peak = Math.max(peak, c[i]);
   }
   for (let i = 0; i < n; i++) c[i] /= peak;
@@ -65,7 +77,17 @@ export class Thunder {
   private x = 0.5;
   private roll: { src: AudioBufferSourceNode; out: GainNode; nodes: AudioNode[]; t0: number } | null = null;
 
-  constructor(private readonly ctx: BaseAudioContext, private readonly rainBed: AudioNode, private readonly brown: AudioBuffer) {}
+  private level = LEVEL;
+
+  constructor(private readonly ctx: BaseAudioContext, private readonly to: AudioNode, private readonly brown: AudioBuffer) {}
+
+  /** Follow the Rain slider (0..1), also in the middle of a roll. */
+  setLevel(rain: number): void {
+    const next = thunderLevel(rain);
+    if (next === this.level) return;
+    this.level = next;
+    this.roll?.out.gain.setTargetAtTime(next, this.ctx.currentTime, 0.18);
+  }
 
   /** Called on every tick of the scheduler while playing. */
   tick(raining: boolean): void {
@@ -93,15 +115,21 @@ export class Thunder {
     src.buffer = this.brown;
     src.loop = true;
     src.playbackRate.value = 0.8 + Math.random() * 0.2;
-    // little under 50 Hz (it would only move the speaker cone), and the top closes as the roll moves off
+    // little under 60 Hz (it would only move the speaker cone), more body where the ear and small speakers are,
+    // and the top closes as the roll moves off
     const hp = ctx.createBiquadFilter();
     hp.type = 'highpass';
-    hp.frequency.value = 50;
+    hp.frequency.value = 60;
+    const body = ctx.createBiquadFilter();
+    body.type = 'peaking';
+    body.frequency.value = 280;
+    body.Q.value = 0.6;
+    body.gain.value = 9;
     const lp = ctx.createBiquadFilter();
     lp.type = 'lowpass';
     lp.Q.value = 0.5;
-    lp.frequency.setValueAtTime(380, t0);
-    lp.frequency.linearRampToValueAtTime(140, t0 + sec);
+    lp.frequency.setValueAtTime(700, t0);
+    lp.frequency.linearRampToValueAtTime(220, t0 + sec);
     const env = ctx.createGain();
     env.gain.value = 0;
     env.gain.setValueCurveAtTime(rollCurve(sec), t0, sec);
@@ -110,9 +138,9 @@ export class Thunder {
     pan.pan.setValueAtTime(side, t0);
     pan.pan.linearRampToValueAtTime(-side * 0.5, t0 + sec);
     const out = ctx.createGain();
-    out.gain.value = LEVEL;
-    src.connect(hp).connect(lp).connect(env).connect(pan).connect(out).connect(this.rainBed);
-    const nodes: AudioNode[] = [src, hp, lp, env, pan, out];
+    out.gain.value = this.level;
+    src.connect(hp).connect(body).connect(lp).connect(env).connect(pan).connect(out).connect(this.to);
+    const nodes: AudioNode[] = [src, hp, body, lp, env, pan, out];
     const roll = { src, out, nodes, t0 };
     this.roll = roll;
     src.onended = () => {

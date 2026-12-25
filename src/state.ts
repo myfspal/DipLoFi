@@ -259,7 +259,7 @@ export const GENRES: Record<GenreId, GenreMeta> = {
     defaultMix: { vocals: 0.22, melody: 0.62, chords: 0.72, bass: 0.68, drumsLevel: 0.7, chiptune: 0, rain: 0.42, ambienceMode: 'rain', vinyl: 0.5, warmth: 0.42, energy: 0.5, journey: 0.55, drumPattern: 'auto' },
   },
   piano: {
-    id: 'piano', name: 'Felt Piano', shortName: 'Piano', postTitle: 'The Residence Salon',
+    id: 'piano', name: 'Felt Piano', shortName: 'Piano', postTitle: 'Line Advance Haze',
     tagline: 'Unhurried solo felt piano. No drums, no words — just room to think.',
     defaultBpm: 66, bpmMin: 54, bpmMax: 84,
     defaultWorld: 'cloudSea', defaultTimeOfDay: 'dawn', defaultWeather: 'mist',
