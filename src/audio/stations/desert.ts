@@ -1,7 +1,11 @@
+import type { DesertVoiceId } from '../../state';
+import type { SectionType } from '../arrangement';
 import { StationVoice as Voice } from '../instruments';
+import { hushTakes, playTake, rehearseTakes } from '../singer';
 import { midiToFreq, SCALES } from '../theory';
 import type { StationBarInfo, StationHooks, Tone } from '../styles';
 import type { StationStep } from './bossa';
+import { cryTake } from './desertCry';
 import { retireDesertVocals, scheduleDesertVocals } from './desertVocals';
 import type { StationModule } from './lazy';
 import { Keep, pick, placeIn } from './v6kit';
@@ -542,15 +546,16 @@ function tone(ctx: Ctx, t: Tone, out: AudioNode, midi: number, time: number, dur
   const kind = g ? 'guitar' : 'oud';
   const p = pan * 0.58 + 0.14;
   const at = pos.get(ctx);
-  if (at && dur >= 0.22 && vel > 0.1) {
+  const v = at && soloActive(ctx, at.absBar) ? vel * 0.44 : vel;
+  if (at && dur >= 0.22 && v > 0.1) {
     const r = pick(at.seed, at.absBar, at.st, midi + 40);
     const lead = 0.045 + 0.02 * pick(at.seed, at.absBar, at.st, 3);
     if (r < 0.28 && time - lead > ctx.currentTime + 0.005) {
       const grace = r < 0.13 ? midi : graceAbove(midi, at.key, at.scale);
-      pluck(ctx, out, grace, time - lead, 0.06, vel * (grace === midi ? 0.42 : 0.52), p, kind, 'lead');
+      pluck(ctx, out, grace, time - lead, 0.06, v * (grace === midi ? 0.42 : 0.52), p, kind, 'lead');
     }
   }
-  pluck(ctx, out, midi, time, dur, vel, p, kind, 'lead');
+  pluck(ctx, out, midi, time, dur, v, p, kind, 'lead');
   return true;
 }
 
@@ -595,7 +600,115 @@ const BENDIR_FILLS = [
   'D...t.t-D-ttt.-t',
 ];
 
-/** Keeps the continuous drone, stereo breeze, optional wordless dusk vocals and ney/duduk in sync on every bar. */
+/* ---------------------------------------------------------------------------
+ * Dedicated 4.5 s canyon hall & Path 1 rare solo cry scheduling
+ * ------------------------------------------------------------------------- */
+
+/** Strictly non-overlapping solo cry moments across a 3m43s chapter, with 20–45 s of open silence between phrases. */
+const CRIES_AT: ReadonlyArray<{ section: SectionType; bar: number; prob: number }> = [
+  { section: 'intro', bar: 2, prob: 1.0 },
+  { section: 'grooveA', bar: 4, prob: 0.65 },
+  { section: 'breakdown', bar: 1, prob: 1.0 },
+  { section: 'peak2', bar: 2, prob: 1.0 },
+];
+const SECTION_ORDER: readonly SectionType[] = ['intro', 'grooveA', 'build', 'peak', 'breakdown', 'grooveB', 'build2', 'peak2', 'outro'];
+const CRY_LEVEL = 4.2;
+const soloUntil = new WeakMap<Ctx, number>();
+const soloActive = (ctx: Ctx, absBar: number): boolean => absBar < (soloUntil.get(ctx) ?? -1);
+const chapterByCtx = new WeakMap<Ctx, number>();
+const activeModeByCtx = new WeakMap<Ctx, 'cry' | 'full'>();
+
+/** Resolves the active Desert vocal path for a chapter (`journey` alternates Solo Cry and Chants & Drone per song). */
+export function resolveDesertVoice(choice: DesertVoiceId | undefined, chapter: number): 'cry' | 'full' {
+  if (choice === 'cry') return 'cry';
+  if (choice === 'full') return 'full';
+  return chapter % 2 === 0 ? 'cry' : 'full';
+}
+
+const canyonIRs = new Map<number, AudioBuffer>();
+function canyonIR(ctx: Ctx): AudioBuffer {
+  const sr = ctx.sampleRate;
+  const hit = canyonIRs.get(sr);
+  if (hit) return hit;
+  const len = Math.floor(sr * 4.5), pre = Math.floor(sr * 0.028);
+  const buf = ctx.createBuffer(2, len, sr);
+  for (let ch = 0; ch < 2; ch++) {
+    const d = buf.getChannelData(ch);
+    let x = ch ? 77232917 : 32582657, lp = 0, hp = 0, energy = 0;
+    for (let i = pre; i < len; i++) {
+      x = (Math.imul(x, 1664525) + 1013904223) >>> 0;
+      const t = (i - pre) / sr;
+      const a = 1 - Math.exp((-2 * Math.PI * (480 + 4800 * Math.exp(-t / 0.9))) / sr);
+      lp += a * (x / 2147483648 - 1 - lp);
+      hp += 0.012 * (lp - hp);
+      d[i] = (lp - hp) * Math.exp(-t / 0.98) * Math.min(1, t / 0.055);
+      energy += d[i] * d[i];
+    }
+    const k = 1 / Math.sqrt(energy || 1);
+    for (let i = 0; i < len; i++) d[i] *= k;
+    for (const [t, g] of [[0.019, 0.19], [0.032, 0.16], [0.051, 0.14], [0.078, 0.1]]) {
+      const idx = Math.floor((t + 0.003 * ch) * sr) + pre;
+      if (idx < len) d[idx] += g;
+    }
+  }
+  canyonIRs.set(sr, buf);
+  return buf;
+}
+
+const canyons = new WeakMap<Ctx, { out: AudioNode; into: AudioNode }>();
+/** Clean single-hall canyon space for Desert vocals (no parallel slapback or double studio reverb). */
+function withCanyon(ctx: Ctx, out: AudioNode): AudioNode {
+  const have = canyons.get(ctx);
+  if (have && have.out === out) return have.into;
+  const into = ctx.createGain();
+  const conv = ctx.createConvolver();
+  conv.normalize = false;
+  conv.buffer = canyonIR(ctx);
+  const wet = ctx.createGain();
+  wet.gain.value = 0.56;
+  into.connect(out);
+  into.connect(conv).connect(wet).connect(out);
+  keep.add(ctx, [into, conv, wet], [wet.gain]);
+  canyons.set(ctx, { out, into });
+  return into;
+}
+
+/** Schedules Path 1 (rare solo canyon cry) and pre-renders upcoming cries in the current chapter. */
+function scheduleSoloCry(info: StationBarInfo, seed: string, keyPc: number, scale: readonly number[]): boolean {
+  const { ctx, mix, cfg, time, barSec, section, barInSection, absBar, I } = info;
+  if (cfg.vocals < 0.02 || I.vocals <= 0.04) {
+    if (soloUntil.has(ctx)) {
+      soloUntil.delete(ctx);
+      hushTakes(ctx);
+    }
+    return false;
+  }
+  const chapter = info.chapterIndex ?? 0;
+  const at = (s: { section: SectionType; bar: number }): number => SECTION_ORDER.indexOf(s.section) * 100 + s.bar;
+  const here = SECTION_ORDER.indexOf(section) * 100 + barInSection;
+  const plan = CRIES_AT.map((s, i) => ({ ...s, idx: i })).filter((s) => s.prob >= 1 || pick(seed, chapter, s.idx, 221) < s.prob);
+  const takeOf = (s: { idx: number }) => cryTake(seed, chapter * CRIES_AT.length + s.idx, keyPc, scale, barSec);
+
+  const nowSlot = plan.find((s) => s.section === section && s.bar === barInSection);
+  if (nowSlot && !soloActive(ctx, absBar)) {
+    const take = takeOf(nowSlot);
+    if (take.bars <= info.chapterBarsLeft) {
+      const quiet = section === 'intro' || section === 'breakdown';
+      const level = CRY_LEVEL * (quiet ? 0.88 : 1.0) * (0.72 + 0.28 * I.vocals);
+      const start = time + barSec * 0.2 * pick(seed, absBar, 223);
+      if (playTake(ctx, withCanyon(ctx, mix.vocals), take, start, level)) {
+        soloUntil.set(ctx, absBar + take.bars);
+      }
+    }
+  }
+
+  // Queue upcoming cries in the current chapter (`intro` bar 0 already leaves ~5.6 s to render the true next chapter key).
+  const upcoming = plan.filter((s) => at(s) > here).map((s) => takeOf(s));
+  rehearseTakes(ctx, upcoming.slice(0, 3));
+  return soloActive(ctx, absBar);
+}
+
+/** Keeps the continuous drone, stereo breeze, Path 1/2 dusk vocals and ney/duduk in sync on every bar. */
 function bar(info: StationBarInfo): void {
   const { ctx, mix, buffers, cfg, time, barSec, key, section, barInSection, absBar, I, scale } = info;
   const chordSeed = cfg.layerSeeds?.chords ?? cfg.seed;
@@ -605,12 +718,27 @@ function bar(info: StationBarInfo): void {
   const peak = section === 'peak' || section === 'peak2';
   const sc: readonly number[] = scale && scale.length ? scale : SCALES.phrygian;
   const chordPc = ((info.chord.rootPc % 12) + 12) % 12;
+  const chapter = info.chapterIndex ?? 0;
+  chapterByCtx.set(ctx, chapter);
+  const vocalMode = resolveDesertVoice(cfg.desertVoice, chapter);
+  const prevMode = activeModeByCtx.get(ctx);
+  if (prevMode && prevMode !== vocalMode) {
+    if (prevMode === 'cry') {
+      soloUntil.delete(ctx);
+      hushTakes(ctx);
+    } else {
+      retireDesertVocals(ctx);
+    }
+  }
+  activeModeByCtx.set(ctx, vocalMode);
+  const vocalsOn = I.vocals > 0.04 && cfg.vocals >= 0.02;
 
   // Keep bar-level lead ornament context fresh (step() updates `st` as steps fire).
   pos.set(ctx, { seed: melSeed, absBar, st: 0, key: keyPc, six: barSec / 16, scale: sc });
 
-  // Continuous tanpura/bowed drone follows `I.chords` cleanly (0 turns it down via chords slider).
-  const droneLvl = I.chords > 0.03 ? (0.042 + 0.038 * I.chords) * (peak ? 1.0 : quiet ? 1.6 : 0.96) : 0.0001;
+  // Continuous tanpura/bowed drone follows `I.chords`; Path 2 (Chants & Drone) deepens the drone bed.
+  const droneBoost = vocalMode === 'full' && vocalsOn ? 1.32 : 1.0;
+  const droneLvl = I.chords > 0.03 ? (0.042 + 0.038 * I.chords) * (peak ? 1.0 : quiet ? 1.6 : 0.96) * droneBoost : 0.0001;
   ensureDrone(ctx, mix.chords, placeIn(keyPc, 38), time, droneLvl);
 
   // Stereo breeze breathes wider during intro / breakdown / outro and tucks softly under peaks.
@@ -618,22 +746,26 @@ function bar(info: StationBarInfo): void {
   const windLvl = I.chords > 0.03 ? (0.055 * windShape * (0.4 + 0.6 * I.chords)) : 0.0001;
   ensureWind(ctx, mix.chords, buffers.pink, time, windLvl);
 
-  // Physically modeled LF-glottal dusk vocals & throat chants (Voices slider; default 0 leaves Desert pure oud/ney/bendir).
-  if (I.vocals > 0.04 && cfg.vocals >= 0.02) {
-    scheduleDesertVocals(info, withEcho(ctx, mix.vocals));
+  // Path 1 (`cry`): rare spacious solo canyon cry; Path 2 (`full`): Desert Cry + Kargyraa + Sygyt over deeper drone.
+  let crySinging = false;
+  if (vocalMode === 'cry') {
+    crySinging = scheduleSoloCry(info, cfg.seed, keyPc, sc);
+  } else if (vocalsOn) {
+    scheduleDesertVocals(info, withCanyon(ctx, mix.vocals));
   }
 
   // Subtle bar-level breath of the ney / duduk counter-voice, 100% deterministic per world seed.
-  // Zero fixed loop: phrasing, density, register, rests and microtonal inflections unfold infinitely.
-  if (I.melody <= 0.08) return;
+  // Yields the stage while Path 1's solo cry is singing so the canyon stays uncluttered.
+  if (I.melody <= 0.08 || crySinging) return;
   const rGate = pick(melSeed, info.chapterIndex ?? 0, absBar, 71);
-  const wantProb =
+  const baseProb =
     section === 'intro' ? (barInSection >= 2 ? 0.25 : 0.08) :
     section === 'outro' ? (barInSection === 0 ? 0.45 : 0.15) :
     section === 'breakdown' ? 0.55 :
     section === 'build' || section === 'build2' ? 0.68 :
     peak ? 0.86 :
     0.42; // grooveA / grooveB: sparse haunting call-and-response
+  const wantProb = vocalMode === 'full' && vocalsOn ? baseProb * 0.65 : baseProb;
 
   if (rGate > wantProb) return;
 
@@ -690,21 +822,22 @@ export function step(s: StationStep): void {
   const melSeed = s.seeds?.melody ?? s.cfg.seed;
   const quiet = s.section === 'intro' || s.section === 'outro' || s.section === 'breakdown';
   const peak = s.section === 'peak' || s.section === 'peak2';
+  const cryOpen = soloActive(ctx, s.absBar);
   const isGuitar = s.cfg.stationStyle === 'alt';
   if (guitar.get(ctx) !== isGuitar) guitar.set(ctx, isGuitar);
   const scale: readonly number[] = s.scale && s.scale.length ? s.scale : SCALES.phrygian;
   pos.set(ctx, { seed: melSeed, absBar: s.absBar, st, key: ((s.key ?? chord.rootPc) % 12 + 12) % 12, six, scale });
   const chords = withEcho(ctx, mix.chords);
 
-  // The oud (or level-matched Desert Guitar) picks the chord with wider stereo placement.
+  // The oud (or level-matched Desert Guitar) picks the chord, stepping back gently while a solo cry sings.
   if (I.chords > 0.15) {
     const fi = Math.floor(pick(chordsSeed, s.chapterIndex, Math.floor(s.barInSection / 4)) * FIGURES.length);
     const inFour = s.barInSection % 4;
-    const fig = quiet ? QUIET_FIGURE : inFour === 3 ? TURNS[fi] : inFour % 2 === 1 ? ANSWERS[fi] : FIGURES[fi];
+    const fig = quiet || cryOpen ? QUIET_FIGURE : inFour === 3 ? TURNS[fi] : inFour % 2 === 1 ? ANSWERS[fi] : FIGURES[fi];
     const ch = fig[st];
     if (ch && ch !== '.') {
       const v = chord.voicing.map((n) => placeIn(((n % 12) + 12) % 12, 55)).sort((a, b) => a - b);
-      const lift = peak ? 1.0 : quiet ? 1.45 : 1.0;
+      const lift = cryOpen ? 0.72 : peak ? 1.0 : quiet ? 1.45 : 1.0;
       const vel = (ch === 'o' ? 0.42 : ch === 'b' ? 0.62 : 0.55) * (0.55 + I.chords * 0.45) * lift * (0.9 + 0.2 * pick(chordsSeed, s.absBar, st, 2));
       const n = ch === 'b' ? placeIn(chord.rootPc, 50) : v[Math.floor(pick(chordsSeed, s.absBar, st, 5) * v.length)];
       const pan = ch === 'b' ? -0.32 : 0.34 + 0.2 * pick(chordsSeed, s.absBar, st, 6);
@@ -722,31 +855,48 @@ export function step(s: StationStep): void {
   // Bendir frame drum with seeded bar-4 turnaround fills matching the oud's turns.
   // Only on the Auto pattern: a picked beat plays instead of it, and None is silence.
   if (s.tier > 0 && s.cfg.drumPattern === 'auto') {
-    const isFill = !quiet && s.barInSection % 4 === 3 && s.tier >= 2;
+    const isFill = !quiet && !cryOpen && s.barInSection % 4 === 3 && s.tier >= 2;
     const lane = isFill
       ? BENDIR_FILLS[Math.floor(pick(drumSeed, s.chapterIndex, s.absBar, 17) * BENDIR_FILLS.length)]
       : BENDIR[Math.min(3, s.tier - 1)];
     let ch = lane[st];
-    const dyn = (0.78 + I.drums * 0.26) * (peak ? 1.02 : 1.0);
+    const dyn = (0.78 + I.drums * 0.26) * (peak ? 1.02 : 1.0) * (cryOpen ? 0.72 : 1.0);
     const answer = s.barInSection % 2 === 1;
     if (!isFill && answer && ch === '.' && s.tier > 1 && (st === 6 || st === 14) && pick(drumSeed, s.absBar, st, 7) < 0.5) ch = '-';
     if (ch === 'D') dum(ctx, mix.drums, s.buffers.pink, time, dyn * (st === 0 ? (answer ? 0.9 : 1) : 0.86), pick(drumSeed, s.absBar, st, 9) * 5);
-    else if (ch === 't') tek(ctx, mix.drums, s.buffers.pink, time, dyn * (answer && st === 12 ? 0.78 : 0.68), st % 8 === 4 ? 0.38 : -0.34, pick(drumSeed, s.absBar, st) * 5);
-    else if (ch === '-') tek(ctx, mix.drums, s.buffers.pink, time, dyn * 0.3, 0.44, pick(drumSeed, s.absBar, st, 1) * 5);
+    else if (ch === 't' && !cryOpen) tek(ctx, mix.drums, s.buffers.pink, time, dyn * (answer && st === 12 ? 0.78 : 0.68), st % 8 === 4 ? 0.38 : -0.34, pick(drumSeed, s.absBar, st) * 5);
+    else if (ch === '-' && !cryOpen) tek(ctx, mix.drums, s.buffers.pink, time, dyn * 0.3, 0.44, pick(drumSeed, s.absBar, st, 1) * 5);
   }
 }
 
 export const hooks: StationHooks = {
-  // Lead, ney and wordless dusk voices all sing into the wide stereo ping-pong canyon slapback.
-  out: (ctx, layer, out) => (layer === 'melody' || layer === 'vocals' ? withEcho(ctx, out) : out),
+  // Lead & ney use ping-pong canyon slapback; vocals use their own clean 4.5 s canyon hall (withCanyon).
+  out: (ctx, layer, out) => (layer === 'melody' ? withEcho(ctx, out) : out),
   bar,
   tone,
-  layers: (ctx, cfg) => { guitar.set(ctx, cfg.stationStyle === 'alt'); },
+  layers: (ctx, cfg) => {
+    guitar.set(ctx, cfg.stationStyle === 'alt');
+    const mode = resolveDesertVoice(cfg.desertVoice, chapterByCtx.get(ctx) ?? 0);
+    if (mode !== 'cry' || cfg.vocals < 0.02) {
+      soloUntil.delete(ctx);
+      hushTakes(ctx);
+    }
+    if (mode !== 'full' || cfg.vocals < 0.02) {
+      retireDesertVocals(ctx);
+    }
+    activeModeByCtx.set(ctx, mode);
+  },
   teardown: (ctx) => {
     dronesByCtx.delete(ctx);
     windsByCtx.delete(ctx);
     echoesByCtx.delete(ctx);
+    canyons.delete(ctx);
     pos.delete(ctx);
+    soloUntil.delete(ctx);
+    chapterByCtx.delete(ctx);
+    activeModeByCtx.delete(ctx);
+    canyonIRs.clear();
+    hushTakes(ctx, true);
     keep.retire(ctx, 0.45, 2.6);
     retireDesertVocals(ctx);
   },

@@ -860,7 +860,7 @@ export const STYLES: Record<GenreId, StyleSpec> = {
     grid: 'station',
     kit: { kick: 'soft', snare: 'brush', hat: 'shaker', open: 'ride', p: 'rim', q: 'wood', clapTail: 0.1 },
     swing: 0.04, humanize: 0.006, lateSnare: 0, form: 'song', fill: 'none', riser: false, duck: 0, delayFeel: 'dotted',
-    routing: route([0.14, 0, 0], [0.04, 0, 0], [0.34, 0, 0], [0.4, 0, 0], [0.45, 0, 0]),
+    routing: route([0.14, 0, 0], [0.04, 0, 0], [0.34, 0, 0], [0.4, 0, 0], [0.06, 0, 0]),
     bass: { tones: ['upright'], lo: '................', hi: '................', legato: 1 },
     chords: [],
     lead: {

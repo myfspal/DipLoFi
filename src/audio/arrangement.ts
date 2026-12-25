@@ -317,7 +317,7 @@ interface Cell {
 function makeCell(rng: SeededRng, p: MelodyProfile, sparse = false): Cell {
   const weights = p.weights ?? p.slots.map(() => 1);
   const pool = p.slots.map((s, i) => ({ s, w: weights[i] }));
-  const want = sparse ? Math.max(1, Math.floor(p.count[0] / 2)) : rng.int(p.count[0], p.count[1]);
+  const want = p.count[1] <= 0 ? 0 : sparse ? Math.max(1, Math.floor(p.count[0] / 2)) : rng.int(p.count[0], p.count[1]);
   const steps: number[] = [];
   while (steps.length < want && pool.length > 0) {
     const pick = rng.weighted(pool, pool.map((x) => x.w));
