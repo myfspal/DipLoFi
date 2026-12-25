@@ -665,6 +665,14 @@ body.has-entered .sheet {
   gap: 8px;
 }
 
+.desert-voices-grid .choice-btn:first-child {
+  grid-column: 1 / -1;
+}
+
+.desert-voices-grid + .slider-row {
+  margin-top: 10px;
+}
+
 .layer-dot {
   --level: 0;
   flex: none;

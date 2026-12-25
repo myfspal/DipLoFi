@@ -1,11 +1,16 @@
 import type { DipLoFiAudioEngine } from '../audio/engine';
+import { STYLES } from '../audio/styles';
 import { MILESTONE_LINES, pickSprintLine } from '../dispatches';
 import { onFieldLogFiled } from '../fieldLog'; // deepField
 import {
   AMBIENCE_META,
   AmbienceModeId,
   AppState,
+  CHOIR_VOICES,
+  type ChoirVoiceId,
   decodeConfigFromHash,
+  DESERT_VOICES,
+  type DesertVoiceId,
   DipLoFiConfig,
   DrawerTab,
   DrumPatternId,
@@ -478,6 +483,54 @@ export class DipLoFiUI {
       });
     });
 
+    // v6: Desert Acoustic's physically modeled dusk voices & throat chants
+    this.root.querySelectorAll<HTMLButtonElement>('[data-desert-voice]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.desertVoice as DesertVoiceId;
+        const opt = DESERT_VOICES.find((v) => v.id === id);
+        if (!opt) return;
+        const cfg = this.store.get().config;
+        const patch: Partial<DipLoFiConfig> = { desertVoice: id };
+        if (cfg.vocals < 0.05) {
+          patch.vocals = 0.68;
+          this.store.updateConfig(patch);
+          this.showToast(`Desert voices: ${opt.label}. Voices raised to 68%.`);
+          return;
+        }
+        if (cfg.desertVoice === id) return;
+        this.store.updateConfig(patch);
+        this.showToast(opt.toast);
+      });
+    });
+    $('slider-desert-vocals').addEventListener('input', (e) => {
+      const v = Number((e.target as HTMLInputElement).value) / 100;
+      if (this.store.get().quietHours.active) {
+        this.store.updateQuietHours({ active: false, startedAt: null, endsAt: null });
+        this.showToast('Quiet hours ended. The mixer is yours again.');
+      }
+      this.store.updateConfig({ vocals: v });
+    });
+
+    // Global choir voice selector (Fine-tune -> Layers)
+    this.root.querySelectorAll<HTMLButtonElement>('[data-choir-voice]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.choirVoice as ChoirVoiceId;
+        const opt = CHOIR_VOICES.find((v) => v.id === id);
+        if (!opt) return;
+        const cfg = this.store.get().config;
+        const patch: Partial<DipLoFiConfig> = { choirVoice: id };
+        if (cfg.vocals < 0.05) {
+          patch.vocals = 0.55;
+          this.store.updateConfig(patch);
+          this.showToast(`Choir voice: ${opt.label}. Voices raised to 55%.`);
+          return;
+        }
+        if (cfg.choirVoice === id) return;
+        this.store.updateConfig(patch);
+        this.showToast(opt.toast);
+      });
+    });
+
     // v6: Space Ambient's lab, five layers switched while it plays (no restart: see ambient.ts)
     this.root.querySelectorAll<HTMLButtonElement>('[data-space-layer]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -529,7 +582,7 @@ export class DipLoFiUI {
     $('btn-reset-mix').addEventListener('click', () => {
       const meta = GENRES[this.store.get().config.genre];
       this.changeMix(() => {
-        this.store.loadMix({ ...meta.defaultMix, bpm: meta.defaultBpm, stationStyle: 'classic', spaceLayers: { ...DEFAULT_SPACE_LAYERS }, ...(STATION_MODES[meta.id]?.key === 'pianoVoice' ? { pianoVoice: 'felt' as const } : {}) });
+        this.store.loadMix({ ...meta.defaultMix, bpm: meta.defaultBpm, stationStyle: 'classic', spaceLayers: { ...DEFAULT_SPACE_LAYERS }, choirVoice: 'classic', desertVoice: 'full', ...(STATION_MODES[meta.id]?.key === 'pianoVoice' ? { pianoVoice: 'felt' as const } : {}) });
         return `${meta.name}: the whole mix is back to station defaults. Status quo ante.`;
       });
     });
@@ -1435,6 +1488,36 @@ export class DipLoFiUI {
       const curVal = modeSpec.key === 'pianoVoice' ? config.pianoVoice : config.stationStyle;
       const activeIdx = modeSpec.options[1].value === curVal ? '1' : '0';
       mark('[data-station-mode]', 'stationMode', activeIdx);
+    }
+
+    // v6: Desert Acoustic's dusk voices & throat chants
+    const isDesert = config.genre === 'desert';
+    $('desert-voices-section').hidden = !isDesert;
+    if (isDesert) {
+      const dv = config.desertVoice ?? 'full';
+      this.root.querySelectorAll<HTMLButtonElement>('[data-desert-voice]').forEach((btn) => {
+        const on = btn.dataset.desertVoice === dv;
+        btn.classList.toggle('is-active', on);
+        btn.setAttribute('aria-pressed', String(on));
+      });
+      const vPct = Math.round(config.vocals * 100);
+      const dvSlider = $('slider-desert-vocals') as HTMLInputElement;
+      if (document.activeElement !== dvSlider) dvSlider.value = String(vPct);
+      $('val-desert-vocals').textContent = config.vocals < 0.01 ? 'Off' : `${vPct}%`;
+    }
+
+    // Global choir voice selector (Fine-tune -> Layers, only on choir-enabled stations)
+    const showChoirVoice = config.genre !== 'desert' && config.genre !== 'ambient' && STYLES[config.genre].vocal.oohs <= 1;
+    $('choir-voice-row').hidden = !showChoirVoice;
+    if (showChoirVoice) {
+      const cv = config.choirVoice ?? 'classic';
+      const cvMeta = CHOIR_VOICES.find((x) => x.id === cv) ?? CHOIR_VOICES[0];
+      $('val-choir-voice').textContent = cvMeta.label;
+      this.root.querySelectorAll<HTMLButtonElement>('[data-choir-voice]').forEach((btn) => {
+        const on = btn.dataset.choirVoice === cv;
+        btn.classList.toggle('is-active', on);
+        btn.setAttribute('aria-pressed', String(on));
+      });
     }
 
     // v6: Space Ambient's lab, only on Space Ambient

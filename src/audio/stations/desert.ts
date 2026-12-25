@@ -1,7 +1,8 @@
-import { playChoir, playVocalChop, StationVoice as Voice } from '../instruments';
+import { StationVoice as Voice } from '../instruments';
 import { midiToFreq, SCALES } from '../theory';
 import type { StationBarInfo, StationHooks, Tone } from '../styles';
 import type { StationStep } from './bossa';
+import { retireDesertVocals, scheduleDesertVocals } from './desertVocals';
 import type { StationModule } from './lazy';
 import { Keep, pick, placeIn } from './v6kit';
 
@@ -596,7 +597,7 @@ const BENDIR_FILLS = [
 
 /** Keeps the continuous drone, stereo breeze, optional wordless dusk vocals and ney/duduk in sync on every bar. */
 function bar(info: StationBarInfo): void {
-  const { ctx, mix, buffers, bank, cfg, time, barSec, key, section, barInSection, absBar, I, scale } = info;
+  const { ctx, mix, buffers, cfg, time, barSec, key, section, barInSection, absBar, I, scale } = info;
   const chordSeed = cfg.layerSeeds?.chords ?? cfg.seed;
   const melSeed = cfg.layerSeeds?.melody ?? cfg.seed;
   const keyPc = ((key % 12) + 12) % 12;
@@ -617,30 +618,9 @@ function bar(info: StationBarInfo): void {
   const windLvl = I.chords > 0.03 ? (0.055 * windShape * (0.4 + 0.6 * I.chords)) : 0.0001;
   ensureWind(ctx, mix.chords, buffers.pink, time, windLvl);
 
-  // Bespoke wordless dusk vocals (Voices slider; default 0 leaves Desert pure oud/ney/bendir).
-  // Modal open-fifth / octave chant avoids Western triad clashes with Phrygian flat-2 or Hijaz raised-3rd.
+  // Physically modeled LF-glottal dusk vocals & throat chants (Voices slider; default 0 leaves Desert pure oud/ney/bendir).
   if (I.vocals > 0.04 && cfg.vocals >= 0.02) {
-    const vocalOut = withEcho(ctx, mix.vocals);
-    if (info.barInPhrase % 2 === 0) {
-      const rLow = placeIn(chordPc, 55);
-      const fifth = placeIn((chordPc + 7) % 12, 60);
-      const rHigh = placeIn(chordPc, 67);
-      const notes = quiet ? [rLow, fifth] : [rLow, fifth, rHigh];
-      const vowelPairs = [['oo', 'ah'], ['oh', 'ah'], ['oo', 'oh'], ['ah', 'oo']] as const;
-      const [vFrom, vTo] = vowelPairs[Math.floor(pick(melSeed, absBar, 127, 1) * vowelPairs.length)];
-      const choirDur = Math.min(barSec * 1.85, barSec * Math.max(1, info.chapterBarsLeft) * 0.92);
-      const choirVel = (quiet ? 0.36 : peak ? 0.52 : 0.44) * (0.45 + 0.55 * I.vocals);
-      playChoir(ctx, vocalOut, bank, buffers, notes, time, choirDur, choirVel, vFrom, vTo);
-    } else if (section === 'breakdown' || pick(melSeed, absBar, 131, 2) < (peak ? 0.62 : 0.36)) {
-      const sighDeg = Math.floor(pick(melSeed, absBar, 137, 3) * sc.length);
-      const sighMidi = scaleNoteNear(keyPc, sc, sighDeg, peak ? 71 : 67);
-      const sighPan = 0.18 + 0.22 * pick(melSeed, absBar, 139, 4); // opposite ney's left-of-center drift
-      const [sFrom, sTo] = pick(melSeed, absBar, 143, 6) < 0.55 ? (['oo', 'ah'] as const) : (['oh', 'oo'] as const);
-      const sighDelay = barSec * (0.12 + 0.25 * pick(melSeed, absBar, 149, 5));
-      const sighDur = barSec * 0.62;
-      const sighVel = (peak ? 0.44 : 0.36) * (0.5 + 0.5 * I.vocals);
-      playVocalChop(ctx, vocalOut, bank, buffers, sighMidi, time + sighDelay, sighDur, sighVel, { from: sFrom, to: sTo, scoop: 0.72, pan: sighPan });
-    }
+    scheduleDesertVocals(info, withEcho(ctx, mix.vocals));
   }
 
   // Subtle bar-level breath of the ney / duduk counter-voice, 100% deterministic per world seed.
@@ -768,6 +748,7 @@ export const hooks: StationHooks = {
     echoesByCtx.delete(ctx);
     pos.delete(ctx);
     keep.retire(ctx, 0.45, 2.6);
+    retireDesertVocals(ctx);
   },
   ownSectionFx: true,
 };
