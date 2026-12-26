@@ -369,7 +369,7 @@ export const GENRES: Record<GenreId, GenreMeta> = {
     tagline: 'Double-course oud, canyon slapback and a soft frame drum at dusk.',
     defaultBpm: 86, bpmMin: 72, bpmMax: 100,
     defaultWorld: 'borderPost', defaultTimeOfDay: 'twilight', defaultWeather: 'clear',
-    defaultMix: { vocals: 0.0, melody: 0.68, chords: 0.72, bass: 0.6, drumsLevel: 0.52, chiptune: 0, rain: 0.08, ambienceMode: 'brown', vinyl: 0.06, warmth: 0.66, energy: 0.48, journey: 0.58, drumPattern: 'auto' },
+    defaultMix: { vocals: 0.6, melody: 0.68, chords: 0.72, bass: 0.6, drumsLevel: 0.52, chiptune: 0, rain: 0.08, ambienceMode: 'brown', vinyl: 0.06, warmth: 0.66, energy: 0.48, journey: 0.58, drumPattern: 'auto' },
   },
 };
 
