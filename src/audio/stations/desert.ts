@@ -699,18 +699,21 @@ const owedByCtx = new WeakMap<Ctx, boolean>();
 const silentByCtx = new WeakMap<Ctx, boolean>();
 
 /**
- * Resolves the active Desert vocal path for a chapter. `journey` pairs a chant song with a solo-cry song: the first
- * pair opens with the chants, the later ones in either order, so two of a kind may follow each other but never three.
+ * Which of the code's chant songs a chapter of Journey is, or -1. A chant song is the special one: the first song,
+ * then every second or third, never two running. The oud, the calls and the cries have the songs between.
  */
-export function resolveDesertVoice(choice: DesertVoiceId | undefined, chapter: number, seed: string): 'cry' | 'full' {
-  if (choice === 'cry') return 'cry';
-  if (choice === 'full') return 'full';
-  const pair = Math.floor(chapter / 2);
-  const chantFirst = pair === 0 || pick(seed, pair, 239) < 0.5;
-  return (chapter % 2 === 0) === chantFirst ? 'full' : 'cry';
+function journeyChant(chapter: number, seed: string): number {
+  let at = 0, nth = 0;
+  while (at < chapter) at += pick(seed, nth++, 239) < 0.6 ? 2 : 3;
+  return at === chapter ? nth : -1;
 }
-/** Which of the code's chant songs this chapter is. */
-const chantSongNo = (choice: DesertVoiceId | undefined, chapter: number): number => (choice === 'full' ? chapter : Math.floor(chapter / 2));
+/** Resolves the active Desert vocal path for a chapter. */
+export function resolveDesertVoice(choice: DesertVoiceId | undefined, chapter: number, seed: string): 'cry' | 'full' {
+  if (choice === 'cry' || choice === 'full') return choice;
+  return journeyChant(chapter, seed) >= 0 ? 'full' : 'cry';
+}
+/** Which of the code's chant songs this chapter is (asked only of chant songs). */
+const chantSongNo = (choice: DesertVoiceId | undefined, chapter: number, seed: string): number => (choice === 'full' ? chapter : journeyChant(chapter, seed));
 
 const canyonIRs = new Map<number, AudioBuffer>();
 function canyonIR(ctx: Ctx): AudioBuffer {
@@ -780,7 +783,7 @@ function schedulePhrases(mode: 'cry' | 'full', info: StationBarInfo, seed: strin
   const chapter = info.chapterIndex ?? 0;
   const at = (s: { section: SectionType; bar: number }): number => SECTION_ORDER.indexOf(s.section) * 100 + s.bar;
   const here = SECTION_ORDER.indexOf(section) * 100 + barInSection;
-  const songNo = chantSongNo(cfg.desertVoice, chapter);
+  const songNo = chantSongNo(cfg.desertVoice, chapter, seed);
   const song = mode === 'full' ? chantSong(seed, songNo) : null;
   const slots = song ? song.slots : CRIES_AT;
   const plan = slots.map((s, i) => ({ ...s, idx: i })).filter((s) => s.prob >= 1 || pick(seed, chapter, s.idx, 221) < s.prob);
@@ -832,7 +835,6 @@ function bar(info: StationBarInfo): void {
   if (prevMode && prevMode !== vocalMode) {
     soloUntil.delete(ctx);
     hushTakes(ctx);
-    if (prevMode === 'full') retireDesertVocals(ctx);
   }
   activeModeByCtx.set(ctx, vocalMode);
   const vocalsOn = I.vocals > 0.04 && cfg.vocals >= 0.02;
@@ -840,7 +842,7 @@ function bar(info: StationBarInfo): void {
   // Keep bar-level lead ornament context fresh (step() updates `st` as steps fire).
   pos.set(ctx, { seed: melSeed, absBar, st: 0, key: keyPc, six: barSec / 16, scale: sc });
 
-  const song = vocalMode === 'full' && vocalsOn ? chantSong(cfg.seed, chantSongNo(cfg.desertVoice, chapter)) : null;
+  const song = vocalMode === 'full' && vocalsOn ? chantSong(cfg.seed, chantSongNo(cfg.desertVoice, chapter, cfg.seed)) : null;
   const refrain = song?.form.has(section) ?? false;
   refrainByCtx.set(ctx, refrain);
 
@@ -856,7 +858,7 @@ function bar(info: StationBarInfo): void {
 
   const crySinging = schedulePhrases(vocalMode, info, cfg.seed, keyPc, sc);
   const next = SECTION_ORDER[SECTION_ORDER.indexOf(section) + 1];
-  if (song && !refrain) scheduleDesertVocals(info, withCanyon(ctx, mix.vocals), !crySinging, song.form.has(next));
+  if (vocalsOn && !refrain) scheduleDesertVocals(info, withCanyon(ctx, mix.vocals), !crySinging, song?.form.has(next) ?? false);
 
   // Subtle bar-level breath of the ney / duduk counter-voice, 100% deterministic per world seed.
   // Yields the stage while anyone is singing so the canyon stays uncluttered.
@@ -987,7 +989,7 @@ export const hooks: StationHooks = {
       soloUntil.delete(ctx);
       hushTakes(ctx);
     }
-    if (mode !== 'full' || cfg.vocals < 0.02) {
+    if (cfg.vocals < 0.02) {
       retireDesertVocals(ctx);
     }
     if (mode !== 'full' || cfg.vocals < 0.02) refrainByCtx.delete(ctx);

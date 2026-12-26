@@ -81,8 +81,8 @@ export const CHOIR_VOICES: ReadonlyArray<{ id: ChoirVoiceId; label: string; sub:
 /** Desert Acoustic's vocal paths (Mix tab): alternating Journey, rare canyon solo cry, or chants & deep drone. */
 export type DesertVoiceId = 'journey' | 'cry' | 'full';
 export const DESERT_VOICES: ReadonlyArray<{ id: DesertVoiceId; label: string; sub: string; toast: string }> = [
-  { id: 'journey', label: 'Journey', sub: 'Alternates Chants & Solo Cry', toast: 'Desert voices: Journey. Alternates Chants & Drone and Solo Cry each song.' },
-  { id: 'cry', label: 'Oud & Solo Cry', sub: 'Rare canyon cry & silence', toast: 'Desert voices: Oud & Solo Cry. Rare solo cry in a canyon hall.' },
+  { id: 'journey', label: 'Journey', sub: 'Oud songs, now and then a chant', toast: 'Desert voices: Journey. The oud with calls and cries, and now and then a chant song.' },
+  { id: 'cry', label: 'Oud & Solo Cry', sub: 'Oud with calls and long cries', toast: 'Desert voices: Oud & Solo Cry. The oud, with calls and long cries in a canyon hall.' },
   { id: 'full', label: 'Chants & Drone', sub: 'Chant and oud take turns', toast: 'Desert voices: Chants & Drone. A low chant answered by a cry, then the oud.' },
 ];
 

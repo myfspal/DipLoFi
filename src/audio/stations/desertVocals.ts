@@ -720,7 +720,7 @@ function playSygytV3(
 }
 
 /**
- * The verses of Chants & Drone, where the oud leads: a short call in most phrases of four bars, never sure where
+ * Wherever the oud leads: a short call in most phrases of four bars, never sure where
  * (when `callFree`: no long cry is singing), and when the chant comes `next` the throat voices may murmur, well
  * below the oud.
  */

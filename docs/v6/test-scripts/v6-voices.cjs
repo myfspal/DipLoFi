@@ -141,7 +141,7 @@ const ok = (c, m, d) => { console.log((c ? 'PASS ' : 'FAIL ') + m + (d === undef
   ok(kinds({ log: R.journey.log.filter(([t]) => t < 223) }).chant >= 3 && R.journey.log.filter(([t]) => t > 223).length >= 3 && R.journey.log.every(([t, k]) => t < 223 || k === 'cry'), 'Journey: a chant song, then a song of cries', R.journey.log);
   for (const [code, v] of Object.entries(R.hour)) {
     const twice = (l) => l.some((x, i) => i && x === l[i - 1]);
-    ok(!twice(v.forms) && new Set(v.forms).size === 6 && new Set(v.chants).size === v.chants.length && new Set(v.songs).size >= 11 && !/(.)\1\1/.test(v.journey) && v.journey.startsWith('f'), `${code}: twelve chant songs, no layout twice running, no chant twice`, { songs: new Set(v.songs).size, journey: v.journey });
+    ok(!twice(v.forms) && new Set(v.forms).size === 6 && new Set(v.chants).size === v.chants.length && new Set(v.songs).size >= 11 && !/ff|ccc/.test(v.journey) && v.journey.startsWith('f') && /fcf/.test(v.journey) && /fccf/.test(v.journey), `${code}: twelve chant songs, no layout twice running, no chant twice; Journey never has two chant songs running`, { songs: new Set(v.songs).size, journey: v.journey });
     ok(v.endings, `${code}: a chant comes back with the same first line and another ending`);
     ok(v.early, `${code}: the first song's chant comes within its first half minute`);
   }
