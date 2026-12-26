@@ -101,7 +101,7 @@ export function cryTake(seed: string, nth: number, keyPc: number, scale: readonl
   const has = (n: number): boolean => scale.includes(n);
   const steps: Steps = { o: 0, r: has(1) ? 1.12 : 2, t: has(4) ? 4 : 3, f: 5, v: 7, x: has(8) ? 8.1 : 9, s: 10, low: -5 };
   const k = Math.min(1.2, Math.max(0.86, barSec / 2.8));
-  const singerNo = Math.floor(pick(seed, round, 203) * 3);
+  const singerNo = Math.floor(pick(seed, nth, 203) * 3);
   return {
     key: `cry:${which}:${root}:${has(4) ? 'h' : 'p'}:${singerNo}:${k.toFixed(3)}`,
     bars: cry.bars,

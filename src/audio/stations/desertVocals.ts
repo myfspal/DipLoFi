@@ -279,10 +279,21 @@ function getVocalBus(ctx: Ctx, out: AudioNode): GainNode {
   const have = vocalBusByCtx.get(ctx);
   if (have && have.out === out) return have.bus;
   const bus = ctx.createGain();
-  bus.gain.value = 1;
-  bus.connect(out);
+  bus.gain.value = 0.8;
+  // Half of the throat voices' energy sits under 300 Hz, where the drone and the bass already are and small
+  // speakers play nothing: there it only makes the mix louder. Less of it, and more of the vowels.
+  const low = ctx.createBiquadFilter();
+  low.type = 'lowshelf';
+  low.frequency.value = 220;
+  low.gain.value = -8;
+  const vowel = ctx.createBiquadFilter();
+  vowel.type = 'peaking';
+  vowel.frequency.value = 900;
+  vowel.Q.value = 0.6;
+  vowel.gain.value = 2;
+  bus.connect(low).connect(vowel).connect(out);
   vocalBusByCtx.set(ctx, { out, bus });
-  vocalKeep.add(ctx, [bus], [bus.gain]);
+  vocalKeep.add(ctx, [bus, low, vowel], [bus.gain]);
   return bus;
 }
 
@@ -708,9 +719,14 @@ function playSygytV3(
   ovSrc.connect(bp1).connect(bp2).connect(ovAmp).connect(v.to(vocalOut, ovPan));
 }
 
-/** Schedules Desert Acoustic's Path 2 dusk vocals (Desert Cry + Kargyraa + Sygyt) for the current bar. */
-export function scheduleDesertVocals(info: StationBarInfo, vocalOut: AudioNode): void {
-  const { ctx, key, section, absBar, I } = info;
+/**
+ * Wherever the oud leads: a short call in most phrases of four bars, never sure where
+ * (when `callFree`: no long cry is singing), and when the chant comes `next` the throat voices may murmur, well
+ * below the oud.
+ */
+export function scheduleDesertVocals(info: StationBarInfo, vocalOut: AudioNode, callFree: boolean, next: boolean): void {
+  const { ctx, cfg, key, absBar, barInSection, I } = info;
+  const chapter = info.chapterIndex ?? 0;
   const bus = getVocalBus(ctx, vocalOut);
   const bank = getBank(ctx);
   const inten = Math.max(0.25, Math.min(1, 0.35 + 0.65 * I.vocals));
@@ -723,25 +739,12 @@ export function scheduleDesertVocals(info: StationBarInfo, vocalOut: AudioNode):
   const baseRate = (bassHz / 73.416) * rateMul;
   const sygytHz = bassHz * rateMul;
 
-  // Chants & Drone (Path 2): weaves Kargyraa, Sygyt halo, and LF-glottal Desert Cry across the song arc
-  const quiet = section === 'intro' || section === 'outro';
-  const breakdown = section === 'breakdown';
-  const buildOrPeak = section === 'build' || section === 'build2' || section === 'peak' || section === 'peak2';
-  if (quiet) {
-    if ((info.chapterIndex ?? 0) % 2 === 1) playMonasteryV3(info, bus, bank, baseRate, inten, 0.62);
-    else playKargyraaV3(info, bus, bank, baseRate, inten, 0.68);
-    playSygytV3(info, bus, bank, baseRate, sygytHz, inten, 0.34);
-  } else if (breakdown) {
-    playDesertCryV3(info, bus, bank, inten, 0.94);
-    playSygytV3(info, bus, bank, baseRate, sygytHz, inten, 0.36);
-  } else if (buildOrPeak) {
-    playKargyraaV3(info, bus, bank, baseRate, inten, 0.62);
-    playSygytV3(info, bus, bank, baseRate, sygytHz, inten, 0.40);
-    playDesertCryV3(info, bus, bank, inten, 0.92);
-  } else {
-    // grooveA / grooveB: call-and-response between Kargyraa and Desert Cry + soft Sygyt halo
-    if (absBar % 2 === 0) playKargyraaV3(info, bus, bank, baseRate, inten, 0.64);
-    else playDesertCryV3(info, bus, bank, inten, 0.90);
-    playSygytV3(info, bus, bank, baseRate, sygytHz, inten, 0.36);
+  if (next && pick(cfg.seed, chapter, absBar - barInSection, 271) < 0.7) {
+    if (pick(cfg.seed, chapter, 273) < 0.4) playMonasteryV3(info, bus, bank, baseRate, inten, 0.2);
+    else playKargyraaV3(info, bus, bank, baseRate, inten, 0.24);
+    playSygytV3(info, bus, bank, baseRate, sygytHz, inten, 0.12);
   }
+  const phrase = absBar - (barInSection % 4), where = pick(cfg.seed, chapter, phrase, 277);
+  const callAt = where < 0.42 ? 3 : where < 0.6 ? 2 : where < 0.74 ? 1 : -1;
+  if (callFree && barInSection % 4 === callAt) playDesertCryV3(info, bus, bank, inten, 0.95);
 }
