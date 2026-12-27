@@ -112,6 +112,18 @@ const GRAND_HOLD_SLICE_MS = 12;
 const GRAND_HOLD_LEAD = 0.12;
 /** The wait ran out with keys still missing: the first bar starts this far ahead (s), room for one rendered on the spot. */
 const GRAND_LATE_LEAD = 0.4;
+/**
+ * Building a scene's shader can freeze the whole page for several seconds, and `brace` alone (1.2 s) runs dry in it.
+ * The renderer therefore asks for a `reserve` first: this much music (s) is scheduled before the build may start. It
+ * is kept only around builds, because sounds waiting that far ahead cost the audio thread some work.
+ */
+const RESERVE_SEC = 6.5;
+/** The reserve is kept this long (ms) after the last time it was asked for: a new scene's first frames can stall too. */
+const RESERVE_KEEP_MS = 2500;
+/** A build waits at most this long (ms) for the reserve; a slow device then goes ahead with what it has. */
+const RESERVE_WAIT_MS = 2000;
+/** A stall of the page's thread is remembered with this half-life (ms), since stalls come in runs. */
+const STALL_HALF_LIFE_MS = 4000;
 /** PCS Packout renders its guitar and bass strings in idle moments; meanwhile the scheduler works further ahead. */ // packout
 const PACKOUT_BRACE_MS = 4000; // packout
 
@@ -142,6 +154,9 @@ export class DipLoFiAudioEngine {
   private tickGapMs = 25;
   /** Until this time (performance.now ms) the scheduler works further ahead: heavy visual work is under way. */
   private braceUntilMs = 0;
+  /** Until this time (performance.now ms) `RESERVE_SEC` of music is kept scheduled; and since when it has been asked for. */
+  private reserveUntilMs = 0;
+  private reserveSinceMs = 0;
   private suspendTimer: number | null = null;
   private resumeAttemptMs = 0;
   private pendingUiTimers = new Set<number>();
@@ -280,6 +295,21 @@ export class DipLoFiAudioEngine {
     this.schedulerTick();
   }
 
+  /**
+   * The renderer wants to build a shader, or is building one. True once enough music is scheduled to play through a
+   * page frozen by it (or none is playing, or the wait has been long enough). Ask again every frame until it is, and
+   * go on asking while the build runs.
+   */
+  reserve(): boolean {
+    const ctx = this.ctx;
+    const seq = this.sequencer;
+    if (!this.isPlaying || !ctx || !seq || ctx.state !== 'running') return true;
+    const now = performance.now();
+    if (now > this.reserveUntilMs) this.reserveSinceMs = now;
+    this.reserveUntilMs = now + RESERVE_KEEP_MS;
+    return seq.nextTime >= ctx.currentTime + RESERVE_SEC - 0.5 || now - this.reserveSinceMs > RESERVE_WAIT_MS;
+  }
+
   private schedulerTick(): void {
     const ctx = this.ctx;
     const seq = this.sequencer;
@@ -295,13 +325,17 @@ export class DipLoFiAudioEngine {
     const nowMs = performance.now();
     const gap = nowMs - this.lastTickMs;
     this.lastTickMs = nowMs;
-    this.tickGapMs = Math.max(gap, this.tickGapMs * 0.7);
+    // Fades by the clock, not by the tick: the ticks that queue up behind a stall all arrive at once after it, and
+    // would have it forgotten before the next one.
+    this.tickGapMs = Math.max(gap, this.tickGapMs * Math.pow(0.5, gap / STALL_HALF_LIFE_MS));
     // Any station that plays the grand piano: its keys are rendered in the background (a few
     // milliseconds at a time) after a station or chapter change; schedule well ahead meanwhile.
     const grand = grandRendering(ctx);
     const bracedNow = nowMs < this.braceUntilMs;
     const needed = Math.min(2.6, Math.max(0.16, (this.tickGapMs / 1000) * 2.4));
-    const lookahead = Math.min(2.6, Math.max(needed, bracedNow ? 1.2 : grand ? GRAND_LOOKAHEAD : 0));
+    const near = Math.min(2.6, Math.max(needed, bracedNow ? 1.2 : grand ? GRAND_LOOKAHEAD : 0));
+    const reserved = nowMs < this.reserveUntilMs;
+    const lookahead = reserved ? RESERVE_SEC : near;
 
     // A piece that opens on the grand waits (briefly) for its first keys instead of starting late.
     // Nothing is scheduled meanwhile, so this tick's time goes to rendering them.
@@ -322,14 +356,15 @@ export class DipLoFiAudioEngine {
     }
     if (seq.nextTime < ctx.currentTime - 0.25) seq.nextTime = ctx.currentTime + 0.05;
 
-    // The longer horizon while keys render is reached over several ticks, not in one long one (which
+    // The longer horizon while keys render, or for a scene's build, is reached over several ticks, not in one long one (which
     // would itself make the first notes late): past the ordinary lookahead, a tick stops after
     // `GRAND_TICK_MS` of work. An explicit `brace` still fills its whole horizon at once.
-    const paced = grand && !bracedNow;
+    const paced = reserved || (grand && !bracedNow);
+    const atOnce = bracedNow ? near : needed;
     let guard = 0;
     while (seq.nextTime < ctx.currentTime + lookahead && guard++ < 256) {
       seq.scheduleNext();
-      if (paced && seq.nextTime >= ctx.currentTime + needed && performance.now() - nowMs > GRAND_TICK_MS) break;
+      if (paced && seq.nextTime >= ctx.currentTime + atOnce && performance.now() - nowMs > GRAND_TICK_MS) break;
     }
   }
 
@@ -383,7 +418,8 @@ export class DipLoFiAudioEngine {
     if (this.isPlaying) return;
     this.isPlaying = true;
     this.sequencer.retryStation();
-    this.sequencer.nextTime = ctx.currentTime + 0.08;
+    // Notes already scheduled when the music was paused are still to come: carry on after them, not on top of them.
+    this.sequencer.nextTime = Math.max(this.sequencer.nextTime, ctx.currentTime + 0.08);
     this.applyRealtimeParams();
     this.startClock();
     if (this.config.genre === 'packout' && packoutRendering(ctx)) this.brace(PACKOUT_BRACE_MS); // packout
@@ -476,7 +512,12 @@ export class DipLoFiAudioEngine {
     this.config = { ...next };
     if (!this.sequencer) return;
     const structural = compositionChanged(prev, next);
-    if (structural) this.clearPendingUiTimers();
+    if (structural) {
+      this.clearPendingUiTimers();
+      // The new piece starts now, however far ahead the old one was scheduled.
+      if (this.ctx) this.sequencer.nextTime = Math.min(this.sequencer.nextTime, this.ctx.currentTime + 0.1);
+      this.sequencer.kicks.length = 0;
+    }
     this.sequencer.setConfig(next);
     if (next.genre === 'packout' && this.ctx && packoutRendering(this.ctx)) this.brace(PACKOUT_BRACE_MS); // packout: its strings render in idle moments
     if (!structural) {

@@ -288,8 +288,18 @@ export function createEffectsBus(ctx: BaseAudioContext): AudioEffectsBus {
           g.gain.setValueAtTime(g.gain.value, now);
           g.gain.linearRampToValueAtTime(0, now + fadeSec);
         }
-        // Voices are scheduled at most a few hundred ms ahead; once the fade is
-        // done nothing audible can reach these nodes, so detach them for GC.
+        // Ducks, gaps and filter moves the old piece had scheduled ahead (seconds of them, around a scene's build).
+        for (const id of LAYERS) {
+          layers[id].duck.gain.cancelScheduledValues(now);
+          layers[id].duck.gain.setTargetAtTime(1, now, 0.05);
+          layers[id].scT = -1;
+        }
+        preMaster.gain.cancelScheduledValues(now);
+        preMaster.gain.setTargetAtTime(1, now, 0.02);
+        chordTone.frequency.cancelScheduledValues(now);
+        lift.frequency.cancelScheduledValues(now);
+        // Voices are scheduled at most about seven seconds ahead (engine.ts, RESERVE_SEC); once
+        // that has passed nothing audible can reach these nodes, so detach them for GC.
         if (typeof window !== 'undefined' && ctx instanceof AudioContext) {
           window.setTimeout(() => old.forEach((g) => g.disconnect()), (fadeSec + 8) * 1000);
         }

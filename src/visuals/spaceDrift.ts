@@ -235,6 +235,9 @@ export class SpaceDrift {
     sc.nextAt = sc.sec + 60; // nothing playable right now (cannot happen with these bags); look again in a minute
   }
 
+  /** Set by the renderer: the music is far enough ahead to play through a page frozen by a build (see its onBuild). */
+  roomToBuild: () => boolean = () => true;
+
   /** Build the wanted kind's program in the background; free the others. Called once a frame. */
   private khr: { COMPLETION_STATUS_KHR: number } | null | undefined = undefined;
 
@@ -257,6 +260,7 @@ export class SpaceDrift {
       if (this.progs.size > 1) { this.progs.delete(kind); this.progs.set(kind, ready); } // most recently used last
       return ready;
     }
+    if (!this.roomToBuild() && !this.building) return null;
     if (!this.building) {
       const prog = gl.createProgram();
       const vs = gl.createShader(gl.VERTEX_SHADER);

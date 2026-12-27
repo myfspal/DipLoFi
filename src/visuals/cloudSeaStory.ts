@@ -87,6 +87,8 @@ export class CloudSeaStory {
   private lastMs = -1;
   /** A chapter build of the program is wanted now (a chapter is on or close). */
   need = false;
+  /** The build wanted is not in yet: it still has to start, or is under way. */
+  get unbuilt(): boolean { return this.need && !this.failed && !this.progs.has(this.want); }
   private want = 0; // build key wanted: kind, + 8 in Low Power
   private progs = new Map<number, CloudSeaStoryProgram>();
   private building: WebGLProgram | null = null;

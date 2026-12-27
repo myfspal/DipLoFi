@@ -75,6 +75,7 @@ function bootstrap(): void {
   const renderer = new WorldRenderer(worldCanvas, overlayCanvas, store.get().config, () => audio.getMetrics(), store.get().audioOnly);
   if (import.meta.env.DEV) (window as unknown as { __renderer: unknown }).__renderer = renderer; // dev-only test hook
   if (import.meta.env.DEV) (window as unknown as { __audio: unknown }).__audio = audio; // dev-only test hook (v6.0: the storm's shelter)
+  renderer.onBuild(() => audio.reserve()); // music enough to play through a scene's build
   renderer.deskSetTheme(store.get().deskTheme); // deskInbox
   renderer.setPouchStrays(store.get().pouchStrays); // spaceDrift: Postcards from the Pouch
   document.documentElement.classList.toggle('audio-only', store.get().audioOnly);

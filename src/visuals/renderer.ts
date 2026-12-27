@@ -460,8 +460,8 @@ export class WorldRenderer {
     if (want !== this.activeWorld) {
       if (this.programs.has(want) || !this.programs.has(this.activeWorld)) this.switchWorld(want); // nothing built to dissolve from
       else {
-        this.startBuild(want);
-        this.pendingWorld = want;
+        this.needSource(want);
+        this.pendingWorld = want; // buildReady starts its build
       }
     }
     this.lastFrameMs = performance.now();
@@ -473,6 +473,13 @@ export class WorldRenderer {
   isAudioOnly(): boolean {
     return this.audioOnly;
   }
+
+  /**
+   * Building a program can freeze the page for seconds, so the engine first schedules enough music to play through it
+   * (DipLoFiAudioEngine.reserve). False: not yet, ask again next frame. Asked on every frame of a build as well.
+   */
+  private roomToBuild: () => boolean = () => true;
+  onBuild(ready: () => boolean): void { this.roomToBuild = ready; }
 
   // ---------------------------------------------------------------------
   // Public API
@@ -803,6 +810,7 @@ export class WorldRenderer {
     const gl = this.gl; // rainCorridor
     const b = this.rcSwap; // rainCorridor
     if (!b || !gl || this.contextLost) return; // rainCorridor
+    this.roomToBuild(); // rainCorridor
     const ext = this.parallelExt; // rainCorridor
     if (ext && !gl.getProgramParameter(b.program, ext.COMPLETION_STATUS_KHR)) return; // rainCorridor
     this.rcSwap = null; // rainCorridor
@@ -1071,6 +1079,11 @@ export class WorldRenderer {
     return !this.srcFailed.has(world) && (!worldShaderReady(world) || !this.ctlReady(world));
   }
 
+  /** Everything a world needs is here, but its program has not been tried yet (a failed one is kept as null). */
+  private awaitingBuild(world: number): boolean {
+    return !this.srcFailed.has(world) && !this.programs.has(world);
+  }
+
   /** The scene scripts a world cannot draw without are here (8-Bit Woods: the walker; Above the Weather: its chapters). */
   private ctlReady(world: number): boolean {
     return world === 10 ? !!this.pfWalker : world === 6 ? !!this.csStory : true;
@@ -1108,6 +1121,7 @@ export class WorldRenderer {
     import('./spaceDrift').then((m) => {
       const d = new m.SpaceDrift();
       if (this.seenFn) d.onSeen = this.seenFn;
+      d.roomToBuild = () => this.roomToBuild();
       d.onLine = this.sdLineFn;
       this.sd = d;
       this.governHoldUntil = Math.max(this.governHoldUntil, performance.now() + 800);
@@ -1138,9 +1152,11 @@ export class WorldRenderer {
     if (!this.needSource(world)) return this.srcFailed.has(world); // still fetching; or failed, and the fallback draws it
     if (!this.building.has(world)) {
       if (performance.now() < this.buildHoldUntil) return false; // still skipping: wait for the pick to rest
+      if (!this.roomToBuild()) return false;
       this.startBuild(world); // the chunk has just come in
       if (!this.building.has(world)) return true;
     }
+    this.roomToBuild(); // keep the music's reserve through the build and the first frames after it
     const b = this.building.get(world)!;
     const ext = this.parallelExt;
     if (ext && !gl.getProgramParameter(b.program, ext.COMPLETION_STATUS_KHR)) return false;
@@ -1154,9 +1170,10 @@ export class WorldRenderer {
   private programFor(world: number): WorldProgram | null {
     const gl = this.gl;
     if (!gl || this.contextLost) return null;
-    if (world === 6 && this.csStory?.need) { const p = this.csStory.program(gl, VERTEX_SHADER, () => buildFragmentShader(6), UNIFORM_NAMES); if (p) { this.governHoldUntil = Math.max(this.governHoldUntil, performance.now() + 800); return p; } } // cloudSea: a chapter's build of the program
+    if (world === 6 && this.csStory?.need && (!this.csStory.unbuilt || this.roomToBuild())) { const p = this.csStory.program(gl, VERTEX_SHADER, () => buildFragmentShader(6), UNIFORM_NAMES); if (p) { this.governHoldUntil = Math.max(this.governHoldUntil, performance.now() + 800); return p; } } // cloudSea: a chapter's build of the program
     if (this.programs.has(world)) return this.programs.get(world) ?? null;
     if (!this.needSource(world)) return null; // the chunk is on its way (see sourcePending)
+    if (!this.roomToBuild()) return null; // a moment later (see awaitingBuild)
     if (this.building.has(world)) this.dropBuild(world);
     const program = this.link(gl, VERTEX_SHADER, buildFragmentShader(world), `world ${world}`);
     let entry: WorldProgram | null = null;
@@ -1513,8 +1530,9 @@ export class WorldRenderer {
         this.switchWorld(this.pendingWorld);
         this.pendingWorld = null;
       }
-    } else if (this.gl && !this.contextLost && this.sourcePending(this.activeWorld)) {
-      // the first frames after load: the scene's shader chunk is still on its way; the canvas waits as it is
+    } else if (this.gl && !this.contextLost && (this.sourcePending(this.activeWorld) || this.awaitingBuild(this.activeWorld))) {
+      // the first frames after load: the scene's shader chunk is still on its way, or the music is getting ahead of
+      // its build; the canvas waits as it is
     } else {
       this.fadeAlpha = 0;
       this.renderCanvas2DFallback(metrics);
