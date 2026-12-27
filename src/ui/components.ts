@@ -1167,6 +1167,7 @@ export class DipLoFiUI {
     el.classList.toggle('is-persistent', !!opts.persistent);
     el.classList.add('is-visible');
     document.body.classList.add('toast-up');
+    document.body.style.setProperty('--toast-foot', `${el.offsetTop + el.offsetHeight}px`); // on a phone the stamp chip waits below it
     this.toastIsAudioNotice = false;
     if (this.toastTimeout !== null) clearTimeout(this.toastTimeout);
     this.toastTimeout = opts.persistent ? null : window.setTimeout(() => this.hideToast(), ms);

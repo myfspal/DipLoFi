@@ -5,11 +5,12 @@ import './styles/player.css';
 import './styles/panels.css';
 import { DipLoFiAudioEngine } from './audio/engine';
 import { pickDispatch } from './dispatches';
+import { EventLine } from './eventLine';
 import { createDefaultConfig, decodeConfigFromHash, encodeConfigToHash, GENRE_ORDER, GENRES, loadPrefs, Store } from './state';
 import { DipLoFiUI, sectionLabel } from './ui/components';
 import { WorldRenderer } from './visuals/renderer';
 import { rollRare } from './encounters';
-import { fieldLogWhisper, onFieldLogFiled, setFieldLogWatch } from './fieldLog'; // deepField
+import { fieldLogWhisper, isStray, onFieldLogFiled, setFieldLogWatch } from './fieldLog'; // deepField
 import { initQuestIntro } from './ui/questIntro'; // questIntro
 import { applySiteFootnote, initAnalytics, noteAudioState, noteFirstNote, noteInterrupted, setVia, trackError, trackUpdate, trackWakeLock } from './analytics'; // analytics
 import { initMiniPlayer, initPassport } from './ui/extras';
@@ -31,6 +32,7 @@ function bootstrap(): void {
   const unreadableLink = window.location.hash.startsWith('#v=') && !fromHash;
 
   const store = new Store(initialConfig, prefs, resumed);
+  const eventLine = new EventLine(store);
   let ui: DipLoFiUI | null = null;
 
   const audio = new DipLoFiAudioEngine(store.get().config, {
@@ -45,7 +47,8 @@ function bootstrap(): void {
       const config = store.get().config;
       const genre = config.genre;
       const sprint = store.sprinting();
-      if (type === 'intro' && chapter > 0) patch.dispatchLine = pickDispatch({ genre, config, sprint, section: 'chapter' });
+      if (eventLine.holding) { /* a scene's event has the line */ }
+      else if (type === 'intro' && chapter > 0) patch.dispatchLine = pickDispatch({ genre, config, sprint, section: 'chapter' });
       else if ((type === 'build' || type === 'peak' || type === 'peak2' || type === 'breakdown') && Math.random() < 0.6) {
         patch.dispatchLine = pickDispatch({ genre, config, sprint, section: type === 'peak2' ? 'peak' : type });
       }
@@ -130,18 +133,23 @@ function bootstrap(): void {
   // ---- Store → engines -----------------------------------------------------
   let rcSprints = store.get().timer.completedSprints; // rainCorridor
   let pfSprints = store.get().timer.completedSprints; // pixelForest
-  renderer.pfOnEncounter((line) => { if (store.get().isPlaying && !document.hidden) store.updateUI({ dispatchLine: line }); }); // pfEncounter
-  renderer.poolOnEncounter((line) => { if (store.get().isPlaying && !document.hidden) store.updateUI({ dispatchLine: line }); }); // poolside
-  renderer.bpOnEncounter((line) => { if (store.get().isPlaying && !document.hidden) store.updateUI({ dispatchLine: line }); }); // borderPost
-  renderer.evOnEncounter((line) => { if (store.get().isPlaying && !document.hidden) store.updateUI({ dispatchLine: line }); }); // sceneEvents
-  renderer.rangeOnEncounter((line) => { if (store.get().isPlaying && !document.hidden) store.updateUI({ dispatchLine: line }); }); // rangeSky
-  renderer.neonOnEncounter((line) => { if (store.get().isPlaying && !document.hidden) store.updateUI({ dispatchLine: line }); }); // neonCity
-  renderer.sdOnEncounter((line) => { if (store.get().isPlaying && !document.hidden) store.updateUI({ dispatchLine: line }); }); // spaceDrift
+  const caption = (line: string): void => { if (store.get().isPlaying && !document.hidden) eventLine.say(line); };
+  renderer.pfOnEncounter(caption); // pfEncounter
+  renderer.poolOnEncounter(caption); // poolside
+  renderer.bpOnEncounter(caption); // borderPost
+  renderer.evOnEncounter(caption); // sceneEvents
+  renderer.rangeOnEncounter(caption); // rangeSky
+  renderer.neonOnEncounter(caption); // neonCity
+  renderer.sdOnEncounter(caption); // spaceDrift
   let cloudSeaSprints = store.get().timer.completedSprints; // cloudSea
   let dfSprints = store.get().timer.completedSprints; // deepField
   let poSprints = store.get().timer.completedSprints; // packout
   // deepField: the first landmark of each kind filed under a code gets one quiet whisper line, nothing more
-  onFieldLogFiled((e) => { if (e.announce && store.get().config.seed === e.code) store.updateUI({ dispatchLine: fieldLogWhisper(e) }); }); // deepField
+  onFieldLogFiled((e) => { // deepField
+    if (!e.announce || store.get().config.seed !== e.code) return;
+    if (isStray(e.entry.kind)) eventLine.say(fieldLogWhisper(e)); // spaceDrift: it is going by now
+    else eventLine.sayNext(fieldLogWhisper(e));
+  });
   store.subscribe((state) => setFieldLogWatch(state.hasEntered)); // deepField: nothing is filed behind the welcome screen
   let ntSprints = store.get().timer.completedSprints; // nightTrain
   let vwSprints = store.get().timer.completedSprints; // visaWindow
@@ -204,11 +212,13 @@ function bootstrap(): void {
     }
   });
 
-  // A fresh line every so often, so the whisper never becomes wallpaper.
+  // A fresh line every so often, so the whisper never becomes wallpaper. Never over an event's caption (eventLine.ts).
   window.setInterval(() => {
     const s = store.get();
-    if (s.isPlaying && !document.hidden) store.updateUI({ dispatchLine: pickDispatch({ genre: s.config.genre, config: s.config, sprint: store.sprinting() }) });
-  }, 95_000);
+    if (!s.isPlaying || document.hidden) return;
+    eventLine.tick();
+    if (eventLine.stale) store.updateUI({ dispatchLine: pickDispatch({ genre: s.config.genre, config: s.config, sprint: store.sprinting() }) });
+  }, 5000);
 
   // ---- Keyboard --------------------------------------------------------------
   window.addEventListener('keydown', (e) => {
