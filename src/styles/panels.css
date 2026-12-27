@@ -169,6 +169,30 @@ body.has-entered .sheet {
   display: inline-flex;
 }
 
+/* Taskings: name, what it plays, what it is for. "Set" sits in the corner so that picking one moves no words,
+   and every row (and so the outline round the current one) is the same size. */
+.row.is-tasking {
+  position: relative;
+  grid-template-columns: minmax(0, 1fr);
+  padding-block: 7px;
+}
+
+.is-tasking .row-plays {
+  display: block;
+  margin-left: 0;
+  line-height: 1.4;
+}
+
+.is-tasking .row-key {
+  position: absolute;
+  top: 8px;
+  right: 12px;
+}
+
+.is-tasking .row-live {
+  margin-right: 0;
+}
+
 .sheet-foot {
   display: flex;
   flex-wrap: wrap;
@@ -554,6 +578,18 @@ body.has-entered .sheet {
 
   .row-name {
     font-size: 15.5px;
+  }
+
+  /* a phone's row is wide enough for the name and what it plays on one line */
+  .is-tasking .row-name {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 8px;
+  }
+
+  .row.is-tasking.is-current .row-name {
+    padding-right: 44px;
   }
 
   .row-live {
