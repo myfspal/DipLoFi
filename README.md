@@ -63,6 +63,7 @@ The default build uses relative paths, so it runs from any folder served with a 
 | `DIPLOFI_BASE` | `/radio/` | Absolute folder the built files are served from |
 | `DIPLOFI_PAGE` | `/radio` | Address of the page itself when the host serves it without a trailing slash. The host must then send `Service-Worker-Allowed: /radio` on `sw.js` for offline use |
 | `DIPLOFI_NOINDEX` | `1` | Adds a `noindex, nofollow, noarchive` robots tag |
+| `DIPLOFI_TEST` | `1` | Private review copies only: adds a Test panel that plays any encounter on demand |
 | `DIPLOFI_URL` | `https://example.org/radio` | The page's public address: adds a canonical link and share-card tags with an absolute link to `og-card.png` |
 | `DIPLOFI_ANALYTICS` | `site` | Only for the copy on www.myfspal.com: sends the anonymous events below to that page's Google tag and puts "Cookie settings" and "Privacy" in the landing footnote. Leave it unset everywhere else |
 
