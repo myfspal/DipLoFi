@@ -1125,10 +1125,17 @@ body.is-resting .stamp-chip {
     right: 12px;
     bottom: auto;
     transform: translateY(-6px);
+    transition: opacity 0.35s, transform 0.35s var(--ease-out), top 0.35s var(--ease-out);
   }
 
-  .stamp-chip.is-shown {
+  .stamp-chip.is-shown,
+  body.is-resting .stamp-chip.is-shown {
     transform: none;
+  }
+
+  /* A toast comes in at the top too (at Far Station, at the foot): the chip moves down for it. */
+  body.toast-up:not(.world-far) .stamp-chip {
+    top: calc(var(--toast-foot, 76px) + 8px);
   }
 }
 

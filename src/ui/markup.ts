@@ -307,7 +307,7 @@ function stationsSheet(): string {
             .map(
               (t) => `
                 <li>
-                  <button type="button" class="row" data-tasking="${t.id}">
+                  <button type="button" class="row is-tasking" data-tasking="${t.id}">
                     <span class="row-text">
                       <span class="row-name">${t.label} <span class="row-plays">${GENRES[t.genre].name} · ${cadence(t.cadence)}</span></span>
                       <span class="row-sub">${t.blurb}</span>

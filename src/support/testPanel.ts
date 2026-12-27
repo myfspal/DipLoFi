@@ -205,6 +205,8 @@ const STYLE = `
 .testp-row .testp-go:hover { background: var(--brass-bright); }
 .testp-say { min-height: 2.8em; margin: 0; color: var(--ink-secondary); }
 .testp [hidden] { display: none; }
+/* a phone's toast and stamp chip come in at the top: clear of both */
+@media (max-width: 760px) { .testp { top: calc(144px + env(safe-area-inset-top)); } }
 `;
 
 const GIVE_UP_MS = 45_000;
