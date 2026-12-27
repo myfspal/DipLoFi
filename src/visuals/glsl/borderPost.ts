@@ -197,6 +197,8 @@ float bpRoadW(int i) {
 }
 // Distance to segments [i0, i1) of the road, less their width.
 float bpRoadSeg(vec2 p, int i0, int i1) {
+  // the whole route lies in this box: outside it (most of the screen) there is nothing to measure
+  if (abs(p.x - 0.061) > 0.09 || abs(p.y - 0.431) > 0.125) return 1e3;
   float d = 1e3;
   for (int i = 0; i < BP_N - 1; i++) {
     if (i < i0 || i >= i1) continue;

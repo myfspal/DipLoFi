@@ -1053,6 +1053,9 @@ vec3 renderCascadeValley(vec2 uv) {
   // Six ranges, far to near. Far ranges are sharp, snow-capped and washed out by haze;
   // near ones are dark, forested, and sit in drifting valley mist.
   vec3 hazeCol = mix(mix(horizon, skyMid, 0.45), vec3(0.42, 0.50, 0.64) * (0.25 + 0.75 * u_sky.z), 0.22) + sunCol * exp(-abs(ld.x) * 1.6) * 0.2;
+  // Skylines first: a range is painted only where no nearer one covers it whole, the biggest saving in the frame.
+  float ridges[6], hs[6];
+  int first = 0;
   for (int i = 0; i < 6; i++) {
     float fi = float(i);
     float f = fi / 5.0;
@@ -1068,6 +1071,18 @@ vec3 renderCascadeValley(vec2 uv) {
       float tooth = abs(fract(tx) - 0.5) * 2.0;
       ridge += (1.0 - tooth) * (0.004 + 0.0055 * hash11(floor(tx) + fi * 31.0)) * (0.5 + f);
     }
+    ridges[i] = ridge;
+    hs[i] = h;
+    if (ridge - suv.y >= 0.0022) first = i;
+  }
+  for (int i = first; i < 6; i++) {
+    float fi = float(i);
+    float f = fi / 5.0;
+    float x = sax * (1.5 + fi * 0.85) + fi * 13.7 + u_pointer.x * (fi + 1.0) * 0.012 + t * 0.0025 * (fi + 1.0);
+    float sharp = 1.0 - f;
+    float baseY = lakeY + mix(0.30, 0.012, pow(f, 0.8));
+    float amp = mix(0.24, 0.085, f);
+    float ridge = ridges[i];
     if (suv.y < ridge) {
       float below = ridge - suv.y;
       // which way the slope faces: light comes from the right
@@ -1076,7 +1091,7 @@ vec3 renderCascadeValley(vec2 uv) {
       vec2 gp = vec2(x * 5.0 + below * 9.0, below * 34.0 + fi * 5.0);
       float gully = fbmr(gp);
       float gully2 = fbmr(gp + vec2(0.22, 0.0));
-      float facing = clamp(mix((gully - gully2) * 7.0, (h - h2) * 9.0, exp(-below * 16.0)), -1.0, 1.0);
+      float facing = clamp(mix((gully - gully2) * 7.0, (hs[i] - h2) * 9.0, exp(-below * 16.0)), -1.0, 1.0);
       vec3 rock = mix(mix(skyMid * 0.7, vec3(0.16, 0.2, 0.3) * (0.3 + u_sky.z), 0.35), mix(skyTop * 0.3, vec3(0.03, 0.06, 0.05), 0.4), 0.2 + 0.8 * f);
       rock *= 0.82 + 0.36 * gully;
       rock += sunCol * max(facing, 0.0) * (0.34 - 0.24 * f) * (0.45 + 0.55 * gully);
