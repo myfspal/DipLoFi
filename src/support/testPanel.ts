@@ -28,9 +28,9 @@ const SCENES: Readonly<Record<string, WorldId>> = {
   window: 'studyWindow', train: 'nightTrain', residence: 'residence', corridor: 'rainCorridor', visa: 'visaWindow', packout: 'packout',
 };
 
-/** The panel's own, which the Passport does not file: one long story's chapters, the station's shadow, and the thunder. */
+/** The panel's own, which the Passport does not file: one long story's chapters, the station's shadow, a corner of the avenue, and the thunder. */
 const EXTRAS: Readonly<Record<string, WorldId>> = {
-  'sky:coast': 'cloudSea', 'sky:front': 'cloudSea', 'sky:mountains': 'cloudSea', 'sky:dawn': 'cloudSea', 'far:shadow': 'farStation', thunder: 'studyWindow',
+  'sky:coast': 'cloudSea', 'sky:front': 'cloudSea', 'sky:mountains': 'cloudSea', 'sky:dawn': 'cloudSea', 'far:shadow': 'farStation', 'avenue:corner': 'rainCorridor', thunder: 'studyWindow',
 };
 const SKY_KIND: Readonly<Record<string, number>> = { 'sky:coast': 1, 'sky:front': 2, 'sky:mountains': 3, 'sky:dawn': 4 };
 
@@ -47,7 +47,7 @@ const LABELS: Readonly<Record<string, string>> = {
   'border:shift': 'Shift change', 'border:tea': 'Tea at the line', 'border:milkyway': 'Milky Way', 'border:plow': 'Snowplow',
   'pool:box': 'PCS box', 'pool:sunbather': 'Courier on a paddle board', 'neon:airship': 'Airship',
   'window:plane': 'Paper plane', 'train:diner': 'Dining car', 'residence:flicker': 'Lights dip', 'residence:dance': 'Two people dancing',
-  'corridor:nationalday': 'National Day', 'corridor:noodles': 'Noodle stall', 'visa:polisher': 'Floor polisher', 'visa:child': 'Child with a drawing',
+  'avenue:corner': 'Turn a corner', 'corridor:nationalday': 'National Day', 'corridor:noodles': 'Noodle stall', 'visa:polisher': 'Floor polisher', 'visa:child': 'Child with a drawing',
   'visa:cello': 'Cellist', 'packout:card': 'Card under the door',
   'rare:pigeon': 'Pigeon', 'rare:visaCourier': 'Courier in the line', 'rare:inboxBurnBag': 'Courier with a burn bag', 'rare:bottle': 'Message in a bottle',
   'rare:answer': 'Answering light', 'rare:alien': 'Unidentified vessel', 'rare:windowCourier': 'Courier across the way', 'rare:trainTunnel': 'Tunnel',
@@ -138,6 +138,23 @@ function begin(id: string, { renderer: R, audio }: Deps): boolean {
     if (!R['desk']['desk'] || !audio.playing) return false;
     R.deskForceCourier();
     return true;
+  }
+  if (sceneOf(id) === 'rainCorridor') {
+    const turns = R['journey'].rcTurns;
+    const away = turns['bZ'] - turns['lastZ']; // blocks to the crossroads that is laid
+    if (id === 'avenue:corner') {
+      R['ev'].cancel();
+      R['rcMot'].uni[0] = 0;
+      if (!turns.planned) { turns['nextAt'] = 0; return false; } // laid on the next frame
+      if (away > 14) turns['bZ'] = Math.ceil(turns['lastZ']) + 14; // about 20 s off instead of a minute and a half
+      return true;
+    }
+    if (turns.planned) {
+      // nothing else plays through a corner: one still far off is put back until afterwards, a near one is flown first
+      if (away < 16) return false;
+      turns['bZ'] = 1e9;
+      turns['nextAt'] = 0;
+    }
   }
   const event = SCENE_EVENTS[sceneOf(id) as EventWorld]?.find((e) => e.id === id);
   if (event) {
@@ -286,7 +303,7 @@ export function initTestPanel(deps: Deps): void {
         playing = id;
         const stillOnly = R['reducedMotion'] && (world === 'poolside' || world === 'neonCity' || world === 'endlessRange');
         if (stillOnly) say(`${label(id)} never plays while your device asks for reduced motion.`, `${label(id)}: needs motion`);
-        else say(`${label(id)}: started, ${when.timeOfDay === 'golden' ? 'golden hour' : when.timeOfDay}, ${when.weather}. ${id === 'sky:dawn' ? 'It rises slowly, over about six minutes.' : 'It can take up to a minute to come into view.'}`, `${label(id)}: started`);
+        else say(`${label(id)}: started, ${when.timeOfDay === 'golden' ? 'golden hour' : when.timeOfDay}, ${when.weather}. ${id === 'sky:dawn' ? 'It rises slowly, over about six minutes.' : id === 'avenue:corner' ? 'The corner is about 20 seconds ahead.' : 'It can take up to a minute to come into view.'}`, `${label(id)}: started`);
         return;
       }
       if (performance.now() - from > GIVE_UP_MS) { say(`${label(id)} did not start. Is the scene showing and the music on?`, `${label(id)}: did not start`); show(true); return; }

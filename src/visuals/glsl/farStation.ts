@@ -1000,8 +1000,10 @@ vec3 fsEncFar(vec3 col, vec2 p, float aspect, vec3 L, float wide) {
     float coma = exp(-dot(r, r) / 0.00008);
     col += (vec3(0.65, 0.8, 1.0) * (tail * 0.5 + coma * 0.35) + vec3(1.0, 0.9, 0.7) * dust * 0.18 + vec3(1.0) * head) * fade;
   } else if (k == 13) {
-    // the old chancery passes close: the dark, half-built ring slides across the sky; one light flickers on it
-    vec2 oc = mix(vec2(-1.7 * hwid, -0.04), vec2(1.7 * hwid, 0.06), ph);
+    // the old chancery passes close: the dark, half-built ring slides across the sky; one light flickers on it.
+    // It goes by underneath our station and never overlaps it, so there is no telling (or mistaking) which is in
+    // front; it climbs only once it is clear of it
+    vec2 oc = vec2(mix(-1.7, 1.7, ph) * hwid, mix(-0.29, -0.02, smoothstep(0.55, 1.0, ph)));
     vec2 oq = rot2(0.35) * ((p - oc) / 0.30);
     float er = length(vec2(oq.x, oq.y / 0.38));
     float aa = 2.0 * px / 0.30;
