@@ -222,7 +222,7 @@ const STYLE = `
 .testp { position: fixed; left: 12px; top: calc(12px + env(safe-area-inset-top)); z-index: 40; font: 13px/1.4 var(--font-sans); color: var(--ink-primary); }
 .testp button, .testp select { font: inherit; color: inherit; min-height: 36px; border-radius: var(--radius-sm); border: 1px solid var(--hairline-strong); background: var(--night-2); padding: 0 12px; }
 .testp button { cursor: pointer; }
-.testp-bar { display: flex; gap: 8px; max-width: calc(100vw - 24px); }
+.testp-bar { display: flex; flex-wrap: wrap; gap: 8px; max-width: calc(100vw - 24px); }
 .testp-open { text-align: left; }
 .testp button:hover { background: var(--night-3); }
 .testp-box { width: min(280px, calc(100vw - 24px)); box-sizing: border-box; padding: 12px; border-radius: var(--radius-md); border: 1px solid var(--hairline-strong); background: var(--surface); box-shadow: var(--shadow-float); }
@@ -237,6 +237,9 @@ const STYLE = `
 @media (max-width: 760px) { .testp { top: calc(144px + env(safe-area-inset-top)); } }
 `;
 
+/** The sharpness switch: the most pixels drawn per screen point. The app's own limit is 1.5; the others are there to compare. */
+const SHARPNESS: readonly (readonly [name: string, cap: number])[] = [['as now', 1.5], ['softer', 1.2], ['softest', 1]];
+
 const GIVE_UP_MS = 45_000;
 /** A corner first lets the encounter on now finish, up to about a minute. */
 const GIVE_UP_CORNER_MS = 110_000;
@@ -247,7 +250,7 @@ export function initTestPanel(deps: Deps): void {
 
   const root = document.createElement('div');
   root.className = 'testp';
-  root.innerHTML = `<div class="testp-bar"><button type="button" class="testp-open" aria-expanded="false">Test</button><button type="button" class="testp-skip" hidden>Next</button></div>
+  root.innerHTML = `<div class="testp-bar"><button type="button" class="testp-open" aria-expanded="false">Test</button><button type="button" class="testp-skip" hidden>Next</button><button type="button" class="testp-sharp"></button></div>
 <section class="testp-box" aria-label="Test panel" hidden>
 <div class="testp-head"><span>Test an encounter</span><button type="button" class="testp-close">Close</button></div>
 <select aria-label="Encounter"></select>
@@ -281,6 +284,23 @@ export function initTestPanel(deps: Deps): void {
   };
   open.addEventListener('click', () => show(true));
   $('.testp-close').addEventListener('click', () => show(false));
+
+  const sharp = $<HTMLButtonElement>('.testp-sharp');
+  let level = 0;
+  const bounds = R['scaleBounds'].bind(R);
+  R['scaleBounds'] = () => {
+    const b = bounds();
+    const max = Math.min(b.max, SHARPNESS[level][1]);
+    return { ...b, max, start: Math.min(b.start, max) };
+  };
+  const nameSharp = (): void => { sharp.textContent = `Sharpness: ${SHARPNESS[level][0]}`; };
+  nameSharp();
+  sharp.addEventListener('click', () => {
+    level = (level + 1) % SHARPNESS.length;
+    nameSharp();
+    R['resetScale']();
+    R['setScale'](R['scaleBounds']().max, performance.now()); // the difference at once; a phone that can't keep up still lowers it
+  });
 
   let playing = '';
   /** The listener's own background, while the thunder has turned the rain on; the next encounter puts it back. */
