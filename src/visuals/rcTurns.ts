@@ -1,10 +1,11 @@
 /**
  * Rain Corridor: the flight turns corners.
  *
- * Every five to nine minutes of flight a crossroads is laid down far ahead, beyond the last drawn
- * block, so it never pops open: four blocks of open boulevard crossing the avenue from one end of
- * the city to the other. The camera eases to the middle of the avenue, banks round a quarter
- * circle into the boulevard, and flies on down it. The boulevard is then the new avenue.
+ * The first corner comes about two minutes into the flight, then one every four to six. A crossroads is
+ * laid down far ahead, beyond the last drawn block, so it never pops open: four blocks of open boulevard
+ * crossing the avenue from one end of the city to the other. The camera eases to the middle of the
+ * avenue, banks round a quarter circle into the boulevard, and flies on down it. The boulevard is then
+ * the new avenue.
  *
  * The shader always draws the city in its own corridor frame (travel along +z, the avenue at
  * |x| < 2), so when the turn is done the frame is swapped for the boulevard's. Towers are hashed by
@@ -70,7 +71,7 @@ export class RcTurns {
     this.count = 0;
     this.swapDue = false;
     this.lastZ = NaN;
-    this.nextAt = cityZ + 150 + rnd() * 110; // the first turn 4-7 minutes in
+    this.nextAt = cityZ + rnd() * 25; // laid almost at once, and reached a minute and a half to two minutes in
   }
 
   /** Where the camera is this frame, for travel `cityZ` (blocks flown since the page opened). */
@@ -134,7 +135,7 @@ export class RcTurns {
     this.sideEnd = zNew + SIDE_HOLD + 2;
     this.bZ = FAR;
     this.count++;
-    this.nextAt = cityZ + 180 + this.rnd() * 140; // the next one 5-9 minutes on
+    this.nextAt = cityZ + 70 + this.rnd() * 80; // the next is laid 2-4 minutes on, and takes about 90 s to reach
   }
 
   /** u_rcTurn for the local camera block zc: boulevard centre, side hold, settle end, side-avenue end (rows from the camera block). */
