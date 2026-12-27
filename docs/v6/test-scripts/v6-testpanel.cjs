@@ -11,13 +11,14 @@ const ONLY = (process.argv[3] || '').split(',').filter(Boolean);
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto(URL);
-  await page.click('.testp-open');
+  await page.waitForSelector('.testp-open');
   const ids = (await page.$$eval('.testp select option', (o) => o.map((x) => x.value))).filter((id) => !ONLY.length || ONLY.includes(id));
   const expected = await page.evaluate(async () => (await import('/src/encounters.ts')).ENCOUNTER_IDS.length);
   let failed = 0;
   if (!ONLY.length && ids.length !== expected + 6) { failed++; console.log(`FAIL ${ids.length} entries for ${expected} encounters and 6 extras`); }
   for (const id of ids) {
     // each one afresh, on whichever hour the last left behind
+    if (await page.isVisible('.testp-open')) await page.click('.testp-open');
     await page.selectOption('.testp select', id);
     await page.click('.testp-go');
     const said = () => page.textContent('.testp-say');

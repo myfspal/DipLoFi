@@ -191,9 +191,11 @@ function begin(id: string, { renderer: R, audio }: Deps): boolean {
 }
 
 const STYLE = `
-.testp { position: fixed; left: 12px; top: 50%; transform: translateY(-50%); z-index: 40; font: 13px/1.4 var(--font-sans); color: var(--ink-primary); }
+.testp { position: fixed; left: 12px; top: calc(12px + env(safe-area-inset-top)); z-index: 40; font: 13px/1.4 var(--font-sans); color: var(--ink-primary); }
 .testp button, .testp select { font: inherit; color: inherit; min-height: 36px; border-radius: var(--radius-sm); border: 1px solid var(--hairline-strong); background: var(--night-2); padding: 0 12px; }
 .testp button { cursor: pointer; }
+.testp-bar { display: flex; gap: 8px; max-width: calc(100vw - 24px); }
+.testp-open { text-align: left; }
 .testp button:hover { background: var(--night-3); }
 .testp-box { width: min(280px, calc(100vw - 24px)); box-sizing: border-box; padding: 12px; border-radius: var(--radius-md); border: 1px solid var(--hairline-strong); background: var(--surface); box-shadow: var(--shadow-float); }
 .testp-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-weight: 600; }
@@ -213,7 +215,7 @@ export function initTestPanel(deps: Deps): void {
 
   const root = document.createElement('div');
   root.className = 'testp';
-  root.innerHTML = `<button type="button" class="testp-open" aria-expanded="false">Test</button>
+  root.innerHTML = `<div class="testp-bar"><button type="button" class="testp-open" aria-expanded="false">Test</button><button type="button" class="testp-skip" hidden>Next</button></div>
 <section class="testp-box" aria-label="Test panel" hidden>
 <div class="testp-head"><span>Test an encounter</span><button type="button" class="testp-close">Close</button></div>
 <select aria-label="Encounter"></select>
@@ -222,9 +224,11 @@ export function initTestPanel(deps: Deps): void {
   document.body.appendChild(root);
   const $ = <T extends HTMLElement>(q: string): T => root.querySelector<T>(q)!;
   const open = $('.testp-open');
+  const bar = $('.testp-bar');
   const box = $('.testp-box');
   const list = $<HTMLSelectElement>('select');
-  const say = (text: string): void => { $('.testp-say').textContent = text; };
+  /** `short` goes on the small bar that is left once the panel is out of the scene's way. */
+  const say = (text: string, short: string): void => { $('.testp-say').textContent = text; open.textContent = `Test · ${short}`; };
 
   for (const world of Object.keys(WORLDS) as WorldId[]) {
     const ids = TESTABLE.filter((id) => id !== 'thunder' && sceneOf(id) === world);
@@ -239,9 +243,9 @@ export function initTestPanel(deps: Deps): void {
 
   const show = (on: boolean): void => {
     box.hidden = !on;
-    open.hidden = on;
+    bar.hidden = on;
     open.setAttribute('aria-expanded', String(on));
-    (on ? list : open).focus();
+    (on ? list : open).focus({ preventScroll: true });
   };
   open.addEventListener('click', () => show(true));
   $('.testp-close').addEventListener('click', () => show(false));
@@ -251,7 +255,7 @@ export function initTestPanel(deps: Deps): void {
   // what is filed in the Passport has been plainly seen
   const file = passport.encountered.bind(passport);
   passport.encountered = (id) => {
-    if (id === playing) say(`${label(id)}: on screen, and filed in the Passport.`);
+    if (id === playing) say(`${label(id)}: on screen, and filed in the Passport.`, `${label(id)}: seen`);
     return file(id);
   };
 
@@ -266,11 +270,13 @@ export function initTestPanel(deps: Deps): void {
       if (thunderWeather({ ...now, ...patch, weather: 'rain' })) world = now.world;
     }
     const when = conditions(id, now);
-    if (!when) { say(`${label(id)}: no hour or weather suits it.`); return; }
+    if (!when) { say(`${label(id)}: no hour or weather suits it.`, `${label(id)}: can’t play`); return; }
     if (store.get().audioOnly) store.updateUI({ audioOnly: false });
     store.updateConfig({ ...patch, ...when, world });
     if (!store.get().isPlaying) void view.togglePlayback();
-    say(`${label(id)}: getting ${WORLDS[world].name} ready.`);
+    say(`${label(id)}: getting ${WORLDS[world].name} ready.`, `${label(id)}: loading`);
+    $('.testp-skip').hidden = false;
+    if (!box.hidden) show(false); // out of the way of what it is about to show
 
     const from = performance.now();
     const index = WORLD_INDEX[world];
@@ -279,19 +285,20 @@ export function initTestPanel(deps: Deps): void {
       if (drawn && begin(id, deps)) {
         playing = id;
         const stillOnly = R['reducedMotion'] && (world === 'poolside' || world === 'neonCity' || world === 'endlessRange');
-        say(stillOnly
-          ? `${label(id)} never plays while your device asks for reduced motion.`
-          : `${label(id)}: started, ${when.timeOfDay === 'golden' ? 'golden hour' : when.timeOfDay}, ${when.weather}. ${id === 'sky:dawn' ? 'It rises slowly, over about six minutes.' : 'It can take up to a minute to come into view.'}`);
+        if (stillOnly) say(`${label(id)} never plays while your device asks for reduced motion.`, `${label(id)}: needs motion`);
+        else say(`${label(id)}: started, ${when.timeOfDay === 'golden' ? 'golden hour' : when.timeOfDay}, ${when.weather}. ${id === 'sky:dawn' ? 'It rises slowly, over about six minutes.' : 'It can take up to a minute to come into view.'}`, `${label(id)}: started`);
         return;
       }
-      if (performance.now() - from > GIVE_UP_MS) { say(`${label(id)} did not start. Is the scene showing and the music on?`); return; }
+      if (performance.now() - from > GIVE_UP_MS) { say(`${label(id)} did not start. Is the scene showing and the music on?`, `${label(id)}: did not start`); show(true); return; }
       timer = window.setTimeout(attempt, 200);
     };
     timer = window.setTimeout(attempt, 200);
   };
   $('.testp-go').addEventListener('click', () => play(list.value));
-  $('.testp-next').addEventListener('click', () => {
+  const next = (): void => {
     list.selectedIndex = (list.selectedIndex + 1) % list.length;
     play(list.value);
-  });
+  };
+  $('.testp-next').addEventListener('click', next);
+  $('.testp-skip').addEventListener('click', next);
 }
