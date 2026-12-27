@@ -925,14 +925,16 @@ vec3 renderVisaWindow(vec2 uv) {
         const float PS = 0.105;
         ivec2 cp = ivec2(floor(m.x / PS + 5.0), floor(m.y / PS));
         if (cp.x < -1 || cp.x > 10 || cp.y < -1 || cp.y > 13) continue;
-        int c = (cp.x >= 0 && cp.x <= 9 && cp.y >= 0 && cp.y <= 12) ? (vwCourierRow(fg.w, cp.y) >> (3 * cp.x)) & 7 : 0;
+        float frame = fg.w;
+        if (frame < -10.5) { frame += 10.0; cp.x = 9 - cp.x; }   // walking left: the frames are drawn facing right
+        int c = (cp.x >= 0 && cp.x <= 9 && cp.y >= 0 && cp.y <= 12) ? (vwCourierRow(frame, cp.y) >> (3 * cp.x)) & 7 : 0;
         vec3 Lp = min(vwLight(fg.x, fg.y) * 1.25, vec3(1.25));
         if (c == 0) {
           // outline: a clear pixel next to a set one
           bool near = false;
           for (int k = 0; k < 4; k++) {
             ivec2 nb = cp + (k == 0 ? ivec2(1, 0) : k == 1 ? ivec2(-1, 0) : k == 2 ? ivec2(0, 1) : ivec2(0, -1));
-            if (nb.x >= 0 && nb.x <= 9 && nb.y >= 0 && nb.y <= 12 && ((vwCourierRow(fg.w, nb.y) >> (3 * nb.x)) & 7) != 0) near = true;
+            if (nb.x >= 0 && nb.x <= 9 && nb.y >= 0 && nb.y <= 12 && ((vwCourierRow(frame, nb.y) >> (3 * nb.x)) & 7) != 0) near = true;
           }
           if (near) col = mix(col, vec3(0.06, 0.05, 0.08), 0.5 * fg.z);
           continue;

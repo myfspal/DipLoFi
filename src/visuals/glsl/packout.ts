@@ -570,7 +570,7 @@ float poShaft(vec2 p) {
 
 // --------------------------------------------------------------------------
 // Things that happen now and then (visuals/sceneEvents.ts deals them; u_evE.x is which):
-// 1 the cat and the open box, 2 the movers pass the door, 3 a neighbour's kite, 4 a moth at the lamp,
+// 1 the cat and the open box, 2 the movers go down the hall and out, 3 a neighbour's kite, 4 a moth at the lamp,
 // 5 a card under the door, 6 (very rare) the diplomatic courier.
 // --------------------------------------------------------------------------
 
@@ -594,48 +594,81 @@ vec2 poMoth() {
   return L + o + vec2(-0.26, 0.22) * come + vec2(0.3, 0.32) * go;
 }
 
-// A mover, wheeling three boxes out on a hand truck. p: feet at y 0, one unit tall, walking to the left.
+// A mover seen from behind, wheeling three boxes away on a hand truck. p: feet at y 0, one unit tall.
 vec4 poMover(vec2 p, float walk, float aa) {
   vec4 o = vec4(0.0);
   #define poPut(col, d) { float m_ = aaFill(d, aa); o = vec4(mix(o.rgb, col, m_), max(o.a, m_)); }
-  vec2 b = p - vec2(0.0, 0.012 * abs(sin(walk)));
-  for (int i = 0; i < 2; i++) { // legs
-    float a = 0.24 * sin(walk + float(i) * 3.14159);
-    vec2 kn = vec2(0.03 - a * 0.4, 0.25), ft = vec2(0.03 - a, 0.025 + 0.05 * max(0.0, cos(walk + float(i) * 3.14159)));
-    poPut(vec3(0.12, 0.16, 0.24) * (i == 0 ? 0.8 : 1.1), min(sdSeg2(b, vec2(0.03, 0.47), kn), sdSeg2(p, kn, ft)) - 0.055);
-    poPut(vec3(0.1, 0.07, 0.05), sdSeg2(p, ft, ft + vec2(-0.05, -0.004)) - 0.028);
-  }
-  poPut(vec3(0.17, 0.24, 0.36), sdSeg2(b, vec2(0.03, 0.5), vec2(-0.01, 0.76)) - 0.098);
-  poPut(vec3(0.55, 0.38, 0.28), length(b - vec2(-0.045, 0.925)) - 0.066);
-  poPut(vec3(0.6, 0.22, 0.14), min(max(length(b - vec2(-0.042, 0.94)) - 0.072, 0.945 - b.y), sdSeg2(b, vec2(-0.1, 0.95), vec2(-0.14, 0.945)) - 0.011)); // the cap
-  poPut(vec3(0.08, 0.05, 0.04), length(b - vec2(-0.088, 0.922)) - 0.009);
-  // the hand truck and its load, tipped back
-  vec2 h = rot2(0.2) * (p - vec2(-0.2, 0.05));
+  // the load goes ahead of them: it shows on both sides and over the shoulder
   for (int i = 0; i < 3; i++) {
     float fi = float(i);
-    vec2 bx = h - vec2(-0.15 + 0.012 * sin(fi * 3.0), 0.13 + 0.215 * fi + (i == 2 ? 0.006 * sin(walk * 2.0) : 0.0));
-    vec3 c = poCard(fract(fi * 0.37 + 0.2)) * (0.75 + 0.35 * smoothstep(-0.1, 0.1, bx.y));
-    c = mix(c, vec3(0.85, 0.74, 0.52), step(abs(bx.x), 0.018) * step(0.05, bx.y));
-    c = mix(c, vec3(0.1), step(abs(bx.y + 0.02 - 0.008 * sin(bx.x * 90.0)), 0.007) * step(abs(bx.x), 0.075));
-    poPut(c, poRect(bx, vec2(0.0), vec2(0.13 - 0.01 * fi, 0.103)));
+    vec2 bx = p - vec2(0.03 + 0.014 * sin(fi * 3.0), 0.21 + 0.27 * fi + (i == 2 ? 0.006 * sin(walk * 2.0) : 0.0));
+    vec3 c = poCard(fract(fi * 0.37 + 0.2)) * (0.75 + 0.35 * smoothstep(-0.12, 0.12, bx.y));
+    c = mix(c, vec3(0.85, 0.74, 0.52), step(abs(bx.x), 0.02) * step(0.06, bx.y));
+    poPut(c * 0.55, poRect(bx, vec2(0.0), vec2(0.242 - 0.012 * fi, 0.134)));
+    poPut(c, poRect(bx, vec2(0.0), vec2(0.236 - 0.012 * fi, 0.128)));
   }
-  poPut(vec3(0.62, 0.16, 0.1), min(poRect(h, vec2(0.0, 0.37), vec2(0.011, 0.37)), poRect(h, vec2(-0.12, 0.012), vec2(0.12, 0.009))));
-  poPut(vec3(0.07), length(p - vec2(-0.19, 0.055)) - 0.055);
-  poPut(vec3(0.17, 0.24, 0.36) * 1.15, min(sdSeg2(b, vec2(-0.0, 0.73), vec2(-0.03, 0.56)), sdSeg2(b, vec2(-0.03, 0.56), vec2(-0.2, 0.62))) - 0.034);
+  poPut(vec3(0.07), poRect(vec2(abs(p.x - 0.03) - 0.17, p.y), vec2(0.0, 0.05), vec2(0.022, 0.05)));                // its wheels
+  poPut(vec3(0.62, 0.16, 0.1), poRect(vec2(abs(p.x - 0.03) - 0.14, p.y), vec2(0.0, 0.37), vec2(0.011, 0.33)));   // and rails
+  vec2 b = p - vec2(0.008 * sin(walk), 0.012 * abs(sin(walk)));
+  for (int i = 0; i < 2; i++) { // legs: one foot lifts, then the other
+    float s = i == 0 ? -1.0 : 1.0, up = max(0.0, s * sin(walk));
+    vec2 ft = vec2(s * 0.062, 0.035 + 0.07 * up);
+    poPut(vec3(0.12, 0.16, 0.24) * (1.05 - 0.3 * up), sdSeg2(b, vec2(s * 0.055, 0.46), ft + vec2(0.0, 0.03)) - 0.056);
+    poPut(vec3(0.1, 0.07, 0.05), sdSeg2(p, ft - vec2(0.012, 0.0), ft + vec2(0.012, 0.0)) - 0.034);
+  }
+  vec3 blue = vec3(0.17, 0.24, 0.36);
+  for (int i = 0; i < 2; i++) { // arms, out to the handles
+    float s = i == 0 ? -1.0 : 1.0;
+    poPut(blue * 0.85, min(sdSeg2(b, vec2(s * 0.12, 0.76), vec2(s * 0.185, 0.6)), sdSeg2(b, vec2(s * 0.185, 0.6), vec2(s * 0.15, 0.56))) - 0.036);
+  }
+  poPut(blue, sdRBox2(b - vec2(0.0, 0.64), vec2(0.128 + 0.02 * smoothstep(0.5, 0.8, b.y), 0.19), 0.07));
+  poPut(blue * 0.7, sdSeg2(b, vec2(-0.1, 0.47), vec2(0.1, 0.47)) - 0.012);                                       // the belt
+  poPut(vec3(0.55, 0.38, 0.28), min(length(b - vec2(0.0, 0.915)) - 0.066, sdSeg2(b, vec2(0.0, 0.82), vec2(0.0, 0.87)) - 0.036));
+  poPut(vec3(0.6, 0.22, 0.14), max(length(b - vec2(0.0, 0.93)) - 0.073, 0.925 - b.y));                           // the cap
   return o;
 }
 
-// The hall beyond the door: lit, papered, busy.
+// The hall beyond the door: it runs straight back, away from the window's wall, to the front door, which stands
+// open. Lit, papered, busy. Everything in it is the doorway drawn smaller about the point PV: k 1 here, HK at the end.
 vec3 poHall(vec2 q, float et, float px) {
-  vec3 c = vec3(0.7, 0.52, 0.34) * (0.55 + 0.6 * exp(-length((q - vec2(0.33, 0.74)) * vec2(1.0, 0.8)) * 4.0));
-  c *= 1.0 - 0.08 * step(0.5, fract(q.x * 70.0)) * step(0.47, q.y);
-  c = mix(c, vec3(0.5, 0.42, 0.33), poFill(abs(q.y - 0.47) - 0.004, px));
-  if (q.y < 0.352) c = vec3(0.36, 0.22, 0.13) * (0.8 + 0.5 * smoothstep(0.3, 0.352, q.y));
-  c += vec3(1.0, 0.75, 0.45) * exp(-length((q - vec2(0.33, 0.765)) * vec2(1.0, 1.6)) * 26.0);
+  const float HK = 0.44;
+  const vec2 PV = vec2(0.297, PO_EY);
+  vec2 r = q - PV;
+  float up = r.y > 0.0 ? r.y / 0.19 : r.y / (PO_FY - PV.y);   // how far out toward the ceiling or the floor, 1 at the doorway
+  float side = r.x > 0.0 ? r.x / 0.128 : r.x / -0.052;      // and toward either wall
+  float k = max(max(up, side), HK);                            // the depth of what is seen here
+  float lampD = length((q - vec2(0.297, 0.75)) * vec2(1.0, 1.3));
+  float glow = 0.5 + 0.5 * exp(-lampD * 5.0);
+  float y0 = PV.y + r.y / k;                                   // the height it would have at the doorway
+  vec3 c = vec3(0.7, 0.52, 0.34) * (side > up ? 0.86 + 0.22 * (k - HK) : 0.92);
+  c *= 1.0 - 0.08 * step(0.5, fract((side > up ? 1.0 / k : q.x / HK * 3.0) * 9.0)) * step(0.47, y0);
+  float ln = side > up || k <= HK ? 1.0 : 0.0;
+  c = mix(c, vec3(0.5, 0.42, 0.33), poFill(abs(y0 - 0.47) - 0.005, px * 1.5) * ln);
+  if (up > side && k > HK) {
+    if (r.y < 0.0) c = vec3(0.36, 0.22, 0.13) * (0.75 + 0.5 * smoothstep(1.0, HK, k)) * (1.0 - 0.12 * step(0.86, fract(r.x / k * 60.0)));
+    else c = vec3(0.72, 0.62, 0.48);
+  }
+  c *= glow * 1.25;
+  if (k <= HK) {
+    // the front door, open on the street
+    vec2 e = r / HK;
+    float fr = poRect(e, vec2(0.02, -0.09), vec2(0.056, 0.23));
+    c = mix(c, vec3(0.8, 0.74, 0.64) * glow, poFill(fr - 0.009, px * 2.0));
+    vec3 out3 = mix(u_horizon, u_skyMid, smoothstep(-0.12, 0.14, e.y)) * 1.1 + 0.02;             // the same evening as in the window
+    out3 = mix(out3, out3 * vec3(0.62, 0.58, 0.56), step(e.y, -0.2));                       // the path outside
+    c = mix(c, out3, poFill(fr, px * 2.0));
+  }
+  c += vec3(1.0, 0.75, 0.45) * exp(-lampD * 30.0);
   if (poEv(2.0)) {
-    float k = (et - 6.0) / 13.0;
-    vec4 m = poMover((q - vec2(mix(0.56, 0.1, k), 0.328)) / 0.31, et * 5.2, px / 0.31);
-    c = mix(c, m.rgb * vec3(0.95, 0.78, 0.6) * 0.85, m.a);
+    // out of the room on the right, then down the hall and out of the front door
+    float turn = smoothstep(5.0, 8.5, et), go = clamp((et - 7.0) / 13.0, 0.0, 1.0);
+    float mk = 1.0 / mix(1.0 / 0.93, 1.0 / 0.36, go);        // even steps along the hall
+    vec2 f = PV + vec2(mix(0.2, mix(0.014, 0.02, go), turn), PO_FY - PV.y) * mk;
+    float h = 0.4 * mk;
+    vec4 m = poMover((q - f) / h, et * 5.2, px / h);
+    // past the front door only what the doorway leaves in view
+    float seen = mk > HK ? 1.0 : poFill(poRect(r / HK, vec2(0.02, -0.09), vec2(0.056, 0.23)), px * 2.0) * smoothstep(20.0, 18.6, et);
+    c = mix(c, m.rgb * vec3(0.95, 0.78, 0.6) * (0.5 + 0.45 * glow), m.a * seen);
   }
   return c;
 }

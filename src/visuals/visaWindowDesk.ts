@@ -66,6 +66,7 @@ interface Person {
   alpha: number;
   gone: boolean; // fading out where they stand
   courier?: boolean; // the very rare one: the 8-Bit Woods courier, queuing for a visa like anyone else
+  left?: boolean; // the courier, seen from the side: which way they last walked
 }
 
 type Phase = 'serving' | 'gap' | 'called' | 'stepping';
@@ -410,13 +411,19 @@ export class VisaWindowDesk {
     const out: Array<[number, number, number, number]> = [];
     for (const p of this.people) {
       let pos: [number, number];
-      if (p.leaving) pos = this.outAt(ease(p.t / p.dur) * this.outLength());
-      else pos = this.wayIn(this.where(p));
-      // the courier goes as a negative id: -1 standing, -2 and -3 the two walking frames
+      const d = p.leaving ? ease(p.t / p.dur) * this.outLength() : this.where(p);
+      if (p.leaving) pos = this.outAt(d);
+      else pos = this.wayIn(d);
+      if (p.courier) {
+        // facing the way the path runs from here; standing still keeps the last way
+        const on = p.leaving ? this.outAt(d + 0.05) : this.wayIn(Math.max(0, d + (p.to > p.from ? 0.05 : -0.05)));
+        if (Math.abs(on[0] - pos[0]) > 0.002) p.left = on[0] < pos[0];
+      }
+      // the courier goes as a negative id: -1 standing, -2 and -3 the two walking frames, and 10 less facing left
       const walking = p.wait <= 0 && p.dur > 0 && p.t < p.dur;
       // + 1000: at the window and being seen to, so they nod along; + 2000: walking; + 4000: seen from behind, on the way out
       const seen = this.phase === 'serving' && p.slot === 0 && !p.leaving && !walking ? 1000 : 0;
-      const w = p.courier ? (walking ? (Math.floor(this.clock * 4) % 2 === 0 ? -2 : -3) : -1) : (p.id % 1000) + seen + (walking ? 2000 : 0) + (p.leaving || p.quit ? 4000 : 0);
+      const w = p.courier ? (walking ? (Math.floor(this.clock * 4) % 2 === 0 ? -2 : -3) : -1) - (p.left ? 10 : 0) : (p.id % 1000) + seen + (walking ? 2000 : 0) + (p.leaving || p.quit ? 4000 : 0);
       out.push([pos[0], pos[1], p.alpha, w]);
     }
     out.sort((x, y) => y[1] - x[1]);

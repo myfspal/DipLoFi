@@ -576,9 +576,10 @@ vec3 renderNightTrain(vec2 uv) {
     col = mix(col, ink + warm * ntPool(x, y) * 0.5, max(max(pole, arm), wire * 0.9));
   }
 
-  // the other train, on the next track
+  // the other train, on the next track: it runs against us, so it goes by the way the country does (evDiner
+  // draws it heading right, hence the mirror)
   if (u_evE.x > 1.5 && u_evE.x < 2.5) {
-    vec4 dn = evDiner(vec2(x, y), u_evE.y, light, warm, lamps, aa * 1.6);
+    vec4 dn = evDiner(vec2(-x, y), u_evE.y, light, warm, lamps, aa * 1.6);
     col = mix(col, dn.rgb, dn.a * u_evE.w);
   }
 
@@ -613,16 +614,18 @@ vec3 renderNightTrain(vec2 uv) {
   vec2 rl = vec2(x - asp * 0.5 + 0.16, y - 0.88);
   col += warm * (exp(-dot(rl, rl * vec2(1.0, 3.0)) * 60.0) * 0.05 + exp(-dot(rl, rl) * 2600.0) * 0.1) * smoothstep(0.35, 0.85, night);
 
-  // the tunnel: a dark wall comes along the glass, its lamps go by, and the glass gives back the compartment
+  // the tunnel: a dark wall comes along the glass from ahead (the right: the country runs to the left), its lamps go
+  // by, and the glass gives back the compartment; then daylight comes from ahead the same way
   if (u_evE.x > 3.5) {
     float et = u_evE.y;
-    float k = smoothstep(-0.12, 0.12, x + asp * 0.7 - (asp * 1.4) * clamp((et - 2.0) / 1.3, 0.0, 1.0)); // 1: still open sky
-    k = max(1.0 - k, 0.0) * (1.0 - smoothstep(-0.12, 0.12, asp * 1.4 * clamp((et - 27.0) / 1.3, 0.0, 1.0) - asp * 0.7 - x)) * u_evE.w;
+    float mouth = asp * 0.7 - asp * 1.4 * clamp((et - 2.0) / 1.3, 0.0, 1.0);   // where the tunnel begins on the glass
+    float day = asp * 0.7 - asp * 1.4 * clamp((et - 27.0) / 1.3, 0.0, 1.0);    // and where it ends
+    float k = smoothstep(-0.12, 0.12, x - mouth) * smoothstep(-0.12, 0.12, day - x) * u_evE.w;
     if (k > 0.0) {
-      vec3 wall = vec3(0.016, 0.015, 0.018) * (0.7 + 0.6 * noise(vec2(x * 1.5 - et * 9.0, y * 34.0)));
+      vec3 wall = vec3(0.016, 0.015, 0.018) * (0.7 + 0.6 * noise(vec2(x * 1.5 + et * 9.0, y * 34.0)));
       vec3 room = evCompartment(vec2(x, y), et, warm, aa);
       vec3 tn = wall + room * smoothstep(4.0, 6.5, et) * (1.0 - smoothstep(25.0, 27.0, et));
-      float lx = mod(et, 4.4) / 4.4 * 3.4 * max(asp, 1.0) - 1.7 * max(asp, 1.0);
+      float lx = (1.7 - mod(et, 4.4) / 4.4 * 3.4) * max(asp, 1.0);
       tn += warm * exp(-abs(y - 0.77) * 26.0) * exp(-(x - lx) * (x - lx) * 5.0) * 0.16; // a lamp on the wall, smeared by the speed
       col = mix(col, tn, k);
     }

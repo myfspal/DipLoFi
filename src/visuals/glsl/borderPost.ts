@@ -253,6 +253,22 @@ vec3 bpWho(vec3 col, vec2 P, vec2 f, float h, float walk, vec3 coat, vec3 dark, 
     : max(length(q - vec2(0.0, 0.88)) - 0.12, -(length(q - vec2(0.03 * dir, 0.86)) - 0.07));
   return mix(col, hat > 2.5 ? cc * 0.8 : dark, aaFill(hd * h, aa));
 }
+// How tall someone standing on the apron at height y is: one flat ground, its horizon at 0.368, and the guard's
+// height at the booth. Whoever walks toward us or away grows and shrinks by this alone.
+float bpTall(float y) { return 0.545 * (0.368 - y); }
+// A flashlight, at night: a pool of light on the ground at the feet's level, off in the direction dir, and the beam to it.
+vec3 bpTorch(vec3 col, vec2 P, vec2 f, float h, vec2 dir, vec3 c, float k) {
+  if (k <= 0.0) return col;
+  vec2 hand = f + vec2(0.13 * sign(dir.x), 0.4) * h, at = f + dir * h;
+  vec2 q = (P - at) / (h * vec2(0.52, 0.17));
+  float pool = exp(-dot(q, q) * 1.3);
+  col = col * (1.0 + 1.8 * pool * k) + c * pool * 0.14 * k;
+  vec2 ax = at - hand;
+  float u = clamp(dot(P - hand, ax) / dot(ax, ax), 0.0, 1.0);
+  float w = h * mix(0.02, 0.3, u);
+  float d = length(P - hand - ax * u) / w;
+  return col + c * exp(-d * d * 2.0) * 0.1 * (1.0 - 0.75 * u) * k;
+}
 // A goat facing left, feet at the origin, one unit tall at the shoulder.
 float bpGoat(vec2 q, float walk, float graze) {
   float body = bpBox(q - vec2(0.05, 0.68), vec2(0.42, 0.19), 0.17);
@@ -804,7 +820,7 @@ vec3 renderBorderPost(vec2 uv) {
   float truckOn = 0.0; vec2 truckC = vec2(0.08, 0.215); float truckS = 1.0;
   float roadLamp = -1.0;           // a lamp coming down the road (consular traveller, mules), s 0..1
   float muleOn = 0.0; vec2 muleC = vec2(0.05, 0.215); float muleS = 1.0;
-  float walkerOn = 0.0; vec2 walkerF = vec2(0.0);
+  float walkerOn = 0.0; vec2 walkerF = vec2(0.0); bool walkerMoves = false;
   float suvOn = 0.0; vec2 suvC = vec2(0.0); float suvS = 1.0; float suvAway = 1.0;
   float phone = 0.0;
   float leave = 1.0;               // whatever drives or rides out past us fades over its last second
@@ -846,24 +862,27 @@ vec3 renderBorderPost(vec2 uv) {
   } else if (kind > 2.5 && kind < 3.5) {
     // the consular case: a traveller on foot, then the duty officer's 4x4 from our side
     roadLamp = et < 24.0 ? clamp(et / 24.0, 0.0, 1.0) : -1.0;
-    walkerOn = step(24.0, et) * (1.0 - step(88.0, et));
-    float w1 = smoothstep(24.0, 34.0, et);
-    float w2 = smoothstep(80.0, 86.0, et);
-    walkerF = mix(mix(vec2(0.0, 0.3), vec2(-0.185, 0.178), w1), vec2(0.3, 0.12), w2);
-    arm = smoothstep(26.0, 28.0, et) * (1.0 - smoothstep(31.0, 33.0, et));
-    phone = step(36.0, et) * (1.0 - step(62.0, et));
+    // down the road to the booth at a steady pace: even steps on the ground, so slow on screen far off and quicker near
+    walkerOn = smoothstep(23.6, 24.6, et) * (1.0 - smoothstep(87.0, 87.6, et));
+    float w1 = clamp((et - 24.0) / 13.0, 0.0, 1.0);
+    float w2 = smoothstep(80.6, 87.0, et);
+    walkerMoves = w1 < 1.0 || (w2 > 0.0 && w2 < 1.0);
+    walkerF = vec2(0.0, 0.368 - 1.0 / mix(1.0 / 0.038, 1.0 / 0.19, w1));
+    walkerF.x = -0.185 * (0.33 - walkerF.y) / 0.152;                 // along the road's near edge
+    walkerF = mix(walkerF, vec2(0.18, 0.152), w2);
+    arm = smoothstep(29.5, 32.5, et) * (1.0 - smoothstep(37.5, 40.0, et));
+    phone = step(40.0, et) * (1.0 - step(62.0, et));
     float a1 = smoothstep(58.0, 72.0, et);
     float a2 = smoothstep(88.0, 100.0, et);
     suvOn = step(58.0, et) * (1.0 - step(100.0, et));
     leave = et < 100.0 ? 1.0 - smoothstep(99.0, 100.0, et) : 1.0;
-    suvAway = et < 86.0 ? 1.0 : 0.0;
-    suvS = mix(mix(2.4, 1.0, a1), 2.6, a2);
-    suvC = mix(mix(vec2(0.95, -0.32), vec2(0.32, 0.125), a1), vec2(1.0, -0.36), a2);
-    // the officer walks over, shakes hands, signs the logbook, and brings the traveller back to the car
-    float o1 = smoothstep(72.0, 77.0, et);
-    offOn = step(72.0, et) * (1.0 - step(87.0, et));
-    offF = mix(mix(vec2(0.27, 0.125), vec2(-0.125, 0.18), o1), vec2(0.27, 0.125), smoothstep(80.5, 86.5, et));
-    offWalk = (et > 72.0 && et < 77.0) || et > 80.5 ? et * 7.0 : 0.0;
+    suvAway = et < 87.6 ? 1.0 : 0.0;
+    suvC = mix(mix(vec2(1.05, -0.32), vec2(0.29, 0.155), a1), vec2(1.1, -0.36), a2);
+    suvS = 12.5 * bpTall(suvC.y);       // on the same ground as the people: the roof just above their heads
+    // the officer walks over, shakes hands, signs the logbook, and leads the traveller back to the car
+    offOn = smoothstep(72.0, 72.5, et) * (1.0 - smoothstep(87.0, 87.6, et));
+    offF = mix(mix(vec2(0.18, 0.152), vec2(-0.12, 0.178), smoothstep(72.0, 77.0, et)), vec2(0.395, 0.152), smoothstep(79.6, 86.6, et));
+    offWalk = (et > 72.0 && et < 77.0) || (et > 79.6 && et < 86.6) ? et * 7.0 : 0.0;
   } else if (kind > 3.5 && kind < 4.5) {
     // two travellers from the pass, with a treaty
     roadLamp = et < 30.0 ? clamp(et / 30.0, 0.0, 1.0) : -1.0;
@@ -1642,14 +1661,28 @@ vec3 renderBorderPost(vec2 uv) {
     col = mix(col, bpLin(vec3(0.95, 0.9, 0.78)) * figL, bpFill(bpBox(P - lb - vec2(0.0, 0.002), vec2(0.0045, 0.003), 0.0), aa) * own * step(13.0, et));
   }
   // the consulate's duty officer, in a good coat thrown over whatever they were wearing
-  if (offOn > 0.5) col = bpWho(col, P, offF, 0.098, offWalk, bpLin(vec3(0.24, 0.3, 0.46)) * figL, figD, inkC, 0.0, 0.0, et < 80.0 ? -1.0 : 1.0, aa);
-  // the traveller on foot, with a backpack
-  if (walkerOn > 0.5) {
-    bool moving = (et > 24.0 && et < 34.0) || (et > 80.0 && et < 86.0);
-    float pack = bpBox(P - walkerF - vec2(0.015, 0.054), vec2(0.011, 0.016), 0.004);
+  if (offOn > 0.0) {
+    float h = bpTall(offF.y) * 1.02, way = et < 79.6 ? -1.0 : 1.0;
+    vec3 was = col;
+    col = bpTorch(col, P, offF, h, vec2(way * 0.75, -0.12), floodC, lamps * lamps * step(0.5, u_bpW.w + u_bpW.z));
+    col = bpWho(col, P, offF, h, offWalk, bpLin(vec3(0.24, 0.3, 0.46)) * figL, figD, inkC, 0.0, 0.0, way, aa);
+    col = mix(was, col, offOn);
+  }
+  // the traveller on foot, with a backpack, and a flashlight once it is dark
+  if (walkerOn > 0.0) {
+    float h = bpTall(walkerF.y) * 0.94;
+    bool back = et > 80.0;                                 // off to the car, to the right
+    vec3 was = col;
+    vec2 beam = back ? vec2(0.75, -0.12) : walkerMoves ? vec2(-0.18, -0.42) : vec2(-0.1, -0.12);
+    float torch = lamps * lamps * step(0.5, u_bpW.w + u_bpW.z);
+    col = bpTorch(col, P, walkerF, h, beam, floodC, torch);
+    float pack = bpBox((P - walkerF) / h - vec2(back ? -0.17 : 0.17, 0.63), vec2(0.13, 0.19), 0.045) * h;
     col = mix(col, bpLin(vec3(0.72, 0.5, 0.2)) * figL, bpFill(pack, aa));
     col = bpInk(col, inkC, pack, aa, P, 0.6);
-    col = bpWho(col, P, walkerF, 0.085, moving ? tm * 7.0 : 0.0, bpLin(vec3(0.6, 0.28, 0.2)) * figL, figD, inkC, 3.0, 0.0, -1.0, aa);
+    col = bpWho(col, P, walkerF, h, walkerMoves ? et * 7.0 : 0.0, bpLin(vec3(0.6, 0.28, 0.2)) * figL, figD, inkC, 3.0, 0.0, back ? 1.0 : -1.0, aa);
+    vec2 hand = walkerF + vec2(back ? 0.13 : -0.13, 0.4) * h;
+    col += floodC * (bpGlow(P, hand, max(0.0022, 0.035 * h)) * 1.6 + bpGlow(P, hand, 0.2 * h) * 0.12) * torch;
+    col = mix(was, col, walkerOn);
   }
   // goats: nine of them, round the free end of the arm, and whoever is meant to be in charge
   if (goatsOn > 0.5 && P.y < 0.44) {
