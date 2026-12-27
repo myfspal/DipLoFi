@@ -251,6 +251,8 @@ export function initTestPanel(deps: Deps): void {
   $('.testp-close').addEventListener('click', () => show(false));
 
   let playing = '';
+  /** The listener's own background, while the thunder has turned the rain on; the next encounter puts it back. */
+  let ownSound: Pick<DipLoFiConfig, 'ambienceMode' | 'rain'> | null = null;
   let timer = 0;
   // what is filed in the Passport has been plainly seen
   const file = passport.encountered.bind(passport);
@@ -263,12 +265,13 @@ export function initTestPanel(deps: Deps): void {
     window.clearTimeout(timer);
     playing = '';
     const now = store.get().config;
-    const patch: Partial<DipLoFiConfig> = { skyDrift: false };
+    const patch: Partial<DipLoFiConfig> = { skyDrift: false, ...(ownSound ?? {}) };
     let world = sceneOf(id);
     if (id === 'thunder') {
+      ownSound ??= { ambienceMode: now.ambienceMode, rain: now.rain };
       Object.assign(patch, { ambienceMode: 'rain', rain: Math.max(0.5, now.rain) });
       if (thunderWeather({ ...now, ...patch, weather: 'rain' })) world = now.world;
-    }
+    } else ownSound = null;
     const when = conditions(id, now);
     if (!when) { say(`${label(id)}: no hour or weather suits it.`, `${label(id)}: can’t play`); return; }
     if (store.get().audioOnly) store.updateUI({ audioOnly: false });
