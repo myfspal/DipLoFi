@@ -36,12 +36,15 @@ const CSP = [
  *   DIPLOFI_ANALYTICS=site   the copy served on www.myfspal.com: anonymous usage events go to the host page's Google tag
  *                            (src/analytics.ts) and the landing footnote links the site's cookie settings and privacy policy.
  *                            Any other value, or none, builds the standalone app, which contains no analytics code at all.
+ *   DIPLOFI_TEST=1           a private review copy: adds a panel that plays any encounter on demand (src/support/testPanel.ts).
+ *                            Never set it for a public copy. Every other build leaves the panel's code out altogether.
  */
 const BASE = process.env.DIPLOFI_BASE || './';
 const PAGE = process.env.DIPLOFI_PAGE || '';
 const NOINDEX = process.env.DIPLOFI_NOINDEX === '1';
 const SITE_URL = process.env.DIPLOFI_URL || '';
 const ANALYTICS = process.env.DIPLOFI_ANALYTICS === 'site';
+const TEST = process.env.DIPLOFI_TEST === '1';
 
 const esc = (s: string) => s.replace(/&(?!amp;)/g, '&amp;').replace(/"/g, '&quot;');
 
@@ -289,6 +292,7 @@ export default defineConfig({
   define: {
     __DIPLOFI_PAGE__: JSON.stringify(PAGE),
     __DIPLOFI_ANALYTICS__: JSON.stringify(ANALYTICS),
+    __DIPLOFI_TEST__: JSON.stringify(TEST),
     __APP_VERSION__: JSON.stringify(APP_VERSION),
     __GIT_SHA__: JSON.stringify(GIT_SHA),
     __BUILD_DATE__: JSON.stringify(BUILD_DATE),

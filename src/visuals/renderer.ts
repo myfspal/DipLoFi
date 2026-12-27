@@ -25,7 +25,7 @@ import { FsBoard, type FsTimer } from './fsBoard'; // farStation: the notice boa
 import { FsEncounters, FsLog, watchHeader, FAR_RARE, type FarRare, type FeKind } from './fsEncounters'; // farStation: step 4
 import type { SpaceDrift } from './spaceDrift'; // spaceDrift: its own chunk
 
-const WORLD_INDEX: Record<WorldId, number> = {
+export const WORLD_INDEX: Record<WorldId, number> = {
   rainCorridor: 9,
   pixelForest: 10,
   endlessRange: 5,

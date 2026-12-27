@@ -99,6 +99,7 @@ function bootstrap(): void {
   renderer.onWholeStory((w) => { if (store.get().hasEntered && !store.get().audioOnly) passport.endorse(w === 'cloudSea' ? 'weathered' : 'inboxzero'); });
   const rare = rollRare(passport.get().encounters);
   if (rare) renderer.armRare(rare);
+  if (__DIPLOFI_TEST__) void import('./support/testPanel').then((m) => m.initTestPanel({ store, renderer, audio, view, passport })); // a review build only
   renderer.deskSetQuiet(store.get().quietHours.active); // deskInbox: no courier visit in Quiet hours
   renderer.fsSetQuiet(store.get().quietHours.active); // farStation
   renderer.fsOnShadow((sec) => audio.fsShadow(sec)); // farStation: the music darkens while the shadow passes
