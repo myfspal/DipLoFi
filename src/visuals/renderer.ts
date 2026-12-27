@@ -1475,7 +1475,7 @@ export class WorldRenderer {
     if (this.activeWorld === 16) this.fs.update(dt, this.poTod(), this.sprintProgress, intensity, this.reducedMotion, this.config.lowPower); // farStation
     if (this.activeWorld === 15) this.pool.update(dt, this.poTod(), this.config.weather === 'rain', this.reducedMotion); // poolside
     if (this.activeWorld === 17) this.bp.update(dt, this.poTod(), this.config.weather === 'rain', this.reducedMotion, this.config.weather === 'mist'); // borderPost: rain falls as snow and closes the road
-    const rcBusy = this.activeWorld === 9 && (this.rcMot.uni[0] > 0 || this.journey.rcTurns.planned); // rainCorridor: nothing begins while the motorcade passes or a corner is coming
+    const rcBusy = this.activeWorld === 9 && (this.rcMot.uni[0] > 0 || this.journey.rcTurns.busy); // rainCorridor: nothing begins while the motorcade passes, or from when a corner is laid until it is well behind
     this.ev.update(dt, this.poTod(), this.config.weather === 'rain', this.reducedMotion, rcBusy); // sceneEvents: does nothing in any other scene
     if (this.activeWorld === 3) this.neon.update(dt, this.config.weather === 'rain', this.reducedMotion); // neonCity
     if (this.activeWorld === 14) this.po.update(this.poTod(), k, dt, this.reducedMotion, this.config.weather); // packout: the weather shows through its window
@@ -1493,7 +1493,7 @@ export class WorldRenderer {
     if (this.activeWorld === 3) this.neonKick(metrics.kick ?? 0); // neonCity
     if (this.activeWorld === 9) {
       this.rcState.tick(dt, { weather: this.config.weather, lowPower: this.config.lowPower, reducedMotion: this.reducedMotion, journey: this.config.journey, aspect: this.worldCanvas.width / Math.max(1, this.worldCanvas.height) }); // rainCorridor
-      this.rcMot.update(dt, this.reducedMotion, this.ev.active.id !== null || this.journey.rcTurns.planned); // rcMotorcade
+      this.rcMot.update(dt, this.reducedMotion, this.ev.active.id !== null || this.journey.rcTurns.busy); // rcMotorcade
       this.journey.rcHold = this.rcMot.uni[0] > 0 || this.ev.active.id !== null; // rcTurns: updated before rainCorridor() reads it
     }
 

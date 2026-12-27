@@ -106,6 +106,9 @@ export class RcTurns {
   /** A turn is laid down ahead, or under way. */
   get planned(): boolean { return this.bZ < FAR / 2; }
 
+  /** The avenue belongs to a turn: one is planned, or was made so lately that the camera is still settling. No encounter begins. */
+  get busy(): boolean { return this.planned || this.lastZ < this.settleEnd - SETTLE + EASE; }
+
   /** True when the turn is done and the frame should be swapped after this frame is drawn. */
   get due(): boolean { return this.swapDue; }
 

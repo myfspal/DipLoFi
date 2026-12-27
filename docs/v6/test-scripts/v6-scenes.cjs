@@ -171,6 +171,30 @@ async function app(browser, [world, num]) {
   const filed = await page.waitForFunction((k) => k in (JSON.parse(localStorage.getItem('diplofi:passport') || '{}').encounters || {}), id, { timeout: 30000 }).then(() => true, () => false);
   ok(filed, `${world}: ${id} is filed in the Passport`);
   if (world === 'rainCorridor') {
+    // six hours of flight without drawing: a corner never cuts an encounter short, and none begins until it is well behind
+    const long = await page.evaluate(() => {
+      const R = window.__renderer, T = R.journey.rcTurns, draw = R.renderWebGL, seen = R.ev.onSeen, line = R.ev.onLine, turn = R.rcTurnFn;
+      R.ev.onSeen = R.ev.onLine = R.rcTurnFn = null;
+      R.renderWebGL = () => { R.journey.rainCorridor(0, 0, 0); }; // the turn is stepped in here
+      R.ev.cancel(); R.rcMot.arm();
+      const out = { events: 0, corners: 0, short: 0, overlap: 0, soon: 0, motorcade: 0 };
+      let now = performance.now(), was = null, t = 0, dur = 0, mot = 0, swapped = -1e9;
+      for (let i = 0; i < 216000; i++) {
+        const c = T.count;
+        R.renderFrame(0.1, (now += 100));
+        if (T.count !== c) { out.corners++; swapped = i; }
+        const id = R.ev.active.id, m = R.rcMot.uni[0] > 0;
+        if (id && !was) { out.events++; dur = R.ev.cur.dur; if (i - swapped < 100) out.soon++; }
+        if (!id && was && t < dur - 0.3) out.short++;
+        if (m && !mot) out.motorcade++;
+        if ((id || m) && T.planned) out.overlap++;
+        was = id; t = R.ev.active.t; mot = m;
+      }
+      R.renderWebGL = draw; R.ev.onSeen = seen; R.ev.onLine = line; R.rcTurnFn = turn; R.fadeAlpha = 0;
+      return out;
+    });
+    ok(long.events > 25 && long.corners > 40 && long.motorcade === 1 && !long.short && !long.overlap && !long.soon, 'rainCorridor: corners and encounters keep out of each other\u2019s way for six hours', long);
+    console.log('    ', JSON.stringify(long));
     // the stamp for a corner: fly on until one has been taken
     const turned = await page.evaluate(() => { const R = window.__renderer, j = R.journey; R.ev.cancel(); R.rcMot.uni[0] = 0; const c = j.rcTurns.count; j.rcHold = false; j.rcTurns.nextAt = 0; R.renderFrame(0.01, performance.now()); const planned = j.rcTurns.planned; j.cityZ += 60; R.renderFrame(0.01, performance.now()); return { planned, taken: j.rcTurns.count - c }; });
     const stamped = await page.waitForFunction(() => 'detour' in (JSON.parse(localStorage.getItem('diplofi:passport') || '{}').endorsed || {}), null, { timeout: 30000 }).then(() => true, () => false);

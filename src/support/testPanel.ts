@@ -28,11 +28,15 @@ const SCENES: Readonly<Record<string, WorldId>> = {
   window: 'studyWindow', train: 'nightTrain', residence: 'residence', corridor: 'rainCorridor', visa: 'visaWindow', packout: 'packout',
 };
 
-/** The panel's own, which the Passport does not file: one long story's chapters, the station's shadow, a corner of the avenue, and the thunder. */
+/** The panel's own, which the Passport does not file: one long story's chapters, the station's shadow, a corner of the avenue, the boats and camps, and the thunder. */
 const EXTRAS: Readonly<Record<string, WorldId>> = {
-  'sky:coast': 'cloudSea', 'sky:front': 'cloudSea', 'sky:mountains': 'cloudSea', 'sky:dawn': 'cloudSea', 'far:shadow': 'farStation', 'avenue:corner': 'rainCorridor', thunder: 'studyWindow',
+  'sky:coast': 'cloudSea', 'sky:front': 'cloudSea', 'sky:mountains': 'cloudSea', 'sky:dawn': 'cloudSea', 'far:shadow': 'farStation', 'avenue:corner': 'rainCorridor',
+  'water:boats': 'endlessRange', 'water:camp': 'endlessRange', thunder: 'studyWindow',
 };
 const SKY_KIND: Readonly<Record<string, number>> = { 'sky:coast': 1, 'sky:front': 2, 'sky:mountains': 3, 'sky:dawn': 4 };
+
+/** Endless Range's boats and camps are part of the land, not events: a country and a point on the flight with some just ahead. */
+const FLEETS: Readonly<Record<string, readonly [code: string, z: number]>> = { 'water:boats': ['boats18', 25], 'water:camp': ['camp8', 33.5] };
 
 const SPACE: Readonly<Record<string, number>> = { box: SD_BOX, mold: SD_MOLD, suitcase: SD_SUITCASE, pouch: SD_POUCH, flag: SD_FLAG, mug: SD_MUG, transformer: SD_TRANSFORMER };
 const POOL: Readonly<Record<string, number>> = { sunbather: POOL_SUNBATHER, box: POOL_BOX, fireworks: POOL_FIREWORKS };
@@ -47,7 +51,7 @@ const LABELS: Readonly<Record<string, string>> = {
   'border:shift': 'Shift change', 'border:tea': 'Tea at the line', 'border:milkyway': 'Milky Way', 'border:plow': 'Snowplow',
   'pool:box': 'PCS box', 'pool:sunbather': 'Courier on a paddle board', 'neon:airship': 'Airship',
   'window:plane': 'Paper plane', 'train:diner': 'Dining car', 'residence:flicker': 'Lights dip', 'residence:dance': 'Two people dancing',
-  'avenue:corner': 'Turn a corner', 'corridor:nationalday': 'National Day', 'corridor:noodles': 'Noodle stall', 'visa:polisher': 'Floor polisher', 'visa:child': 'Child with a drawing',
+  'avenue:corner': 'Turn a corner', 'water:boats': 'Fishing boats', 'water:camp': 'Lit camp', 'corridor:nationalday': 'National Day', 'corridor:noodles': 'Noodle stall', 'visa:polisher': 'Floor polisher', 'visa:child': 'Child with a drawing',
   'visa:cello': 'Cellist', 'packout:card': 'Card under the door',
   'rare:pigeon': 'Pigeon', 'rare:visaCourier': 'Courier in the line', 'rare:inboxBurnBag': 'Courier with a burn bag', 'rare:bottle': 'Message in a bottle',
   'rare:answer': 'Answering light', 'rare:alien': 'Unidentified vessel', 'rare:windowCourier': 'Courier across the way', 'rare:trainTunnel': 'Tunnel',
@@ -75,6 +79,7 @@ const NEEDS: Readonly<Record<string, { hours?: readonly TimeOfDayId[]; rain?: bo
   'pool:sunbather': { hours: ['golden', 'dawn'], rain: false }, 'pool:box': { rain: false }, 'pool:fireworks': { hours: ['midnight', 'twilight'], rain: false },
   'rare:visaCourier': { hours: ['golden', 'dawn', 'twilight'] }, thunder: { rain: true },
   'far:shadow': { hours: ['golden', 'dawn'] }, // only in sunlight
+  'water:boats': { hours: ['midnight', 'twilight'], rain: false }, 'water:camp': { hours: ['midnight', 'twilight'], rain: false }, // lamps are lit after dark
 };
 
 /** Can it happen at this hour, in this weather? */
@@ -143,8 +148,7 @@ function begin(id: string, { renderer: R, audio }: Deps): boolean {
     const turns = R['journey'].rcTurns;
     const away = turns['bZ'] - turns['lastZ']; // blocks to the crossroads that is laid
     if (id === 'avenue:corner') {
-      R['ev'].cancel();
-      R['rcMot'].uni[0] = 0;
+      if (R['ev'].active.id || R['rcMot'].uni[0] > 0) return false; // as in the app: a corner never cuts an encounter short
       if (!turns.planned) { turns['nextAt'] = 0; return false; } // laid on the next frame
       if (away > 14) turns['bZ'] = Math.ceil(turns['lastZ']) + 14; // about 20 s off instead of a minute and a half
       return true;
@@ -155,6 +159,13 @@ function begin(id: string, { renderer: R, audio }: Deps): boolean {
       turns['bZ'] = 1e9;
       turns['nextAt'] = 0;
     }
+  }
+  if (FLEETS[id]) {
+    const [code, z] = FLEETS[id];
+    R['beginTransition']();
+    R['journey'].setSeed(code); // the scene's country only: the listener's cable code and music stay as they are
+    R['journey']['rangeZ'] = z;
+    return true;
   }
   const event = SCENE_EVENTS[sceneOf(id) as EventWorld]?.find((e) => e.id === id);
   if (event) {
@@ -227,6 +238,8 @@ const STYLE = `
 `;
 
 const GIVE_UP_MS = 45_000;
+/** A corner first lets the encounter on now finish, up to about a minute. */
+const GIVE_UP_CORNER_MS = 110_000;
 
 export function initTestPanel(deps: Deps): void {
   const { store, renderer: R, view, passport } = deps;
@@ -273,6 +286,8 @@ export function initTestPanel(deps: Deps): void {
   /** The listener's own background, while the thunder has turned the rain on; the next encounter puts it back. */
   let ownSound: Pick<DipLoFiConfig, 'ambienceMode' | 'rain'> | null = null;
   let timer = 0;
+  /** The boats and camps are shown in a country of their own. */
+  let borrowed = false;
   // what is filed in the Passport has been plainly seen
   const file = passport.encountered.bind(passport);
   passport.encountered = (id) => {
@@ -284,6 +299,7 @@ export function initTestPanel(deps: Deps): void {
     window.clearTimeout(timer);
     playing = '';
     const now = store.get().config;
+    if (borrowed) { R['journey'].setSeed(now.seed); borrowed = false; } // back to the listener's own country
     const patch: Partial<DipLoFiConfig> = { skyDrift: false, ...(ownSound ?? {}) };
     let world = sceneOf(id);
     if (id === 'thunder') {
@@ -306,12 +322,14 @@ export function initTestPanel(deps: Deps): void {
       const drawn = R['activeWorld'] === index && !!R['programs'].get(index) && R['skySettled'];
       if (drawn && begin(id, deps)) {
         playing = id;
-        const stillOnly = R['reducedMotion'] && (world === 'poolside' || world === 'neonCity' || world === 'endlessRange');
+        borrowed = id in FLEETS;
+        const stillOnly = R['reducedMotion'] && !(id in FLEETS) && (world === 'poolside' || world === 'neonCity' || world === 'endlessRange');
         if (stillOnly) say(`${label(id)} never plays while your device asks for reduced motion.`, `${label(id)}: needs motion`);
-        else say(`${label(id)}: started, ${when.timeOfDay === 'golden' ? 'golden hour' : when.timeOfDay}, ${when.weather}. ${id === 'sky:dawn' ? 'It rises slowly, over about six minutes.' : id === 'avenue:corner' ? 'The corner is about 20 seconds ahead.' : 'It can take up to a minute to come into view.'}`, `${label(id)}: started`);
+        else say(`${label(id)}: started, ${when.timeOfDay === 'golden' ? 'golden hour' : when.timeOfDay}, ${when.weather}. ${id === 'sky:dawn' ? 'It rises slowly, over about six minutes.' : id === 'avenue:corner' ? 'The corner is about 20 seconds ahead.' : id in FLEETS ? 'They are just ahead.' : 'It can take up to a minute to come into view.'}`, `${label(id)}: started`);
         return;
       }
-      if (performance.now() - from > GIVE_UP_MS) { say(`${label(id)} did not start. Is the scene showing and the music on?`, `${label(id)}: did not start`); show(true); return; }
+      if (drawn && id === 'avenue:corner' && R['ev'].active.id) say('Turn a corner: waiting for the encounter on now to finish.', 'Turn a corner: waiting');
+      if (performance.now() - from > (id === 'avenue:corner' ? GIVE_UP_CORNER_MS : GIVE_UP_MS)) { say(`${label(id)} did not start. Is the scene showing and the music on?`, `${label(id)}: did not start`); show(true); return; }
       timer = window.setTimeout(attempt, 200);
     };
     timer = window.setTimeout(attempt, 200);

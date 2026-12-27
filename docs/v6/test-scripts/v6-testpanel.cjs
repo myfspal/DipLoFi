@@ -15,7 +15,7 @@ const ONLY = (process.argv[3] || '').split(',').filter(Boolean);
   const ids = (await page.$$eval('.testp select option', (o) => o.map((x) => x.value))).filter((id) => !ONLY.length || ONLY.includes(id));
   const expected = await page.evaluate(async () => (await import('/src/encounters.ts')).ENCOUNTER_IDS.length);
   let failed = 0;
-  if (!ONLY.length && ids.length !== expected + 7) { failed++; console.log(`FAIL ${ids.length} entries for ${expected} encounters and 7 extras`); }
+  if (!ONLY.length && ids.length !== expected + 9) { failed++; console.log(`FAIL ${ids.length} entries for ${expected} encounters and 9 extras`); }
   for (const id of ids) {
     // each one afresh, on whichever hour the last left behind
     if (await page.isVisible('.testp-open')) await page.click('.testp-open');
@@ -31,6 +31,7 @@ const ONLY = (process.argv[3] || '').split(',').filter(Boolean);
         const R = window.__renderer;
         if (k === 'thunder') return window.__audio.thunder.state.nodes > 0;
         if (k === 'avenue:corner') return R.journey.rcTurns.planned;
+        if (k.startsWith('water:')) return R.journey.rangeZ > 20 && R.journey.biome.name === (k === 'water:boats' ? 'fjord' : 'mesa');
         if (k === 'far:shadow') return R.fsEnc.shadowing && R.fsEnc.sunlit > 0.5;
         return R.csStory.act >= 0 && R.csStory.chapter(R.csStory.idx).kind === { 'sky:coast': 1, 'sky:front': 2, 'sky:mountains': 3, 'sky:dawn': 4 }[k];
       }, id);
