@@ -72,6 +72,16 @@ const pfEncId = (k: string): string => (k === 'pigeon' || k === 'bottle' ? `rare
  */
 const CALM_WORLDS = new Set([2, 11, 13, 14, 16, 17]); // cascadeValley, visaWindow, residence, packout, farStation
 
+/**
+ * The most pixels drawn per screen point on a phone (1.5 elsewhere): over a third fewer pixels, so less heat and
+ * battery, for a softness that is hard to see at that size. Chosen by eye from 1.5, 1.2 and 1.
+ */
+const PHONE_DPR = 1.2;
+/** A touch screen with a short side of a phone's (a tablet's or a touch laptop's is 600 or more), either way up. */
+function onPhone(): boolean {
+  return Math.min(window.screen.width, window.screen.height) < 600 && window.matchMedia('(pointer: coarse)').matches;
+}
+
 const UNIFORM_NAMES = [
   'u_resolution',
   'u_time',
@@ -1246,7 +1256,7 @@ export class WorldRenderer {
   }
 
   private scaleBounds(): { min: number; max: number; start: number } {
-    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    const dpr = Math.min(window.devicePixelRatio || 1, onPhone() ? PHONE_DPR : 1.5);
     const heavy = HEAVY_WORLDS.has(this.activeWorld);
     if (this.config.lowPower) {
       return heavy ? { min: 0.28, max: 0.5, start: 0.38 } : { min: 0.3, max: 0.65, start: 0.65 };
