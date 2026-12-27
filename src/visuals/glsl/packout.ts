@@ -777,6 +777,10 @@ vec3 renderPackout(vec2 uv) {
   float zoom = asp < 1.0 ? pow(max(1.0, 0.9 / asp), 0.75) : 1.0;
   vec2 q = vec2((uv.x - 0.5) * asp, uv.y - 0.5) * zoom + vec2(0.0, 0.5);
   q += u_pointer * vec2(0.006, 0.004);
+  // The card comes in at the door, past the edge of a tall screen: the view turns that way while it is there.
+  // Under reduced motion nothing turns, so there the view always takes in the door.
+  float turn = max(0.0, 0.53 - 0.5 * asp * zoom);
+  if (turn > 0.0) q.x += turn * (u_poA.x >= 2.0 ? 1.0 : poEv(5.0) ? smoothstep(0.0, 2.4, u_evE.y) * (1.0 - smoothstep(44.0, 48.0, u_evE.y)) * u_evE.w : 0.0);
   float px = zoom / u_resolution.y;
   float low = mod(u_poA.x, 2.0);
   float still = step(2.0, u_poA.x);
@@ -1075,20 +1079,21 @@ vec3 renderPackout(vec2 uv) {
   // a card, pushed under the door
   if (poEv(5.0)) {
     float k = 1.0 - pow(1.0 - clamp((u_evE.y - 2.0) / 1.5, 0.0, 1.0), 3.0);
-    vec2 cp = mix(vec2(0.385, 0.315), vec2(0.436, 0.262), k);
-    vec2 l = q - cp;
+    float big = turn > 0.0 ? 1.45 : 1.0, cpx = px / big; // a phone is small: a larger card, a little farther in
+    vec2 cp = mix(vec2(0.385, 0.315), turn > 0.0 ? vec2(0.455, 0.255) : vec2(0.436, 0.262), k);
+    vec2 l = (q - cp) / big;
     l.x += l.y * 0.55; l.y *= 1.9;                         // lying flat
     l = rot2(0.22 + 0.25 * k) * l;
     if (q.y < 0.3008 && abs(l.x) < 0.05 && abs(l.y) < 0.045) {
       float d = poRect(l, vec2(0.0), vec2(0.028, 0.0195));
       alb *= 1.0 - 0.45 * smoothstep(0.007, 0.0, poRect(l + vec2(-0.001, 0.003), vec2(0.0), vec2(0.028, 0.0195))) * u_evE.w * k;
       vec3 c = vec3(0.95, 0.91, 0.8);
-      c *= 1.0 - 0.22 * poFill(abs(l.y - abs(l.x) * 0.62 + 0.001) - 0.0006, px);          // the flap
+      c *= 1.0 - 0.22 * poFill(abs(l.y - abs(l.x) * 0.62 + 0.001) - 0.0006, cpx);          // the flap
       vec2 hh = vec2(abs(l.x), l.y - 0.0035);
       float heart = max(length(hh - vec2(0.0028, 0.0012)) - 0.0036, -1.0);
       heart = min(heart, max(hh.x * 0.75 + abs(hh.y + 0.001) * 0.66 - 0.0042, hh.y - 0.001));
-      c = mix(c, vec3(0.75, 0.14, 0.12), poFill(heart, px));
-      poPaintUp(alb, c, poFill(d, px) * u_evE.w);
+      c = mix(c, vec3(0.75, 0.14, 0.12), poFill(heart, cpx));
+      poPaintUp(alb, c, poFill(d, cpx) * u_evE.w);
     }
   }
 
