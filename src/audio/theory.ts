@@ -460,8 +460,25 @@ const HARMONY: Record<GenreId, HarmonySpec> = {
   },
 };
 
-export function harmonyFor(genre: GenreId): HarmonySpec {
-  return HARMONY[genre];
+/**
+ * Zen Garden's Spa Calm: the major pentatonic, with no semitone anywhere in the melody, over warm added-note
+ * chords that never pull hard towards each other.
+ */
+const SPA_HARMONY: HarmonySpec = {
+  scale: 'majPent', keys: [0, 2, 3, 5, 7], barsPerChord: 2,
+  A: [
+    [[0, 'add9'], [9, 'min7'], [0, 'add9'], [7, 'sus2']],
+    [[0, 'add9'], [5, 'maj9'], [0, 'add9'], [5, 'maj9']],
+    [[9, 'min7'], [5, 'maj9'], [0, 'add9'], [7, 'sus4']],
+  ],
+  B: [
+    [[5, 'maj9'], [0, 'add9'], [2, 'min9'], [0, 'add9']],
+    [[9, 'min7'], [0, 'add9'], [5, 'maj9'], [0, 'add9']],
+  ],
+};
+
+export function harmonyFor(genre: GenreId, spa = false): HarmonySpec {
+  return spa ? SPA_HARMONY : HARMONY[genre];
 }
 
 /** Voice-lead chord notes near the previous voicing's centre so changes glide instead of jumping. */
@@ -476,8 +493,8 @@ function voiceLead(pcRoot: number, quality: ChordQuality, prevCenter: number): n
   return Array.from(new Set(notes)).sort((a, b) => a - b);
 }
 
-export function buildProgression(genre: GenreId, rootKey: number, bank: 'A' | 'B', rng: SeededRng, tune?: { seed: string; index: number }): Progression {
-  const h = HARMONY[genre];
+export function buildProgression(genre: GenreId, rootKey: number, bank: 'A' | 'B', rng: SeededRng, tune?: { seed: string; index: number }, spa = false): Progression {
+  const h = harmonyFor(genre, spa);
   if (h.chart && tune) return h.chart(rootKey, bank, tune); // jazz
   const pool = bank === 'B' && h.austereB ? [...h.B, ...h.austereB.patterns] : h[bank];
   const pattern = rng.pick(pool);

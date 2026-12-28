@@ -121,10 +121,16 @@ export function spaceLayersFromMask(mask: unknown): SpaceLayers {
 export interface StationModeSpec {
   heading: string;
   key: 'pianoVoice' | 'stationStyle';
-  options: [
-    { value: string; label: string; sub: string; toast: string },
-    { value: string; label: string; sub: string; toast: string },
-  ];
+  options: [StationModeOption, StationModeOption];
+}
+
+export interface StationModeOption {
+  value: string;
+  label: string;
+  sub: string;
+  toast: string;
+  /** This style's own tempo: switching moves the slider here, unless the listener has set a tempo of their own. */
+  bpm?: number;
 }
 
 export const STATION_MODES: Partial<Record<GenreId, StationModeSpec>> = {
@@ -160,6 +166,16 @@ export const STATION_MODES: Partial<Record<GenreId, StationModeSpec>> = {
       { value: 'alt', label: 'Desert Guitar', sub: 'Clean spring-echo twang', toast: 'Desert: Desert Guitar. Clean twang and a spring echo.' },
     ],
   },
+  zen: {
+    // Spa Calm is what the station opens on, but its value is 'alt': links from before it existed carry no
+    // style, and so keep playing the temple music they were made with.
+    heading: 'Mood',
+    key: 'stationStyle',
+    options: [
+      { value: 'alt', label: 'Spa Calm', sub: 'Warm strings & singing bowls', toast: 'Zen Garden: Spa Calm. Warm strings and singing bowls.', bpm: 52 },
+      { value: 'classic', label: 'Temple Garden', sub: 'Koto, drum & long silences', toast: 'Zen Garden: Temple Garden. Koto, a far-off drum, and room between them.', bpm: 60 },
+    ],
+  },
   lofi: {
     heading: 'Texture',
     key: 'stationStyle',
@@ -190,14 +206,25 @@ export function effectiveSeeds(cfg: { seed: string; layerSeeds?: LayerSeeds }): 
   return { chords: ls.chords ?? cfg.seed, drums: ls.drums ?? cfg.seed, melody: ls.melody ?? cfg.seed };
 }
 
+/** The style a station opens on: the first one offered. */
+export function defaultStationStyle(genre: GenreId): StationStyleId {
+  const spec = STATION_MODES[genre];
+  return spec?.key === 'stationStyle' ? (spec.options[0].value as StationStyleId) : 'classic';
+}
+
+/** Zen Garden's Spa Calm: its own chords, band and levels, not just another instrument. */
+export function isSpa(c: { genre: GenreId; stationStyle?: StationStyleId }): boolean {
+  return c.genre === 'zen' && c.stationStyle === 'alt';
+}
+
 /** True when two configs compose different music (as opposed to the same music mixed differently). */
 export function compositionChanged(
-  a: { seed: string; genre: GenreId; layerSeeds?: LayerSeeds },
-  b: { seed: string; genre: GenreId; layerSeeds?: LayerSeeds }
+  a: { seed: string; genre: GenreId; layerSeeds?: LayerSeeds; stationStyle?: StationStyleId },
+  b: { seed: string; genre: GenreId; layerSeeds?: LayerSeeds; stationStyle?: StationStyleId }
 ): boolean {
   const x = effectiveSeeds(a);
   const y = effectiveSeeds(b);
-  return a.genre !== b.genre || x.chords !== y.chords || x.drums !== y.drums || x.melody !== y.melody;
+  return a.genre !== b.genre || isSpa(a) !== isSpa(b) || x.chords !== y.chords || x.drums !== y.drums || x.melody !== y.melody;
 }
 
 /** Worlds out in space: no sky to have weather in, so the Weather choice is not offered there. */
@@ -331,8 +358,8 @@ export const GENRES: Record<GenreId, GenreMeta> = {
   },
   zen: {
     id: 'zen', name: 'Zen Garden', shortName: 'Zen', postTitle: 'The Tea Protocol',
-    tagline: 'Koto, bamboo flute, a far-off drum. Composure, rendered in pentatonic.',
-    defaultBpm: 60, bpmMin: 48, bpmMax: 76,
+    tagline: 'Koto, bamboo flute, singing bowls. Composure, rendered in pentatonic.',
+    defaultBpm: 52, bpmMin: 48, bpmMax: 76,
     defaultWorld: 'cascadeValley', defaultTimeOfDay: 'dawn', defaultWeather: 'mist',
     defaultMix: { vocals: 0.0, melody: 0.7, chords: 0.7, bass: 0.45, drumsLevel: 0.6, chiptune: 0, rain: 0.2, ambienceMode: 'rain', vinyl: 0.05, warmth: 0.56, energy: 0.4, journey: 0.62, drumPattern: 'auto' },
   },
@@ -525,7 +552,7 @@ export function createDefaultConfig(genre: GenreId = 'lofi', seed = generateDipl
     lowPower: false,
     skyDrift: false,
     pianoVoice: 'felt',
-    stationStyle: 'classic',
+    stationStyle: defaultStationStyle(genre),
     onCall: false,
     spaceLayers: { ...DEFAULT_SPACE_LAYERS },
     choirVoice: 'classic',
@@ -1291,7 +1318,7 @@ export class Store {
         weather,
         crt: follow ? (genre === 'synthwave' ? Math.random() < 0.85 : Math.random() < 0.08) : cur.crt,
         // A station's second mode: Felt Piano's is its voice (Felt or Grand); the others' is the style.
-        stationStyle: STATION_MODES[genre]?.key === 'stationStyle' && Math.random() < 0.35 ? 'alt' : 'classic',
+        stationStyle: STATION_MODES[genre]?.key === 'stationStyle' && Math.random() < 0.35 ? (STATION_MODES[genre]!.options[1].value as StationStyleId) : defaultStationStyle(genre),
         ...(STATION_MODES[genre]?.key === 'pianoVoice' ? { pianoVoice: Math.random() < 0.35 ? ('grand' as const) : ('felt' as const) } : {}),
       },
       true
