@@ -23,6 +23,7 @@ import {
   POUCH_LIMIT,
   sanitizeSeed,
   STATION_MODES,
+  defaultStationStyle,
   DEFAULT_SPACE_LAYERS,
   SPACE_LAYER_META,
   SPACE_LAYER_ORDER,
@@ -477,7 +478,8 @@ export class DipLoFiUI {
         } else {
           const style = opt.value as StationStyleId;
           if (cfg.stationStyle === style) return;
-          this.store.updateConfig({ stationStyle: style });
+          const other = spec.options[1 - idx];
+          this.store.updateConfig({ stationStyle: style, ...(opt.bpm && cfg.bpm === other.bpm ? { bpm: opt.bpm } : {}) });
         }
         this.showToast(opt.toast);
       });
@@ -582,7 +584,7 @@ export class DipLoFiUI {
     $('btn-reset-mix').addEventListener('click', () => {
       const meta = GENRES[this.store.get().config.genre];
       this.changeMix(() => {
-        this.store.loadMix({ ...meta.defaultMix, bpm: meta.defaultBpm, stationStyle: 'classic', spaceLayers: { ...DEFAULT_SPACE_LAYERS }, choirVoice: 'classic', desertVoice: 'journey', ...(STATION_MODES[meta.id]?.key === 'pianoVoice' ? { pianoVoice: 'felt' as const } : {}) });
+        this.store.loadMix({ ...meta.defaultMix, bpm: meta.defaultBpm, stationStyle: defaultStationStyle(meta.id), spaceLayers: { ...DEFAULT_SPACE_LAYERS }, choirVoice: 'classic', desertVoice: 'journey', ...(STATION_MODES[meta.id]?.key === 'pianoVoice' ? { pianoVoice: 'felt' as const } : {}) });
         return `${meta.name}: the whole mix is back to station defaults. Status quo ante.`;
       });
     });

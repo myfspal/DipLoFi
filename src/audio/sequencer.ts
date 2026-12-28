@@ -1,4 +1,4 @@
-import { compositionChanged, effectiveSeeds } from '../state';
+import { compositionChanged, effectiveSeeds, isSpa } from '../state';
 import type { DipLoFiConfig, DrumPatternId, GenreId } from '../state';
 import {
   approachNote,
@@ -55,9 +55,9 @@ import {
 import { playAcousticGuitar, playAcousticWind, playArchtopGuitar, playCrystalEp } from './acoustic';
 import { grandForget, grandHard, grandReady, grandWant, playGrand, type GrandKey } from './grandPiano';
 import { SeededRng } from './prng';
-import { ChordLayer, DRUM_GRIDS, GridId, Lane, LaneKey, STYLES, StyleSpec, Tone } from './styles';
+import { ChordLayer, DRUM_GRIDS, GridId, Lane, LaneKey, styleFor, StyleSpec, Tone } from './styles';
 import { ChordStep, foldInto, openVoicing, Progression, signalRest } from './theory';
-import { STATION_MIX_DB } from './engine';
+import { STATION_MIX_DB, stationMixDb } from './engine';
 import type { ComboStep } from './stations/jazz'; // jazz
 import { loadStation, stationModule, stationReady } from './stations/lazy'; // v6
 import { lofiKeysStep } from './stations/lofi'; // lofi
@@ -67,7 +67,7 @@ import { houseArpNote, houseLift, houseRoll, houseSweep, houseTop, playHouseArp,
 import { futureChordStep, futureGrandKeys } from './stations/stutter'; // stutter
 import { playNeonLead, playNeonPad, playNeonToms, setNeonSixteenth } from './stations/synthwave'; // synthwave
 import { dubEchoStep } from './stations/dub'; // dub
-import { gardenStep, playMokugyo, playZenBass, playZenKoto, playZenShaku } from './stations/zen'; // zen
+import { gardenStep, playMokugyo, playSoftKoto, playZenBass, playZenKoto, playZenShaku } from './stations/zen'; // zen
 import { playChipLead } from './stations/chiptune'; // chiptune
 import { noirChordStep, playNoirLead } from './stations/downtempo'; // downtempo
 
@@ -77,9 +77,9 @@ import { noirChordStep, playNoirLead } from './stations/downtempo'; // downtempo
  * takes the trim back off, down to Lo-Fi's, so the blend is about as loud on every station at the
  * same slider setting. It never boosts.
  */
-function chipBlendGain(genre: DipLoFiConfig['genre']): number {
+function chipBlendGain(cfg: DipLoFiConfig): number {
   const ref = STATION_MIX_DB.lofi.melody;
-  const trim = STATION_MIX_DB[genre]?.melody ?? ref;
+  const trim = stationMixDb(cfg)?.melody ?? ref;
   return Math.min(1, Math.pow(10, (ref - trim) / 20));
 }
 
@@ -106,7 +106,7 @@ export const TONE_TRIM: Record<Tone, number> = {
   felt: 1, // piano
   panflute: 0.48, islandSax: 0.56, tropicalPluck: 1, // tropical
   neonSaw: 1.5, neonBrass: 1.5, // synthwave
-  zenShaku: 0.78, zenKoto: 1.86, // zen
+  zenShaku: 0.78, zenKoto: 1.86, spaShaku: 0.78, spaKotoLead: 1.86, spaKoto: 1.43, // zen
   chipPulse12: 1, chipPulse25: 1, chipPulse50: 1, // chiptune
   noirTwang: 1, // downtempo
   oud: 1, desertGuitar: 1, // v6
@@ -276,7 +276,7 @@ export class Sequencer {
     private readonly events: SequencerEvents = {}
   ) {
     this.cfg = { ...config };
-    this.style = STYLES[config.genre];
+    this.style = styleFor(config);
     this.mix = bus.newEpoch(0.01);
     this.restart();
   }
@@ -289,7 +289,7 @@ export class Sequencer {
     this.cfg = { ...next };
     if (structural) {
       this.style.station?.teardown?.(this.ctx); // v6: the old piece's long-lived nodes (halls, echo loops, beds) let go
-      this.style = STYLES[next.genre];
+      this.style = styleFor(next);
       this.mix = this.bus.newEpoch(0.45);
       this.restart();
     } else if (bpmChanged) {
@@ -437,7 +437,7 @@ export class Sequencer {
   private chapterAt(index: number): { chapter: Chapter; palette: Palette; tempoScale: number } {
     const seeds = effectiveSeeds(this.cfg);
     const tempoScale = this.style.chapterTempo ? this.style.chapterTempo(seeds, index, this.cfg.bpm) : 1; // jazz
-    const spec = { form: this.style.form, lead: this.style.lead.profile, vocal: this.style.vocal.profile, slow: tempoScale < 0.95, breathe: this.style.breathe };
+    const spec = { form: this.style.form, lead: this.style.lead.profile, vocal: this.style.vocal.profile, slow: tempoScale < 0.95, breathe: this.style.breathe, spa: isSpa(this.cfg) };
     const chapter = buildChapter(seeds, this.cfg.genre, index, spec, this.cfg.bpm * tempoScale, this.cfg.journey);
     const L = this.style.lead;
     const lead = L.weights ? chapter.melodyRng.weighted(L.tones, L.weights) : chapter.melodyRng.pick(L.tones);
@@ -1109,6 +1109,7 @@ export class Sequencer {
           const full = ch === 'X';
           const notes = full ? voicing : voicing.slice(-2);
           const spread =
+            tone === 'spaKoto' ? 0.17 :
             tone === 'koto' || tone === 'harp' ? 0.07 :
             tone === 'nylon' ? 0.03 :
             tone === 'steelGuitar' || tone === 'archtop' ? 0.02 : 0.022;
@@ -1234,7 +1235,7 @@ export class Sequencer {
       if (step % every === 0 && this.rng.chance(0.55 + cfg.chiptune * 0.4)) {
         const v = b.chord.voicing;
         const n = v[(step / every + this.absBar) % v.length] + (step % 8 < 4 ? 12 : 24);
-        playSynthPluck(this.ctx, out, n, human(), six * 0.9, 0.5 * cfg.chiptune * chipBlendGain(cfg.genre), 0.8, 1, step % 4 < 2 ? -0.5 : 0.5);
+        playSynthPluck(this.ctx, out, n, human(), six * 0.9, 0.5 * cfg.chiptune * chipBlendGain(cfg), 0.8, 1, step % 4 < 2 ? -0.5 : 0.5);
       }
     }
 
@@ -1297,7 +1298,7 @@ export class Sequencer {
     const swapped = chip > 0.5 && !synth && !neon && !midnightSax && this.cfg.genre !== 'chiptune';
     if (swapped) tone = 'soft';
     const trimDb = this.style.lead.trim?.[tone] ?? 0;
-    withVoiceGain(Math.pow(10, trimDb / 20) * (swapped ? chipBlendGain(this.cfg.genre) : 1), () => {
+    withVoiceGain(Math.pow(10, trimDb / 20) * (swapped ? chipBlendGain(this.cfg) : 1), () => {
       this.tone(tone, out, midi, time, dur, vel, Math.sin(this.absBar * 0.7 + this.step) * 0.3);
     });
   }
@@ -1382,7 +1383,7 @@ export class Sequencer {
       gardenStep({ // zen
         ctx: this.ctx, bank: this.bank, buffers: this.buffers, rng: this.rng, drums: mix.drums, drumsWet: mix.wet.drums, chords: mix.chords, // zen
         step: this.step, time, six, absBar: this.absBar, barInSection: b.barInSection, barInPhrase: b.barInPhrase, section: b.section.type, // zen
-        rootKey: b.prog.rootKey, scale: b.prog.scale, chordRoot: b.chord.rootMidi, chordPcs: b.chord.pcs, drumsI: b.I.drums, chordsI: b.I.chords, // zen
+        rootKey: b.prog.rootKey, scale: b.prog.scale, chordRoot: b.chord.rootMidi, chordPcs: b.chord.pcs, drumsI: b.I.drums, chordsI: b.I.chords, spa: isSpa(this.cfg), // zen
       }); // zen
     } // zen
     if (style.chip?.sparkle && b.I.melody > 0.02) { // chiptune
@@ -1516,6 +1517,15 @@ export function playTone(
         break; // zen
       case 'zenKoto': // zen
         playZenKoto(ctx, out, bank, buffers, midi, time, dur, vel, pan); // zen
+        break; // zen
+      case 'spaShaku': // zen
+        playZenShaku(ctx, out, buffers, midi, time, dur, vel, pan, true); // zen
+        break; // zen
+      case 'spaKotoLead': // zen
+        playZenKoto(ctx, out, bank, buffers, midi, time, dur, vel, pan, true); // zen
+        break; // zen
+      case 'spaKoto': // zen
+        playSoftKoto(ctx, out, bank, midi, time, vel, pan); // zen
         break; // zen
       case 'chipPulse12': // chiptune
       case 'chipPulse25': // chiptune

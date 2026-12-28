@@ -1,4 +1,5 @@
-import type { GenreId } from '../state';
+import { isSpa } from '../state';
+import type { DipLoFiConfig, GenreId } from '../state';
 import type { FormId, MelodyProfile } from './arrangement';
 import type { BusRouting } from './effects';
 import type { BassStyle, HatType, KickKit, PadType, PercType, SnareKit, Vowel } from './instruments';
@@ -35,7 +36,7 @@ export type Tone =
   | 'felt' // piano
   | 'panflute' | 'islandSax' | 'tropicalPluck' // tropical
   | 'neonSaw' | 'neonBrass' // synthwave
-  | 'zenShaku' | 'zenKoto' // zen
+  | 'zenShaku' | 'zenKoto' | 'spaShaku' | 'spaKotoLead' | 'spaKoto' // zen
   | 'chipPulse12' | 'chipPulse25' | 'chipPulse50' // chiptune
   | 'noirTwang' // downtempo
   | 'oud' | 'desertGuitar'; // v6 desert
@@ -49,7 +50,7 @@ export type DrumGrid = [Tier, Tier, Tier, Tier];
 
 export type GridId =
   | 'boombap' | 'fourOnFloor' | 'tropical' | 'stutterBreak' | 'halftime' | 'synth'
-  | 'twoStep' | 'breakbeat' | 'bossa' | 'dub' | 'zen' | 'pulse' | 'rpg' | 'none'
+  | 'twoStep' | 'breakbeat' | 'bossa' | 'dub' | 'zen' | 'spa' | 'pulse' | 'rpg' | 'none'
   | 'lofiBap' // lofi
   | 'bossaNova' // bossa
   | 'melodicHouse' // indie
@@ -129,6 +130,8 @@ export const DRUM_GRIDS: Record<GridId, DrumGrid> = {
     { p: ['X.........o.....', '................'], q: ['......o.........', '..o.......o.....'] },
     { p: ['X.........o.....', 'x...............'], q: ['o.......o.......', 'o.......o...-...'] },
   ],
+  // Spa Calm: no beat at all. (Not 'none', which brings a quiet groove in when Drums is up: here Drums is the bowls.)
+  spa: [{}, {}, {}, {}],
   pulse: [
     {},
     {},
@@ -746,7 +749,7 @@ export const STYLES: Record<GenreId, StyleSpec> = {
     ],
     lead: {
       tones: ['zenShaku', 'zenKoto'],
-      trim: { zenShaku: -4.2, zenKoto: 3.2 },
+      trim: { zenShaku: -7.7, zenKoto: 3.2 }, // the flute was 2 to 4 dB louder than the koto (Dec 28 2026)
       profile: { lo: 64, hi: 84, slots: [0, 4, 6, 8, 10, 12], weights: [4, 2, 1, 3, 1, 1], count: [1, 3], durs: [6, 8, 12], space: 0.65, leap: 0.3 },
     },
     vocal: {
@@ -881,3 +884,27 @@ export const STYLES: Record<GenreId, StyleSpec> = {
 
 
 };
+
+/**
+ * Zen Garden's Spa Calm: the same garden with nothing sudden in it. Fingertips instead of plectra, a low and
+ * breath-soft flute, bowed strings held underneath, bowls and water, and no drum or wooden fish.
+ */
+const ZEN_SPA: StyleSpec = {
+  ...STYLES.zen,
+  grid: 'spa',
+  humanize: 0.045,
+  chords: [
+    { mode: 'roll', min: 0, tones: ['spaKoto'], pattern: ['X...............', 'X.......o.......'], gain: 0.6 },
+    { mode: 'broken', min: 0.6, tones: ['spaKoto'], pattern: ['......2.....3...', '..........1...2.'] },
+    { mode: 'pad', min: 0, pad: 'strings', attack: 3.2, bright: 0.12, gain: 0.2 },
+  ],
+  lead: {
+    tones: ['spaShaku', 'spaKotoLead'],
+    trim: { spaShaku: -12.5, spaKotoLead: -3.5 },
+    profile: { lo: 60, hi: 77, slots: [0, 4, 8, 12], weights: [4, 1, 3, 1], count: [1, 2], durs: [8, 12, 16], space: 0.6, leap: 0.3 },
+  },
+};
+
+export function styleFor(cfg: Pick<DipLoFiConfig, 'genre' | 'stationStyle'>): StyleSpec {
+  return isSpa(cfg) ? ZEN_SPA : STYLES[cfg.genre];
+}

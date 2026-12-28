@@ -624,6 +624,8 @@ export interface ChapterSpec {
   slow?: boolean;
   /** A bar or two of ringing silence in each sixteen (Felt Piano, V4-26). */
   breathe?: boolean;
+  /** Zen Garden's Spa Calm chords and scale. */
+  spa?: boolean;
 }
 
 export interface ChapterSeeds {
@@ -652,8 +654,8 @@ export interface Chapter {
   breaths?: Set<number>;
 }
 
-function chapterKey(seed: string, genre: GenreId, index: number, journey: number): number {
-  const h = harmonyFor(genre);
+function chapterKey(seed: string, genre: GenreId, index: number, journey: number, spa = false): number {
+  const h = harmonyFor(genre, spa);
   let key = new SeededRng(`${seed}:${genre}:key`).pick(h.keys);
   for (let i = 1; i <= index; i++) {
     const r = new SeededRng(`${seed}:${genre}:key:${i}`);
@@ -668,11 +670,11 @@ export function buildChapter(
   const chordRng = new SeededRng(`${seeds.chords}:${genre}:chapter:${index}`);
   const melodyRng = new SeededRng(`${seeds.melody}:${genre}:melody:${index}`);
   const drumsRng = new SeededRng(`${seeds.drums}:${genre}:drums:${index}`);
-  const h = harmonyFor(genre);
-  const key = chapterKey(seeds.chords, genre, index, journey);
+  const h = harmonyFor(genre, spec.spa);
+  const key = chapterKey(seeds.chords, genre, index, journey, spec.spa);
   const tune = { seed: seeds.chords, index }; // jazz: both banks are one tune
-  const progA = buildProgression(genre, key, 'A', chordRng, tune);
-  const progB = buildProgression(genre, key, 'B', chordRng, tune);
+  const progA = buildProgression(genre, key, 'A', chordRng, tune, spec.spa);
+  const progB = buildProgression(genre, key, 'B', chordRng, tune, spec.spa);
   const phraseBars = progA.chords.length * progA.barsPerChord;
   const barSec = (60 / bpm) * 4;
   const phraseSec = phraseBars * barSec;
