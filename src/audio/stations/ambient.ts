@@ -391,7 +391,6 @@ function ensureNebula(ctx: Ctx, out: AudioNode, rootMidi: number, time: number, 
 
 function teardown(ctx: Ctx): void {
   hushTakes(ctx);
-  farUntil.delete(ctx);
   const neb = liveNebulas.get(ctx);
   if (neb) {
     retireNebula(ctx, neb);
@@ -886,15 +885,13 @@ const FAR_VOICE: ReadonlyArray<{ section: StationBarInfo['section']; bar: number
   { section: 'outro', bar: 0, set: 'orbit', chords: [2], chance: 0.8, lift: -4 },
 ];
 const FAR_ORDER: ReadonlyArray<StationBarInfo['section']> = ['intro', 'grooveA', 'build', 'peak', 'breakdown', 'grooveB', 'build2', 'peak2', 'outro'];
-/** The absolute bar the voice sings until, per context. */
-const farUntil = new WeakMap<Ctx, number>();
 
-/** Sings what this bar holds and gets the next phrases ready. True while the voice is out there. */
-function farVoice(b: StationBarInfo, seed: string, sets: Record<Act, readonly SpaceChord[]>, tonicPc: number): boolean {
+/** Sings what this bar holds and gets the next phrases ready. */
+function farVoice(b: StationBarInfo, seed: string, sets: Record<Act, readonly SpaceChord[]>, tonicPc: number): void {
   const { ctx, cfg } = b;
-  if (cfg.vocals < 0.02) return false;
+  if (cfg.vocals < 0.02) return;
   const lab = { ...DEFAULT_SPACE_LAYERS, ...(cfg.spaceLayers ?? {}) };
-  if (!Object.values(lab).some(Boolean)) return false;
+  if (!Object.values(lab).some(Boolean)) return;
   const chapter = b.chapterIndex ?? 0;
   const place = (section: StationBarInfo['section'], bar: number): number => FAR_ORDER.indexOf(section) * 100 + bar;
   const here = place(b.section, b.barInSection);
@@ -904,10 +901,9 @@ function farVoice(b: StationBarInfo, seed: string, sets: Record<Act, readonly Sp
   const now = plan.find((s) => s.section === b.section && s.bar === b.barInSection);
   if (now) {
     const bars = now.chords.length * 2;
-    if (bars <= Math.min(b.chapterBarsLeft, Math.max(1, b.sectionBars ?? 8) - b.barInSection) && playTake(ctx, b.mix.vocals, takeOf(now), b.time, 0.75 + 0.25 * b.I.vocals)) farUntil.set(ctx, b.absBar + bars);
+    if (bars <= Math.min(b.chapterBarsLeft, Math.max(1, b.sectionBars ?? 8) - b.barInSection)) playTake(ctx, b.mix.vocals, takeOf(now), b.time, 0.75 + 0.25 * b.I.vocals);
   }
   rehearseTakes(ctx, plan.filter((s) => place(s.section, s.bar) > here).slice(0, 4).map(takeOf));
-  return b.absBar < (farUntil.get(ctx) ?? -1);
 }
 
 const chordLabel = (tonicPc: number, ch: SpaceChord): string => `${NOTE_NAMES[(tonicPc + ch.root) % 12]}${ch.quality}`;
@@ -1012,8 +1008,8 @@ function onBar(b: StationBarInfo): void {
   const beaconEcho = getPingPong(ctx, beaconBus, d8);
   const motifEcho = getPingPong(ctx, motifBus, d8);
 
-  // The far-off voice; the CS-80 leaves it the room while it sings.
-  const sung = farVoice(b, effSeeds.melody, { orbit: orbitSet, ascent: ascentSet, horizon: horizonSet }, tonicPc);
+  // The far-off voice. The CS-80 plays on under it (the owner's choice, by ear).
+  farVoice(b, effSeeds.melody, { orbit: orbitSet, ascent: ascentSet, horizon: horizonSet }, tonicPc);
 
   // 1. Deep C2 Nebula (continuous rig gliding smoothly across chapter keys; no phrase re-triggers)
   const nebI = Math.max(0.35, I.bass);
@@ -1045,7 +1041,7 @@ function onBar(b: StationBarInfo): void {
   if (I.melody > 0.04) {
     const inQuiet = act === 0 || act === 3;
     const speakHere = (inQuiet && b.barInPhrase % 4 < 2) || (act === 2 && b.barInSection % 4 === 0);
-    if (speakHere && !sung) {
+    if (speakHere) {
       // The whole phrase moves by octaves to sit around G4, so it stays mid-register with every interval as written.
       const written = placeIn(tonicPc, 60);
       const centre = written + (motifCell[0] + motifCell[1] + motifCell[2]) / 3;
