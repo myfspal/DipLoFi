@@ -1,5 +1,6 @@
 import type { StationBarInfo, StationHooks, Tone } from '../styles';
 import type { Mix } from '../effects';
+import { foldedHall, hallScale } from '../foldedHall';
 import { midiToFreq } from '../theory';
 import { hushTakes, playTake, rehearseTakes, type Take } from '../singer';
 import { farVoiceTake } from './farVoice';
@@ -142,10 +143,11 @@ function retireHall(ctx: Ctx): void {
 function ensureHall(ctx: Ctx, mix: Mix): void {
   if (liveHalls.get(ctx)?.mix === mix) return;
   retireHall(ctx);
-  const conv = ctx.createConvolver();
-  conv.buffer = makeVelvetIR(ctx);
-  const wet = ctx.createGain();
-  conv.connect(wet).connect(mix.hall.into);
+  const ir = makeVelvetIR(ctx);
+  const hall = foldedHall(ctx, ir, 2.1, [[1500, 0.66], [900, 0.23]], hallScale(ir));
+  const conv = hall.input;
+  const wet = hall.output;
+  wet.connect(mix.hall.into);
   const sends = (Object.keys(HALL_SEND) as Array<keyof typeof HALL_SEND>).map((layer) => {
     const from = mix.hall.from[layer];
     const send = ctx.createGain();
@@ -153,7 +155,7 @@ function ensureHall(ctx: Ctx, mix: Mix): void {
     from.connect(send).connect(conv);
     return { from, send };
   });
-  liveHalls.set(ctx, { mix, sends, wet, nodes: [...sends.map((s) => s.send), conv, wet] });
+  liveHalls.set(ctx, { mix, sends, wet, nodes: [...sends.map((s) => s.send), ...hall.nodes] });
 }
 
 /* ---------------------------------------------------------------------------

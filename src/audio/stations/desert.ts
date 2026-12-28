@@ -2,6 +2,7 @@ import type { DesertVoiceId } from '../../state';
 import type { SectionType } from '../arrangement';
 import { StationVoice as Voice } from '../instruments';
 import { hushTakes, playTake, rehearseTakes } from '../singer';
+import { foldedHall } from '../foldedHall';
 import { midiToFreq, SCALES } from '../theory';
 import type { StationBarInfo, StationHooks, Tone } from '../styles';
 import type { StationStep } from './bossa';
@@ -736,12 +737,18 @@ function canyonIR(ctx: Ctx): AudioBuffer {
     }
     const k = 1 / Math.sqrt(energy || 1);
     for (let i = 0; i < len; i++) d[i] *= k;
-    for (const [t, g] of [[0.019, 0.19], [0.032, 0.16], [0.051, 0.14], [0.078, 0.1]]) {
-      const idx = Math.floor((t + 0.003 * ch) * sr) + pre;
-      if (idx < len) d[idx] += g;
-    }
   }
   canyonIRs.set(sr, buf);
+  return buf;
+}
+
+/** The canyon's first few reflections, apart from the hall so that its folds do not repeat them. */
+function canyonEarly(ctx: Ctx): AudioBuffer {
+  const sr = ctx.sampleRate;
+  const buf = ctx.createBuffer(2, Math.ceil(sr * 0.12), sr);
+  for (let ch = 0; ch < 2; ch++) for (const [t, g] of [[0.019, 0.19], [0.032, 0.16], [0.051, 0.14], [0.078, 0.1]]) {
+    buf.getChannelData(ch)[Math.floor((t + 0.003 * ch) * sr) + Math.floor(sr * 0.028)] += g;
+  }
   return buf;
 }
 
@@ -751,14 +758,16 @@ function withCanyon(ctx: Ctx, out: AudioNode): AudioNode {
   const have = canyons.get(ctx);
   if (have && have.out === out) return have.into;
   const into = ctx.createGain();
-  const conv = ctx.createConvolver();
-  conv.normalize = false;
-  conv.buffer = canyonIR(ctx);
-  const wet = ctx.createGain();
+  const hall = foldedHall(ctx, canyonIR(ctx), 1.4, [[2600, 0.24], [1500, 0.065]], 1);
+  const wet = hall.output;
   wet.gain.value = 0.56;
   into.connect(out);
-  into.connect(conv).connect(wet).connect(out);
-  keep.add(ctx, [into, conv, wet], [wet.gain]);
+  into.connect(hall.input);
+  const early = ctx.createConvolver();
+  early.normalize = false;
+  early.buffer = canyonEarly(ctx);
+  into.connect(early).connect(wet).connect(out);
+  keep.add(ctx, [into, early, ...hall.nodes], [wet.gain]);
   canyons.set(ctx, { out, into });
   return into;
 }
