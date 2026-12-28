@@ -56,7 +56,7 @@ const ok = (c, m, d) => { if (!c) fail++; console.log(c ? 'PASS' : 'FAIL', m, c 
   await page.waitForTimeout(500);
   const d = await press(1);
   ok(d.hash.b === 64, "a tempo of the listener's own is left alone", d.hash);
-  if (SHOT) { await press(0); await page.click('#btn-customize'); await page.waitForTimeout(1200); await page.evaluate(() => document.querySelector('[data-station-mode]').scrollIntoView({ block: 'center' })); await page.waitForTimeout(500); await page.screenshot({ path: SHOT }); }
+  if (SHOT) { await press(0); await page.keyboard.press('c'); await page.waitForTimeout(1200); await page.evaluate(() => document.querySelector('[data-station-mode]').scrollIntoView({ block: 'center' })); await page.waitForTimeout(500); await page.screenshot({ path: SHOT }); }
   ok(errs.length === 0, 'no page errors', errs);
   await browser.close();
   process.exit(fail ? 1 : 0);
