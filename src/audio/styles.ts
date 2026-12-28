@@ -579,7 +579,8 @@ export const STYLES: Record<GenreId, StyleSpec> = {
     grid: 'pulse',
     kit: { kick: 'deep', snare: 'brush', hat: 'tick', open: 'ride', p: 'wood', q: 'taiko', clapTail: 0.65 },
     swing: 0, humanize: 0.015, lateSnare: 0, form: 'drift', fill: 'none', riser: true, duck: 0.12, delayFeel: 'dotted',
-    routing: route([0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]),
+    // nothing at all, the unused fx layer included: the shared hall then rests (effects.ts), the station has its own
+    routing: { ...route([0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]), fx: { reverb: 0, delay: 0, duck: 0 } },
     bass: { tones: ['sub'], lo: 'R...............', hi: 'R...............', legato: 1, glide: true, sustain: true },
     chords: [
       { mode: 'pad', min: 0, pad: 'spaceBrass', attack: 3.4, bright: 0.44, gain: 0.74 },
