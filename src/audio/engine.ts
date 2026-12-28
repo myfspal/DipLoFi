@@ -1,6 +1,7 @@
 import { compositionChanged } from '../state';
 import type { DipLoFiConfig, GenreId, SpaceLayerId } from '../state';
 import type { LayerName, SectionType } from './arrangement';
+import { isMobileDevice } from './budget';
 import { AudioEffectsBus, createEffectsBus, LayerId } from './effects';
 import { AmbienceBed, createNoiseBuffers, NoiseBuffers, playMallet, SampleBank } from './instruments';
 import { Sequencer } from './sequencer';
@@ -118,6 +119,13 @@ const GRAND_LATE_LEAD = 0.4;
  * is kept only around builds, because sounds waiting that far ahead cost the audio thread some work.
  */
 const RESERVE_SEC = 6.5;
+/**
+ * How much finished sound (s) a phone's browser is asked to keep in hand. 'playback' sounds like the generous choice,
+ * but in Chrome it is only about 20 ms: any moment the phone is busy drawing, compiling or slowing itself down for
+ * longer than that is heard as a gap. With this it takes a sixth of a second. The sound is the same; a slider is
+ * heard that much later.
+ */
+const PHONE_CUSHION_SEC = 0.17;
 /** The reserve is kept this long (ms) after the last time it was asked for: a new scene's first frames can stall too. */
 const RESERVE_KEEP_MS = 2500;
 /** A build waits at most this long (ms) for the reserve; a slow device then goes ahead with what it has. */
@@ -183,7 +191,7 @@ export class DipLoFiAudioEngine {
   private ensureContext(): void {
     if (this.ctx) return;
     const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    const ctx = new AudioCtx({ latencyHint: 'playback' });
+    const ctx = new AudioCtx({ latencyHint: isMobileDevice() ? PHONE_CUSHION_SEC : 'playback' });
     this.ctx = ctx;
     this.bus = createEffectsBus(ctx);
     this.buffers = createNoiseBuffers(ctx);
@@ -215,7 +223,7 @@ export class DipLoFiAudioEngine {
   private atAudioTime(time: number, fn: () => void): void {
     if (!this.ctx) return;
     const epoch = this.uiEpoch;
-    const delayMs = Math.max(0, (time - this.ctx.currentTime) * 1000);
+    const delayMs = Math.max(0, (time - this.ctx.currentTime + (this.ctx.outputLatency || 0)) * 1000);
     const id = window.setTimeout(() => {
       this.pendingUiTimers.delete(id);
       if (epoch === this.uiEpoch && this.isPlaying) fn();
@@ -226,6 +234,21 @@ export class DipLoFiAudioEngine {
   /* ----------------------------------------------------------------------- *
    * Clock
    * ----------------------------------------------------------------------- */
+
+  /**
+   * With a big cushion the audio clock moves in hops as long as the cushion, one of which can land while a tick is at work.
+   * Notes are placed this much further ahead, so that they still come before it. Nothing with an ordinary one.
+   */
+  private hop(): number {
+    const base = this.ctx?.baseLatency ?? 0;
+    return base > 0.05 ? base : 0;
+  }
+
+  /** Gaps in the sound itself, as the browser counts them (Chrome only, else null): the audio was not ready in time. */
+  dropouts(): { count: number; ms: number } | null {
+    const st = (this.ctx as (AudioContext & { playbackStats?: { underrunEvents: number; underrunDuration: number } }) | null)?.playbackStats;
+    return st ? { count: st.underrunEvents, ms: Math.round(st.underrunDuration * 1000) } : null;
+  }
 
   private startClock(): void {
     if (this.worker || this.fallbackTimer !== null) return;
@@ -332,7 +355,7 @@ export class DipLoFiAudioEngine {
     // milliseconds at a time) after a station or chapter change; schedule well ahead meanwhile.
     const grand = grandRendering(ctx);
     const bracedNow = nowMs < this.braceUntilMs;
-    const needed = Math.min(2.6, Math.max(0.16, (this.tickGapMs / 1000) * 2.4));
+    const needed = Math.min(2.6, Math.max(0.16 + this.hop(), (this.tickGapMs / 1000) * 2.4));
     const near = Math.min(2.6, Math.max(needed, bracedNow ? 1.2 : grand ? GRAND_LOOKAHEAD : 0));
     const reserved = nowMs < this.reserveUntilMs;
     const lookahead = reserved ? RESERVE_SEC : near;
@@ -354,7 +377,7 @@ export class DipLoFiAudioEngine {
       this.late.count++;
       this.late.maxMs = Math.max(this.late.maxMs, Math.round((ctx.currentTime - seq.nextTime) * 1000));
     }
-    if (seq.nextTime < ctx.currentTime - 0.25) seq.nextTime = ctx.currentTime + 0.05;
+    if (seq.nextTime < ctx.currentTime - 0.25) seq.nextTime = ctx.currentTime + 0.05 + this.hop();
 
     // The longer horizon while keys render, or for a scene's build, is reached over several ticks, not in one long one (which
     // would itself make the first notes late): past the ordinary lookahead, a tick stops after
@@ -419,7 +442,7 @@ export class DipLoFiAudioEngine {
     this.isPlaying = true;
     this.sequencer.retryStation();
     // Notes already scheduled when the music was paused are still to come: carry on after them, not on top of them.
-    this.sequencer.nextTime = Math.max(this.sequencer.nextTime, ctx.currentTime + 0.08);
+    this.sequencer.nextTime = Math.max(this.sequencer.nextTime, ctx.currentTime + 0.08 + this.hop());
     this.applyRealtimeParams();
     this.startClock();
     if (this.config.genre === 'packout' && packoutRendering(ctx)) this.brace(PACKOUT_BRACE_MS); // packout
@@ -515,7 +538,7 @@ export class DipLoFiAudioEngine {
     if (structural) {
       this.clearPendingUiTimers();
       // The new piece starts now, however far ahead the old one was scheduled.
-      if (this.ctx) this.sequencer.nextTime = Math.min(this.sequencer.nextTime, this.ctx.currentTime + 0.1);
+      if (this.ctx) this.sequencer.nextTime = Math.min(this.sequencer.nextTime, this.ctx.currentTime + 0.1 + this.hop());
       this.sequencer.kicks.length = 0;
     }
     this.sequencer.setConfig(next);
@@ -557,7 +580,7 @@ export class DipLoFiAudioEngine {
     if (!ctx || !this.chimeOut || !bank) return;
     const ring = (): void => {
       if (!this.chimeOut) return;
-      const now = ctx.currentTime + 0.05;
+      const now = ctx.currentTime + 0.05 + this.hop();
       const level = this.muted || this.volume <= 0.001 ? 0 : Math.min(0.9, Math.max(0.08, this.volume * this.volume * 1.15));
       this.chimeOut.gain.setValueAtTime(level, now);
       const notes = isBreakStarting ? [67, 71, 74, 79] : [76, 72, 67, 64];

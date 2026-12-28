@@ -232,6 +232,7 @@ const STYLE = `
 .testp-row .testp-go { flex: 1; background: var(--brass); color: var(--brass-ink); border-color: transparent; font-weight: 600; }
 .testp-row .testp-go:hover { background: var(--brass-bright); }
 .testp-say { min-height: 2.8em; margin: 0; color: var(--ink-secondary); }
+.testp-gaps { margin: 8px 0 0; color: var(--ink-secondary); font-variant-numeric: tabular-nums; }
 .testp [hidden] { display: none; }
 /* a phone's toast and stamp chip come in at the top: clear of both */
 @media (max-width: 760px) { .testp { top: calc(144px + env(safe-area-inset-top)); } }
@@ -252,7 +253,7 @@ export function initTestPanel(deps: Deps): void {
 <div class="testp-head"><span>Test an encounter</span><button type="button" class="testp-close">Close</button></div>
 <select aria-label="Encounter"></select>
 <div class="testp-row"><button type="button" class="testp-go">Play it now</button><button type="button" class="testp-next">Next one</button></div>
-<p class="testp-say" role="status"></p></section>`;
+<p class="testp-say" role="status"></p><p class="testp-gaps"></p></section>`;
   document.body.appendChild(root);
   const $ = <T extends HTMLElement>(q: string): T => root.querySelector<T>(q)!;
   const open = $('.testp-open');
@@ -281,6 +282,14 @@ export function initTestPanel(deps: Deps): void {
   };
   open.addEventListener('click', () => show(true));
   $('.testp-close').addEventListener('click', () => show(false));
+
+  // Is a choppy sound the phone running out of time, or something else? The browser's own count of gaps says which.
+  window.setInterval(() => {
+    if (box.hidden) return;
+    const gaps = deps.audio.dropouts();
+    const info = deps.audio.audioInfo();
+    $('.testp-gaps').textContent = info.baseLatencyMs === null ? '' : `${gaps ? `Sound gaps so far: ${gaps.count}${gaps.count ? ` (${gaps.ms} ms in all)` : ''}` : 'This browser does not count sound gaps'} · cushion ${info.baseLatencyMs} ms · ${info.sampleRate} Hz`;
+  }, 1000);
 
   let playing = '';
   /** The listener's own background, while the thunder has turned the rain on; the next encounter puts it back. */
