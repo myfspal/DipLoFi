@@ -512,7 +512,7 @@ export interface DipLoFiConfig {
   stationStyle: StationStyleId;
   /** Staffer on Duty: the work laptop and phone are out (on the beach, and lit up elsewhere). Visual only. */
   onCall: boolean;
-  /** v6: Space Ambient's five layers (the Sound tab's lab). A listener preference, kept across stations. */
+  /** v6: Space Ambient's six layers (the Sound tab's lab). A listener preference, kept across stations. */
   spaceLayers: SpaceLayers;
   /** Global choir voice character for choir-enabled stations. Kept across stations. */
   choirVoice: ChoirVoiceId;
@@ -981,7 +981,10 @@ export class Store {
   /** `resumeTasking`: the opening mix is the last visit's, so the tasking it was picked by still stands. */
   constructor(initialConfig: DipLoFiConfig, prefs: Prefs, resumeTasking = false) {
     this.prefs = prefs;
-    window.addEventListener('pagehide', () => this.flushHash());
+    window.addEventListener('pagehide', () => {
+      this.flushHash();
+      this.flushPersist();
+    });
     const tasking = resumeTasking ? TASKINGS.find((t) => t.id === prefs.lastTasking && t.genre === initialConfig.genre) : undefined;
     // A resumed Staffer on Duty from before the link carried it keeps its laptop on the beach.
     const onCall = initialConfig.onCall || tasking?.id === ON_CALL_TASKING;
@@ -1055,34 +1058,41 @@ export class Store {
 
   private persist(): void {
     if (this.saveTimer !== null) return;
-    this.saveTimer = window.setTimeout(() => {
+    this.saveTimer = window.setTimeout(() => this.flushPersist(), 400);
+  }
+
+  private flushPersist(): void {
+    if (this.saveTimer !== null) {
+      window.clearTimeout(this.saveTimer);
       this.saveTimer = null;
-      const s = this.state;
-      const q = s.quietHours;
-      // While Quiet Hours fades (or its hush stands), the last mix is the one from before the fade.
-      const lastConfig = q.active || q.hushed ? { ...s.config, energy: q.startEnergy, drumsLevel: q.startDrums, vocals: q.startVocals } : s.config;
-      this.prefs = {
-        volume: s.volume,
-        lowPower: s.config.lowPower,
-        keepBackdrop: !s.followStation,
-        lastHash: encodeConfigToHash(lastConfig),
-        focusMinutes: s.timer.focusMinutes,
-        breakMinutes: s.timer.breakMinutes,
-        sprintDate: todayKey(),
-        sprintCount: s.timer.completedSprints,
-        pouches: s.pouches,
-        lifetimeSprints: this.prefs.lifetimeSprints,
-        milestones: this.prefs.milestones,
-        stationsHeard: this.prefs.stationsHeard,
-        questIntroDate: this.prefs.questIntroDate, // questIntro
-        lastTasking: s.taskingId ?? '',
-        audioOnly: s.audioOnly,
-        deskTheme: s.deskTheme,
-        pouchStrays: s.pouchStrays,
-        keepAwake: s.keepAwake,
-      };
-      savePrefs(this.prefs);
-    }, 400);
+    } else {
+      return;
+    }
+    const s = this.state;
+    const q = s.quietHours;
+    // While Quiet Hours fades (or its hush stands), the last mix is the one from before the fade.
+    const lastConfig = q.active || q.hushed ? { ...s.config, energy: q.startEnergy, drumsLevel: q.startDrums, vocals: q.startVocals } : s.config;
+    this.prefs = {
+      volume: s.volume,
+      lowPower: s.config.lowPower,
+      keepBackdrop: !s.followStation,
+      lastHash: encodeConfigToHash(lastConfig),
+      focusMinutes: s.timer.focusMinutes,
+      breakMinutes: s.timer.breakMinutes,
+      sprintDate: todayKey(),
+      sprintCount: s.timer.completedSprints,
+      pouches: s.pouches,
+      lifetimeSprints: this.prefs.lifetimeSprints,
+      milestones: this.prefs.milestones,
+      stationsHeard: this.prefs.stationsHeard,
+      questIntroDate: this.prefs.questIntroDate, // questIntro
+      lastTasking: s.taskingId ?? '',
+      audioOnly: s.audioOnly,
+      deskTheme: s.deskTheme,
+      pouchStrays: s.pouchStrays,
+      keepAwake: s.keepAwake,
+    };
+    savePrefs(this.prefs);
   }
 
   /** Marks a one-time note as shown. True only the first time, so the caller shows it once. */

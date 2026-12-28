@@ -292,6 +292,7 @@ export class WorldRenderer {
   private sprintProgress: number | null = null;
   private ntStop = new NightTrainStop(); // nightTrain: the train calls at a halt when a focus sprint completes
   private onCallTarget = 0;
+  private entered = false;
   private cloudSeaSprintDoneMs = -1e9; // cloudSea: when the last focus sprint ran to its end
   private csStory: CloudSeaStory | null = null; // cloudSea: chapters of a long flight, driven by time on this world (loaded with the world)
   private onCall = 0;
@@ -788,6 +789,11 @@ export class WorldRenderer {
   /** Staffer on Duty: the beach scene shows the work laptop and phone (fades in and out). */
   setOnCall(on: boolean): void {
     this.onCallTarget = on ? 1 : 0;
+  }
+
+  /** Landing screen: hold encounter/event timers until the listener enters the app. */
+  setEntered(entered: boolean): void {
+    this.entered = entered;
   }
 
   /** Rain Corridor: quiet hours dim the signs and thin the sky traffic. */ // rainCorridor
@@ -1468,7 +1474,8 @@ export class WorldRenderer {
     if (this.config.skyDrift) this.driftSec += dt;
     if (this.activeWorld === 7) this.journey.ntSpeed = this.ntStop.update(dt, this.journey.ntPoles(), intensity, this.worldCanvas.width / Math.max(1, this.worldCanvas.height), this.reducedMotion); // nightTrain
     this.journey.advance(dt, this.activeWorld, intensity, motion);
-    if (this.activeWorld === 5) this.rangeEv.update(dt, this.sky.night, this.config.weather === 'rain', this.reducedMotion); // rangeSky
+    const evDt = this.entered ? dt : 0;
+    if (this.activeWorld === 5) this.rangeEv.update(evDt, this.sky.night, this.config.weather === 'rain', this.reducedMotion); // rangeSky
     const pw = this.activeWorld === 10 ? this.pfWalker : null; // pixelForest
     if (pw) pw.setEnv(this.sky.night, this.config.weather === 'rain', this.config.lowPower); // pfEncounter
     if (pw) pw.viewH = this.worldCanvas.clientHeight || window.innerHeight; // pixelForest
@@ -1481,29 +1488,29 @@ export class WorldRenderer {
     this.skySettled = Math.abs(this.sky.night - skyTo.night) < 0.002 && Math.abs(this.sky.ambient - skyTo.ambient) < 0.002 && Math.abs(this.sky.skyTop[2] - skyTo.skyTop[2]) < 0.002;
     if (this.activeWorld === 16) this.fsMeasure(dt); // farStation
     if (this.activeWorld === 16) { const b = this.fsBoard; if (!b.showing && this.fsLastTimer) b.setTimer(this.fsLastTimer); b.update(dt, this.poTod(), this.config.skyDrift, this.reducedMotion); } // farStation: the notice board (it catches up on the timer when it comes up)
-    if (this.activeWorld === 16) { this.fsEnc.setSunlit(1 - this.fs.d[3]); this.fsEnc.update(dt, this.reducedMotion); this.fs.setShade(this.fsEnc.shade[0], this.fsEnc.shade[1]); } // farStation: encounters and the shadow
+    if (this.activeWorld === 16) { this.fsEnc.setSunlit(1 - this.fs.d[3]); this.fsEnc.update(evDt, this.reducedMotion); this.fs.setShade(this.fsEnc.shade[0], this.fsEnc.shade[1]); } // farStation: encounters and the shadow
     if (this.activeWorld === 16) this.fs.update(dt, this.poTod(), this.sprintProgress, intensity, this.reducedMotion, this.config.lowPower); // farStation
-    if (this.activeWorld === 15) this.pool.update(dt, this.poTod(), this.config.weather === 'rain', this.reducedMotion); // poolside
-    if (this.activeWorld === 17) this.bp.update(dt, this.poTod(), this.config.weather === 'rain', this.reducedMotion, this.config.weather === 'mist'); // borderPost: rain falls as snow and closes the road
+    if (this.activeWorld === 15) this.pool.update(evDt, this.poTod(), this.config.weather === 'rain', this.reducedMotion); // poolside
+    if (this.activeWorld === 17) this.bp.update(evDt, this.poTod(), this.config.weather === 'rain', this.reducedMotion, this.config.weather === 'mist'); // borderPost: rain falls as snow and closes the road
     const rcBusy = this.activeWorld === 9 && (this.rcMot.uni[0] > 0 || this.journey.rcTurns.busy); // rainCorridor: nothing begins while the motorcade passes, or from when a corner is laid until it is well behind
-    this.ev.update(dt, this.poTod(), this.config.weather === 'rain', this.reducedMotion, rcBusy); // sceneEvents: does nothing in any other scene
-    if (this.activeWorld === 3) this.neon.update(dt, this.config.weather === 'rain', this.reducedMotion); // neonCity
+    this.ev.update(evDt, this.poTod(), this.config.weather === 'rain', this.reducedMotion, rcBusy); // sceneEvents: does nothing in any other scene
+    if (this.activeWorld === 3) this.neon.update(evDt, this.config.weather === 'rain', this.reducedMotion); // neonCity
     if (this.activeWorld === 14) this.po.update(this.poTod(), k, dt, this.reducedMotion, this.config.weather); // packout: the weather shows through its window
     if (this.activeWorld === 8 && !this.sd) this.sdLoad(); // spaceDrift
     if (this.activeWorld === 8) this.sd?.setJokes(this.pouchStrays || GENRES[this.config.genre]?.driftJokes !== false); // v5 WO-0.6
-    if (this.activeWorld === 8) this.sd?.update(_now, this.reducedMotion, this.config.lowPower, this.worldCanvas.width / Math.max(1, this.worldCanvas.height), this.config.seed); // spaceDrift: strays seen in Deep Field go in its field log
+    if (this.activeWorld === 8 && this.entered) this.sd?.update(_now, this.reducedMotion, this.config.lowPower, this.worldCanvas.width / Math.max(1, this.worldCanvas.height), this.config.seed); // spaceDrift: strays seen in Deep Field go in its field log
     this.onCall += (this.onCallTarget - this.onCall) * k;
     this.veranda += ((this.config.genre === 'bossa' && this.onCallTarget === 0 ? 1 : 0) - this.veranda) * k; // tropicalCoast
     this.rcSessionSec += dt; // rainCorridor
     if (this.activeWorld === 11) this.vwDesk.update(dt, motion, this.sky.night, this.config.weather, metrics.energy, intensity, this.worldCanvas.width / Math.max(1, this.worldCanvas.height)); else this.vwDesk.rest(dt); // visaWindow
     if (this.activeWorld === 12) this.desk.setNight(this.sky.night); // deskInbox: the screen dims with the sky
-    if (this.activeWorld === 6) this.csStory?.update(_now, this.journey.cloudSeaZ, this.reducedMotion, this.config.seed, this.journey.seedF[1], this.config.lowPower); // cloudSea
+    if (this.activeWorld === 6 && this.entered) this.csStory?.update(_now, this.journey.cloudSeaZ, this.reducedMotion, this.config.seed, this.journey.seedF[1], this.config.lowPower); // cloudSea
     this.rcQuiet += (this.rcQuietTarget - this.rcQuiet) * k * 0.1; // rainCorridor
     if (this.activeWorld === 13) this.resTick(dt, metrics.energy); // residence
     if (this.activeWorld === 3) this.neonKick(metrics.kick ?? 0); // neonCity
     if (this.activeWorld === 9) {
       this.rcState.tick(dt, { weather: this.config.weather, lowPower: this.config.lowPower, reducedMotion: this.reducedMotion, journey: this.config.journey, aspect: this.worldCanvas.width / Math.max(1, this.worldCanvas.height) }); // rainCorridor
-      this.rcMot.update(dt, this.reducedMotion, this.ev.active.id !== null || this.journey.rcTurns.busy); // rcMotorcade
+      this.rcMot.update(evDt, this.reducedMotion, this.ev.active.id !== null || this.journey.rcTurns.busy); // rcMotorcade
       this.journey.rcHold = this.rcMot.uni[0] > 0 || this.ev.active.id !== null; // rcTurns: updated before rainCorridor() reads it
     }
 

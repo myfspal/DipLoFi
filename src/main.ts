@@ -85,6 +85,7 @@ function bootstrap(): void {
   ui = new DipLoFiUI(appRoot, store, audio, { resumed, lastConfig: fromHash && !resumed ? lastConfig : null });
   const view = ui;
   renderer.setOnCall(store.get().onCall); // a resumed "Staffer on Duty" tasking keeps its laptop on the beach
+  renderer.setEntered(store.get().hasEntered);
   if (unreadableLink) {
     view.showToast(`That link could not be read, so it was not followed. ${fromLast ? 'Your last mix is here instead.' : 'Lo-Fi Study is here instead.'}`, 0, { persistent: true });
   }
@@ -165,6 +166,7 @@ function bootstrap(): void {
       if (changed.has('config.genre') || changed.has('config.seed')) describeStation();
     }
     if (changed.has('onCall')) renderer.setOnCall(state.onCall);
+    if (changed.has('hasEntered')) renderer.setEntered(state.hasEntered);
     if (changed.has('audioOnly')) {
       if (!state.audioOnly) audio.brace(); // the world's program is built next
       renderer.setAudioOnly(state.audioOnly);

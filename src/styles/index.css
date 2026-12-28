@@ -782,6 +782,21 @@ input[type='range']:focus-visible {
   color: var(--ink-primary);
 }
 
+.help-whatsnew-more {
+  margin-top: 8px;
+}
+
+.help-whatsnew-more > summary {
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--ink-muted);
+  user-select: none;
+}
+
+.help-whatsnew-more > .help-lines {
+  margin-top: 8px;
+}
+
 .glossary {
   display: grid;
   gap: 5px;

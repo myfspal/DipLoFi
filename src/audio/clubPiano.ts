@@ -112,6 +112,7 @@ export function* renderClubKey(ctx: BaseAudioContext, midi: number, f0: number):
   const B = from.stiffness * Math.pow(2, shift / 8);
   const unison = f0 / Math.sqrt(1 + B);
   const slice = sr >> 1;
+  let acc = 0;
   for (const s of from.sines) {
     const freq = s.k * unison * Math.sqrt(1 + B * s.k * s.k) + s.df * ratio;
     if (freq > sr * 0.42) continue;
@@ -119,8 +120,13 @@ export function* renderClubKey(ctx: BaseAudioContext, midi: number, f0: number):
     // (Followed until it has fallen 75 dB below the note.)
     const end = Math.min(len, Math.ceil(tau * sr * Math.max(1, Math.log(Math.max(s.l, s.r) * 5600))));
     for (let i = 0; i < end; i += slice) {
-      addSine(L, R, sr, freq, tau, s.l, s.r, s.pl, s.pr, i, Math.min(end, i + slice));
-      if (end > slice) yield;
+      const to = Math.min(end, i + slice);
+      addSine(L, R, sr, freq, tau, s.l, s.r, s.pl, s.pr, i, to);
+      acc += to - i;
+      if (acc >= slice) {
+        acc = 0;
+        yield;
+      }
     }
   }
   yield;
@@ -139,13 +145,17 @@ export function* renderClubKey(ctx: BaseAudioContext, midi: number, f0: number):
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
     return seed / 4294967296;
   };
-  knockAt(midi).forEach((db, b) => {
+  const knock = knockAt(midi);
+  const knockEnd = Math.min(len, Math.floor(sr * 0.2));
+  for (let b = 0; b < knock.length; b++) {
+    const db = knock[b];
     const amp = LEVEL * Math.pow(10, db / 20) * Math.sqrt(2 / KNOCK_COUNT[b]) * 1.6;
     for (let j = 0; j < KNOCK_COUNT[b]; j++) {
       const freq = KNOCK_EDGES[b] * Math.pow(KNOCK_EDGES[b + 1] / KNOCK_EDGES[b], (j + rnd()) / KNOCK_COUNT[b]);
-      if (freq < sr * 0.42) addSine(L, R, sr, freq, KNOCK_TAU[b] * (0.7 + 0.6 * rnd()), amp * (0.6 + 0.8 * rnd()), amp * (0.6 + 0.8 * rnd()), rnd() * 6.283, rnd() * 6.283, 0, Math.min(len, Math.floor(sr * 0.2)));
+      if (freq < sr * 0.42) addSine(L, R, sr, freq, KNOCK_TAU[b] * (0.7 + 0.6 * rnd()), amp * (0.6 + 0.8 * rnd()), amp * (0.6 + 0.8 * rnd()), rnd() * 6.283, rnd() * 6.283, 0, knockEnd);
     }
-  });
+    yield;
+  }
   // The hammer stays on the string for a moment: the note rises over two milliseconds, not at once.
   const rise = Math.floor(sr * (0.0024 - 0.0012 * Math.max(0, Math.min(1, (midi - 48) / 40))));
   for (let i = 0; i < rise; i++) {
@@ -158,6 +168,19 @@ export function* renderClubKey(ctx: BaseAudioContext, midi: number, f0: number):
     const g = 0.5 + 0.5 * Math.cos((Math.PI * (i - len + fade)) / fade);
     L[i] *= g;
     R[i] *= g;
+  }
+  // Keep treble peaks under 0.92 before grandPiano's highshelf EQ.
+  let maxPeak = 0;
+  for (let i = 0; i < len; i++) {
+    const p = Math.max(Math.abs(L[i]), Math.abs(R[i]));
+    if (p > maxPeak) maxPeak = p;
+  }
+  if (maxPeak > 0.92) {
+    const k = 0.92 / maxPeak;
+    for (let i = 0; i < len; i++) {
+      L[i] *= k;
+      R[i] *= k;
+    }
   }
   return buf;
 }

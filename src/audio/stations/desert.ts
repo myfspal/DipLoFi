@@ -543,6 +543,7 @@ function scaleNoteNear(key: number, scale: readonly number[], degIdx: number, ce
 }
 
 function tone(ctx: Ctx, t: Tone, out: AudioNode, midi: number, time: number, dur: number, vel: number, pan: number): boolean {
+  if (t === 'soft' && refrainByCtx.get(ctx)) return true; // Chiptune > 50% respects the chant's stage
   if (t !== 'oud' && t !== 'desertGuitar') return false;
   const g = t === 'desertGuitar' || guitar.get(ctx) === true;
   const kind = g ? 'guitar' : 'oud';
@@ -664,7 +665,8 @@ export function chantSong(seed: string, nth: number): ChantSong {
   let before = -1;
   const refrain = (section: SectionType, from: number, n: number): void => {
     // Never the same refrain twice running, and a code's very first is the plain one: chant, then cry.
-    const free = REFRAINS.map((_, i) => i).filter((i) => i !== before);
+    // In an 8-bar intro (where bar 0 shifts to bar 1), only chant+cry or lone chant fit without colliding.
+    const free = REFRAINS.map((_, i) => i).filter((i) => i !== before && (section !== 'intro' || i === 0 || i === 3));
     const which = nth === 0 && !slots.length ? 0 : free[Math.floor(pick(seed, nth, n, 251) * free.length)];
     before = which;
     for (const [bar, kind] of REFRAINS[which]) {
@@ -690,13 +692,14 @@ const CHANT_LEVEL = 3.6;
 /** The cry that answers the chant, with no band to sing over. */
 const ANSWER_LEVEL = 2.9;
 const soloUntil = new WeakMap<Ctx, number>();
+const soloKindByCtx = new WeakMap<Ctx, Slot['kind']>();
 const soloActive = (ctx: Ctx, absBar: number): boolean => absBar < (soloUntil.get(ctx) ?? -1);
 const chapterByCtx = new WeakMap<Ctx, number>();
 const activeModeByCtx = new WeakMap<Ctx, 'cry' | 'full'>();
 /** The chant has the stage: the oud, the ney and the bass are silent. */
 const refrainByCtx = new WeakMap<Ctx, boolean>();
-/** Voices was just turned up from silence: someone sings as soon as they can, not at the next planned moment. */
-const owedByCtx = new WeakMap<Ctx, boolean>();
+/** Missed refrain slot (exact verse index) or 'any' when Voices was just turned up from silence. */
+const owedByCtx = new WeakMap<Ctx, { idx: number; kind: Slot['kind'] } | 'any'>();
 const silentByCtx = new WeakMap<Ctx, boolean>();
 
 /**
@@ -780,50 +783,87 @@ function schedulePhrases(mode: 'cry' | 'full', info: StationBarInfo, seed: strin
     owedByCtx.delete(ctx);
   } else if (silentByCtx.get(ctx)) {
     silentByCtx.delete(ctx);
-    owedByCtx.set(ctx, true);
+    owedByCtx.set(ctx, 'any');
   }
   if (cfg.vocals < 0.02 || I.vocals <= 0.04) {
     if (soloUntil.has(ctx)) {
       soloUntil.delete(ctx);
+      soloKindByCtx.delete(ctx);
       hushTakes(ctx);
     }
     return false;
   }
   const chapter = info.chapterIndex ?? 0;
-  const at = (s: { section: SectionType; bar: number }): number => SECTION_ORDER.indexOf(s.section) * 100 + s.bar;
-  const here = SECTION_ORDER.indexOf(section) * 100 + barInSection;
   const songNo = chantSongNo(cfg.desertVoice, chapter, seed);
   const song = mode === 'full' ? chantSong(seed, songNo) : null;
   const slots = song ? song.slots : CRIES_AT;
+  // In steady-loop mode (Journey < 5%), remap FORMS[0]/[2] intro refrains onto grooveB so chants still play.
+  const effSection: SectionType = song && cfg.journey < 0.05 && !song.form.has('grooveA') && !song.form.has('grooveB') && section === 'grooveB' ? 'intro' : section;
+  const at = (s: { section: SectionType; bar: number }): number => SECTION_ORDER.indexOf(s.section) * 100 + s.bar;
+  const here = SECTION_ORDER.indexOf(effSection) * 100 + barInSection;
   const plan = slots.map((s, i) => ({ ...s, idx: i })).filter((s) => s.prob >= 1 || pick(seed, chapter, s.idx, 221) < s.prob);
   const takeOf = (s: { idx: number; kind: Slot['kind'] }) => (s.kind === 'cry'
     // At most five cries a song, and five cries in a shuffle-bag: no song has the same one twice.
     ? cryTake(seed, chapter * 5 + Math.min(4, slots.slice(0, s.idx).filter((x) => x.kind === 'cry').length), keyPc, scale, barSec)
     : chantTake(seed, songNo, slots.slice(0, s.idx).filter((x) => x.kind === 'chant').length % 3, keyPc, scale, barSec)); // one chant per song, with three endings
 
-  const planned = plan.find((s) => s.section === section && s.bar === barInSection);
-  const refrain = song?.form.has(section) ?? false;
-  const owed = owedByCtx.get(ctx) ? { idx: slots.length - 1, kind: refrain ? 'chant' as const : 'cry' as const } : undefined;
+  const planned = plan.find((s) => s.section === effSection && s.bar === barInSection);
+  const refrain = song?.form.has(effSection) ?? false;
+  let owedRaw = owedByCtx.get(ctx);
+  if (owedRaw && owedRaw !== 'any' && owedRaw.kind === 'chant' && !refrain) {
+    owedByCtx.delete(ctx);
+    owedRaw = undefined;
+  }
+  const owed = owedRaw
+    ? (owedRaw === 'any'
+      ? (plan.find((s) => at(s) >= here) ?? { idx: 0, kind: (refrain ? 'chant' : 'cry') as Slot['kind'] })
+      : owedRaw)
+    : undefined;
   const nowSlot = planned ?? owed;
-  // A chant may come in over the end of a cry; two cries never overlap.
-  if (nowSlot && (nowSlot.kind === 'chant' || !soloActive(ctx, absBar))) {
+  const activeKind = soloKindByCtx.get(ctx);
+  const until = soloUntil.get(ctx) ?? -1;
+  // Two chants never overlap; a chant may only enter as a cry ends (<= 1 bar left).
+  const canStart = nowSlot && (nowSlot.kind === 'chant'
+    ? (!soloActive(ctx, absBar) || (activeKind === 'cry' && until <= absBar + 1))
+    : !soloActive(ctx, absBar));
+  if (nowSlot && canStart) {
     const take = takeOf(nowSlot);
     if (take.bars <= info.chapterBarsLeft && (nowSlot.kind === 'cry' || (info.sectionBars ?? 8) - barInSection >= take.bars)) {
       const quiet = section === 'intro' || section === 'breakdown';
       const level = (nowSlot.kind === 'chant' ? CHANT_LEVEL : refrain ? ANSWER_LEVEL : CRY_LEVEL) * (quiet ? 0.88 : 1.0) * (0.72 + 0.28 * I.vocals);
       // The cry comes in off the beat; the chant's first syllable sits 0.14 s into its take.
-      const start = nowSlot.kind === 'cry' ? time + barSec * 0.2 * pick(seed, absBar, 223) : Math.max(ctx.currentTime, time - 0.14);
-      if (playTake(ctx, withCanyon(ctx, mix.vocals), take, start, level)) {
+      let start: number;
+      let offset = 0;
+      if (nowSlot.kind === 'cry') {
+        start = time + barSec * 0.2 * pick(seed, absBar, 223);
+      } else {
+        const desired = time - 0.14;
+        start = Math.max(ctx.currentTime, desired);
+        offset = Math.max(0, start - desired);
+      }
+      if (playTake(ctx, withCanyon(ctx, mix.vocals), take, start, level, offset)) {
         soloUntil.set(ctx, absBar + take.bars);
+        soloKindByCtx.set(ctx, nowSlot.kind);
         owedByCtx.delete(ctx);
-      } else if (refrain) owedByCtx.set(ctx, true); // not ready yet on a slow device: the refrain still needs its singer
+      } else if (refrain) {
+        owedByCtx.set(ctx, { idx: nowSlot.idx, kind: nowSlot.kind }); // keep exact verse index already rendering
+      }
     }
   }
 
-  // Queue upcoming cries in the current chapter (`intro` bar 0 already leaves ~5.6 s to render the true next chapter key).
-  const upcoming = plan.filter((s) => at(s) > here).map((s) => takeOf(s));
-  if (owed && owedByCtx.get(ctx)) upcoming.unshift(takeOf(owed));
-  rehearseTakes(ctx, upcoming.slice(0, 3));
+  // Queue upcoming cries and chants; promote to urgent when owed or due within ~2 bars.
+  const steadyToIntro = !!song && cfg.journey < 0.05 && !song.form.has('grooveA') && !song.form.has('grooveB') && section === 'grooveA';
+  const introSlots = steadyToIntro ? plan.filter((s) => s.section === 'intro') : [];
+  const upcomingSlots = [...introSlots, ...plan.filter((s) => at(s) > here)];
+  const upcoming = upcomingSlots.map((s) => takeOf(s));
+  if (owed && owedByCtx.has(ctx)) upcoming.unshift(takeOf(owed));
+  const nextSlot = upcomingSlots[0];
+  const secBars = info.sectionBars ?? 8;
+  const nearSame = !!nextSlot && nextSlot.section === effSection && nextSlot.bar - barInSection <= 2;
+  const nearNext = (!!nextSlot && SECTION_ORDER.indexOf(nextSlot.section) === SECTION_ORDER.indexOf(effSection) + 1 && barInSection >= secBars - 2)
+    || (introSlots.length > 0 && barInSection >= secBars - 2);
+  const needUrgent = owedByCtx.has(ctx) || nearSame || nearNext;
+  rehearseTakes(ctx, upcoming.slice(0, 3), needUrgent);
   return soloActive(ctx, absBar);
 }
 
@@ -843,7 +883,9 @@ function bar(info: StationBarInfo): void {
   const prevMode = activeModeByCtx.get(ctx);
   if (prevMode && prevMode !== vocalMode) {
     soloUntil.delete(ctx);
+    soloKindByCtx.delete(ctx);
     hushTakes(ctx);
+    retireDesertVocals(ctx);
   }
   activeModeByCtx.set(ctx, vocalMode);
   const vocalsOn = I.vocals > 0.04 && cfg.vocals >= 0.02;
@@ -852,7 +894,12 @@ function bar(info: StationBarInfo): void {
   pos.set(ctx, { seed: melSeed, absBar, st: 0, key: keyPc, six: barSec / 16, scale: sc });
 
   const song = vocalMode === 'full' && vocalsOn ? chantSong(cfg.seed, chantSongNo(cfg.desertVoice, chapter, cfg.seed)) : null;
-  const refrain = song?.form.has(section) ?? false;
+  const effSection: SectionType = song && cfg.journey < 0.05 && !song.form.has('grooveA') && !song.form.has('grooveB') && section === 'grooveB' ? 'intro' : section;
+  const rawRefrain = song?.form.has(effSection) ?? false;
+
+  // Schedule vocals before committing refrainByCtx so the band keeps playing while an unready chant renders.
+  const crySinging = schedulePhrases(vocalMode, info, cfg.seed, keyPc, sc);
+  const refrain = rawRefrain && (!owedByCtx.has(ctx) || soloActive(ctx, absBar));
   refrainByCtx.set(ctx, refrain);
 
   // Continuous tanpura/bowed drone follows `I.chords`; under the chant it carries the music alone.
@@ -865,7 +912,6 @@ function bar(info: StationBarInfo): void {
   const windLvl = I.chords > 0.03 ? (0.055 * windShape * (0.4 + 0.6 * I.chords)) : 0.0001;
   ensureWind(ctx, mix.chords, buffers.pink, time, windLvl);
 
-  const crySinging = schedulePhrases(vocalMode, info, cfg.seed, keyPc, sc);
   const next = SECTION_ORDER[SECTION_ORDER.indexOf(section) + 1];
   if (vocalsOn && !refrain) scheduleDesertVocals(info, withCanyon(ctx, mix.vocals), !crySinging, song?.form.has(next) ?? false);
 
@@ -994,11 +1040,13 @@ export const hooks: StationHooks = {
   layers: (ctx, cfg) => {
     guitar.set(ctx, cfg.stationStyle === 'alt');
     const mode = resolveDesertVoice(cfg.desertVoice, chapterByCtx.get(ctx) ?? 0, cfg.seed);
-    if (cfg.vocals < 0.02 || (activeModeByCtx.get(ctx) ?? mode) !== mode) {
+    const modeChanged = (activeModeByCtx.get(ctx) ?? mode) !== mode;
+    if (cfg.vocals < 0.02 || modeChanged) {
       soloUntil.delete(ctx);
+      soloKindByCtx.delete(ctx);
       hushTakes(ctx);
     }
-    if (cfg.vocals < 0.02) {
+    if (cfg.vocals < 0.02 || modeChanged) {
       retireDesertVocals(ctx);
     }
     if (mode !== 'full' || cfg.vocals < 0.02) refrainByCtx.delete(ctx);
@@ -1011,12 +1059,14 @@ export const hooks: StationHooks = {
     canyons.delete(ctx);
     pos.delete(ctx);
     soloUntil.delete(ctx);
+    soloKindByCtx.delete(ctx);
     chapterByCtx.delete(ctx);
     refrainByCtx.delete(ctx);
     owedByCtx.delete(ctx);
     silentByCtx.delete(ctx);
     activeModeByCtx.delete(ctx);
     canyonIRs.clear();
+    ksCache.clear();
     hushTakes(ctx, true);
     keep.retire(ctx, 0.45, 2.6);
     retireDesertVocals(ctx);

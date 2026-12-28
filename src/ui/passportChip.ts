@@ -172,8 +172,9 @@ export function initPassportChip(passport: Passport, store: Store, isOpen: () =>
     open(barBtn && barBtn.getClientRects().length ? barBtn : (more ?? chip));
   });
   passport.onChange(check);
-  // What was stamped while a panel was open is said once it closes.
+  // What was stamped while a panel or docked mini-player was open is said once it closes.
   store.subscribe((_s, changed) => { if (['hasEntered', 'zenMode', 'drawerOpen', 'stationsOpen', 'shortcutsOpen'].some((k) => changed.has(k))) check(); });
+  window.addEventListener('diplofi:mini-dock', check);
   check();
   return { markSeen };
 }

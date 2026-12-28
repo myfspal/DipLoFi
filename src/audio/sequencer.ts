@@ -702,8 +702,8 @@ export class Sequencer {
     const isBuild = section.type === 'build' || section.type === 'build2';
     const risingNext = !!nextSection && sectionEnergy(nextSection.type, 1, 1) > sectionEnergy(section.type, 1, 1);
     const fillBar = isLastBar && style.fill !== 'none' && tier >= 2 && (isBuild || risingNext) && contrast > 0.3;
-    // Not on the hypnotic pulses (Dub Techno, Space Ambient), whose point is that the beat does not move.
-    const inPeak = (section.type === 'peak' || section.type === 'peak2') && style.form !== 'dub' && style.form !== 'drift';
+    // Not on the hypnotic pulses (Dub Techno, Space Ambient) or Zen Garden, whose point is that the beat does not break.
+    const inPeak = (section.type === 'peak' || section.type === 'peak2') && style.form !== 'dub' && style.form !== 'drift' && style.form !== 'garden';
     const turn: 0 | 1 | 2 = inPeak && tier >= 3 && contrast > 0.3 && !isLastBar && barInSection % 4 === 3 ? (barInSection % 8 === 7 ? 2 : 1) : 0;
 
     return {
@@ -974,7 +974,7 @@ export class Sequencer {
     }
     // MUS-05.2: inside a long peak, a soft turnaround on the last beat of every fourth bar (a little more on the
     // eighth) so the groove does not repeat itself sixteen times over. Ghost notes only, well under the backbeat.
-    if (b.turn && step >= 13 && style.grid !== 'station') {
+    if (b.turn && step >= 13 && style.grid !== 'station' && style.grid !== 'spa' && style.grid !== 'zen') {
       const ghost: Record<number, number> = b.turn === 2 ? { 13: 0.2, 14: 0.26, 15: 0.34 } : { 13: 0.18, 15: 0.26 };
       const v = ghost[step];
       if (v && vd) vd(ctx, out, 's', time + jitter, v * dyn); // chiptune

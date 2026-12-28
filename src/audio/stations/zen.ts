@@ -136,7 +136,7 @@ export function playZenShaku(
   const amp = ctx.createGain();
   const peak = 0.36 * velocity;
   amp.gain.setValueAtTime(0.0001, time);
-  amp.gain.linearRampToValueAtTime(peak * 0.5, time + (soft ? 0.22 : 0.09));
+  amp.gain.linearRampToValueAtTime(peak * 0.5, time + (soft ? Math.min(0.22, (swellAt - time) * 0.5) : 0.09));
   amp.gain.linearRampToValueAtTime(peak, swellAt);
   amp.gain.linearRampToValueAtTime(peak * 0.62, end);
   amp.gain.setTargetAtTime(0.0001, end, 0.09);
@@ -333,7 +333,7 @@ export function playTempleBell(ctx: Ctx, out: AudioNode, wet: AudioNode, buffers
 /** Small singing bowl / altar bell, struck lightly. */
 export function playRin(ctx: Ctx, out: AudioNode, wet: AudioNode, midi: number, time: number, level: number, pan = 0, soft = false): void {
   // `soft`: a larger bowl under a felt mallet, longer, rounder and beating more slowly.
-  bell(ctx, out, wet, midiToFreq(midi), time, 0.07 * level, soft
+  bell(ctx, out, wet, midiToFreq(midi), time, (soft ? 0.31 : 0.07) * level, soft
     ? [[1, 1, 12], [2.74, 0.26, 7], [5.36, 0.05, 3]]
     : [[1, 1, 7], [2.74, 0.42, 4.5], [5.36, 0.18, 2.6], [8.86, 0.08, 1.4]], soft ? 0.9 : 2.1, 0.5, pan);
 }
@@ -460,7 +460,7 @@ export function gardenStep(g: GardenStep): void {
   if (g.drumsI > 0.02 && rng.chance(0.022)) {
     const n = rng.chance(0.3) ? rng.int(2, 3) : 1;
     const pan = rng.range(-0.7, 0.7);
-    for (let i = 0; i < n; i++) playDrop(ctx, g.drumsWet, time + i * rng.range(0.07, 0.2), rng.range(0.5, 1), pan + i * 0.1);
+    for (let i = 0; i < n; i++) playDrop(ctx, g.drumsWet, time + i * rng.range(0.07, 0.2), spa ? rng.range(0.32, 0.65) : rng.range(0.5, 1), pan + i * 0.1);
   }
 
   // Koto glissando across the strings into a new section or (sometimes) a new phrase.

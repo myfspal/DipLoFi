@@ -18,6 +18,7 @@ import {
   GENRE_ORDER,
   GENRES,
   GenreId,
+  isSpa,
   LockKey,
   PianoVoiceId,
   POUCH_LIMIT,
@@ -125,6 +126,7 @@ const UNUSED_LAYERS: Partial<Record<GenreId, readonly PctKey[]>> = {
   jazz: ['chiptune'],
   packout: ['chiptune'],
   ambient: ['drumsLevel', 'chiptune'], // no beat: its six layers are in the Sound Lab, its far-off voice on Voices
+  desert: ['vocals'], // top-level #desert-voices-section exposes the single Desert Voices slider
 };
 export class DipLoFiUI {
   private toastTimeout: number | null = null;
@@ -494,9 +496,9 @@ export class DipLoFiUI {
         const cfg = this.store.get().config;
         const patch: Partial<DipLoFiConfig> = { desertVoice: id };
         if (cfg.vocals < 0.05) {
-          patch.vocals = 0.68;
+          patch.vocals = 0.6;
           this.store.updateConfig(patch);
-          this.showToast(`Desert voices: ${opt.label}. Voices raised to 68%.`);
+          this.showToast(`Desert voices: ${opt.label}. Voices raised to 60%.`);
           return;
         }
         if (cfg.desertVoice === id) return;
@@ -584,7 +586,7 @@ export class DipLoFiUI {
     $('btn-reset-mix').addEventListener('click', () => {
       const meta = GENRES[this.store.get().config.genre];
       this.changeMix(() => {
-        this.store.loadMix({ ...meta.defaultMix, bpm: meta.defaultBpm, stationStyle: defaultStationStyle(meta.id), spaceLayers: { ...DEFAULT_SPACE_LAYERS }, choirVoice: 'classic', desertVoice: 'journey', ...(STATION_MODES[meta.id]?.key === 'pianoVoice' ? { pianoVoice: 'felt' as const } : {}) });
+        this.store.loadMix({ ...meta.defaultMix, bpm: meta.defaultBpm, stationStyle: defaultStationStyle(meta.id), spaceLayers: { ...DEFAULT_SPACE_LAYERS }, choirVoice: 'classic', desertVoice: 'journey', locks: { chords: false, drums: false, melody: false }, layerSeeds: {}, ...(STATION_MODES[meta.id]?.key === 'pianoVoice' ? { pianoVoice: 'felt' as const } : {}) });
         return `${meta.name}: the whole mix is back to station defaults. Status quo ante.`;
       });
     });
@@ -1433,6 +1435,8 @@ export class DipLoFiUI {
     const ambMeta = AMBIENCE_META[config.ambienceMode];
     $('lbl-slider-rain').textContent = ambMeta.sliderLabel;
     $('sub-slider-rain').textContent = ambMeta.sub;
+    $('sub-slider-vocals').textContent = config.genre === 'ambient' ? 'far-off voice' : 'chops & choir';
+    $('lbl-slider-drumsLevel').textContent = isSpa(config) ? 'Singing bowls' : 'Drums';
 
     for (const spec of ALL_SLIDERS) {
       const input = $<HTMLInputElement>(`slider-${spec.key}`);
@@ -1506,7 +1510,10 @@ export class DipLoFiUI {
       const vPct = Math.round(config.vocals * 100);
       const dvSlider = $('slider-desert-vocals') as HTMLInputElement;
       if (document.activeElement !== dvSlider) dvSlider.value = String(vPct);
-      $('val-desert-vocals').textContent = config.vocals < 0.01 ? 'Off' : `${vPct}%`;
+      const dvText = config.vocals < 0.02 ? 'Off' : `${vPct}%`;
+      $('val-desert-vocals').textContent = dvText;
+      dvSlider.setAttribute('aria-valuetext', dvText);
+      this.fill(dvSlider);
     }
 
     // Global choir voice selector (Fine-tune -> Layers, only on choir-enabled stations)

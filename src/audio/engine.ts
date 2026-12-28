@@ -80,7 +80,7 @@ export const STATION_MIX_DB: Record<GenreId, Record<MixLayer, number>> = {
   liquid: { drums: -2.3, bass: -10.5, chords: -6.3, melody: 5.9, vocals: -12.5 },
   garage: { drums: -5.6, bass: -14.2, chords: -12.4, melody: 5.7, vocals: -15 },
   dub: { drums: -7.7, bass: -8.3, chords: 10.8, melody: 22.5, vocals: -2.7 },
-  ambient: { drums: 0, bass: -9.1, chords: 4.9, melody: -3.8, vocals: -9.5 }, // v6.2: audition-matched un-squashed ratios (strings lead, nebula warm, pulse/swells supportive); all trimmed together so the station plays 2 dB quieter
+  ambient: { drums: 0, bass: -11.1, chords: 2.9, melody: -5.8, vocals: -11.5 }, // v6.2: audition-matched un-squashed ratios, trimmed 2 dB so Space Ambient sits quieter than beat stations
   zen: { drums: -3, bass: -8.3, chords: 10.4, melody: 9.7, vocals: -13.7 }, // Dec 28 2026: 2.5 dB under the calibration on purpose (owner: "a bit loud")
   chiptune: { drums: -10.6, bass: -10.7, chords: 7.4, melody: 8.1, vocals: 0.6 },
   jazz: { drums: 7.5, bass: -4.1, chords: -1.1, melody: -4, vocals: -9.8 },
@@ -89,8 +89,8 @@ export const STATION_MIX_DB: Record<GenreId, Record<MixLayer, number>> = {
   desert: { drums: -5.5, bass: 11.8, chords: 10.0, melody: 9.8, vocals: -3.5 }, // v6.2: recalibrated after removing stock chop leak & adding dedicated canyon hall
 };
 
-/** Zen Garden's Spa Calm: set by ear as the quietest music here, so it is not calibrated to the audit's targets. */
-const SPA_MIX_DB: Record<MixLayer, number> = { drums: 10, bass: -6.8, chords: 10, melody: 9.7, vocals: -13.7 };
+/** Zen Garden's Spa Calm: set by ear as the quietest music here, keeping drums bus matched to Temple Garden so crossfades and bells stay balanced. */
+const SPA_MIX_DB: Record<MixLayer, number> = { drums: -3, bass: -6.8, chords: 10, melody: 9.7, vocals: -13.7 };
 
 export function stationMixDb(cfg: Pick<DipLoFiConfig, 'genre' | 'stationStyle'>): Record<MixLayer, number> {
   return isSpa(cfg) ? SPA_MIX_DB : STATION_MIX_DB[cfg.genre];
@@ -371,7 +371,8 @@ export class DipLoFiAudioEngine {
     // Nothing is scheduled meanwhile, so this tick's time goes to rendering them.
     if (seq.holding()) {
       pumpSlices(GRAND_HOLD_SLICE_MS);
-      if (seq.nextTime < ctx.currentTime + GRAND_HOLD_LEAD) seq.nextTime = ctx.currentTime + GRAND_HOLD_LEAD;
+      const holdLead = GRAND_HOLD_LEAD + this.hop();
+      if (seq.nextTime < ctx.currentTime + holdLead) seq.nextTime = ctx.currentTime + holdLead;
       return;
     }
     if (seq.openingGaveUp() && seq.nextTime < ctx.currentTime + GRAND_LATE_LEAD) seq.nextTime = ctx.currentTime + GRAND_LATE_LEAD;

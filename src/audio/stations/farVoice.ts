@@ -67,7 +67,10 @@ export function farVoiceTake(seed: string, slot: number, keyPc: number, chords: 
       const x = yield* levelled(yield* sing(p, who, LOW_SR), LOW_SR, 0.1, 2.2);
       // It is never heard to begin or to stop: it is there, and then it is not.
       const from = 0.4 * LOW_SR, swell = 1.4 * LOW_SR, away = 1.3 * LOW_SR, last = e * LOW_SR;
-      for (let i = 0; i < x.length; i++) x[i] *= Math.sin((Math.PI / 2) * Math.max(0, Math.min(1, (i - from) / swell, (last - i) / away))) ** 2;
+      for (let i = 0; i < x.length; i++) {
+        x[i] *= Math.sin((Math.PI / 2) * Math.max(0, Math.min(1, (i - from) / swell, (last - i) / away))) ** 2;
+        if (i > 0 && (i & 16383) === 0) yield;
+      }
       return mono(ctx, x, LOW_SR);
     },
   };

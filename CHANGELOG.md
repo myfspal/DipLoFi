@@ -4,14 +4,14 @@ What changed in DipLoFi, newest first, in plain words. The format follows [Keep 
 
 The first three lines of the newest version are what the "What's new" card shows after an update, so put the most noticeable change first. A patch release (5.2.1) keeps its feature release's news in front: the card shows the x.y.0 "Added" lines first, then the patch's lines. A section may start with "### Highlights": then the card shows exactly those lines (up to four), and the guide shows them first. `npm run changelog` (also run by `npm run build`) turns this file into `src/changelog.json`.
 
-## [6.0.0] - 2026-12-24
+## [6.0.0] - 2026-12-28
 
 ### Highlights
 
-- New **Desert Acoustic** station (The Border) with its own watercolor mountain-pass scene, dusk events, snow closures, and sandstorm shelter audio.
-- Rebuilt **Space Ambient** with a 6-layer **Sound Lab** (adding Horizon Strings, 3 presets, live activity dots) and a fuller **Far Station** orbital view.
-- Faster switching with the **Quick Switcher** (`/` or `Cmd`/`Ctrl+K`), a landing **Resume** button, clickable Passport Bid List posts, and live events across Embassy Window, Visa Window, Rain Corridor, Packout Day, Night Train, and The Residence.
-- Richer **PCS Packout** melodies with cello, warmer **Lo-Fi Study** nylon guitar and alto flute, and levels matched from station to station.
+- New **Desert Acoustic** station (*The Border*) with physically modeled **Desert voices**, watercolor mountain-pass scene, dusk events, snow closures, and sandstorm shelter audio.
+- Rebuilt **Space Ambient** with a 6-layer **Sound Lab** (adding Horizon Strings, 3 presets, live activity dots), a far-off voice, a fuller **Far Station** orbital view, and a **Choir voice** selector.
+- Major sound upgrades: **Zen Garden** *Spa Calm* (with *Temple Garden* as a second mood), stereo **Café Jazz** grand piano, softer **Bossa Nova** percussion, **PCS Packout** melodies with cello, warmer **Lo-Fi Study** guitar & alto flute, distant rain thunder, and matched station levels.
+- Faster switching with the **Quick Switcher** (`/` or `Cmd`/`Ctrl+K`), landing **Resume**, clickable Passport **Bid List**, and live events & stamps across 6 scenes.
 
 ### Added
 
@@ -22,7 +22,7 @@ The first three lines of the newest version are what the "What's new" card shows
 - The Border has a life of its own. Beside the trucks (now in four liveries with three kinds of load), the flags and the dust storm, there is a shift change, the bus from the pass, a flock that sees no need for papers, tea at a table exactly half in each country, a snowplow that clears the road as far as the line, the diplomatic courier on a camel, and, on a clear night with the floodlight off, the Milky Way. Everything comes by once before anything repeats. A few things there are very rare.
 - Five new Passport stamps from The Border, and dispatches from the crossing, with a few kept for when the road is snowed in. Desert Acoustic has more lines of its own too.
 - A **Quick Switcher** (`/` or `Cmd`/`Ctrl+K`) to jump straight to any station, backdrop, tasking, or saved mix.
-- A landing **Resume [Last Station]** pill to pick up where you left off in one click, a redesigned **Backdrop** picker split into Endless Journeys and Postcards, and clickable posts on the Passport **Bid List**.
+- A landing **Resume [Last Station]** pill to pick up where you left off in one click, a redesigned **Backdrop** picker split into Infinite Journeys, Posts & Windows, and Space & Sky, and clickable posts on the Passport **Bid List**.
 - Embassy Window, Night Train and The Residence have things happen in them now, one every six to ten minutes: a cat with no appointment, a village letting its lanterns go, a gift taller than the registry allows. The courier turns up in two of them, very rarely. Each scene has its own dispatches, and a Passport stamp for seeing everything there.
 - Things happen in Rain Corridor too, one every six to ten minutes: the courier in the next lane, a whale made of light that swims through the buildings, a noodle stall at anchor, deliveries in formation, umbrellas lost to the wind, and somebody's national day down the whole avenue. There is a Passport stamp for seeing them all, another for turning a corner, and dispatches from the avenue.
 - Visa Window has visitors beside the line: a cellist whose cello has its own ticket, newlyweds with confetti, a football team, a child with a drawing for the officer, and a pigeon that waits at the yellow line. After hours there is a floor polisher and a guard with a flashlight. There is a Passport stamp for seeing them all, and the scene has dispatches of its own.
@@ -35,7 +35,7 @@ The first three lines of the newest version are what the "What's new" card shows
 - Two stamps for staying to the end: one for flying through every chapter of Above the Weather, one for making it through the whole day at the Inbox Desk.
 - With reduced motion on, what happens at The Border and in these scenes appears as still pictures, and still counts in the Passport.
 - Space Ambient has been composed again from the ground up, with bowed strings among its layers. Every Space Ambient cable code from before plays new music now.
-- Space Ambient has a **Sound Lab** in the Mix tab: switch its six layers (Nebula, Pulse, Swells, Motif, Beacon, and Horizon Strings) on and off while it plays, jump between three presets (Deep Void, Orbital Watch, Full Cosmos), and watch live activity dots respond as each layer sounds. A link keeps your choice.
+- Space Ambient has a **Sound Lab** in the Mix tab: switch its six layers (Nebula, Pulse, Austere Fifths, Motif, Beacon, and Horizon Strings) on and off while it plays, jump between three presets (Deep Void, Orbital Watch, Full Cosmos), and watch live activity dots respond as each layer sounds. A link keeps your choice.
 - Rain Corridor turns corners now. About two minutes in, and every four to six minutes after that, the flight banks into a crossroads and flies on down a new avenue, forever. A maglev line runs low along each side, and now and then a train glides past.
 - Embassy Window has more city to look at: newer towers with slow red aircraft lights, the chancery's floodlit dome and flag, rooms that light up and go dark through the evening, curtains, a television's glow, someone crossing a room, shopfronts and cafés under awnings, and a tram on its wires every few minutes. In the rain, the lights blur on the glass.
 - Neon Grid City glows in wireframe after dark. Rooftop billboards, neon trim on the towers, slow hover traffic between them, the odd meteor, and motes of light rising off the floor.
@@ -68,6 +68,8 @@ The first three lines of the newest version are what the "What's new" card shows
 - Skipping quickly through backdrops no longer leaves half-built ones behind. The picture gets its sharpness back sooner once a slow spell has passed.
 - With reduced motion on, the courier can turn up at Visa Window too, as a still picture.
 - Restoring a passport from another browser also gives you the stamps that your combined hours have earned.
+- Final pre-publish audio fixes: balanced Zen Garden *Spa Calm* dynamics, singing bowls, and soft water drops (no stray brush-snare turnarounds); tightened Desert Acoustic chant scheduling, mode switching, Phrygian/Hijaz caching, and steady-loop chants; trimmed Space Ambient level by ~2 dB with cleaner far-off voice hushing; capped Café Jazz upper-octave piano peaks and Rain thunder headroom; and prevented pre-roll thunder leaks when cut.
+- Final UI and state polish: Quick Switcher shows paused status accurately, Reset clears locked parts and layer seeds, Help collapses older changelog items and adds Salamander Grand Piano V3 CC BY 3.0 attribution, diagnostics include active v6 modes, Desert Voices slider tracks fill and screen-reader text cleanly, Space Ambient labels its Voices row *far-off voice*, world changes clear stale event captions, docked mini-player close flushes Passport chips, pending settings save on page hide, and scene events wait until you enter.
 
 ## [5.3.0] - 2026-12-20
 

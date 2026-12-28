@@ -386,6 +386,9 @@ const UNDER_TARGET = { zen: 2.5 };
             out[genre].chipHalf = await render(genre, { chiptune: 0.5 }, null, SECONDS).then((r) => stats(r, 1));
             out[genre].chipMax = await render(genre, { ...MAX, energy: 1, rain: 1, vinyl: 0.5, chiptune: 1 }, null, SECONDS).then((r) => stats(r, 1));
           }
+          if (genre === 'zen') {
+            out[genre].spaMax = await render(genre, { ...MAX, stationStyle: 'alt', bpm: 52, energy: 1, rain: 1, vinyl: 0.5 }, null, SECONDS).then((r) => stats(r, 1));
+          }
         }
         console.log((CHECK ? 'checked ' : 'calibrated ') + genre);
       }
@@ -464,9 +467,10 @@ const UNDER_TARGET = { zen: 2.5 };
         return pad(s.presence < 0.15 ? 'sparse' : `${off > 0 ? '+' : ''}${off}${bad ? ' !' : ''}`, 16);
       });
       if (r.allMax.clipped > 0) problems.push(`${g}: ${r.allMax.clipped} samples on the safety ceiling with every slider at 100 %`);
+      if (r.spaMax && r.spaMax.clipped > 0) problems.push(`${g} (spa): ${r.spaMax.clipped} samples on the safety ceiling with every slider at 100 %`);
       const floor = -19.5 - (UNDER_TARGET[g] ?? 0);
       if (r.full.rms < floor || r.full.rms > -13) problems.push(`${g}: default mix is ${r.full.rms} dBFS RMS (expected ${floor} to -13)`);
-      console.log(pad(g, 11) + cells.join('') + pad(r.full.rms, 14) + `${r.allMax.peak} / ${r.allMax.clipped}`);
+      console.log(pad(g, 11) + cells.join('') + pad(r.full.rms, 14) + `${r.allMax.peak} / ${r.allMax.clipped}${r.spaMax ? `  (spa ${r.spaMax.peak} / ${r.spaMax.clipped})` : ''}`);
     }
     const chipRows = Object.entries(result).filter(([, r]) => r.chipHalf);
     if (chipRows.length) {

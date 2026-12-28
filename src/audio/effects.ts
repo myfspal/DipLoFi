@@ -274,6 +274,7 @@ export function createEffectsBus(ctx: BaseAudioContext): AudioEffectsBus {
   let currentEpoch: { ins: GainNode[] } | null = null;
   let lastGrit = -1;
   let hallUsed = true;
+  let hallTimer: number | null = null;
 
   const bus: AudioEffectsBus = {
     ambienceIn,
@@ -339,9 +340,16 @@ export function createEffectsBus(ctx: BaseAudioContext): AudioEffectsBus {
       // A station with a hall of its own (Space Ambient) sends nothing, and then this one rests: a hall works as hard on
       // next to nothing as on music. Its predecessor's sends fade first. (Only live: an offline render has no timers.)
       hallUsed = LAYERS.some((id) => { const r = routing[id] ?? DEFAULT_ROUTING[id]; return r.reverb > 0 || r.delay > 0; });
+      if (hallTimer !== null) {
+        window.clearTimeout(hallTimer);
+        hallTimer = null;
+      }
       if (hallUsed) reverbHP.connect(convolver);
       else if (typeof window !== 'undefined' && ctx instanceof AudioContext) {
-        window.setTimeout(() => { if (!hallUsed) reverbHP.disconnect(); }, 2000);
+        hallTimer = window.setTimeout(() => {
+          hallTimer = null;
+          if (!hallUsed) reverbHP.disconnect();
+        }, 2000);
       }
     },
 

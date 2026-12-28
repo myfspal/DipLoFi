@@ -61,7 +61,7 @@ export const ALL_SLIDERS: SliderSpec[] = [...SHAPE_SLIDERS, TONE_SLIDER, ...LAYE
 
 /** v6.0: one-click Sound Lab presets for Space Ambient, above its six layer switches. */
 export const SPACE_PRESETS: ReadonlyArray<{ id: string; label: string; note: string; layers: Record<'nebula' | 'pulse' | 'motif' | 'swells' | 'beacon' | 'strings', boolean> }> = [
-  { id: 'void', label: 'Deep Void', note: 'Nebula and swells only: the drone and the slow blooms', layers: { nebula: true, pulse: false, motif: false, swells: true, beacon: false, strings: false } },
+  { id: 'void', label: 'Deep Void', note: 'Nebula and Austere Fifths only: the drone and the slow blooms', layers: { nebula: true, pulse: false, motif: false, swells: true, beacon: false, strings: false } },
   { id: 'watch', label: 'Orbital Watch', note: 'Nebula, pulse, motif and beacon: the station at work', layers: { nebula: true, pulse: true, motif: true, swells: false, beacon: true, strings: false } },
   { id: 'cosmos', label: 'Full Cosmos', note: 'All six layers including the Horizon Strings arc', layers: { nebula: true, pulse: true, motif: true, swells: true, beacon: true, strings: true } },
 ];
@@ -702,6 +702,7 @@ function helpSheet(): string {
 
         <h3 class="modal-sub">About</h3>
         <p class="help-about">DipLoFi is a free side project from <a href="https://www.myfspal.com/" target="_blank" rel="noopener">myFSpal</a>, independent tools for the Foreign Service community. Not affiliated with or endorsed by the U.S. Government.</p>
+        <p class="help-about">Café Jazz’s piano is synthesized from overtone measurements of the <a href="https://archive.org/details/SalamanderGrandPianoV3" target="_blank" rel="noopener">Salamander Grand Piano V3</a> by Alexander Holm (<a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">CC BY 3.0</a>). No recordings are downloaded.</p>
         <p class="help-links"><a href="https://www.myfspal.com/" target="_blank" rel="noopener">myFSpal</a><span aria-hidden="true">·</span><a href="https://github.com/myfspal/DipLoFi" target="_blank" rel="noopener">Source on GitHub</a><span aria-hidden="true">·</span><a href="https://github.com/myfspal/DipLoFi/blob/main/CHANGELOG.md" target="_blank" rel="noopener">Changelog</a><span aria-hidden="true">·</span><a href="#help-trouble" id="link-help-trouble">Report a problem</a></p>
         <p class="help-version"><span id="help-version"></span><button type="button" class="text-btn" id="btn-update-restart" hidden>Update ready: restart now</button></p>
       </div>

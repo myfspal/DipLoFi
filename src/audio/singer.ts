@@ -394,6 +394,7 @@ interface Booth {
   working: boolean;
   cancel: (() => void) | null;
   live: boolean;
+  urgent: boolean;
   playing: Set<{ src: AudioBufferSourceNode; g: GainNode }>;
 }
 
@@ -404,7 +405,7 @@ const booths = new WeakMap<BaseAudioContext, Booth>();
 function booth(ctx: BaseAudioContext): Booth {
   let b = booths.get(ctx);
   if (!b) {
-    b = { takes: new Map(), queue: [], working: false, cancel: null, live: typeof AudioContext !== 'undefined' && ctx instanceof AudioContext, playing: new Set() };
+    b = { takes: new Map(), queue: [], working: false, cancel: null, live: typeof AudioContext !== 'undefined' && ctx instanceof AudioContext, urgent: false, playing: new Set() };
     booths.set(ctx, b);
   }
   return b;
@@ -422,23 +423,27 @@ function* rehearse(ctx: BaseAudioContext, b: Booth): SliceJob {
     }
   } finally {
     b.working = false;
+    b.urgent = false;
     b.cancel = null;
   }
 }
 
-/** Pre-renders upcoming phrases in idle slices on live contexts. */
-export function rehearseTakes(ctx: BaseAudioContext, takes: Take[]): void {
+/** Pre-renders upcoming phrases in idle slices (or urgently when imminent) on live contexts. */
+export function rehearseTakes(ctx: BaseAudioContext, takes: Take[], urgent = false): void {
   const b = booth(ctx);
   if (!b.live) return;
   b.queue = takes.filter((t) => !b.takes.has(t.key));
+  b.urgent = urgent && (b.queue.length > 0 || b.working);
   if (b.queue.length && !b.working) {
     b.working = true;
-    b.cancel = runSliced(rehearse(ctx, b));
-  } else slicesChanged();
+    b.cancel = runSliced(rehearse(ctx, b), { urgent: () => b.urgent });
+  } else if (b.working) {
+    slicesChanged();
+  }
 }
 
-/** Sings a take at `time`. On live contexts an unready phrase is skipped rather than stalling playback. */
-export function playTake(ctx: BaseAudioContext, out: AudioNode, take: Take, time: number, gain: number): boolean {
+/** Sings a take at `time` (starting `offset` s into the buffer if clamped). On live contexts an unready phrase is skipped rather than stalling playback. */
+export function playTake(ctx: BaseAudioContext, out: AudioNode, take: Take, time: number, gain: number, offset = 0): boolean {
   const b = booth(ctx);
   let buf = b.takes.get(take.key);
   if (!buf) {
@@ -449,6 +454,7 @@ export function playTake(ctx: BaseAudioContext, out: AudioNode, take: Take, time
     b.takes.delete(take.key);
     b.takes.set(take.key, buf);
   }
+  const startOff = Math.max(0, Math.min(Math.max(0, buf.duration - 0.05), offset));
   const src = ctx.createBufferSource();
   src.buffer = buf;
   const g = ctx.createGain();
@@ -461,7 +467,7 @@ export function playTake(ctx: BaseAudioContext, out: AudioNode, take: Take, time
     src.disconnect();
     g.disconnect();
   };
-  src.start(time);
+  src.start(time, startOff);
   return true;
 }
 
@@ -470,6 +476,7 @@ export function hushTakes(ctx: BaseAudioContext, clearCache = false): void {
   const b = booths.get(ctx);
   if (!b) return;
   b.queue = [];
+  b.urgent = false;
   if (b.cancel) {
     b.cancel();
     b.cancel = null;

@@ -4,7 +4,7 @@
  * store and writes these few elements.
  */
 import type { AppState, Store } from '../state';
-import { CHANGELOG, guideNews, takeWhatsNew, versionLabel, APP_VERSION } from '../version';
+import { CHANGELOG, cardNews, guideNews, takeWhatsNew, versionLabel, APP_VERSION } from '../version';
 import { buildDiagnostics, githubIssueUrl, mailtoUrl, REPORT_EMAIL, type DiagnosticsSources } from './diagnostics';
 
 export interface HelpExtrasDeps {
@@ -30,15 +30,33 @@ export function initHelpExtras(deps: HelpExtrasDeps): void {
   const version = $('help-version');
   if (version) version.textContent = versionLabel();
 
-  // What's new: this release's Highlights, then its news in full (a patch release keeps its feature release's lines)
+  // What's new: this release's Highlights inline, with the full list tucked into a collapsed disclosure so Trouble? stays reachable.
   const list = $('help-whatsnew');
   const latest = CHANGELOG[0];
   if (list && latest) {
     $('help-whatsnew-title')!.textContent = `What’s new in v${latest.version}`;
-    for (const item of guideNews()) {
+    const shown = cardNews();
+    const shownSet = new Set(shown.map((i) => i.text));
+    for (const item of shown) {
       const li = document.createElement('li');
       li.textContent = item.text;
       list.appendChild(li);
+    }
+    const rest = guideNews().filter((i) => !shownSet.has(i.text));
+    if (rest.length) {
+      const details = document.createElement('details');
+      details.className = 'help-whatsnew-more';
+      const summary = document.createElement('summary');
+      summary.textContent = `All ${rest.length} changes in v${latest.version}`;
+      const moreList = document.createElement('ul');
+      moreList.className = 'help-lines';
+      for (const item of rest) {
+        const li = document.createElement('li');
+        li.textContent = item.text;
+        moreList.appendChild(li);
+      }
+      details.append(summary, moreList);
+      list.after(details);
     }
   }
 

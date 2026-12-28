@@ -287,6 +287,7 @@ export function spaceActivity(ctx: Ctx): Record<SpaceLayerId, number> | null {
 }
 
 function setLayers(ctx: Ctx, cfg: DipLoFiConfig): void {
+  if (cfg.vocals < 0.02) hushTakes(ctx);
   const next = { ...DEFAULT_SPACE_LAYERS, ...(cfg.spaceLayers ?? {}) };
   const prev = layerState.get(ctx);
   layerState.set(ctx, next);
@@ -390,7 +391,8 @@ function ensureNebula(ctx: Ctx, out: AudioNode, rootMidi: number, time: number, 
 }
 
 function teardown(ctx: Ctx): void {
-  hushTakes(ctx);
+  hushTakes(ctx, true);
+  velvetIRCache.clear();
   const neb = liveNebulas.get(ctx);
   if (neb) {
     retireNebula(ctx, neb);
@@ -889,7 +891,10 @@ const FAR_ORDER: ReadonlyArray<StationBarInfo['section']> = ['intro', 'grooveA',
 /** Sings what this bar holds and gets the next phrases ready. */
 function farVoice(b: StationBarInfo, seed: string, sets: Record<Act, readonly SpaceChord[]>, tonicPc: number): void {
   const { ctx, cfg } = b;
-  if (cfg.vocals < 0.02) return;
+  if (cfg.vocals < 0.02) {
+    hushTakes(ctx);
+    return;
+  }
   const lab = { ...DEFAULT_SPACE_LAYERS, ...(cfg.spaceLayers ?? {}) };
   if (!Object.values(lab).some(Boolean)) return;
   const chapter = b.chapterIndex ?? 0;

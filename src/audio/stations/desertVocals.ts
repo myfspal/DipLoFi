@@ -301,6 +301,7 @@ function getVocalBus(ctx: Ctx, out: AudioNode): GainNode {
 export function retireDesertVocals(ctx: Ctx): void {
   throatByCtx.delete(ctx);
   vocalBusByCtx.delete(ctx);
+  banksByCtx.delete(ctx);
   vocalKeep.retire(ctx, 0.45, 2.2);
 }
 

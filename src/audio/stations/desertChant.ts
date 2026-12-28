@@ -106,7 +106,7 @@ export function chantTake(seed: string, nth: number, verse: number, keyPc: numbe
   const second = scale.includes(1) ? 1.1 : 2;
   const beat = barSec / 4;
   return {
-    key: `chant:${seed}:${nth}.${verse}:${root}:${second}:${beat.toFixed(3)}`,
+    key: `chant:${seed}:${nth}.${verse}:${root}:${second}:${third}:${beat.toFixed(3)}`,
     bars: CHANT_BARS,
     *render(ctx) {
       const seconds = CHANT_BARS * barSec + 0.6;

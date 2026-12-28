@@ -122,7 +122,7 @@ export class CommandPalette {
     const now = this.store.get();
     for (const g of GENRE_ORDER) {
       const m = GENRES[g];
-      out.push({ kind: 'Station', label: m.name, sub: m.postTitle + (g === now.config.genre ? ' · playing' : ''), hay: `${m.name} ${m.shortName} ${m.postTitle} station`.toLowerCase(), target: `#stations-sheet [data-genre="${g}"]` });
+      out.push({ kind: 'Station', label: m.name, sub: m.postTitle + (g === now.config.genre ? (now.isPlaying ? ' · playing' : ' · paused') : ''), hay: `${m.name} ${m.shortName} ${m.postTitle} station`.toLowerCase(), target: `#stations-sheet [data-genre="${g}"]` });
     }
     for (const w of WORLD_ORDER) {
       const m = WORLDS[w];

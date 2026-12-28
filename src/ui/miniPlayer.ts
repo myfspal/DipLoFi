@@ -112,6 +112,7 @@ export class MiniPlayer {
       this.dock.remove();
       this.dock = null;
       document.body.classList.remove('mini-docked');
+      window.dispatchEvent(new Event('diplofi:mini-dock'));
     }
     this.lastPlaying = this.lastMuted = this.lastDucked = null;
     const back = this.opener;

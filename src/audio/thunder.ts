@@ -27,7 +27,7 @@ const LEVEL = 0.46;
 
 /** The roll's level for a Rain slider position (0..1). */
 export function thunderLevel(rain: number): number {
-  return LEVEL * Math.min(1.3, Math.sqrt(Math.max(0, rain) / 0.42));
+  return LEVEL * Math.min(1.05, Math.sqrt(Math.max(0, rain) / 0.42));
 }
 
 /** Scenes without rain to thunder in: space, and The Border's snow. */
@@ -158,15 +158,24 @@ export class Thunder {
     if (!r) return;
     this.roll = null;
     const t = this.ctx.currentTime;
-    r.out.gain.cancelScheduledValues(t);
     if (t < r.t0) {
+      r.out.gain.cancelScheduledValues(t);
       r.out.gain.setValueAtTime(0, t);
-    } else {
-      r.out.gain.setValueAtTime(r.out.gain.value, t);
-      r.out.gain.setTargetAtTime(0, t, fade / 4);
+      try { r.src.stop(t + 0.01); } catch { /* already stopped */ }
+      for (const n of r.nodes) {
+        try { n.disconnect(); } catch { /* already disconnected */ }
+      }
+      return;
     }
-    const stopAt = Math.max(r.t0 + 0.01, t + fade);
-    try { r.src.stop(stopAt); } catch { /* already stopped */ }
+    const g = r.out.gain as AudioParam & { cancelAndHoldAtTime?: (when: number) => void };
+    if (g.cancelAndHoldAtTime) {
+      g.cancelAndHoldAtTime(t);
+    } else {
+      g.cancelScheduledValues(t);
+      g.setValueAtTime(g.value, t);
+    }
+    g.setTargetAtTime(0, t, fade / 4);
+    try { r.src.stop(t + fade); } catch { /* already stopped */ }
   }
 
   /** For the visuals: how bright the clouds are right now (0..1), and where along the skyline. */
