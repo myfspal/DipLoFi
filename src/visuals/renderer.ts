@@ -158,6 +158,7 @@ const UNIFORM_NAMES = [
   'u_poolS', // poolside
   'u_bpW', // borderPost
   'u_bpE', // borderPost
+  'u_bpR', // borderPost
   'u_bpS', // borderPost
   'u_neonE', // neonCity
   'u_neonS', // neonCity
@@ -1712,6 +1713,7 @@ export class WorldRenderer {
       const wx = { clear: 0, rain: 1, mist: 2, starlight: 3 }[this.config.weather] ?? 0; // borderPost
       gl.uniform4fv(u.u_bpW, this.bp.w); // borderPost
       gl.uniform4fv(u.u_bpE, this.bp.uni); // borderPost
+      gl.uniform4fv(u.u_bpR, this.bp.ride()); // borderPost
       gl.uniform4f(u.u_bpS, this.config.lowPower ? 1 : 0, wx, this.reducedMotion ? 0 : 1, this.bp.flagsUp); // borderPost
     } else if (world === 16) { // farStation
       gl.uniform4fv(u.u_fsA, this.fs.a); // farStation
