@@ -23,6 +23,9 @@ import { DEFAULT_SPACE_LAYERS, effectiveSeeds, type DipLoFiConfig, type SpaceLay
  * Beside the six there is a far-off voice on the Voices slider (mix.vocals): one long breath a few times a
  * chapter, mostly hall. It is silent when all six layers are off, so an empty lab is still true silence.
  *
+ * Glass tones (with the motif) mark some of the chord changes. In every other chapter the peak ends in a near silence:
+ * the layers fall away to one held string note, and the strings lead them back in (see NEAR_SILENCE).
+ *
  * Deep-space hall: a true stereo 7.5 s dark-velvet ConvolverNode IR (45 ms pre-delay, 115 Hz
  * high-pass, progressive two-pole damping 1850 Hz -> 407 Hz) matching space_ambient_full_arc.html.
  *
@@ -175,6 +178,8 @@ export const BUS_ON: Record<SpaceLayerId, number> = {
 const busesByDest = new WeakMap<AudioNode, Map<SpaceLayerId, GainNode>>();
 const liveBuses = new WeakMap<Ctx, Set<{ id: SpaceLayerId; g: GainNode; an: AnalyserNode | null }>>();
 const layerState = new WeakMap<Ctx, SpaceLayers>();
+/** One gate behind each layer's bus, for the near silence. The buses themselves belong to the lab's switches. */
+const liveGates = new WeakMap<Ctx, Set<{ id: SpaceLayerId; gate: GainNode }>>();
 
 interface DelayRig {
   inNode: AudioNode;
@@ -189,7 +194,7 @@ const liveDelays = new WeakMap<Ctx, DelayRig[]>();
 
 const isOn = (ctx: Ctx, id: SpaceLayerId): boolean => (layerState.get(ctx) ?? DEFAULT_SPACE_LAYERS)[id] !== false;
 
-function spaceBus(ctx: Ctx, id: SpaceLayerId, dest: AudioNode): AudioNode {
+function spaceBus(ctx: Ctx, id: SpaceLayerId, dest: AudioNode, gated = true): AudioNode {
   let byId = busesByDest.get(dest);
   if (!byId) {
     byId = new Map();
@@ -199,7 +204,14 @@ function spaceBus(ctx: Ctx, id: SpaceLayerId, dest: AudioNode): AudioNode {
   if (!g) {
     g = ctx.createGain();
     g.gain.value = isOn(ctx, id) ? BUS_ON[id] : 0.0001;
-    g.connect(dest);
+    const gate = ctx.createGain();
+    g.connect(gate).connect(dest);
+    let gates = liveGates.get(ctx);
+    if (!gates) {
+      gates = new Set();
+      liveGates.set(ctx, gates);
+    }
+    if (gated) gates.add({ id, gate });
     byId.set(id, g);
     let set = liveBuses.get(ctx);
     if (!set) {
@@ -411,6 +423,13 @@ function teardown(ctx: Ctx): void {
     buses.clear();
     scheduleUnplug(ctx, 8, old.flatMap(({ g, an }) => (an ? [g, an] : [g])));
   }
+  const gates = liveGates.get(ctx);
+  if (gates && gates.size) {
+    const old = [...gates];
+    gates.clear();
+    scheduleUnplug(ctx, 8, old.map(({ gate }) => gate));
+  }
+  silences.delete(ctx);
 }
 
 export function ambientLiveCounts(ctx: Ctx): { halls: number; buses: number } {
@@ -866,6 +885,130 @@ function playBowedString(ctx: Ctx, out: AudioNode, midi: number, time: number, d
   o1.stop(stop); o2.stop(stop); o3.stop(stop); vib.stop(stop);
 }
 
+/** 4c. Bowed glass: nearly pure, slow to speak, with the slight shudder and breath of a wet rim. */
+function playGlass(ctx: Ctx, out: AudioNode, noise: AudioBuffer, midi: number, time: number, dur: number, level: number, panVal: number, shudderHz: number): void {
+  const sinks: AudioNode[] = [];
+  const track = lifetime(sinks);
+  const f = midiToFreq(midi);
+  const amp = ctx.createGain();
+  amp.gain.setValueAtTime(0.0001, time);
+  amp.gain.linearRampToValueAtTime(level * 0.5, time + 0.95);
+  amp.gain.linearRampToValueAtTime(level, time + 1.9);
+  amp.gain.setValueAtTime(level, time + dur * 0.55);
+  amp.gain.setTargetAtTime(0.0001, time + dur * 0.55, dur * 0.14);
+  const pan = ctx.createStereoPanner();
+  pan.pan.value = panVal;
+  const rub = ctx.createGain();
+  const shudder = ctx.createOscillator();
+  shudder.frequency.value = shudderHz;
+  const depth = ctx.createGain();
+  depth.gain.value = 0.16;
+  shudder.connect(depth).connect(rub.gain);
+  rub.connect(amp);
+  amp.connect(pan).connect(out);
+  sinks.push(amp, pan, rub, depth);
+  const sources: AudioScheduledSourceNode[] = [shudder];
+  for (const [ratio, g] of [[1, 1], [2.003, 0.09], [2.76, 0.035]]) {
+    const o = ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.value = f * ratio;
+    o.detune.setValueAtTime(-7, time);
+    o.detune.setTargetAtTime(0, time, 0.5);
+    const gn = ctx.createGain();
+    gn.gain.value = g;
+    o.connect(gn).connect(rub);
+    sinks.push(gn);
+    sources.push(o);
+  }
+  const breath = ctx.createBufferSource();
+  breath.buffer = noise;
+  breath.loop = true;
+  const bp = ctx.createBiquadFilter();
+  bp.type = 'bandpass';
+  bp.frequency.value = f;
+  bp.Q.value = 18;
+  const bg = ctx.createGain();
+  bg.gain.value = 2.8;
+  breath.connect(bp).connect(bg).connect(amp);
+  sinks.push(bp, bg);
+  sources.push(breath);
+  for (const src of sources) {
+    track(src);
+    src.start(time);
+    src.stop(time + dur + 0.6);
+  }
+}
+
+/* ---------------------------------------------------------------------------
+ * The near silence
+ * ------------------------------------------------------------------------- */
+
+/**
+ * How far each layer's gate is open, over the eight bars from the start of the breakdown. The strings come back first,
+ * then the drone, the swells and the rest. The hall is fed behind the gates, so it rings out by itself.
+ */
+const NEAR_SILENCE: Record<SpaceLayerId, ReadonlyArray<readonly [number, number]>> = {
+  strings: [[0, 1], [0.45, 0], [2.375, 0], [2.875, 1]],
+  nebula: [[0, 1], [0.9, 0.16], [2.875, 0.16], [4.625, 1]],
+  swells: [[0, 1], [0.45, 0], [4, 0], [5.75, 1]],
+  motif: [[0, 1], [0.45, 0], [5.25, 0], [6.5, 1]],
+  beacon: [[0, 1], [0.45, 0], [5.5, 0], [6.5, 1]],
+  pulse: [[0, 1], [0.45, 0], [5.5, 0], [7.5, 1]],
+};
+const SILENCE_BARS = 8;
+/** Glass goes through the motif's bus, so this makes up for that bus's own level. */
+const GLASS_LEVEL = 0.045 / BUS_ON.motif;
+
+/** Every other chapter, so it stays an event. */
+const fallsSilent = (chapter: number): boolean => chapter % 2 === 0;
+
+/** The silence that is playing: the bar it began on, in the piece (`mix`) it belongs to. */
+const silences = new WeakMap<Ctx, { mix: Mix; from: number }>();
+/** The held note's way past the gates, one for each melody input. */
+const heldOuts = new WeakMap<AudioNode, GainNode>();
+
+function gateAt(id: SpaceLayerId, bar: number): number {
+  const pts = NEAR_SILENCE[id];
+  for (let i = 1; i < pts.length; i++) {
+    const [b0, v0] = pts[i - 1], [b1, v1] = pts[i];
+    if (bar < b1) return v0 + (v1 - v0) * Math.max(0, (bar - b0) / (b1 - b0));
+  }
+  return pts[pts.length - 1][1];
+}
+
+/** Moves the gates through this bar. Returns the silence's bar number, or -1 outside one. */
+function nearSilence(b: StationBarInfo): number {
+  const { ctx, mix } = b;
+  if (b.section === 'breakdown' && b.barInSection === 0 && fallsSilent(b.chapterIndex ?? 0)) silences.set(ctx, { mix, from: b.absBar });
+  const s = silences.get(ctx);
+  if (!s) return -1;
+  const at = b.absBar - s.from;
+  if (s.mix !== mix || at < 0 || at >= SILENCE_BARS) {
+    silences.delete(ctx);
+    return -1;
+  }
+  for (const { id, gate } of liveGates.get(ctx) ?? []) {
+    gate.gain.setValueAtTime(gateAt(id, at), b.time);
+    for (const [p, v] of NEAR_SILENCE[id]) if (p > at && p < at + 1) gate.gain.linearRampToValueAtTime(v, b.time + (p - at) * b.barSec);
+    gate.gain.linearRampToValueAtTime(gateAt(id, at + 1), b.time + b.barSec);
+  }
+  return at;
+}
+
+/** The one note left in the silence: the key's fifth, which every chord it sounds over holds. It starts under the peak's end. */
+function playHeldNote(b: StationBarInfo, tonicPc: number): void {
+  const { ctx, mix, barSec } = b;
+  let out = heldOuts.get(mix.melody);
+  if (!out) {
+    out = ctx.createGain();
+    out.connect(mix.melody);
+    heldOuts.set(mix.melody, out);
+  }
+  // Through a strings bus of its own, so the lab's switch still governs it. That bus's gate is kept open.
+  const bus = spaceBus(ctx, 'strings', out, false);
+  playBowedString(ctx, bus, placeIn(tonicPc + 7, 67), b.time + 0.65 * barSec, 4.25 * barSec, 0.042, 0.1, 900, 1500, 6);
+}
+
 /* ---------------------------------------------------------------------------
  * Bar scheduler — maps DipLoFi's drift form onto the 4-Act journey
  * ------------------------------------------------------------------------- */
@@ -901,6 +1044,7 @@ function farVoice(b: StationBarInfo, seed: string, sets: Record<Act, readonly Sp
   const place = (section: StationBarInfo['section'], bar: number): number => FAR_ORDER.indexOf(section) * 100 + bar;
   const here = place(b.section, b.barInSection);
   const plan = FAR_VOICE.map((s, i) => ({ ...s, slot: chapter * FAR_VOICE.length + i }))
+    .filter((s) => !(s.section === 'breakdown' && fallsSilent(chapter))) // nobody sings in the near silence
     .filter((s) => hash(seedOffset(seed) + s.slot * 53 + 17) < s.chance);
   const takeOf = (s: (typeof plan)[number]): Take => farVoiceTake(seed, s.slot, tonicPc, s.chords.map((c) => sets[s.set][c % sets[s.set].length].pad), b.barSec, s.lift);
   const now = plan.find((s) => s.section === b.section && s.bar === b.barInSection);
@@ -1016,6 +1160,10 @@ function onBar(b: StationBarInfo): void {
   // The far-off voice. The CS-80 plays on under it (the owner's choice, by ear).
   farVoice(b, effSeeds.melody, { orbit: orbitSet, ascent: ascentSet, horizon: horizonSet }, tonicPc);
 
+  // The near silence: the gates for this bar, and the note that is left
+  const quiet = nearSilence(b);
+  if (sec === 'peak' && b.barInSection === secBars - 1 && fallsSilent(chIdx) && I.melody > 0.04) playHeldNote(b, tonicPc);
+
   // 1. Deep C2 Nebula (continuous rig gliding smoothly across chapter keys; no phrase re-triggers)
   const nebI = Math.max(0.35, I.bass);
   const nebScale = act === 2 ? 1.08 : act === 3 ? 0.92 : 1.0;
@@ -1023,7 +1171,8 @@ function onBar(b: StationBarInfo): void {
   ensureNebula(ctx, nebulaBus, rootMidi, b.time, nebLvl);
 
   // 2. Dark Analog Pulse (subtle rhythmic undertone, opens filter across Ascent/Horizon)
-  if (I.chords > 0.04) {
+  const pulseShut = quiet >= 0 && gateAt('pulse', quiet) === 0 && gateAt('pulse', quiet + 1) === 0;
+  if (I.chords > 0.04 && !pulseShut) {
     for (let s = 0; s < 8; s++) {
       if (!pulsePat[s]) continue;
       const stepIdx = b.absBar * 8 + s;
@@ -1063,6 +1212,20 @@ function onBar(b: StationBarInfo): void {
     }
   }
 
+  // 4c. Glass tones: one or two bowed notes from the chord as it changes, oftener where the music is thin
+  if (isChordStart && I.melody > 0.04 && (quiet < 0 || quiet >= 6) && hash(b.absBar * 37 + chSeed + 5) < (act === 2 ? 0.3 : act === 1 ? 0.5 : 0.7)) {
+    const pcs = new Set(chordObj.pad.map((iv) => (tonicPc + iv) % 12));
+    const pool = Array.from({ length: 12 }, (_, i) => 80 + i).filter((m) => pcs.has(m % 12));
+    const first = pool[Math.floor(hash(b.absBar * 53 + chSeed) * pool.length)];
+    const side = hash(b.absBar * 59 + chSeed) < 0.5 ? -1 : 1;
+    playGlass(ctx, motifBus, b.buffers.white, first, b.time + 0.1, 8, GLASS_LEVEL, side * 0.4, 3.6 + hash(b.absBar * 61 + chSeed));
+    const others = pool.filter((m) => Math.abs(m - first) >= 3 && Math.abs(m - first) <= 9);
+    if (others.length && hash(b.absBar * 67 + chSeed) < 0.6) {
+      const second = others[Math.floor(hash(b.absBar * 71 + chSeed) * others.length)];
+      playGlass(ctx, motifBus, b.buffers.white, second, b.time + 0.6 * b.barSec, 7.5, GLASS_LEVEL * 0.9, -side * 0.35, 3.6 + hash(b.absBar * 73 + chSeed));
+    }
+  }
+
   // 5a. Beacon Call (3.4 s semitone glide + 2.002x shimmer into dark ping-pong every ~5 bars)
   const beaconBar = (b.absBar === 0) || (b.absBar > 0 && b.absBar % 5 === 0);
   if (beaconBar && I.melody > 0.04) {
@@ -1097,6 +1260,13 @@ function onBar(b: StationBarInfo): void {
   // 6. Horizon Strings — lush bowed voices leading the real 4-Act thematic arc
   if (I.melody > 0.04) {
     const sScale = 0.78 + I.melody * 0.35;
+    if (quiet === 2 || quiet === 4) {
+      // Out of the near silence: a low cello, then viola and (over the next chord) violin
+      const t = b.barSec / 4, back = quiet === 4;
+      playBowedString(ctx, stringsBus, 36 + tonicPc + chordObj.cello, b.time + (back ? 0 : 2 * t), (back ? 8 : 6.5) * t, back ? 0.24 : 0.22, -0.32, 210, back ? 900 : 800, 7);
+      playBowedString(ctx, stringsBus, 48 + tonicPc + chordObj.viola[0], b.time + (back ? 0.4 : 4.6) * t, (back ? 7 : 4.6) * t, back ? 0.16 : 0.12, 0.14, 480, back ? 1450 : 1300, 9);
+      if (back) playBowedString(ctx, stringsBus, 48 + tonicPc + chordObj.violin[0], b.time + 2.2 * t, 6.5 * t, 0.1, 0.36, 900, 2000, 11);
+    }
     if (act === 0 && sec === 'intro' && b.barInSection === secBars - 1) {
       // Distant low cello shadow on bar 3 announcing Act II: Ascent
       playBowedString(ctx, stringsBus, 36 + tonicPc + chordObj.cello, b.time + 4 * eighth, b.barSec * 1.35, 0.11 * sScale, -0.32, 210, 720, 7);
@@ -1155,4 +1325,4 @@ export const AMBIENT_HOOKS: StationHooks = {
 };
 
 /** Development and tests: direct access to the station's voices. */
-export const AMBIENT_VOICES = { playNebula, playPulseNote, playSwell, playHoloBloom, playMotif, playStarChart, playBeacon, playPhosphor, playBowedString };
+export const AMBIENT_VOICES = { playNebula, playPulseNote, playSwell, playHoloBloom, playMotif, playGlass, playStarChart, playBeacon, playPhosphor, playBowedString };
