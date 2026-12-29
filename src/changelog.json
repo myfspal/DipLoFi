@@ -5,23 +5,19 @@
     "items": [
       {
         "kind": "highlights",
-        "text": "A new station: Desert Acoustic, with an oud, a soft frame drum and a canyon echo. It opens at The Border, a mountain crossing with one lit window. Please have your papers ready."
+        "text": "A new station: Desert Acoustic, with an oud, chanting, soft drums, and a canyon echo. It opens at The Border, a remote mountain crossing. Please have your papers ready."
       },
       {
         "kind": "highlights",
-        "text": "Space Ambient has been composed again from the ground up, with bowed strings and a Sound Lab: six layers you can switch on and off while it plays."
+        "text": "Space Ambient has been recomposed again from the ground up, with bowed strings and a Sound Lab: six layers you can switch on and off while it plays."
       },
       {
         "kind": "highlights",
-        "text": "Embassy Window, Rain Corridor, Visa Window, Packout Day, Neon Grid City and Far Station are drawn in much more detail, and more happens in the scenes. A few things are very rare."
+        "text": "We went back to the drawing board for Embassy Window, Rain Corridor, Visa Window, Packout Day, Neon Grid City and Far Station. Added a few fun events too."
       },
       {
         "kind": "highlights",
-        "text": "Zen Garden opens on a new sound, Spa Calm: warm strings, singing bowls and no drum. Café Jazz has a new piano."
-      },
-      {
-        "kind": "added",
-        "text": "Desert Acoustic plays on a double-course oud, or on a desert guitar if you prefer: choose under Lead voice in the Mix tab."
+        "text": "Zen Garden is now more Zen-y. Café Jazz is now more jazzy with a better piano."
       },
       {
         "kind": "added",
@@ -33,15 +29,7 @@
       },
       {
         "kind": "added",
-        "text": "Space Ambient has bowed-glass notes at some of its chord changes. In every other chapter the music falls away almost to a single held note, before the strings bring it back."
-      },
-      {
-        "kind": "added",
-        "text": "Things happen now in Embassy Window, Night Train, The Residence, Rain Corridor, Visa Window and Packout Day, one every six to ten minutes. We won't say what."
-      },
-      {
-        "kind": "added",
-        "text": "Rain Corridor turns corners. About two minutes in, and every four to six minutes after that, the flight banks into a new avenue and carries on."
+        "text": "We got bored with the same old Rain Corridor, so now you turn corners. About two minutes in, and every four to six minutes after that, the flight banks into a new avenue and carries on."
       },
       {
         "kind": "added",
@@ -53,10 +41,6 @@
       },
       {
         "kind": "added",
-        "text": "Space Ambient's Sound Lab has three ready-made settings: Deep Void, Orbital Watch and Full Cosmos. A link keeps your choice of layers."
-      },
-      {
-        "kind": "added",
         "text": "Stations with a choir have a choice of Choir voice under Fine-tune in the Mix tab: Classic, Wide SATB or Baritone."
       },
       {
@@ -65,7 +49,7 @@
       },
       {
         "kind": "added",
-        "text": "Seventeen new Passport stamps, and new dispatches from the scenes above."
+        "text": "New Passport stamps, and new dispatches from the scenes above."
       },
       {
         "kind": "added",
@@ -77,27 +61,7 @@
       },
       {
         "kind": "changed",
-        "text": "Older cable codes on Space Ambient: every code plays new music."
-      },
-      {
-        "kind": "changed",
-        "text": "Older cable codes on Lo-Fi Study: about one code in three plays some different chords. The quiet stretches keep soft drums and bass."
-      },
-      {
-        "kind": "changed",
-        "text": "Older cable codes on PCS Packout: the chords are the same, with a new tune over them that you can hum, and a line of its own for the cello."
-      },
-      {
-        "kind": "changed",
-        "text": "Older cable codes on Bossa Nova: the notes are the same, but the flute plays an octave lower and the percussion is softer, closer to a real player's."
-      },
-      {
-        "kind": "changed",
-        "text": "Older cable codes on Zen Garden, and links and saved mixes from before, play new music on Spa Calm. For the music you knew, choose Temple Garden under Mood in the Mix tab."
-      },
-      {
-        "kind": "changed",
-        "text": "Older cable codes on every other station play the same notes as before."
+        "text": "Older cable codes on rebuilt stations will now play the newer upgrades."
       },
       {
         "kind": "changed",
@@ -105,7 +69,7 @@
       },
       {
         "kind": "changed",
-        "text": "Orbital Horizon has retired. Links and saved mixes that used it open at Far Station with their own station and settings. If your Passport has a sighting from there, it shows an Orbital Horizon stamp marked \"Expired\"."
+        "text": "Orbital Horizon has fallen into a black hole and is no more. Links and saved mixes that used it open at Far Station with their own station and settings. If your Passport has a sighting from there, it shows an Orbital Horizon stamp marked \"Expired\"."
       },
       {
         "kind": "changed",
@@ -113,11 +77,7 @@
       },
       {
         "kind": "changed",
-        "text": "Felt Piano's post is now Line Advance Haze. It was The Residence Salon."
-      },
-      {
-        "kind": "changed",
-        "text": "What drifts past in Deep Field has a short caption, and so do the sights over Endless Range."
+        "text": "Felt Piano's post is renamed Line Advance Haze. It was The Residence Salon."
       },
       {
         "kind": "changed",

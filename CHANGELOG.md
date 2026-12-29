@@ -8,41 +8,31 @@ The first three lines of the newest version are what the "What's new" card shows
 
 ### Highlights
 
-- **A new station**: Desert Acoustic, with an oud, a soft frame drum and a canyon echo. It opens at The Border, a mountain crossing with one lit window. Please have your papers ready.
-- Space Ambient has been composed again from the ground up, with bowed strings and a Sound Lab: six layers you can switch on and off while it plays.
-- Embassy Window, Rain Corridor, Visa Window, Packout Day, Neon Grid City and Far Station are drawn in much more detail, and more happens in the scenes. A few things are very rare.
-- Zen Garden opens on a new sound, Spa Calm: warm strings, singing bowls and no drum. Café Jazz has a new piano.
+- A new station: Desert Acoustic, with an oud, chanting, soft drums, and a canyon echo. It opens at The Border, a remote mountain crossing. Please have your papers ready.
+- Space Ambient has been recomposed again from the ground up, with bowed strings and a Sound Lab: six layers you can switch on and off while it plays.
+- We went back to the drawing board for Embassy Window, Rain Corridor, Visa Window, Packout Day, Neon Grid City and Far Station. Added a few fun events too.
+- Zen Garden is now more Zen-y. Café Jazz is now more jazzy with a better piano.
 
 ### Added
 
-- Desert Acoustic plays on a double-course oud, or on a desert guitar if you prefer: choose under Lead voice in the Mix tab.
 - Desert Acoustic has singers: calls and long cries over the oud, and now and then a low chant. Choose how much you hear under Desert voices in the Mix tab.
 - Space Ambient has a voice too: one long breath from very far away, a few times a chapter. It follows the Voices slider.
-- Space Ambient has bowed-glass notes at some of its chord changes. In every other chapter the music falls away almost to a single held note, before the strings bring it back.
-- Things happen now in Embassy Window, Night Train, The Residence, Rain Corridor, Visa Window and Packout Day, one every six to ten minutes. We won't say what.
-- Rain Corridor turns corners. About two minutes in, and every four to six minutes after that, the flight banks into a new avenue and carries on.
+- We got bored with the same old Rain Corridor, so now you turn corners. About two minutes in, and every four to six minutes after that, the flight banks into a new avenue and carries on.
 - After dark on Endless Range, there are boats out fishing by lamplight, and a lit camp here and there.
 - When it rains, there is distant thunder now and then: a soft glow in the clouds, then a low roll. It follows the Rain slider.
-- Space Ambient's Sound Lab has three ready-made settings: Deep Void, Orbital Watch and Full Cosmos. A link keeps your choice of layers.
 - Stations with a choir have a choice of Choir voice under Fine-tune in the Mix tab: Classic, Wide SATB or Baritone.
 - A quick switcher: press `/` or Ctrl+K (Cmd+K on a Mac), type a few letters, and go to any station, backdrop, tasking or saved mix.
-- Seventeen new Passport stamps, and new dispatches from the scenes above.
+- New Passport stamps, and new dispatches from the scenes above.
 - The posts on your Passport's bid list are buttons now. Press one and you are posted there.
 - If you open someone else's link, the welcome screen offers to resume your own last mix instead.
 
 ### Changed
 
-- Older cable codes on Space Ambient: every code plays new music.
-- Older cable codes on Lo-Fi Study: about one code in three plays some different chords. The quiet stretches keep soft drums and bass.
-- Older cable codes on PCS Packout: the chords are the same, with a new tune over them that you can hum, and a line of its own for the cello.
-- Older cable codes on Bossa Nova: the notes are the same, but the flute plays an octave lower and the percussion is softer, closer to a real player's.
-- Older cable codes on Zen Garden, and links and saved mixes from before, play new music on Spa Calm. For the music you knew, choose Temple Garden under Mood in the Mix tab.
-- Older cable codes on every other station play the same notes as before.
+- Older cable codes on rebuilt stations will now play the newer upgrades.
 - Café Jazz's new piano is rebuilt from measurements of a real grand, in stereo. It is still made on your device, with no recording to download. (Measured from the Salamander Grand Piano by Alexander Holm, CC BY 3.0.)
-- Orbital Horizon has retired. Links and saved mixes that used it open at Far Station with their own station and settings. If your Passport has a sighting from there, it shows an Orbital Horizon stamp marked "Expired".
+- Orbital Horizon has fallen into a black hole and is no more. Links and saved mixes that used it open at Far Station with their own station and settings. If your Passport has a sighting from there, it shows an Orbital Horizon stamp marked "Expired".
 - The flute in Lo-Fi Study and Bossa Nova is a low, breathy alto flute, and Lo-Fi's nylon guitar is warmer and rounder.
-- Felt Piano's post is now Line Advance Haze. It was The Residence Salon.
-- What drifts past in Deep Field has a short caption, and so do the sights over Endless Range.
+- Felt Piano's post is renamed Line Advance Haze. It was The Residence Salon.
 - Backdrops are sorted into Infinite Journeys, Posts & Windows and Space & Sky, each with a strip of its colors.
 - Controls that only one station has, such as the Sound Lab, come first in the Mix tab. Space Ambient hides the sliders that do nothing there.
 
