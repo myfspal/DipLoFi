@@ -55,6 +55,24 @@ async function logic(browser) {
     res.dusk = run(0.1, { tod: 2 });
     const came = (k, o) => { const x = run(1.5, { rare: k, ...o }); const id = B.BP_RARE[k]; return { k, first: x.starts.indexOf(id), times: x.starts.filter((y) => y === id).length, filed: x.seen.includes('rare:' + k), before: x.starts.slice(0, 5) }; };
     res.rares = ['crown', 'snowLeopard', 'exchange'].map((k) => ({ day: came(k, {}), snow: came(k, { snow: true }), night: came(k, { tod: 3 }) }));
+    // the riders go the way they face: heading against movement over the ground, wherever they are not waiting at the arm
+    const { borderRide } = await import('/src/visuals/borderRide.ts');
+    res.ride = {};
+    for (const k of [B.BP_TRAVELLERS, B.BP_CROWN, B.BP_COURIER]) {
+      let worst = 0, jump = 0, prev = null;
+      for (let t = 20.5; t < B.BP_SPECS[k].dur; t += 0.05) {
+        const r = Array.from(borderRide(k, t, new Float32Array(12)));
+        for (const i of [0, 1]) if (prev) {
+          const g = (q) => [q[i * 4] / q[i * 4 + 1], 0.9 / q[i * 4 + 1]];
+          const [x0, z0] = g(prev), [x1, z1] = g(r), dx = x1 - x0, dz = z1 - z0;
+          jump = Math.max(jump, Math.hypot(dx, dz), Math.abs(r[i * 4 + 2] - prev[i * 4 + 2]));
+          const waiting = t > (k === B.BP_CROWN ? 41 : 38) && t < (k === B.BP_TRAVELLERS ? 60.5 : k === B.BP_CROWN ? 65.5 : 62.5);
+          if (!waiting) worst = Math.max(worst, Math.abs(r[i * 4 + 2] - Math.atan2(-dz, -dx)));
+        }
+        prev = r;
+      }
+      res.ride[k] = { worst, jump, last: prev[0] };
+    }
     // cut short by the weather: it fades, is not filed, and a rare one comes round again
     const cut = new B.BorderScene(); const seen = []; cut.onSeen = (id) => seen.push(id);
     cut.resettle(1); cut.force(B.BP_TEA); for (let i = 0; i < 40; i++) cut.update(0.1, 1, false, false);
@@ -82,6 +100,7 @@ async function logic(browser) {
     return res;
   });
   const names = (a) => [...new Set(a)].sort((x, y) => x - y).join(',');
+  ok(Object.values(r.ride).every((x) => x.worst < 0.12 && x.jump < 0.2 && x.last < -1.2), 'the mules and the camel always walk the way they face, without a jump, and are off the picture at the end', r.ride);
   ok(r.specs.length === 15 && r.specs.every((s) => s.okTimes && s.lines > 0), 'fifteen encounters, each with a caption and its moments inside its length', r.specs);
   ok(r.specs.every((s) => r.ids.includes(s.id)) && r.ids.length === 15, 'each has its Passport id', r.ids);
   ok(names(r.day.starts) === '1,3,4,5,6,7,8,9,14', 'by day everything but the plow, the Milky Way, the flags and the rare ones comes by', names(r.day.starts));
