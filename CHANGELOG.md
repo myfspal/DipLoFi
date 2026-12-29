@@ -9,8 +9,8 @@ The first three lines of the newest version are what the "What's new" card shows
 ### Highlights
 
 - New **Desert Acoustic** station (*The Border*) with physically modeled **Desert voices**, watercolor mountain-pass scene, dusk events, snow closures, and sandstorm shelter audio.
-- Rebuilt **Space Ambient** with a 6-layer **Sound Lab** (adding Horizon Strings, 3 presets, live activity dots), a far-off voice, a fuller **Far Station** orbital view, and a **Choir voice** selector.
-- Major sound upgrades: **Zen Garden** *Spa Calm* (with *Temple Garden* as a second mood), stereo **Café Jazz** grand piano, softer **Bossa Nova** percussion, **PCS Packout** melodies with cello, warmer **Lo-Fi Study** guitar & alto flute, distant rain thunder, and matched station levels.
+- Rebuilt **Space Ambient** with a 6-layer **Sound Lab** (adding Horizon Strings, 3 presets, live activity dots), a far-off voice, and a fuller **Far Station** orbital view.
+- Major sound upgrades: **Zen Garden** *Spa Calm* (with *Temple Garden* as a second mood), stereo **Café Jazz** grand piano, softer **Bossa Nova** percussion, **PCS Packout** melodies with cello, warmer **Lo-Fi Study** guitar & alto flute, distant rain thunder, a **Choir voice** selector on stations with a choir, and matched station levels.
 - Faster switching with the **Quick Switcher** (`/` or `Cmd`/`Ctrl+K`), landing **Resume**, clickable Passport **Bid List**, and live events & stamps across 6 scenes.
 
 ### Added

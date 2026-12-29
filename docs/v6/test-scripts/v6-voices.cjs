@@ -74,6 +74,13 @@ const ok = (c, m, d) => { console.log((c ? 'PASS ' : 'FAIL ') + m + (d === undef
     res.journey = await sung('desert', 'OSLO-DEMARCHE-908', { vocals: 0.6 }, 440);
     res.raisedCry = await sung('desert', 'OSLO-DEMARCHE-908', { desertVoice: 'cry', vocals: 0 }, 80, 48);
     res.raisedChant = await sung('desert', 'OSLO-DEMARCHE-908', { desertVoice: 'full', vocals: 0 }, 80, 48);
+    // Voices turned up at every point of a song, on several codes: a chant never starts over the oud.
+    res.raisedAnywhere = [];
+    for (const code of ['OSLO-DEMARCHE-908', 'GENEVA-BRIEFING-042', 'LAGOS-ANNEX-317', 'HANOI-CABLE-511']) for (const at of [28, 50, 72, 94, 116]) {
+      const r = await sung('desert', code, { desertVoice: 'full', vocals: 0 }, at + 24, at);
+      const over = r.log.filter(([t, k]) => k === 'chant' && r.plucks.some((p) => p > t + 0.2 && p < t + 9));
+      res.raisedAnywhere.push({ code, at, first: r.log[0], over });
+    }
     // The shared "ooh" chop answers a raised slider, but not on Desert, which has its own singers.
     const oohs = (genre) => {
       const ctx = new OfflineAudioContext(2, 8000, 8000);
@@ -146,6 +153,8 @@ const ok = (c, m, d) => { console.log((c ? 'PASS ' : 'FAIL ') + m + (d === undef
     ok(v.early, `${code}: the first song's chant comes within its first half minute`);
   }
   ok(R.raisedCry.log[0]?.[0] < 53 && R.raisedChant.log[0]?.[0] < 53, 'Voices turned up mid-song: someone sings within two bars', [R.raisedCry.log, R.raisedChant.log]);
+  ok(R.raisedAnywhere.every((r) => !r.over.length), 'Voices turned up anywhere in a song: no chant over the oud', R.raisedAnywhere.filter((r) => r.over.length));
+  ok(R.raisedAnywhere.every((r) => r.first), 'Voices turned up anywhere in a song: someone sings', R.raisedAnywhere.filter((r) => !r.first));
   ok(R.ooh.desert === 0 && R.ooh.lofi > 0, 'no stock "ooh" answers the slider on Desert', R.ooh);
   ok(JSON.stringify(R.ambient.log) === JSON.stringify(R.ambientAgain.log), 'the same cable code sings at the same moments');
   ok(R.ambient.takes.takes <= R.ambient.takes.cap, 'rendered phrases stay within their cap', R.ambient.takes);

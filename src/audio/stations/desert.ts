@@ -814,9 +814,15 @@ function schedulePhrases(mode: 'cry' | 'full', info: StationBarInfo, seed: strin
     owedByCtx.delete(ctx);
     owedRaw = undefined;
   }
+  // Voices just came up: a chant only where the band is silent, a cry over the oud. Best one whose own moment in this
+  // song has gone by, or else the song's last, so that it is not soon heard again.
+  const answerNow = (kind: Slot['kind']): { idx: number; kind: Slot['kind'] } => {
+    const same = plan.filter((s) => s.kind === kind);
+    return same.find((s) => at(s) < here) ?? same[same.length - 1] ?? { idx: slots.length - 1, kind };
+  };
   const owed = owedRaw
     ? (owedRaw === 'any'
-      ? (plan.find((s) => at(s) >= here) ?? { idx: 0, kind: (refrain ? 'chant' : 'cry') as Slot['kind'] })
+      ? answerNow(refrain ? 'chant' : 'cry')
       : owedRaw)
     : undefined;
   const nowSlot = planned ?? owed;

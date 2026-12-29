@@ -5,15 +5,15 @@
     "items": [
       {
         "kind": "highlights",
-        "text": "New Desert Acoustic station (*The Border*) with physically modeled Desert voices, watercolor mountain-pass scene, dusk events, snow closures, and sandstorm shelter audio."
+        "text": "New Desert Acoustic station (The Border) with physically modeled Desert voices, watercolor mountain-pass scene, dusk events, snow closures, and sandstorm shelter audio."
       },
       {
         "kind": "highlights",
-        "text": "Rebuilt Space Ambient with a 6-layer Sound Lab (adding Horizon Strings, 3 presets, live activity dots), a far-off voice, a fuller Far Station orbital view, and a Choir voice selector."
+        "text": "Rebuilt Space Ambient with a 6-layer Sound Lab (adding Horizon Strings, 3 presets, live activity dots), a far-off voice, and a fuller Far Station orbital view."
       },
       {
         "kind": "highlights",
-        "text": "Major sound upgrades: Zen Garden *Spa Calm* (with *Temple Garden* as a second mood), stereo Café Jazz grand piano, softer Bossa Nova percussion, PCS Packout melodies with cello, warmer Lo-Fi Study guitar & alto flute, distant rain thunder, and matched station levels."
+        "text": "Major sound upgrades: Zen Garden Spa Calm (with Temple Garden as a second mood), stereo Café Jazz grand piano, softer Bossa Nova percussion, PCS Packout melodies with cello, warmer Lo-Fi Study guitar & alto flute, distant rain thunder, a Choir voice selector on stations with a choir, and matched station levels."
       },
       {
         "kind": "highlights",
@@ -209,11 +209,11 @@
       },
       {
         "kind": "fixed",
-        "text": "Final pre-publish audio fixes: balanced Zen Garden *Spa Calm* dynamics, singing bowls, and soft water drops (no stray brush-snare turnarounds); tightened Desert Acoustic chant scheduling, mode switching, Phrygian/Hijaz caching, and steady-loop chants; trimmed Space Ambient level by ~2 dB with cleaner far-off voice hushing; capped Café Jazz upper-octave piano peaks and Rain thunder headroom; and prevented pre-roll thunder leaks when cut."
+        "text": "Final pre-publish audio fixes: balanced Zen Garden Spa Calm dynamics, singing bowls, and soft water drops (no stray brush-snare turnarounds); tightened Desert Acoustic chant scheduling, mode switching, Phrygian/Hijaz caching, and steady-loop chants; trimmed Space Ambient level by ~2 dB with cleaner far-off voice hushing; capped Café Jazz upper-octave piano peaks and Rain thunder headroom; and prevented pre-roll thunder leaks when cut."
       },
       {
         "kind": "fixed",
-        "text": "Final UI and state polish: Quick Switcher shows paused status accurately, Reset clears locked parts and layer seeds, Help collapses older changelog items and adds Salamander Grand Piano V3 CC BY 3.0 attribution, diagnostics include active v6 modes, Desert Voices slider tracks fill and screen-reader text cleanly, Space Ambient labels its Voices row *far-off voice*, world changes clear stale event captions, docked mini-player close flushes Passport chips, pending settings save on page hide, and scene events wait until you enter."
+        "text": "Final UI and state polish: Quick Switcher shows paused status accurately, Reset clears locked parts and layer seeds, Help collapses older changelog items and adds Salamander Grand Piano V3 CC BY 3.0 attribution, diagnostics include active v6 modes, Desert Voices slider tracks fill and screen-reader text cleanly, Space Ambient labels its Voices row far-off voice, world changes clear stale event captions, docked mini-player close flushes Passport chips, pending settings save on page hide, and scene events wait until you enter."
       }
     ]
   },
