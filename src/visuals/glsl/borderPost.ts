@@ -217,19 +217,6 @@ vec3 bpRoadAt(float s) {
   return vec3(p, vis);
 }
 
-// A mule with its rider, facing the camera's left; feet at f, height h (to the rider's head).
-float bpMule(vec2 p, vec2 f, float h, float walk) {
-  vec2 q = (p - f) / h;
-  float body = bpBox(q - vec2(0.0, 0.42), vec2(0.34, 0.1), 0.09);
-  float neck = sdSeg2(q, vec2(-0.3, 0.46), vec2(-0.44, 0.6)) - 0.05;
-  float head = bpBox(q - vec2(-0.5, 0.6), vec2(0.07, 0.04), 0.03);
-  float ph = sin(walk) * 0.06;
-  float legs = min(min(sdSeg2(q, vec2(-0.24, 0.36), vec2(-0.24 + ph, 0.0)), sdSeg2(q, vec2(-0.16, 0.36), vec2(-0.16 - ph, 0.0))),
-                   min(sdSeg2(q, vec2(0.2, 0.36), vec2(0.2 - ph, 0.0)), sdSeg2(q, vec2(0.28, 0.36), vec2(0.28 + ph, 0.0)))) - 0.03;
-  float rider = min(bpBox(q - vec2(0.0, 0.66), vec2(0.07, 0.14), 0.05), length(q - vec2(0.0, 0.88)) - 0.075);
-  float hat = bpBox(q - vec2(0.0, 0.95), vec2(0.13, 0.015), 0.01);
-  return min(min(min(body, neck), min(head, legs)), min(rider, hat)) * h;
-}
 // A person in watercolour: a coat of its own colour, a darker head and legs, an ink contour. hat 0 bare, 1 a flat
 // cap, 2 a wide brim, 3 a hood. arm: 0 down .. 1 raised to the brow (a salute) on the side dir points to.
 vec3 bpWho(vec3 col, vec2 P, vec2 f, float h, float walk, vec3 coat, vec3 dark, vec3 ink, float hat, float arm, float dir, float aa) {
@@ -301,39 +288,167 @@ float bpLeopard(vec2 q, float walk) {
   tail = min(tail, sdSeg2(q, vec2(1.5, 0.26), vec2(1.78, 0.46)) - 0.1);
   return min(min(min(body, neck), min(head, ear)), min(legs, tail));
 }
-// A camel facing left, feet at the origin, about one unit to the top of its hump.
-float bpCamel(vec2 q, float walk) {
-  float body = length((q - vec2(0.05, 0.76)) * vec2(0.5, 1.0)) - 0.2;
-  body = min(body, length((q - vec2(0.1, 0.92)) * vec2(0.8, 1.0)) - 0.16);
-  // the neck: down out of the chest, and up to a head held level and unimpressed
-  float neck = min(sdSeg2(q, vec2(-0.3, 0.76), vec2(-0.54, 0.7)) - 0.1, sdSeg2(q, vec2(-0.54, 0.7), vec2(-0.71, 0.9)) - 0.08);
-  neck = min(neck, sdSeg2(q, vec2(-0.71, 0.9), vec2(-0.77, 1.18)) - 0.064);
-  float head = min(sdSeg2(q, vec2(-0.78, 1.22), vec2(-0.98, 1.17)) - 0.062, length(q - vec2(-0.8, 1.23)) - 0.08);
-  head = min(head, sdSeg2(q, vec2(-0.75, 1.28), vec2(-0.72, 1.34)) - 0.022);
-  float a = sin(walk) * 0.13;
-  float legs = 1e3;
-  for (int i = 0; i < 4; i++) {
-    // a camel paces: both legs of one side together
-    float x = i == 0 ? -0.27 : i == 1 ? -0.17 : i == 2 ? 0.31 : 0.4;
-    float s = i == 0 || i == 2 ? a : -a;
-    vec2 k = vec2(x + s * 0.4 - 0.01, 0.34), f = vec2(x + s, 0.03);
-    legs = min(legs, min(sdSeg2(q, vec2(x, 0.66), k) - 0.052, min(sdSeg2(q, k, f) - 0.032, length((q - f) * vec2(0.7, 1.2)) - 0.042)));
-  }
-  float tail = sdSeg2(q, vec2(0.45, 0.78), vec2(0.53, 0.5)) - 0.02;
-  return min(min(body, neck), min(min(head, legs), tail));
+// ---- Animals to ride: a skeleton of tapered limbs melted together, facing left, feet at the origin ----
+// Distance to a limb that tapers from radius ra at a to rb at b.
+float bpLimb(vec2 q, vec2 a, vec2 b, float ra, float rb) {
+  vec2 pa = q - a, ba = b - a;
+  float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
+  return length(pa - ba * h) - mix(ra, rb, h);
 }
-// The courier's cloak, seated: narrow shoulders, wide over the saddle.
-float bpCloak(vec2 q) { return bpBox(q - vec2(0.0, 0.14), vec2(0.1 + 0.05 * smoothstep(0.3, -0.05, q.y), 0.2), 0.08); }
-// A mule and its rider in colour: hide below, coat above, inked round.
-vec3 bpRider(vec3 col, vec2 P, vec2 f, float h, float walk, vec3 hide, vec3 coat, vec3 ink, float aa) {
+// Two shapes joined as flesh is, with a soft hollow of size k between them.
+float bpJoin(float a, float b, float k) {
+  float h = max(k - abs(a - b), 0.0) / k;
+  return min(a, b) - h * h * k * 0.25;
+}
+// One leg at a walk: the hoof stays on the ground three beats in five, going back under the body, then is picked up and
+// swung forward. top: where it leaves the body; x: where the hoof stands at rest; r: radii at the top, the knee, the
+// fetlock; bend: which way the joint breaks (- a knee, + a hock). mv 0 standing .. 1 walking.
+float bpLeg(vec2 q, vec2 top, float x, vec3 r, float bend, float ph, float stride, float mv) {
+  float c = fract(ph), sw = max(c - 0.62, 0.0) / 0.38;
+  float along = c < 0.62 ? mix(-1.0, 1.0, c / 0.62) : mix(1.0, -1.0, smoothstep(0.0, 1.0, sw));
+  float lift = sin(sw * 3.1416) * mv;
+  vec2 f = vec2(x + along * stride * mv, 0.035 + lift * 0.07);
+  vec2 k = mix(top, f, 0.52) + vec2(bend * (0.025 + 0.05 * lift) - 0.03 * lift, 0.02 * lift);
+  float d = bpJoin(bpLimb(q, top, k, r.x, r.y), bpLimb(q, k, f + vec2(0.0, 0.03), r.y * 0.92, r.z), 0.03);
+  // the hoof, toe forward
+  vec2 h = q - f;
+  float hoof = max(max(abs(h.x + 0.008 + (0.02 - h.y) * 0.25) - r.z * 1.35, h.y - 0.025), -h.y - 0.035);
+  return min(d, hoof);
+}
+// A mule, 1 to its rider's head. .x the body, the head and the near legs, .y the far legs, .z mane, tail and ears.
+vec3 bpMule(vec2 q, float ph, float mv, float nod) {
+  float body = bpJoin(bpLimb(q, vec2(-0.19, 0.5), vec2(0.06, 0.485), 0.118, 0.128), bpLimb(q, vec2(0.06, 0.485), vec2(0.235, 0.515), 0.128, 0.118), 0.04);
+  vec2 poll = vec2(-0.385, 0.775 + nod), nose = vec2(-0.515, 0.65 + nod * 1.3);
+  float neck = bpLimb(q, vec2(-0.215, 0.545), poll, 0.098, 0.05);
+  float head = bpJoin(bpLimb(q, poll + vec2(-0.012, -0.005), mix(poll, nose, 0.55), 0.053, 0.038), bpLimb(q, mix(poll, nose, 0.55), nose, 0.036, 0.031), 0.02);
+  body = bpJoin(body, bpJoin(neck, head, 0.035), 0.09);
+  float near_ = bpJoin(bpLeg(q, vec2(-0.2, 0.42), -0.205, vec3(0.056, 0.025, 0.018), -1.0, ph, 0.085, mv),
+                       bpLeg(q, vec2(0.25, 0.43), 0.265, vec3(0.082, 0.028, 0.018), 1.0, ph + 0.75, 0.085, mv), 0.01);
+  float far_ = min(bpLeg(q, vec2(-0.165, 0.43), -0.155, vec3(0.05, 0.024, 0.017), -1.0, ph + 0.5, 0.085, mv),
+                   bpLeg(q, vec2(0.21, 0.43), 0.2, vec3(0.07, 0.027, 0.017), 1.0, ph + 0.25, 0.085, mv));
+  // long ears, the one thing nobody mistakes; a stiff mane; a thin tail with a brush to it
+  float dark = min(bpLimb(q, poll + vec2(0.006, 0.035), poll + vec2(0.035, 0.155), 0.022, 0.008), bpLimb(q, poll + vec2(-0.02, 0.035), poll + vec2(-0.022, 0.155), 0.02, 0.007));
+  dark = min(dark, bpLimb(q, poll + vec2(0.04, 0.02), vec2(-0.165, 0.645), 0.017, 0.013));
+  float sway = 0.018 * sin(ph * 6.283) * mv;
+  dark = min(dark, min(bpLimb(q, vec2(0.342, 0.555), vec2(0.385, 0.42), 0.015, 0.012), bpLimb(q, vec2(0.385, 0.42), vec2(0.39 + sway, 0.25), 0.014, 0.026)));
+  return vec3(bpJoin(body, near_, 0.045), far_, dark);
+}
+// A dromedary, 1 to the top of its hump: tall on thin legs, the neck a long swan's curve, the head carried level.
+vec3 bpCamel(vec2 q, float ph, float mv, float nod) {
+  float body = bpJoin(bpLimb(q, vec2(-0.2, 0.7), vec2(0.08, 0.7), 0.15, 0.15), bpLimb(q, vec2(0.08, 0.7), vec2(0.27, 0.715), 0.15, 0.105), 0.05);
+  body = bpJoin(body, bpLimb(q, vec2(0.05, 0.76), vec2(0.07, 0.925), 0.19, 0.075), 0.12);          // the hump
+  vec2 poll = vec2(-0.665 + nod, 1.12 + nod * 0.4);
+  float neck = bpJoin(bpLimb(q, vec2(-0.27, 0.69), vec2(-0.46, 0.645), 0.115, 0.078), bpLimb(q, vec2(-0.46, 0.645), vec2(-0.585, 0.755), 0.078, 0.06), 0.05);
+  neck = bpJoin(neck, bpLimb(q, vec2(-0.585, 0.755), poll + vec2(0.02, -0.03), 0.06, 0.042), 0.05);
+  float head = bpJoin(bpLimb(q, poll, poll + vec2(-0.1, -0.02), 0.053, 0.04), bpLimb(q, poll + vec2(-0.1, -0.02), poll + vec2(-0.19, -0.05), 0.037, 0.03), 0.025);
+  body = bpJoin(body, bpJoin(neck, head, 0.035), 0.06);
+  // it paces: the two legs of a side go together
+  float near_ = min(bpLeg(q, vec2(-0.215, 0.6), -0.215, vec3(0.07, 0.034, 0.022), -0.6, ph + 0.08, 0.13, mv),
+                    bpLeg(q, vec2(0.285, 0.62), 0.31, vec3(0.092, 0.036, 0.022), 1.3, ph, 0.13, mv));
+  float far_ = min(bpLeg(q, vec2(-0.165, 0.6), -0.15, vec3(0.06, 0.032, 0.021), -0.6, ph + 0.58, 0.13, mv),
+                   bpLeg(q, vec2(0.24, 0.62), 0.235, vec3(0.08, 0.034, 0.021), 1.3, ph + 0.5, 0.13, mv));
+  // small round ears, shaggy hair on the crown, the throat and the hump, and a rope of a tail
+  float dark = min(length(q - poll - vec2(0.03, 0.055)) - 0.02, bpLimb(q, poll + vec2(0.0, 0.045), poll + vec2(0.045, 0.02), 0.018, 0.02));
+  dark = min(dark, bpLimb(q, vec2(-0.375, 0.545), vec2(-0.5, 0.575), 0.02, 0.016));
+  dark = min(dark, min(bpLimb(q, vec2(0.372, 0.74), vec2(0.415, 0.6), 0.014, 0.01), bpLimb(q, vec2(0.415, 0.6), vec2(0.415, 0.5), 0.012, 0.024)));
+  return vec3(bpJoin(body, near_, 0.04), far_, dark);
+}
+// The coat of either: far legs in shade, light along the back, a warm shadow under the belly, inked round.
+vec3 bpHide(vec3 col, vec3 d, float sz, vec2 P, vec2 q, vec3 hide, vec3 ink, float back, float aa) {
+  col = mix(col, hide * 0.5, aaFill(d.y * sz, aa));
+  col = bpInk(col, ink, d.y * sz, aa, P + 1.0, 0.45);
+  col = mix(col, hide * 0.38, aaFill(d.z * sz, aa));
+  vec3 c = hide * (0.66 + 0.5 * smoothstep(back - 0.24, back, q.y)) * (0.92 + 0.16 * noise(q * 11.0 + 3.0));
+  c *= mix(0.72, 1.0, smoothstep(0.05, 0.3, q.y));                  // darker stockings
+  c *= 1.0 + 0.16 * smoothstep(0.02, -0.03, d.x) * smoothstep(0.1, -0.35, q.x);  // the light is from the left
+  col = mix(col, c, aaFill(d.x * sz, aa));
+  return bpInk(col, ink, d.x * sz, aa, P, 0.62);
+}
+// Someone in the saddle, drawn about the seat: a coat, a bent leg and a boot in the stirrup, a hand on the rein. 1 = the
+// height from the ground to their head on a mule. hat: 1 a wide brim, 0 a hood of the coat's own cloth.
+float bpSeated(vec2 q, out float limb) {
+  limb = min(bpLimb(q, vec2(-0.005, 0.2), vec2(-0.075, 0.105), 0.032, 0.026), bpLimb(q, vec2(-0.075, 0.105), vec2(-0.15, 0.085), 0.025, 0.018));
+  return bpJoin(bpLimb(q, vec2(0.012, 0.02), vec2(0.0, 0.2), 0.074, 0.05), bpLimb(q, vec2(0.012, 0.0), vec2(-0.085, -0.055), 0.058, 0.044), 0.03);
+}
+vec3 bpRiderOn(vec3 col, vec2 q, float sz, vec2 P, vec3 coat, vec3 dark, vec3 ink, float hat, float ml, float aa) {
+  float limb, body = bpSeated(q, limb);
+  float shin = bpLimb(q, vec2(-0.09, -0.06), vec2(-0.065, -0.185), 0.034, 0.024), boot = min(bpLimb(q, vec2(-0.068, -0.165), vec2(-0.066, -0.215), 0.028, 0.024), bpLimb(q, vec2(-0.066, -0.222), vec2(-0.115, -0.228), 0.02, 0.015));
+  col = mix(col, dark * 1.5, aaFill(shin * sz, aa));
+  col = mix(col, dark * 0.8, aaFill(boot * sz, aa));
+  vec3 cc = coat * mix(1.18, 0.68, smoothstep(-0.06, 0.07, q.x));
+  col = mix(col, cc, aaFill(body * sz, aa));
+  col = bpInk(col, ink, body * sz, aa, P + 4.0, 0.55);
+  vec3 skin = bpLin(vec3(0.6, 0.42, 0.32)) * ml;
+  col = mix(col, skin, aaFill((length(q - vec2(-0.158, 0.084)) - 0.02) * sz, aa));
+  col = mix(col, coat * 0.95, aaFill(limb * sz, aa));
+  col = bpInk(col, ink, limb * sz, aa, P + 6.0, 0.5);
+  float head = length((q - vec2(-0.012, 0.3)) * vec2(1.12, 1.0)) - 0.05;
+  if (hat > 0.5) {
+    col = mix(col, skin, aaFill(head * sz, aa));
+    col = mix(col, dark * 1.2, aaFill(max(head - 0.004, 0.012 - q.x) * sz, aa));      // hair
+    float h = min(bpLimb(q, vec2(-0.1, 0.33), vec2(0.075, 0.335), 0.009, 0.009), bpBox(q - vec2(-0.008, 0.36), vec2(0.046, 0.026), 0.018));
+    col = mix(col, dark * 1.7, aaFill(h * sz, aa));
+    return bpInk(col, ink, h * sz, aa, P + 8.0, 0.4);
+  }
+  float hood = bpJoin(length((q - vec2(0.004, 0.302)) * vec2(1.05, 0.95)) - 0.066, bpLimb(q, vec2(0.02, 0.24), vec2(0.0, 0.2), 0.05, 0.06), 0.04);
+  col = mix(col, coat * mix(1.2, 0.75, smoothstep(-0.05, 0.07, q.x)), aaFill(hood * sz, aa));
+  col = bpInk(col, ink, hood * sz, aa, P + 8.0, 0.5);
+  col = mix(col, skin * 0.85, aaFill((length((q - vec2(-0.036, 0.298)) * vec2(1.35, 1.0)) - 0.04) * sz, aa));
+  return mix(col, coat * 0.8, aaFill(max(length((q - vec2(-0.036, 0.298)) * vec2(1.35, 1.0)) - 0.042, q.y - 0.288) * sz, aa)); // a veil across the face
+}
+// A mule and its rider in colour. f: the ground under them; h: the height of the rider's head; cov: how much of this
+// pixel they cover, for whoever they ride past (added to).
+vec3 bpRider(vec3 col, vec2 P, vec2 f, float h, float ph, float mv, vec3 hide, vec3 coat, vec3 cloth, vec3 dark, vec3 ink, float ml, float aa, inout float cov) {
   vec2 q = (P - f) / h;
-  if (abs(q.x) > 0.9 || q.y < -0.2 || q.y > 1.2) return col;
-  float d = bpMule(P, f, h, walk);
-  float up = smoothstep(0.51, 0.53, q.y) * step(abs(q.x), 0.18);
-  vec3 c = mix(hide * (0.8 + 0.35 * smoothstep(0.2, 0.55, q.y)), coat * mix(1.15, 0.75, smoothstep(-0.06, 0.06, q.x)), up);
-  c = mix(c, hide * 0.55, up * smoothstep(0.8, 0.82, q.y));   // the head and the hat
-  col = mix(col, c, aaFill(d, aa));
-  return bpInk(col, ink, d, aa, P, 0.6);
+  if (abs(q.x) > 0.75 || q.y < -0.1 || q.y > 1.12) return col;
+  col *= 1.0 - 0.34 * bpShadow(q, vec2(0.06, 0.0), vec2(0.4, 0.045));
+  q.y -= 0.007 * sin(ph * 12.566) * mv * smoothstep(0.1, 0.45, q.y);
+  float nod = 0.014 * sin(ph * 12.566 + 0.8) * mv;
+  vec3 d = bpMule(q, ph, mv, nod);
+  col = bpHide(col, d, h, P, q, hide, ink, 0.62, aa);
+  // the pale muzzle and the eye
+  vec2 nose = vec2(-0.515, 0.65 + nod * 1.3);
+  float in_ = aaFill(d.x * h, aa);
+  col = mix(col, mix(hide, vec3(0.8, 0.74, 0.64) * ml, 0.55), in_ * smoothstep(0.075, 0.035, length(q - nose)));
+  col = mix(col, dark * 0.6, in_ * aaFill((length(q - vec2(-0.415, 0.775 + nod)) - 0.011) * h, aa));
+  col = mix(col, dark * 0.6, in_ * aaFill((length(q - nose - vec2(-0.012, 0.006)) - 0.007) * h, aa));
+  // a blanket under the saddle, a girth, the breast strap; the bridle and the rein
+  float bl = max(bpBox(q - vec2(0.03, 0.55), vec2(0.125, 0.085), 0.02), d.x - 0.012);
+  col = mix(col, mix(cloth, cloth * vec3(1.5, 1.35, 0.9), step(0.62, fract(q.y * 21.0))), aaFill(bl * h, aa));
+  col = bpInk(col, ink, bl * h, aa, P + 2.0, 0.45);
+  float tack = min(sdSeg2(q, vec2(-0.03, 0.48), vec2(-0.03, 0.36)), sdSeg2(q, vec2(-0.09, 0.53), vec2(-0.3, 0.5))) - 0.006;
+  tack = min(tack, min(sdSeg2(q, nose + vec2(0.035, 0.055), nose + vec2(0.055, -0.005)), sdSeg2(q, nose + vec2(0.045, 0.03), vec2(-0.365, 0.79 + nod))) - 0.005);
+  col = mix(col, dark, in_ * aaFill(tack * h, aa));
+  float saddle = bpJoin(bpLimb(q, vec2(-0.05, 0.635), vec2(0.1, 0.635), 0.02, 0.022), min(bpLimb(q, vec2(-0.06, 0.64), vec2(-0.066, 0.685), 0.016, 0.012), bpLimb(q, vec2(0.11, 0.64), vec2(0.122, 0.68), 0.02, 0.014)), 0.02);
+  col = mix(col, dark * 1.25, aaFill(saddle * h, aa));
+  vec2 seat = q - vec2(0.03, 0.665);
+  col = bpRiderOn(col, seat, h, P, coat, dark, ink, 1.0, ml, aa);
+  float rein = min(sdSeg2(q, vec2(-0.128, 0.749), vec2(-0.3, 0.67)), sdSeg2(q, vec2(-0.3, 0.67), nose + vec2(0.05, 0.01))) - 0.0045;
+  col = mix(col, dark, aaFill(rein * h, aa) * 0.9);
+  float limb, seated = bpSeated(seat, limb);
+  float all = min(min(min(d.x, d.y), min(d.z, bl)), min(min(seated, limb), length(seat - vec2(-0.012, 0.31)) - 0.075));
+  cov = max(cov, aaFill(all * h, aa));
+  return col;
+}
+// A lantern hung from the saddle: a small glass in a frame, and its light once it is dark.
+vec3 bpLantern(vec3 col, vec2 P, vec2 c, float h, vec3 dark, vec3 warm, float lit, float aa) {
+  float d = bpBox(P - c, vec2(0.016, 0.024) * h, 0.004 * h);
+  col = mix(col, dark, aaFill(min(d, sdSeg2(P, c + vec2(0.0, 0.024) * h, c + vec2(0.0, 0.06) * h) - 0.004 * h), aa));
+  col = mix(col, mix(dark * 2.5, warm * 1.5, lit), aaFill(d + 0.007 * h, aa));
+  vec2 g = (P - c) / h;
+  return col + warm * (exp(-dot(g, g) / 0.0035) * 0.8 + exp(-dot(g, g) / 0.06) * 0.1) * lit;
+}
+// From a to b over level ground at an even pace: slow on screen far off, quicker as it nears.
+vec2 bpGround(vec2 a, vec2 b, float u) {
+  float ka = 0.368 - a.y, kb = 0.368 - b.y, k = 1.0 / mix(1.0 / ka, 1.0 / kb, u);
+  return vec2(mix(a.x / ka, b.x / kb, u) * k, 0.368 - k);
+}
+// Down to the arm between t0 and t1, on again from t2 to t3, off to our left. .xy the ground under them, .z 0 standing .. 1 walking.
+vec3 bpRide(float et, float t0, float t1, float t2, float t3, vec2 rest) {
+  float u = clamp((et - t0) / (t1 - t0), 0.0, 1.0), v = clamp((et - t2) / (t3 - t2), 0.0, 1.0);
+  v = v * v * (1.0 + 0.25 * (1.0 - v)) / (v + 0.06 * (1.0 - v)) ;      // a moment to get going
+  vec2 at = et < t2 ? bpGround(vec2(0.0, 0.33), rest, u) : bpGround(rest, vec2(-1.2, -0.06), min(v, 1.0));
+  return vec3(at, et < t2 ? 1.0 - smoothstep(t1 - 0.6, t1, et) : smoothstep(t2, t2 + 0.8, et));
 }
 // the two sips at the tea table, 0 glass down .. 1 raised
 float bpSip(float et) { return smoothstep(26.0, 27.5, et) * (1.0 - smoothstep(33.0, 34.5, et)) + smoothstep(39.0, 40.5, et) * (1.0 - smoothstep(44.0, 45.5, et)); }
@@ -821,7 +936,7 @@ vec3 renderBorderPost(vec2 uv) {
   float flagDown = 1.0 - u_bpS.w;   // 0 up, 1 down (the CPU's), the ceremony animates it
   float truckOn = 0.0; vec2 truckC = vec2(0.08, 0.215); float truckS = 1.0;
   float roadLamp = -1.0;           // a lamp coming down the road (consular traveller, mules), s 0..1
-  float muleOn = 0.0; vec2 muleC = vec2(0.05, 0.215); float muleS = 1.0;
+  float muleOn = 0.0; vec3 ride = vec3(0.05, 0.215, 0.0);   // whoever rides: the ground under them, and 1 while they walk
   float walkerOn = 0.0; vec2 walkerF = vec2(0.0); bool walkerMoves = false;
   float suvOn = 0.0; vec2 suvC = vec2(0.0); float suvS = 1.0; float suvAway = 1.0;
   float phone = 0.0;
@@ -831,6 +946,7 @@ vec3 renderBorderPost(vec2 uv) {
   float g2On = 0.0; vec2 g2F = vec2(0.0); float g2H = 0.1, g2Walk = 0.0, g2Lamp = 0.0, g2Arm = 0.0; bool g2Theirs = false;
   float offOn = 0.0; vec2 offF = vec2(0.0); float offWalk = 0.0; // the consulate's duty officer, on foot
   float busOn = 0.0, plowOn = 0.0, goatsOn = 0.0, teaOn = 0.0, crownOn = 0.0, leoOn = 0.0, camelOn = 0.0;
+  vec3 letter = vec3(0.0);                                 // the travellers' letter: where, and how plainly
   float gLamp = 1.0;                                       // the guard carries the lamp
   vec3 coatOurs = bpLin(vec3(0.16, 0.44, 0.44)), coatTheirs = bpLin(vec3(0.55, 0.2, 0.26));
   if (kind > 0.5 && kind < 1.5) {
@@ -888,19 +1004,16 @@ vec3 renderBorderPost(vec2 uv) {
   } else if (kind > 3.5 && kind < 4.5) {
     // two travellers from the pass, with a treaty
     roadLamp = et < 30.0 ? clamp(et / 30.0, 0.0, 1.0) : -1.0;
-    float app = smoothstep(30.0, 40.0, et);
-    float go = smoothstep(58.0, 74.0, et);
     muleOn = step(30.0, et) * (1.0 - step(74.0, et));
     leave = et < 74.0 ? 1.0 - smoothstep(73.0, 74.0, et) : 1.0;
-    muleS = mix(mix(0.3, 1.0, app), 2.8, go * go);
-    muleC = mix(mix(vec2(0.0, 0.33), vec2(0.06, 0.215), app), vec2(-0.85, -0.45), go);
-    float o = smoothstep(40.0, 46.0, et) * (1.0 - smoothstep(60.0, 66.0, et));
-    guardOut = step(40.0, et) * (1.0 - step(66.0, et));
-    guardF = vec2(mix(-0.33, -0.04, o), 0.185);
-    guardWalk = (et > 40.0 && et < 46.0) || (et > 60.0 && et < 66.0) ? et * 7.0 : 0.0;
+    ride = bpRide(et, 30.0, 40.0, 58.0, 74.0, vec2(0.07, 0.215));
+    float o = smoothstep(40.0, 46.0, et) * (1.0 - smoothstep(71.0, 77.0, et));
+    guardOut = step(40.0, et) * (1.0 - step(77.0, et));
+    guardF = vec2(mix(-0.33, -0.075, o), 0.185);
+    guardWalk = (et > 40.0 && et < 46.0) || (et > 71.0 && et < 77.0) ? et * 7.0 : 0.0;
     stampFlash = bpGlow(vec2(et), vec2(52.0), 0.6) * 0.6; // the old seal catches the lamp
     arm = smoothstep(55.0, 58.0, et) * (1.0 - smoothstep(76.0, 80.0, et));
-    gArm = smoothstep(53.0, 54.0, et) * (1.0 - smoothstep(60.0, 61.0, et)); // the guard reads it twice, then salutes
+    gArm = smoothstep(57.0, 58.0, et) * (1.0 - smoothstep(66.0, 67.0, et)); // the guard reads it twice, then salutes them past
   } else if (kind > 5.5 && kind < 6.5) {
     // shift change: the relief walks up from our side, a minute's talk, the logbook and the lamp change hands
     float i1 = smoothstep(0.0, 17.0, et), i2 = smoothstep(42.0, 48.0, et);
@@ -955,32 +1068,28 @@ vec3 renderBorderPost(vec2 uv) {
   } else if (kind > 10.5 && kind < 11.5) {
     // the crown: one rider, one mule, no crate; the guard looks under the cloth, and takes a step back
     roadLamp = et < 32.0 ? et / 32.0 : -1.0;
-    float app = smoothstep(32.0, 43.0, et), go = smoothstep(63.0, 80.0, et);
     crownOn = step(32.0, et) * (1.0 - step(80.0, et));
     leave = et < 80.0 ? 1.0 - smoothstep(79.0, 80.0, et) : 1.0;
-    muleS = mix(mix(0.3, 1.1, app), 2.8, go * go);
-    muleC = mix(mix(vec2(0.0, 0.33), vec2(0.1, 0.212), app), vec2(-0.85, -0.45), go);
-    float o = smoothstep(43.0, 48.0, et) * (1.0 - smoothstep(64.0, 70.0, et));
-    guardOut = step(43.0, et) * (1.0 - step(70.0, et));
+    ride = bpRide(et, 32.0, 43.0, 63.0, 80.0, vec2(0.1, 0.212));
+    float o = smoothstep(43.0, 48.0, et) * (1.0 - smoothstep(76.0, 82.0, et));
+    guardOut = step(43.0, et) * (1.0 - step(82.0, et));
     guardF = vec2(mix(-0.33, mix(-0.03, -0.07, smoothstep(55.0, 56.5, et)), o), 0.185);
-    guardWalk = (et > 43.0 && et < 48.0) || et > 64.0 ? et * 7.0 : 0.0;
-    gArm = smoothstep(57.0, 58.0, et) * (1.0 - smoothstep(63.0, 64.0, et));
+    guardWalk = (et > 43.0 && et < 48.0) || et > 76.0 ? et * 7.0 : 0.0;
+    gArm = smoothstep(57.0, 58.0, et) * (1.0 - smoothstep(71.0, 72.0, et));
     arm = smoothstep(58.0, 62.0, et) * (1.0 - smoothstep(78.0, 82.0, et));
   } else if (kind > 11.5 && kind < 12.5) {
     leoOn = 1.0;
   } else if (isCamel) {
     // the diplomatic courier, by camel: a salute, the arm up, and the pouch goes through unopened
     roadLamp = et < 30.0 ? et / 30.0 : -1.0;
-    float app = smoothstep(30.0, 41.0, et), go = smoothstep(60.0, 78.0, et);
     camelOn = step(30.0, et) * (1.0 - step(78.0, et));
     leave = et < 78.0 ? 1.0 - smoothstep(77.0, 78.0, et) : 1.0;
-    muleS = mix(mix(0.3, 1.15, app), 2.8, go * go);
-    muleC = mix(mix(vec2(0.0, 0.33), vec2(0.11, 0.205), app), vec2(-0.42, -0.65), go);
-    float o = smoothstep(39.0, 45.0, et) * (1.0 - smoothstep(66.0, 72.0, et));
-    guardOut = step(39.0, et) * (1.0 - step(72.0, et));
+    ride = bpRide(et, 30.0, 41.0, 60.0, 78.0, vec2(0.12, 0.208));
+    float o = smoothstep(39.0, 45.0, et) * (1.0 - smoothstep(75.0, 80.0, et));
+    guardOut = step(39.0, et) * (1.0 - step(80.0, et));
     guardF = vec2(mix(-0.33, -0.1, o), 0.185);
-    guardWalk = (et > 39.0 && et < 45.0) || et > 66.0 ? et * 7.0 : 0.0;
-    gArm = smoothstep(47.0, 48.0, et) * (1.0 - smoothstep(64.0, 65.0, et));
+    guardWalk = (et > 39.0 && et < 45.0) || et > 75.0 ? et * 7.0 : 0.0;
+    gArm = smoothstep(47.0, 48.0, et) * (1.0 - smoothstep(70.0, 71.0, et));
     arm = smoothstep(52.0, 57.0, et) * (1.0 - smoothstep(76.0, 80.0, et));
   } else if (isMilky) {
     // a guard from each side, out from under the lights, looking up
@@ -1016,49 +1125,6 @@ vec3 renderBorderPost(vec2 uv) {
     lightsAdd += bpLin(vec3(1.0, 0.62, 0.15)) * bpGlow(P, rp3.xy + vec2(0.0, 0.004), 0.004 + roadLamp * 0.004) * (0.4 + 1.6 * step(0.5, fract(tm * 1.1))) * rp3.z * ef;
   }
   col += lightsAdd;
-
-  // =====================================================================
-  // THE FLAGS (made-up designs): left, teal over sand with a sand disc; right, maroon with a sand hoist
-  // =====================================================================
-  float whip = stormPeak;
-  for (int k = 0; k < 2; k++) {
-    // in portrait (and gently on 4:3 / 1:1) the poles stand closer in, so both flags stay on screen
-    float tuck = max(port, (1.0 - smoothstep(0.85, 1.45, asp)) * 0.55);
-    float px = k == 0 ? mix(-0.72, -0.54, tuck) : mix(0.62, 0.58, tuck);
-    float top = 0.62;
-    col *= 1.0 - 0.3 * bpShadow(P, vec2(px + 0.02, 0.148), vec2(0.03, 0.006));
-    float poleD = bpBox(P - vec2(px, 0.385), vec2(0.0022, 0.235), 0.001);
-    col = mix(col, mix(concrete * 1.2, darkC, night * 0.6), bpFill(poleD, aa));
-    col = mix(col, bpLin(vec3(0.85, 0.72, 0.35)) * (0.4 + 0.6 * day + lamps * 0.3), bpFill(length(P - vec2(px, top + 0.005)) - 0.005, aa));
-    // lowered: the flag comes down the pole, and is gone once folded away
-    float fy = top - 0.01 - flagDown * 0.33;
-    float shown = 1.0 - smoothstep(0.92, 1.0, flagDown);
-    float fw = 0.16, fh = 0.095;
-    vec2 q = P - vec2(px, fy);
-    float u = q.x / fw;                         // 0 at the pole .. 1 at the fly
-    // in the storm the flags stand straight out and whip: faster, tighter ripples and a snapping fly
-    float spd = mix(4.6, 13.0, whip), amp = mix(0.011, 0.016, whip);
-    float wave = sin(u * mix(7.0, 11.0, whip) - tm * spd + float(k) * 1.7) * amp * u + sin(u * 13.0 - tm * 7.0 * (1.0 + whip)) * (0.003 + 0.006 * whip) * u * u;
-    float v = (q.y - wave + fh) / fh;           // 0 bottom .. 1 top
-    if (u > 0.0 && u < 1.0 && v > 0.0 && v < 1.0 && shown > 0.0) {
-      vec3 fc;
-      if (k == 0) {
-        fc = v > 0.5 ? bpLin(vec3(0.1, 0.38, 0.38)) : bpLin(vec3(0.84, 0.75, 0.54));
-        if (length(vec2(u * fw - 0.035, (v - 0.72) * fh)) < 0.012) fc = bpLin(vec3(0.84, 0.75, 0.54));
-      } else {
-        fc = bpLin(vec3(0.46, 0.15, 0.22));
-        if (u < 0.32 * (1.0 - abs(v - 0.5) * 2.0)) fc = bpLin(vec3(0.88, 0.78, 0.56));
-      }
-      // shading from the ripple's slope
-      float sh = cos(u * mix(7.0, 11.0, whip) - tm * spd + float(k) * 1.7);
-      fc *= (0.72 + 0.28 * sh) * (0.25 + 0.75 * day + 0.55 * lamps * (k == 1 ? 1.0 : 0.4));
-      // painted, not printed: the dye blooms a little and pools at the hem
-      fc *= 0.88 + 0.24 * bpFbm(vec2(u * 3.0, v * 2.0) + float(k) * 5.0);
-      fc *= 1.0 - 0.16 * exp(-min(min(u, 1.0 - u) * fw, min(v, 1.0 - v) * fh) / 0.0035);
-      float edge = smoothstep(0.0, 0.02, u) * smoothstep(1.0, 0.98, u) * smoothstep(0.0, 0.03, v) * smoothstep(1.0, 0.97, v);
-      col = mix(col, fc, edge * shown);
-    }
-  }
 
   // =====================================================================
   // THE BOOTH, the sandbags, the barrier and the floodlight
@@ -1256,6 +1322,50 @@ vec3 renderBorderPost(vec2 uv) {
     col = bpWho(col, P, vec2(-0.148, 0.148), 0.09, 0.6 * sin(tm * 2.2) * step(0.8, sin(tm * 0.17 + 2.0)), bpLin(vec3(0.3, 0.36, 0.48)) * fl2, darkC * (1.0 + day * 1.6), inkC, 1.0, 0.0, -1.0, aa);
   }
 
+  // =====================================================================
+  // THE FLAGS (made-up designs): left, teal over sand with a sand disc; right, maroon with a sand hoist.
+  // The poles stand nearer to us than either hut, so a flag on its way down passes in front of them.
+  // =====================================================================
+  float whip = stormPeak;
+  for (int k = 0; k < 2; k++) {
+    // in portrait (and gently on 4:3 / 1:1) the poles stand closer in, so both flags stay on screen
+    float tuck = max(port, (1.0 - smoothstep(0.85, 1.45, asp)) * 0.55);
+    float px = k == 0 ? mix(-0.72, -0.54, tuck) : mix(0.62, 0.58, tuck);
+    float top = 0.62;
+    col *= 1.0 - 0.3 * bpShadow(P, vec2(px + 0.02, 0.148), vec2(0.03, 0.006));
+    float poleD = bpBox(P - vec2(px, 0.385), vec2(0.0022, 0.235), 0.001);
+    col = mix(col, mix(concrete * 1.2, darkC, night * 0.6), bpFill(poleD, aa));
+    col = mix(col, bpLin(vec3(0.85, 0.72, 0.35)) * (0.4 + 0.6 * day + lamps * 0.3), bpFill(length(P - vec2(px, top + 0.005)) - 0.005, aa));
+    // lowered: the flag comes down the pole, and is gone once folded away
+    float fy = top - 0.01 - flagDown * 0.33;
+    float shown = 1.0 - smoothstep(0.92, 1.0, flagDown);
+    float fw = 0.16, fh = 0.095;
+    vec2 q = P - vec2(px, fy);
+    float u = q.x / fw;                         // 0 at the pole .. 1 at the fly
+    // in the storm the flags stand straight out and whip: faster, tighter ripples and a snapping fly
+    float spd = mix(4.6, 13.0, whip), amp = mix(0.011, 0.016, whip);
+    float wave = sin(u * mix(7.0, 11.0, whip) - tm * spd + float(k) * 1.7) * amp * u + sin(u * 13.0 - tm * 7.0 * (1.0 + whip)) * (0.003 + 0.006 * whip) * u * u;
+    float v = (q.y - wave + fh) / fh;           // 0 bottom .. 1 top
+    if (u > 0.0 && u < 1.0 && v > 0.0 && v < 1.0 && shown > 0.0) {
+      vec3 fc;
+      if (k == 0) {
+        fc = v > 0.5 ? bpLin(vec3(0.1, 0.38, 0.38)) : bpLin(vec3(0.84, 0.75, 0.54));
+        if (length(vec2(u * fw - 0.035, (v - 0.72) * fh)) < 0.012) fc = bpLin(vec3(0.84, 0.75, 0.54));
+      } else {
+        fc = bpLin(vec3(0.46, 0.15, 0.22));
+        if (u < 0.32 * (1.0 - abs(v - 0.5) * 2.0)) fc = bpLin(vec3(0.88, 0.78, 0.56));
+      }
+      // shading from the ripple's slope
+      float sh = cos(u * mix(7.0, 11.0, whip) - tm * spd + float(k) * 1.7);
+      fc *= (0.72 + 0.28 * sh) * (0.25 + 0.75 * day + 0.55 * lamps * (k == 1 ? 1.0 : 0.4));
+      // painted, not printed: the dye blooms a little and pools at the hem
+      fc *= 0.88 + 0.24 * bpFbm(vec2(u * 3.0, v * 2.0) + float(k) * 5.0);
+      fc *= 1.0 - 0.16 * exp(-min(min(u, 1.0 - u) * fw, min(v, 1.0 - v) * fh) / 0.0035);
+      float edge = smoothstep(0.0, 0.02, u) * smoothstep(1.0, 0.98, u) * smoothstep(0.0, 0.03, v) * smoothstep(1.0, 0.97, v);
+      col = mix(col, fc, edge * shown);
+    }
+  }
+
   // Everything the encounters bring, up to the barrier; the whole group fades together (ef).
   vec3 before = col;
   float figL = 0.38 + 0.67 * day + 0.24 * u_bpW.z + 0.25 * flood;   // the light on a coat
@@ -1404,91 +1514,100 @@ vec3 renderBorderPost(vec2 uv) {
       col = mix(col, snowLit * (0.45 + 0.55 * figL), clamp(sp, 0.0, 1.0) * 0.9);
     }
   }
-  // the mules and their riders, a crate lashed between them
-  if (muleOn > 0.5) {
-    col *= 1.0 - 0.32 * bpShadow(P, muleC + vec2(0.015, -0.002) * muleS, vec2(0.13, 0.01) * muleS);
-    float wk = tm * 5.0;
-    float moving = (et < 40.0 || et > 58.0) ? 1.0 : 0.0;
-    vec3 hide = bpLin(vec3(0.42, 0.3, 0.23)) * (figL + 0.35 * lamps);
-    col = bpRider(col, P, muleC + vec2(-0.06, 0.0) * muleS, 0.1 * muleS, wk * moving, hide, bpLin(vec3(0.66, 0.26, 0.18)) * figL, inkC, aa);
-    float crate = bpBox(P - muleC - vec2(0.01, 0.05) * muleS, vec2(0.028, 0.016) * muleS, 0.002);
-    vec3 wood = bpLin(vec3(0.62, 0.45, 0.27)) * figL * (0.8 + 0.2 * step(0.18, fract((P.y - muleC.y) / muleS * 95.0)));
-    col = mix(col, wood, bpFill(crate, aa));
-    col = bpInk(col, inkC, crate, aa, P, 0.65);
-    col = bpRider(col, P, muleC + vec2(0.08, 0.004) * muleS, 0.1 * muleS, wk * moving + 1.5, hide * 1.25, bpLin(vec3(0.74, 0.6, 0.36)) * figL, inkC, aa);
-    col += warm * bpGlow(P, muleC + vec2(-0.115, 0.065) * muleS, 0.006 * muleS) * 1.6 * max(lamps, 0.5);
+  // Whoever rides through: two gentlemen on mules, one of them again with a crown, or the courier on a camel. They come
+  // down behind the arm and leave in front of it (rideCov and rideCol lay them over the barrier and the guard then).
+  float rideCov = 0.0;
+  if (muleOn + crownOn + camelOn > 0.5) {
+    float ml = figL + 0.26 * lamps;                         // their own lantern lights them at night
+    float k = bpTall(ride.y), h = k * 1.3;                 // someone on foot there, and a rider's head
+    vec2 at = ride.xy;
+    float mv = ride.z;
+    if (muleOn > 0.5) {
+      // the second a length behind, the crate strapped on in back of the saddle
+      vec2 f2 = at + vec2(1.02, 0.05) * h, c2 = (P - f2) / h - vec2(0.235, 0.705);
+      col = bpRider(col, P, f2, h, tm * 0.92 + 0.37, mv, bpLin(vec3(0.62, 0.53, 0.45)) * ml, bpLin(vec3(0.78, 0.62, 0.36)) * ml, bpLin(vec3(0.24, 0.36, 0.42)) * ml, figD, inkC, ml, aa, rideCov);
+      float crate = bpBox(c2, vec2(0.105, 0.068), 0.006);
+      vec3 wood = bpLin(vec3(0.66, 0.48, 0.29)) * ml * (0.78 + 0.22 * step(0.14, fract(c2.y * 22.0 + 0.5)));
+      wood = mix(wood, figD, aaFill((min(abs(c2.x + 0.055), abs(c2.x - 0.055)) - 0.007) * h, aa) * 0.8);   // two ropes
+      col = mix(col, wood, bpFill(crate * h, aa));
+      col = bpInk(col, inkC, crate * h, aa, P, 0.65);
+      rideCov = max(rideCov, bpFill(crate * h, aa));
+      col = bpRider(col, P, at, h, tm * 0.92, mv, bpLin(vec3(0.45, 0.31, 0.23)) * ml, bpLin(vec3(0.7, 0.28, 0.2)) * ml, bpLin(vec3(0.62, 0.2, 0.18)) * ml, figD, inkC, ml, aa, rideCov);
+      col = bpLantern(col, P, at + vec2(-0.135, 0.5) * h, h, figD, warm, lamps, aa);
+    } else if (crownOn > 0.5) {
+      float look = smoothstep(50.0, 52.0, et) * (1.0 - smoothstep(61.0, 63.0, et));
+      col = bpRider(col, P, at, h, tm * 0.8, mv, bpLin(vec3(0.52, 0.38, 0.29)) * ml, bpLin(vec3(0.46, 0.5, 0.62)) * ml, bpLin(vec3(0.3, 0.33, 0.45)) * ml, figD, inkC, ml, aa, rideCov);
+      // a bundle in a cloth behind the saddle, which the lamp gets into
+      vec2 q = (P - at) / h - vec2(0.225, 0.69);
+      float cloth = bpBox(q - vec2(0.0, -0.012 - 0.022 * look), vec2(0.088, 0.064 - 0.028 * look), 0.035);
+      vec3 gold = bpLin(vec3(0.97, 0.76, 0.28)) * (0.6 + 0.5 * ml);
+      // five points and a band
+      vec2 c = (q - vec2(0.0, -0.01)) / 0.078;
+      float zig = abs(fract(c.x * 1.25 + 0.5) - 0.5) * 2.0;
+      float cd = max(max(abs(c.x) - 1.0, -c.y), c.y - 0.55 - 0.85 * (1.0 - zig)) * 0.078;
+      col = mix(col, gold * (0.8 + 0.4 * smoothstep(0.6, -0.6, c.x)), bpFill(cd * h, aa) * look);
+      col = mix(col, bpLin(vec3(0.58, 0.2, 0.26)) * ml * (0.85 + 0.3 * noise(q * 30.0)), bpFill(cloth * h, aa));
+      col = bpInk(col, inkC, cloth * h, aa, P + 3.0, 0.6);
+      rideCov = max(rideCov, bpFill(cloth * h, aa));
+      vec2 gp = at + vec2(0.225, 0.73) * h;
+      float wink = pow(max(0.0, sin(tm * 1.3)), 24.0);
+      col += bpLin(vec3(1.0, 0.8, 0.35)) * (bpGlow(P, gp, 0.3 * h) * 0.1 * look + bpGlow(P, gp, 0.035 * h) * wink * 0.9 * look);
+      col = bpLantern(col, P, at + vec2(-0.135, 0.5) * h, h, figD, warm, lamps, aa);
+    } else {
+      // the diplomatic courier on a camel, the pouch strapped on behind, sealed
+      float sz = k * 1.2;
+      vec2 q = (P - at) / sz;
+      if (abs(q.x) < 1.0 && q.y > -0.1 && q.y < 1.6) {
+        float ph = tm * 0.62;
+        col *= 1.0 - 0.34 * bpShadow(q, vec2(0.08, 0.0), vec2(0.55, 0.05));
+        q.y -= 0.012 * sin(ph * 12.566) * mv * smoothstep(0.1, 0.6, q.y);
+        float nod = 0.022 * sin(ph * 12.566 + 1.0) * mv;
+        vec3 d = bpCamel(q, ph, mv, nod);
+        vec3 hide = bpLin(vec3(0.76, 0.57, 0.38)) * ml;
+        col = bpHide(col, d, sz, P, q, hide, inkC, 0.9, aa);
+        // a heavy-lidded eye, the nostril and the long split lip
+        vec2 poll = vec2(-0.665 + nod, 1.12 + nod * 0.4);
+        float in_ = bpFill(d.x * sz, aa);
+        vec2 e = q - poll - vec2(-0.052, 0.012);
+        col = mix(col, figD * 0.6, in_ * bpFill((length(e) - 0.0125) * sz, aa));
+        col = mix(col, hide * 0.55, in_ * bpFill((sdSeg2(e, vec2(-0.02, 0.01), vec2(0.018, 0.014)) - 0.005) * sz, aa));
+        col = mix(col, figD, in_ * bpFill((min(length(q - poll - vec2(-0.2, -0.038)) - 0.007, sdSeg2(q, poll + vec2(-0.215, -0.062), poll + vec2(-0.14, -0.052)) - 0.004)) * sz, aa));
+        // the saddle rug over the hump, its stripes and its tassels
+        float rug = max(bpBox(q - vec2(0.065, 0.82), vec2(0.128, 0.19), 0.04), d.x - 0.014);
+        float hem = q.y - 0.665;
+        rug = max(rug, -hem - 0.03 * step(0.45, fract(q.x * 24.0)));
+        vec3 rc = mix(bpLin(vec3(0.64, 0.18, 0.15)), bpLin(vec3(0.92, 0.72, 0.38)), step(0.7, fract(q.y * 13.0)));
+        rc = mix(rc, bpLin(vec3(0.2, 0.3, 0.42)), step(0.86, fract(q.y * 6.5 + 0.2)));
+        col = mix(col, rc * ml, bpFill(rug * sz, aa));
+        col = bpInk(col, inkC, rug * sz, aa, P + 2.0, 0.5);
+        // the pouch: canvas, a flap, and a red seal the size of a promise
+        vec2 pq = rot2(0.14) * (q - vec2(0.275, 0.85));
+        float pd = bpBox(pq, vec2(0.105, 0.1), 0.03);
+        vec3 can = bpLin(vec3(0.88, 0.77, 0.54)) * ml;
+        can = mix(can, can * 0.5, bpFill((abs(pq.y - 0.035 + abs(pq.x) * 0.3) - 0.006) * sz, aa));
+        can = mix(can, bpLin(vec3(0.8, 0.12, 0.1)) * max(ml, 0.5), bpFill((length(pq - vec2(0.0, 0.012)) - 0.028) * sz, aa));
+        col = mix(col, can, bpFill(pd * sz, aa));
+        col = bpInk(col, inkC, pd * sz, aa, P + 5.0, 0.7);
+        // the courier: the blue hood and cloak known on every road
+        vec3 blue = bpLin(vec3(0.2, 0.36, 0.62)) * ml;
+        vec2 cq = (q - vec2(0.03, 1.045)) / 1.083;           // a person's size, in the camel's units
+        col = bpRiderOn(col, cq, sz * 1.083, P, blue, figD, inkC, 0.0, ml, aa);
+        float tack = min(sdSeg2(q, poll + vec2(-0.13, 0.02), poll + vec2(-0.12, -0.075)), sdSeg2(q, poll + vec2(-0.125, -0.02), poll + vec2(0.02, 0.0))) - 0.006;
+        col = mix(col, bpLin(vec3(0.64, 0.18, 0.15)) * ml, in_ * bpFill(tack * sz, aa));
+        float rein = min(sdSeg2(q, vec2(-0.14, 1.136), vec2(-0.4, 0.98)), sdSeg2(q, vec2(-0.4, 0.98), poll + vec2(-0.11, -0.055))) - 0.005;
+        col = mix(col, figD, bpFill(rein * sz, aa) * 0.9);
+        float limb, seated = bpSeated(cq, limb);
+        rideCov = bpFill(min(min(min(d.x, d.y), min(d.z, min(rug, pd))), min(min(seated, limb), length(cq - vec2(0.0, 0.3)) - 0.068) * 1.083) * sz, aa);
+      }
+      col = bpLantern(col, P, at + vec2(-0.16, 0.77) * sz, sz, figD, warm, lamps, aa);
+    }
   }
-  // the letter, under a seal as red as the day it was pressed, held up to the lamp
+  vec3 rideCol = col;
+  bool rideFront = ride.y < 0.19;
+  // the letter, under a seal as red as the day it was pressed, held up to the light
   if (muleOn > 0.5) {
     float lt = smoothstep(46.0, 47.0, et) * (1.0 - smoothstep(56.0, 57.0, et));
-    vec2 lp = vec2(-0.076, 0.262);
-    col = mix(col, bpLin(vec3(0.95, 0.9, 0.74)) * max(figL, 0.7), bpFill(bpBox(P - lp, vec2(0.008, 0.0105), 0.001), aa) * lt);
-    col = mix(col, bpLin(vec3(0.75, 0.1, 0.1)), bpFill(length(P - lp + vec2(0.0, 0.004)) - 0.0026, aa) * lt);
-  }
-  // the crown: one mule, one rider, and a bundle in a cloth that the lamp gets into
-  if (crownOn > 0.5) {
-    bool moving = et < 43.0 || et > 63.0;
-    float ml = figL + 0.5 * lamps;   // their own lantern lights them at night
-    float look = smoothstep(50.0, 52.0, et) * (1.0 - smoothstep(61.0, 63.0, et));
-    col *= 1.0 - 0.32 * bpShadow(P, muleC + vec2(0.012, -0.002) * muleS, vec2(0.07, 0.009) * muleS);
-    col = bpRider(col, P, muleC, 0.1 * muleS, moving ? tm * 4.0 : 0.0, bpLin(vec3(0.5, 0.36, 0.27)) * ml, bpLin(vec3(0.46, 0.5, 0.62)) * ml, inkC, aa);
-    vec2 q = (P - muleC) / muleS - vec2(0.03, 0.062);
-    float cloth = bpBox(q - vec2(0.0, -0.004 - 0.003 * look), vec2(0.015, 0.011 - 0.004 * look), 0.006);
-    col = mix(col, bpLin(vec3(0.55, 0.2, 0.26)) * figL, bpFill(cloth * muleS, aa));
-    // five points and a band
-    vec2 k = (q - vec2(0.0, -0.002)) / 0.0125;
-    float zig = abs(fract(k.x * 1.25 + 0.5) - 0.5) * 2.0;
-    float cd = max(max(abs(k.x) - 1.0, -k.y), k.y - 0.55 - 0.85 * (1.0 - zig)) * 0.0125;
-    vec3 gold = bpLin(vec3(0.97, 0.76, 0.28)) * (0.6 + 0.5 * figL);
-    col = mix(col, gold * (0.8 + 0.4 * smoothstep(0.6, -0.6, k.x)), bpFill(cd * muleS, aa) * look);
-    vec2 gp = muleC + vec2(0.03, 0.072) * muleS;
-    float wink = pow(max(0.0, sin(tm * 1.3)), 24.0);
-    col += bpLin(vec3(1.0, 0.8, 0.35)) * (bpGlow(P, gp, 0.035 * muleS) * 0.1 * look + bpGlow(P, gp, 0.004 * muleS) * wink * 1.2);
-    col += warm * bpGlow(P, muleC + vec2(-0.05, 0.062) * muleS, 0.006 * muleS) * 1.4 * max(lamps, 0.5);
-  }
-  // the diplomatic courier on a camel, the pouch strapped on behind, sealed
-  if (camelOn > 0.5) {
-    bool moving = et < 41.0 || et > 60.0;
-    float ml = figL + 0.5 * lamps;
-    float sz = 0.1 * muleS;
-    vec2 q = (P - muleC) / sz;
-    if (abs(q.x) < 1.3 && q.y > -0.2 && q.y < 1.9) {
-      float walk = moving ? tm * 3.4 : 0.0;
-      col *= 1.0 - 0.32 * bpShadow(q, vec2(0.12, 0.0), vec2(0.75, 0.08));
-      q.y -= 0.015 * sin(walk * 2.0) * step(0.3, q.y);
-      float d = bpCamel(q, walk);
-      vec3 hide = bpLin(vec3(0.66, 0.46, 0.3)) * ml * (0.72 + 0.4 * smoothstep(0.45, 1.05, q.y)) * (0.9 + 0.2 * noise(q * 9.0));
-      col = mix(col, hide, bpFill(d * sz, aa));
-      col = bpInk(col, inkC, d * sz, aa, P, 0.65);
-      vec2 eye = q - vec2(-0.86, 1.235);
-      col = mix(col, figD, bpFill((length(eye) - 0.022) * sz, aa));
-      // the saddle rug, its stripes and its tassels
-      float rug = max(bpBox(q - vec2(0.06, 0.84), vec2(0.25, 0.17), 0.05), -(q.y - 0.7 - 0.02 * sin(q.x * 60.0)));
-      vec3 rc = mix(bpLin(vec3(0.62, 0.17, 0.15)), bpLin(vec3(0.9, 0.7, 0.36)), step(0.72, fract(q.y * 8.5)));
-      col = mix(col, rc * ml, bpFill(rug * sz, aa));
-      col = bpInk(col, inkC, rug * sz, aa, P + 2.0, 0.5);
-      // the pouch: canvas, a flap, and a red seal the size of a promise
-      vec2 pq = rot2(0.12) * (q - vec2(0.33, 0.95));
-      float pd = bpBox(pq, vec2(0.15, 0.13), 0.04);
-      vec3 can = bpLin(vec3(0.86, 0.74, 0.5)) * ml;
-      can = mix(can, can * 0.55, bpFill((abs(pq.y - 0.045 + abs(pq.x) * 0.25) - 0.007) * sz, aa));
-      can = mix(can, bpLin(vec3(0.8, 0.12, 0.1)) * max(ml, 0.5), bpFill((length(pq - vec2(0.0, 0.0)) - 0.036) * sz, aa));
-      col = mix(col, can, bpFill(pd * sz, aa));
-      col = bpInk(col, inkC, pd * sz, aa, P + 5.0, 0.7);
-      // the courier: the blue hood and cloak known on every road, one hand on the rein
-      vec3 blue = bpLin(vec3(0.2, 0.36, 0.62)) * ml;
-      vec2 cq = q - vec2(0.0, 1.0);
-      float cloak = min(bpCloak(cq), sdSeg2(cq, vec2(-0.04, 0.16), vec2(-0.2, 0.08)) - 0.045);
-      cloak = min(cloak, sdSeg2(cq, vec2(-0.03, 0.0), vec2(-0.1, -0.26)) - 0.055);
-      col = mix(col, blue * mix(1.15, 0.7, smoothstep(-0.12, 0.14, cq.x)), bpFill(cloak * sz, aa));
-      col = bpInk(col, inkC, cloak * sz, aa, P + 7.0, 0.6);
-      float hood = length((cq - vec2(-0.01, 0.42)) * vec2(1.0, 0.92)) - 0.115;
-      col = mix(col, blue * 1.1, bpFill(hood * sz, aa));
-      col = bpInk(col, inkC, hood * sz, aa, P + 9.0, 0.6);
-      col = mix(col, bpLin(vec3(0.6, 0.42, 0.32)) * ml, bpFill((length((cq - vec2(-0.055, 0.405)) * vec2(1.1, 0.9)) - 0.062) * sz, aa));
-      col = mix(col, figD * 1.3, bpFill((sdSeg2(q, vec2(-0.2, 1.08), vec2(-0.93, 1.17)) - 0.007) * sz, aa));
-    }
-    col += warm * bpGlow(P, muleC + vec2(-0.04, 0.062) * muleS, 0.006 * muleS) * 1.5 * lamps;
+    letter = vec3(-0.05, 0.249, lt);
   }
   // the snow leopard: down out of the rocks, under the arm, one long look at whoever is watching, and gone
   // (painted once, then laid behind the arm until it is through and in front of it after)
@@ -1648,6 +1767,16 @@ vec3 renderBorderPost(vec2 uv) {
     col = bpWho(col, P, guardF, 0.1, guardWalk, coatOurs * figL, figD, inkC, 1.0, gArm, 1.0, aa);
     col += warm * bpGlow(P, lamp, 0.0045) * 1.6 * max(lamps, 0.45) * gLamp;
   }
+  if (letter.z > 0.01) {
+    // the travellers' letter in the guard's hand, with its red seal
+    vec2 q = rot2(0.2) * (P - letter.xy);
+    float d = bpBox(q, vec2(0.0095, 0.007), 0.001);
+    col = mix(col, bpLin(vec3(0.97, 0.94, 0.86)) * (figL + 0.25 * lamps), bpFill(d, aa) * letter.z);
+    col = bpInk(col, inkC, d, aa, P, 0.7 * letter.z);
+    col = mix(col, bpLin(vec3(0.8, 0.14, 0.1)) * max(figL, 0.5), bpFill(length(q + vec2(0.0, 0.001)) - 0.0026, aa) * letter.z);
+  }
+  // riders on their way out pass in front of the arm and of whoever let them through
+  if (rideFront) col = mix(col, rideCol, rideCov * ef * leave);
   // a second guard: the relief from our side, or the other country's
   if (g2On > 0.5) {
     vec2 lamp = g2F + vec2(-0.016, 0.034) * (g2H / 0.1);
