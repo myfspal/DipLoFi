@@ -209,7 +209,7 @@
       },
       {
         "kind": "fixed",
-        "text": "Final pre-publish audio fixes: balanced Zen Garden Spa Calm dynamics, singing bowls, and soft water drops (no stray brush-snare turnarounds); tightened Desert Acoustic chant scheduling, mode switching, Phrygian/Hijaz caching, and steady-loop chants; trimmed Space Ambient level by ~2 dB with cleaner far-off voice hushing; capped Café Jazz upper-octave piano peaks and Rain thunder headroom; and prevented pre-roll thunder leaks when cut."
+        "text": "Final pre-publish audio fixes: balanced Zen Garden Spa Calm dynamics, singing bowls, and soft water drops (no stray brush-snare turnarounds); tightened Desert Acoustic chant scheduling, mode switching, Phrygian/Hijaz caching, and steady-loop chants; cleaner far-off voice hushing on Space Ambient; capped Café Jazz upper-octave piano peaks; and prevented pre-roll thunder leaks when cut."
       },
       {
         "kind": "fixed",

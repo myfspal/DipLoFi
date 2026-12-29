@@ -27,7 +27,7 @@ const LEVEL = 0.46;
 
 /** The roll's level for a Rain slider position (0..1). */
 export function thunderLevel(rain: number): number {
-  return LEVEL * Math.min(1.05, Math.sqrt(Math.max(0, rain) / 0.42));
+  return LEVEL * Math.min(1.3, Math.sqrt(Math.max(0, rain) / 0.42));
 }
 
 /** Scenes without rain to thunder in: space, and The Border's snow. */
