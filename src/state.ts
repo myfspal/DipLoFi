@@ -167,8 +167,9 @@ export const STATION_MODES: Partial<Record<GenreId, StationModeSpec>> = {
     ],
   },
   zen: {
-    // Spa Calm is what the station opens on, but its value is 'alt': links from before it existed carry no
-    // style, and so keep playing the temple music they were made with.
+    // Spa Calm is what the station opens on, though its value is 'alt'. Temple Garden plays only for a listener
+    // who picked it, and is the one written into links (`sv: 'temple'`): a link or a last visit that names no
+    // style opens on Spa Calm (owner, Dec 29 2026).
     heading: 'Mood',
     key: 'stationStyle',
     options: [
@@ -671,6 +672,7 @@ export function encodeConfigToHash(cfg: DipLoFiConfig): string {
   // Only written when it differs from the default, so older links stay compact.
   if (cfg.pianoVoice === 'grand') compact.pv = 'grand';
   if (cfg.stationStyle === 'alt') compact.sv = 'alt';
+  else if (cfg.genre === 'zen') compact.sv = 'temple';
   if (cfg.choirVoice && cfg.choirVoice !== 'classic') compact.cv = cfg.choirVoice;
   if (cfg.desertVoice && cfg.desertVoice !== 'journey') compact.dv = cfg.desertVoice;
   if (cfg.onCall) compact.oc = 1;
@@ -710,6 +712,9 @@ export function decodeConfigFromHash(hash: string): DipLoFiConfig | null {
     const pct = (v: unknown, fallback: number) =>
       typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(1, v / 100)) : fallback;
 
+    // A Zen Garden link with no style is from before it had two. It opens on Spa Calm, and at Spa Calm's tempo
+    // unless the listener had moved it off the 60 BPM the station used to open at.
+    const zenOld = genre === 'zen' && f.sv !== 'alt' && f.sv !== 'temple';
     const layerSeeds: LayerSeeds = {};
     if (typeof f.ls === 'object' && f.ls !== null && !Array.isArray(f.ls)) {
       const ls = f.ls as Record<string, unknown>;
@@ -732,7 +737,7 @@ export function decodeConfigFromHash(hash: string): DipLoFiConfig | null {
       layerSeeds,
       locks,
       bpm:
-        typeof f.b === 'number' && Number.isFinite(f.b)
+        typeof f.b === 'number' && Number.isFinite(f.b) && !(zenOld && Math.round(f.b) === 60)
           ? Math.max(meta.bpmMin, Math.min(meta.bpmMax, Math.round(f.b)))
           : base.bpm,
       vocals: pct(f.v, base.vocals),
@@ -756,7 +761,7 @@ export function decodeConfigFromHash(hash: string): DipLoFiConfig | null {
       // Links from before the option existed carry no `pv`/`sv`: they open on the classic voice.
       pianoVoice: f.pv === 'grand' ? 'grand' : 'felt',
       // A station without a second sound (Café Jazz had one once) opens on its only one.
-      stationStyle: f.sv === 'alt' && STATION_MODES[genre]?.key === 'stationStyle' ? 'alt' : 'classic',
+      stationStyle: zenOld ? defaultStationStyle(genre) : f.sv === 'alt' && STATION_MODES[genre]?.key === 'stationStyle' ? 'alt' : 'classic',
       // Links from before Staffer on Duty could be shared carry no `oc`: off.
       onCall: f.oc === 1 || f.oc === true,
       // Links from before v6 carry no `sl`: every layer on.
@@ -1328,7 +1333,8 @@ export class Store {
         weather,
         crt: follow ? (genre === 'synthwave' ? Math.random() < 0.85 : Math.random() < 0.08) : cur.crt,
         // A station's second mode: Felt Piano's is its voice (Felt or Grand); the others' is the style.
-        stationStyle: STATION_MODES[genre]?.key === 'stationStyle' && Math.random() < 0.35 ? (STATION_MODES[genre]!.options[1].value as StationStyleId) : defaultStationStyle(genre),
+        // Zen Garden stays on Spa Calm: Temple Garden is only ever the listener's own pick.
+        stationStyle: genre !== 'zen' && STATION_MODES[genre]?.key === 'stationStyle' && Math.random() < 0.35 ? (STATION_MODES[genre]!.options[1].value as StationStyleId) : defaultStationStyle(genre),
         ...(STATION_MODES[genre]?.key === 'pianoVoice' ? { pianoVoice: Math.random() < 0.35 ? ('grand' as const) : ('felt' as const) } : {}),
       },
       true

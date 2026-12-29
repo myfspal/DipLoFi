@@ -43,7 +43,7 @@ The first three lines of the newest version are what the "What's new" card shows
 
 ### Changed
 
-- **Zen Garden** opens on a new sound, **Spa Calm**: warm chords, bowed strings, a low, soft flute, singing bowls and no drum, slower and quieter than before. The original is still there as **Temple Garden** in the Mix tab, a little quieter, with its flute no longer louder than its koto. Links and saved mixes from before keep playing the temple music they were made with.
+- **Zen Garden** opens on a new sound, **Spa Calm**: warm chords, bowed strings, a low, soft flute, singing bowls and no drum, slower and quieter than before. The original is still there as **Temple Garden** in the Mix tab, a little quieter, with its flute no longer louder than its koto. Links and saved mixes from before open on Spa Calm too, so they play new music; Temple Garden is one tap away.
 - **Café Jazz** has a new piano, rebuilt overtone by overtone from measurements of a real grand and in stereo. It is still made on your device: the measurements are about 4 KB, and no recording is downloaded. (Measured from the Salamander Grand Piano by Alexander Holm, CC BY 3.0.)
 - Felt Piano's post is now called Line Advance Haze. It was The Residence Salon.
 - The Orbital Horizon scene has retired. Far Station has the view from orbit now, so links and saved mixes that used Orbital Horizon open there, with the same music. Its satellite and meteor shower went with it: a passport that has seen either shows an Orbital Horizon stamp with an "Expired" sticker, and the stamp for seeing every encounter no longer asks for them.
