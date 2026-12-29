@@ -80,7 +80,7 @@ export const STATION_MIX_DB: Record<GenreId, Record<MixLayer, number>> = {
   liquid: { drums: -2.3, bass: -10.5, chords: -6.3, melody: 5.9, vocals: -12.5 },
   garage: { drums: -5.6, bass: -14.2, chords: -12.4, melody: 5.7, vocals: -15 },
   dub: { drums: -7.7, bass: -8.3, chords: 10.8, melody: 22.5, vocals: -2.7 },
-  ambient: { drums: 0, bass: -11.1, chords: 2.9, melody: -5.8, vocals: -11.5 }, // v6.2: audition-matched un-squashed ratios, trimmed 2 dB so Space Ambient sits quieter than beat stations
+  ambient: { drums: 0, bass: -9.1, chords: 4.9, melody: -3.8, vocals: -9.5 }, // v6.2: audition-matched un-squashed ratios (strings lead, nebula warm, pulse/swells supportive); already trimmed together by the 2 dB the owner asked for, so do not trim again
   zen: { drums: -3, bass: -8.3, chords: 10.4, melody: 9.7, vocals: -13.7 }, // Dec 28 2026: 2.5 dB under the calibration on purpose (owner: "a bit loud")
   chiptune: { drums: -10.6, bass: -10.7, chords: 7.4, melody: 8.1, vocals: 0.6 },
   jazz: { drums: 7.5, bass: -4.1, chords: -1.1, melody: -4, vocals: -9.8 },
