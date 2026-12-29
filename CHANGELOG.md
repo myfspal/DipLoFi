@@ -18,6 +18,7 @@ The first three lines of the newest version are what the "What's new" card shows
 - Desert Acoustic plays on a double-course oud, or on a desert guitar if you prefer: choose under Lead voice in the Mix tab.
 - Desert Acoustic has singers: calls and long cries over the oud, and now and then a low chant. Choose how much you hear under Desert voices in the Mix tab.
 - Space Ambient has a voice too: one long breath from very far away, a few times a chapter. It follows the Voices slider.
+- Space Ambient has bowed-glass notes at some of its chord changes. In every other chapter the music falls away almost to a single held note, before the strings bring it back.
 - Things happen now in Embassy Window, Night Train, The Residence, Rain Corridor, Visa Window and Packout Day, one every six to ten minutes. We won't say what.
 - Rain Corridor turns corners. About two minutes in, and every four to six minutes after that, the flight banks into a new avenue and carries on.
 - After dark on Endless Range, there are boats out fishing by lamplight, and a lit camp here and there.
