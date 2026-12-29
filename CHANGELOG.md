@@ -35,7 +35,7 @@ The first three lines of the newest version are what the "What's new" card shows
 - Older cable codes on Lo-Fi Study: about one code in three plays some different chords. The quiet stretches keep soft drums and bass.
 - Older cable codes on PCS Packout: the chords are the same, with a new tune over them that you can hum, and a line of its own for the cello.
 - Older cable codes on Bossa Nova: the notes are the same, but the flute plays an octave lower and the percussion is softer, closer to a real player's.
-- Older cable codes on Zen Garden: Spa Calm has chords of its own. For the music you knew, choose Temple Garden under Mood in the Mix tab. Links and saved mixes from before still open on it.
+- Older cable codes on Zen Garden, and links and saved mixes from before, play new music on Spa Calm. For the music you knew, choose Temple Garden under Mood in the Mix tab.
 - Older cable codes on every other station play the same notes as before.
 - Café Jazz's new piano is rebuilt from measurements of a real grand, in stereo. It is still made on your device, with no recording to download. (Measured from the Salamander Grand Piano by Alexander Holm, CC BY 3.0.)
 - Orbital Horizon has retired. Links and saved mixes that used it open at Far Station with their own station and settings. If your Passport has a sighting from there, it shows an Orbital Horizon stamp marked "Expired".
