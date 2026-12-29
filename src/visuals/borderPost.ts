@@ -29,6 +29,8 @@
  * motion each one is a still picture that fades in, rests for half a minute and fades out.
  */
 
+import { borderRide } from './borderRide';
+
 export const BP_NONE = 0;
 export const BP_PAPERS = 1;
 export const BP_FLAGS = 2;
@@ -189,6 +191,7 @@ export class BorderScene {
   onLine: ((line: string) => void) | null = null;
   /** The dust storm: its length in seconds as it begins, 0 when it ends (early or not). The shelter audio follows it. */
   onStorm: ((sec: number) => void) | null = null;
+  private readonly riders = new Float32Array(12);
   private sceneSec = 0;
   private nextAt = 25 + Math.random() * 20;
   private kind = BP_NONE;
@@ -248,6 +251,9 @@ export class BorderScene {
     }
     this.uniforms();
   }
+
+  /** Whoever rides through just now, for the shader's u_bpR. */
+  ride(): Float32Array { return borderRide(this.kind, this.t, this.riders); }
 
   /** Tests: begin one now (kind as BP_*), `at` seconds in. */
   force(kind = BP_PAPERS, at = 0): void { this.cancel(); this.start(kind, false); this.t = at; }
