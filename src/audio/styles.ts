@@ -354,6 +354,8 @@ export interface StationBarInfo { // ambient
   chapterIndex?: number;
   /** Number of bars in the current section. */
   sectionBars?: number;
+  /** The section's place in the form. Below 5% Journey `section` is always a plain groove; this still moves on. */
+  formSection?: SectionType;
   /** Live chord readout hook for stations that own their own harmony. */
   onChord?: (label: string, time: number) => void;
 }
