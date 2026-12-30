@@ -94,7 +94,13 @@ function mono(ctx: Ctx, x: Float32Array<ArrayBuffer>, sr: number): AudioBuffer {
 /** Deterministic solo cry number `nth` for this cable code. */
 export function cryTake(seed: string, nth: number, keyPc: number, scale: readonly number[], barSec: number): Take & { bars: number } {
   const round = Math.floor(nth / CRIES.length);
-  const order = CRIES.map((_, i) => i).sort((a, b) => pick(seed, round, a, 201) - pick(seed, round, b, 201));
+  // Every song shuffles the five cries again. A song sings four at most, so the one it left out opens the next: a cry
+  // is never followed by itself, not even from one song to the next.
+  let order: number[] = [];
+  for (let k = 0; k <= round; k++) {
+    const opens = order[CRIES.length - 1];
+    order = CRIES.map((_, i) => i).sort((a, b) => (a === opens ? -1 : b === opens ? 1 : pick(seed, k, a, 201) - pick(seed, k, b, 201)));
+  }
   const which = order[nth % CRIES.length];
   const cry = CRIES[which];
   const root = placeIn(keyPc, 55);

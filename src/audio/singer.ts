@@ -13,7 +13,7 @@ import { runNow, runSliced, slicesChanged, type SliceJob } from './slices';
 
 export type Vowel = 'a' | 'A' | 'e' | 'E' | 'o' | 'u' | 'i';
 type Nasal = 'm' | 'n';
-export type Onset = Nasal | 'h' | 'y' | 'w' | 'r' | 'd' | '';
+export type Onset = Nasal | 'h' | 'y' | 'w' | 'r' | 'd' | 'g' | 'k' | '';
 
 export interface Syllable {
   at: number;
@@ -44,6 +44,8 @@ export interface Singer {
   ring?: number;
   late?: number;
   cents?: number;
+  /** Breath only: the folds stay open. */
+  whisper?: boolean;
 }
 
 /* --------------------------------------------------------------------------- the glottal pulse */
@@ -226,10 +228,11 @@ export function* sing(phrase: Phrase, who: Singer, sr: number): Generator<void, 
     } else if (s.on === 'r') {
       mouth.push([t - 0.05, [420, 1350, 2050, 3200]], [t - 0.01, [400, 1350, 1950, 3200]]);
       vk.push([t - 0.045, 0.9], [t - 0.022, 0.22], [t - 0.006, 0.25], [t + 0.02, 1]);
-    } else if (s.on === 'd') {
-      const q = [280, 1650, 2650, 3400];
+    } else if (s.on === 'd' || s.on === 'g' || s.on === 'k') {
+      const q = s.on === 'd' ? [280, 1650, 2650, 3400] : [290, 1500, 2100, 3300];
+      const shut = s.on === 'k' ? 0 : 0.13;
       mouth.push([t - 0.07, q], [t - 0.005, q]);
-      vk.push([t - 0.085, 0.8], [t - 0.06, 0.13], [t - 0.008, 0.13], [t + 0.03, 1]);
+      vk.push([t - 0.085, 0.8], [t - 0.06, shut], [t - 0.008, shut], [t + 0.03, 1]);
     } else {
       mouth.push([t - 0.05, a]);
       vk.push([t - 0.03, 0], [t + 0.045, 1]);
@@ -276,6 +279,7 @@ export function* sing(phrase: Phrase, who: Singer, sr: number): Generator<void, 
     gain[i] = 10 ** (((e - 1) * 26) / 20) * v * (1 - 0.35 * thin[i]);
     hiss[i] = gain[i] * (0.35 + 1.1 * (1 - e) + breath[i] * 1.6 + puff[i] + 1.2 * thin[i]) + (v < 0.6 ? puff[i] * 0.25 * e : 0);
     rd[i] = clamp(2.15 - 1.65 * e - (who.press ?? 0) + 0.75 * thin[i] + 0.5 * breath[i] + (v > 0 ? 0.9 * (1 - v) : 0), 0.32, 2.6);
+    if (who.whisper) hiss[i] = 3.2 * e * Math.max(v, puff[i] * 0.3);
     rough[i] = (who.jitter ?? 0.0045) * (1 + 2 * thin[i] + 1.5 * (1 - e));
   }
   yield;
@@ -332,7 +336,7 @@ export function* sing(phrase: Phrase, who: Singer, sr: number): Generator<void, 
     const p = ph * TAB_N, pi = p | 0, pu = p - pi;
     const o0 = ri * (TAB_N + 1) + pi, o1 = o0 + TAB_N + 1;
     const s0 = tab[o0] + (tab[o0 + 1] - tab[o0]) * pu, s1 = tab[o1] + (tab[o1 + 1] - tab[o1]) * pu;
-    let s = (s0 + (s1 - s0) * ru) * ja;
+    let s = who.whisper ? 0 : (s0 + (s1 - s0) * ru) * ja;
     if (growl) s *= 1 - growl * 0.45 * (0.5 + 0.5 * Math.cos(Math.PI * (odd ? ph + 1 : ph)));
     const te = open[ri];
     const w = (rnd() + rnd() - 1) * 2.45;

@@ -32,7 +32,12 @@ const ok = (c, m, d) => { console.log((c ? 'PASS ' : 'FAIL ') + m + (d === undef
     ];
     {
       const H = await import('/src/audio/stations/desertChant.ts');
-      for (let i = 0; i < 4; i++) takes.push(H.chantTake('GENEVA', i, i % 3, [2, 7, 0, 9][i], i % 2 ? [0, 1, 4, 5, 7, 8, 10] : [0, 1, 3, 5, 7, 8, 10], [2.8, 3.33][i % 2])); // the four groups
+// Every chant, both lengths, over keys, scales and tempos.
+      for (let i = 0; i < 10; i++) for (const long of [false, true]) {
+        const barSec = [2.2, 2.79, 3.33][i % 3], t = H.chantTake('GENEVA', i, long, [2, 7, 0, 9][i % 4], i % 2 ? [0, 1, 4, 5, 7, 8, 10] : [0, 1, 3, 5, 7, 8, 10], barSec);
+        takes.push(t);
+        (res.fits ??= []).push({ key: t.key, over: +(t.seconds - t.bars * barSec).toFixed(2), late: t.drum.filter((h) => h.at > t.seconds).length });
+      }
     }
     res.takes = takes.map((t) => {
       const { b, slowest } = run(t);
@@ -49,11 +54,14 @@ const ok = (c, m, d) => { console.log((c ? 'PASS ' : 'FAIL ') + m + (d === undef
       const cfg = { ...S.createDefaultConfig(genre, seed), ...patch };
       const ctx = new OfflineAudioContext(2, 8000 * seconds, 8000);
       const bus = E.createEffectsBus(ctx);
-      const log = [], plucks = [];
+      const log = [], plucks = [], hands = [];
       const start = AudioBufferSourceNode.prototype.start;
       AudioBufferSourceNode.prototype.start = function (t, ...r) {
         const sr = this.buffer?.sampleRate;
-        if (sr === 32000 || sr === 24000) log.push([+t.toFixed(2), sr === 32000 ? 'cry' : this.buffer.numberOfChannels === 2 ? 'chant' : 'far']);
+        if (sr === 32000 || sr === 24000) {
+          if (this.buffer.duration < 0.5) hands.push(+t.toFixed(2)); // a clap
+          else log.push([+t.toFixed(2), sr === 32000 ? 'cry' : this.buffer.numberOfChannels === 2 ? 'chant' : 'far', +this.buffer.duration.toFixed(2)]);
+        }
         else if (!this.loop && this.buffer?.numberOfChannels === 1 && Math.abs(this.buffer.duration - 3.2) < 0.01) plucks.push(+t.toFixed(2)); // Desert's strings (KS_SECONDS)
         return start.call(this, t, ...r);
       };
@@ -66,7 +74,7 @@ const ok = (c, m, d) => { console.log((c ? 'PASS ' : 'FAIL ') + m + (d === undef
         seq.scheduleNext();
       }
       AudioBufferSourceNode.prototype.start = start;
-      return { log, plucks, takes: V.boothStats(ctx) };
+      return { log, plucks, hands, takes: V.boothStats(ctx) };
     }
     res.desert = await sung('desert', 'OSLO-DEMARCHE-908', { desertVoice: 'cry', vocals: 0.6 }, 180);
     res.chants = await sung('desert', 'OSLO-DEMARCHE-908', { desertVoice: 'full', vocals: 0.6 }, 222);
@@ -78,7 +86,7 @@ const ok = (c, m, d) => { console.log((c ? 'PASS ' : 'FAIL ') + m + (d === undef
     res.raisedAnywhere = [];
     for (const code of ['OSLO-DEMARCHE-908', 'GENEVA-BRIEFING-042', 'LAGOS-ANNEX-317', 'HANOI-CABLE-511']) for (const at of [28, 50, 72, 94, 116]) {
       const r = await sung('desert', code, { desertVoice: 'full', vocals: 0 }, at + 24, at);
-      const over = r.log.filter(([t, k]) => k === 'chant' && r.plucks.some((p) => p > t + 0.2 && p < t + 9));
+      const over = r.log.filter(([t, k, d]) => k === 'chant' && r.plucks.some((p) => p > t + 0.2 && p < t + d));
       res.raisedAnywhere.push({ code, at, first: r.log[0], over });
     }
     // The shared "ooh" chop answers a raised slider, but not on Desert, which has its own singers.
@@ -102,9 +110,9 @@ const ok = (c, m, d) => { console.log((c ? 'PASS ' : 'FAIL ') + m + (d === undef
       return [c, {
         forms: n.map((i) => [...D.chantSong(c, i).form].join()),
         songs: n.map((i) => JSON.stringify(D.chantSong(c, i).slots)),
-        chants: n.map((i) => JSON.stringify(H.chantLines(c, i))),
+        chants: Array.from({ length: 40 }, (_, i) => H.chantChoice(c, i).which),
+        long: n.every((i) => D.chantSong(c, i).slots.some((s) => s.long)),
         journey: Array.from({ length: 24 }, (_, i) => D.resolveDesertVoice('journey', i, c)[0]).join(''),
-        endings: n.every((i) => { const v = [0, 1, 2].map((k) => H.chantLines(c, i, k).map((l) => JSON.stringify(l))); return v.every((x) => x[0] === v[0][0]) && new Set(v.map((x) => x[1])).size === 3; }),
         early: first.form.has('intro') || first.form.has('grooveA'),
       }];
     }));
@@ -143,13 +151,16 @@ const ok = (c, m, d) => { console.log((c ? 'PASS ' : 'FAIL ') + m + (d === undef
   const stage = inRefrain(R.form0);
   const chants = R.chants.log.filter(([, k]) => k === 'chant');
   ok(chants.length >= 3 && chants.every(([t]) => stage(t + 0.2)), 'Chants & Drone: the chant only sings in the refrains', { form: R.form0, log: R.chants.log });
+  ok(chants.every(([a, , d], i) => !chants.some(([b], j) => j !== i && b > a && b < a + d)), 'two chants never sound together', chants);
+  ok(R.fits.every((f) => f.over <= 0.01 && !f.late), 'every chant ends within its bars, and its drum with it', R.fits.filter((f) => f.over > 0.01 || f.late));
+  const sungOver = (r) => r.hands.filter((t) => r.log.some(([a, , d]) => t > a + 0.3 && t < a + d - 2.8));
+  ok(R.journey.hands.length > 60 && !sungOver(R.journey).length && !sungOver(R.chants).length && !R.chants.hands.some(stage), 'claps come in some verses, never in a refrain or over a cry', { journey: R.journey.hands.length, over: sungOver(R.journey).slice(0, 4) });
   ok(R.chants.plucks.filter(stage).length === 0 && R.chants.plucks.length > 100, 'no oud, guitar or bass while the chant has the stage', { inRefrain: R.chants.plucks.filter(stage).slice(0, 5), elsewhere: R.chants.plucks.length });
   ok(R.chantsOff.plucks.filter(stage).length > 20, 'Voices at 0: the oud plays through the whole song', R.chantsOff.plucks.filter(stage).length);
   ok(kinds({ log: R.journey.log.filter(([t]) => t < 223) }).chant >= 3 && R.journey.log.filter(([t]) => t > 223).length >= 3 && R.journey.log.every(([t, k]) => t < 223 || k === 'cry'), 'Journey: a chant song, then a song of cries', R.journey.log);
   for (const [code, v] of Object.entries(R.hour)) {
     const twice = (l) => l.some((x, i) => i && x === l[i - 1]);
-    ok(!twice(v.forms) && new Set(v.forms).size === 6 && new Set(v.chants).size === v.chants.length && new Set(v.songs).size >= 11 && !/ff|ccc/.test(v.journey) && v.journey.startsWith('f') && /fcf/.test(v.journey) && /fccf/.test(v.journey), `${code}: twelve chant songs, no layout twice running, no chant twice; Journey never has two chant songs running`, { songs: new Set(v.songs).size, journey: v.journey });
-    ok(v.endings, `${code}: a chant comes back with the same first line and another ending`);
+    ok(!twice(v.forms) && new Set(v.forms).size === 6 && !twice(v.chants) && new Set(v.chants.slice(0, 5)).size === 5 && v.long && new Set(v.songs).size >= 11 && !/ff|ccc/.test(v.journey) && v.journey.startsWith('f') && /fcf/.test(v.journey) && /fccf/.test(v.journey), `${code}: twelve chant songs, no layout twice running, no chant twice running, all five in the first five, a long one in every song; Journey never has two chant songs running`, { songs: new Set(v.songs).size, journey: v.journey });
     ok(v.early, `${code}: the first song's chant comes within its first half minute`);
   }
   ok(R.raisedCry.log[0]?.[0] < 53 && R.raisedChant.log[0]?.[0] < 53, 'Voices turned up mid-song: someone sings within two bars', [R.raisedCry.log, R.raisedChant.log]);
