@@ -45,6 +45,7 @@ export type FormId = 'song' | 'lofi' | 'house' | 'drift'
   | 'dub'
   | 'intimate'
   | 'garden' // zen
+  | 'caravan' // desert
   | 'jazz'; // jazz
 
 /** Section lengths in seconds at Journey = 0.5; they are rounded to whole phrases. */
@@ -100,6 +101,11 @@ const FORMS: Record<FormId, Array<[SectionType, number]>> = {
     ['intro', 24], ['grooveA', 62], ['peak', 66], ['breakdown', 26], // zen
     ['grooveB', 62], ['peak2', 68], ['outro', 24], // zen
   ], // zen
+  // Desert Acoustic: long hypnotic stretches (45-67 s) with a wide 16-bar breakdown valley, no choppy builds.
+  caravan: [ // desert
+    ['intro', 24], ['grooveA', 60], ['peak', 56], ['breakdown', 40], // desert
+    ['grooveB', 60], ['peak2', 64], ['outro', 26], // desert
+  ], // desert
   // packout: one guitar alone for two phrases, the band joins, a short lift, a peak, the "box count" breakdown, // packout
   // the band again, a second lift and peak, and the guitar alone to close. // packout
   packout: [ // packout
@@ -200,6 +206,11 @@ const FORM_OVERRIDES: Partial<Record<FormId, Partial<Record<SectionType, Partial
     breakdown: { drums: 0.16, bass: 0.32, chords: 0.58, melody: 0.44, vocals: 0.35 },
     peak: { drums: 0.78, bass: 0.86, chords: 0.92, melody: 0.94, vocals: 0.72 },
     peak2: { drums: 0.86, bass: 0.92, chords: 0.96, melody: 1.0, vocals: 0.78 },
+  },
+  caravan: { // desert: long hypnotic stretches with a warm chant-ready breakdown valley
+    intro: { drums: 0.28, bass: 0.30, chords: 0.62, melody: 0.35, vocals: 0.55 },
+    breakdown: { drums: 0.24, bass: 0.26, chords: 0.68, melody: 0.42, vocals: 0.92 },
+    outro: { drums: 0.24, bass: 0.32, chords: 0.58, melody: 0.32, vocals: 0.45 },
   },
 };
 

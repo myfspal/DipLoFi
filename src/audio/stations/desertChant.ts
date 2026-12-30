@@ -2,156 +2,318 @@ import { levelled, sing, type Onset, type Phrase, type Singer, type Take, type V
 import { pick, placeIn } from './v6kit';
 
 /**
- * Desert Acoustic: the low group chants of Chants & Drone.
+ * Desert Acoustic: warm baritone ensemble chants.
  *
- * Five chants, each written out by hand: a procession, one man whom the others answer, a held stone of a note, warriors,
- * and one that rises voice by voice. They keep their own slow time instead of the band's, which is silent under them, so
- * each carries its own drum strokes. The syllables are our own and mean nothing in any language.
+ * Five singable, non-lexical modal archetypes (procession, vesper, stone, horizon, rising), each rendered with
+ * six distinct singers (zero double() chorus flange, zero whisper noise, zero harsh d/k/g plosives) anchored
+ * around Warm Baritone (D3). Four deterministic voicing profiles and per-syllable vowel shading mutate each
+ * cable code so chants stay fresh across long sessions while remaining identical for the same seed.
  */
 
 const LOW_SR = 24000;
 /** The first syllable sits this far into a take: its breath comes before the beat. */
 export const CHANT_LEAD = 0.14;
-/** Bars a chant takes: a short one leaves room for a cry in an eight-bar refrain, a long one fills it. */
+/** Bars a chant takes: a short one fits 5 bars (intro/outro/paired), a long one fills 8 bars (breakdown valley). */
 export const SHORT_BARS = 5;
 export const LONG_BARS = 8;
 /** The bar, in seconds, that the chants were written against (86 BPM). */
 const HOME_BAR = 2.79;
 
-/** Steps in semitones above the singer's own note. R and T stand for the scale's second and third. */
-const R = 1.35, T = 4;
+/** Scale markers: R and T stand for the active mode's second and third. */
+const R = 1.3;
+const T = 4;
 type Step = number | ReadonlyArray<readonly [part: number, semis: number]>;
 /** [beat, beats held, onset, vowel from, vowel to, effort, step, closes on a hum] */
 type Sung = readonly [number, number, Onset, Vowel, Vowel, number, Step, boolean?];
 type Line = readonly Sung[];
-type Kind = 'throat' | 'low' | 'mid' | 'fifth' | 'high' | 'hoarse' | 'whisper';
-interface Part { kind: Kind; sung: number; /** More people, made from the ones who sing: cheap. */ doubled?: number; line: Line; gain?: number }
-interface Hit { at: number; level: number }
-interface Score { beat: number; beats: number; parts: Part[]; drum: ReadonlyArray<readonly [number, number]>; vibrato?: number }
+type Role = 'anchor' | 'core' | 'fifth' | 'halo';
 
-const after = (line: Line, beats: number, k = 1): Sung[] => line.map(([b, h, o, v, w, e, s, hum]) => [b + beats, h, o, v, w, e * k, s, hum] as const);
-const between = (line: Line, from: number, to: number): Sung[] => line.filter(([b]) => b >= from && b < to);
-const each = (n: number, every: number, hits: ReadonlyArray<readonly [number, number]>): Array<readonly [number, number]> =>
-  Array.from({ length: n }, (_, k) => hits.map(([b, g]) => [b + k * every, g] as const)).flat();
+interface SingerSpec {
+  role: Role;
+  up: number;
+  growl: number;
+  press: number;
+  ring: number;
+  gain: number;
+  pan: number;
+  size?: number;
+  line: Line;
+}
 
-/** Seven slow beats: a circle walking. */
+interface Score {
+  beat: number;
+  beats: number;
+  p1Beats: number;
+  p2Beats: number;
+  vibrato: number;
+  singers: SingerSpec[];
+  drum: ReadonlyArray<readonly [number, number]>;
+}
+
+export interface VoicingProfile {
+  name: string;
+  anchor: number;
+  core: number;
+  fifth: number;
+  halo: number;
+  split: boolean;
+}
+
+export const VOICING_PROFILES: readonly VoicingProfile[] = [
+  { name: 'Warm Baritone Core', anchor: 1.0, core: 1.0, fifth: 1.0, halo: 1.0, split: false },
+  { name: 'Open Fifths & Halo', anchor: 0.78, core: 0.86, fifth: 1.22, halo: 1.24, split: false },
+  { name: 'Responsive Split', anchor: 0.90, core: 0.98, fifth: 1.12, halo: 1.10, split: true },
+  { name: 'Hollow Drone + Oct', anchor: 1.38, core: 0.72, fifth: 0.88, halo: 1.28, split: false },
+];
+
+const after = (line: Line, beats: number, k = 1): Sung[] =>
+  line.map(([b, h, o, v, w, e, s, hum]) => [b + beats, h, o, v, w, e * k, s, hum] as const);
+
+/** Seven slow beats: a walking modal circle (3 phrases when long, 2 when short). */
 function procession(long: boolean, turn: number): Score {
-  const first: Line = [[0, 0.9, 'd', 'o', 'a', 1, 0], [1, 0.95, 'm', 'a', 'E', 0.84, R], [2, 0.45, 'r', 'a', 'a', 0.74, 0], [2.5, 0.45, '', 'u', 'u', 0.7, 0], [3, 1.4, 'h', 'a', 'a', 0.98, 0], [4.5, 2.2, 'n', 'E', 'o', 0.9, 0]];
-  const under: Line = [[0, 0.9, 'd', 'o', 'a', 1, 0], [1, 0.95, 'm', 'a', 'E', 0.84, R], [2, 0.9, 'r', 'a', 'a', 0.8, 0], [3, 1.4, 'y', 'a', 'u', 0.95, -2], [4.5, 2.2, 'm', 'o', 'o', 0.9, [[0, -2], [0.4, 0]], true]];
-  const lift: Line = [[0, 1.9, 'h', 'a', 'a', 1, [[0, 0], [0.35, 5]]], [2, 0.45, 'r', 'E', 'E', 0.8, T], [2.5, 0.45, 'n', 'a', 'a', 0.78, R], [3, 1.4, 'w', 'a', 'o', 0.96, 0], [4.5, 2.2, 'd', 'u', 'a', 0.92, 0]];
-  const home: Line = [[0, 0.9, 'n', 'a', 'a', 1, R], [1, 0.95, 'm', 'u', 'a', 0.86, 0], [2, 0.9, 'r', 'o', 'o', 0.8, -2], [3, 3.5, 'h', 'a', 'u', 0.95, [[0, -5], [0.3, -5], [0.55, 0]], true]];
-  const line = long ? [...first, ...after(turn ? under : lift, 7), ...after(home, 14)] : turn ? [...lift, ...after(home, 7)] : [...first, ...after(under, 7)];
-  return {
-    beat: 0.94, beats: long ? 21 : 14,
-    parts: [{ kind: 'throat', sung: 3, doubled: 1, line }, { kind: 'low', sung: 2, doubled: 2, line }, { kind: 'mid', sung: 2, doubled: 3, line }, { kind: 'fifth', sung: 1, doubled: 1, line }, { kind: 'whisper', sung: 2, line }],
-    drum: each(long ? 3 : 2, 7, [[0, 0.95], [3, 0.6], [4.5, 0.74]]),
-  };
-}
+  const p1: Line = [
+    [0, 1.0, 'h', 'o', 'a', 0.90, 0],
+    [1.05, 0.95, 'm', 'a', 'E', 0.80, R],
+    [2.05, 0.9, 'w', 'a', 'a', 0.78, 0],
+    [3.0, 1.4, 'h', 'a', 'a', 0.92, 0],
+    [4.5, 2.2, 'n', 'E', 'o', 0.86, 0, true],
+  ];
+  const p2: Line = [
+    [0, 1.9, 'h', 'a', 'a', 0.96, [[0, 0], [0.4, 5]]],
+    [2.0, 0.95, 'm', 'E', 'a', 0.86, T],
+    [3.0, 1.4, 'w', 'a', 'o', 0.92, R],
+    [4.5, 2.2, 'h', 'o', 'a', 0.90, [[0, R], [0.45, 0]], true],
+  ];
+  const p2Alt: Line = [
+    [0, 1.0, 'h', 'o', 'a', 0.92, 0],
+    [1.05, 0.95, 'm', 'a', 'E', 0.84, R],
+    [2.05, 0.9, 'w', 'a', 'a', 0.80, 0],
+    [3.0, 1.4, 'n', 'a', 'u', 0.94, -2],
+    [4.5, 2.2, 'm', 'o', 'o', 0.88, [[0, -2], [0.42, 0]], true],
+  ];
+  const p3: Line = [
+    [0, 1.0, 'n', 'a', 'a', 0.92, R],
+    [1.05, 0.95, 'm', 'u', 'a', 0.84, 0],
+    [2.05, 0.9, 'w', 'o', 'o', 0.80, -2],
+    [3.0, 3.6, 'h', 'a', 'u', 0.90, [[0, -5], [0.32, -5], [0.58, 0]], true],
+  ];
 
-/** One man asks and everyone answers. */
-function answered(long: boolean, turn: number): Score {
-  const asks: Line = [[0, 1.4, 'y', 'a', 'a', 0.9, [[0, 7], [0.4, 5]]], [1.5, 0.45, 'r', 'E', 'E', 0.74, T], [2, 0.9, 'm', 'a', 'o', 0.8, R], [3, 1.8, 'd', 'u', 'a', 0.8, 0]];
-  const asksAgain: Line = [[0, 0.9, 'n', 'a', 'a', 0.95, 7], [1, 0.45, 'd', 'E', 'E', 0.8, 8.2], [1.5, 1.4, 'h', 'a', 'a', 0.95, 7], [3, 0.45, 'r', 'u', 'u', 0.76, 5], [3.5, 1.4, 'm', 'a', 'a', 0.84, [[0, T], [0.4, R]]]];
-  const all: Line = [[5, 0.9, 'h', 'a', 'u', 1, 0], [6, 0.45, 'm', 'a', 'a', 0.82, 0], [6.5, 2.6, 'r', 'a', 'o', 0.95, 0, true]];
-  const allAgain: Line = [[5, 0.9, 'h', 'a', 'u', 1, R], [6, 0.45, 'm', 'a', 'a', 0.82, 0], [6.5, 2.9, 'r', 'a', 'o', 0.98, [[0, -2], [0.35, 0]], true]];
-  const lead = long ? [...asks, ...after(asksAgain, 10)] : turn ? asksAgain : asks;
-  const group = long ? [...all, ...after(allAgain, 10)] : turn ? allAgain : all;
+  const m = turn ? p2Alt : p2;
+  const full: Line = long ? [...p1, ...after(m, 7), ...after(p3, 14)] : [...(turn ? p2 : p1), ...after(p3, 7)];
+  const liftAndHome: Line = long ? [...after(m, 7), ...after(p3, 14)] : after(p3, 7);
+  const homeOnly: Line = after(p3, long ? 14 : 7);
+
   return {
-    beat: 0.86, beats: long ? 20 : 10,
-    parts: [
-      { kind: 'hoarse', sung: 1, line: lead, gain: 3.4 }, { kind: 'throat', sung: 3, doubled: 1, line: group }, { kind: 'low', sung: 2, doubled: 3, line: group },
-      { kind: 'mid', sung: 2, doubled: 3, line: group }, { kind: 'fifth', sung: 1, doubled: 1, line: long ? between(group, 10, 20) : group }, { kind: 'whisper', sung: 2, line: group },
+    beat: 0.98,
+    beats: long ? 21 : 14,
+    p1Beats: 7,
+    p2Beats: long ? 14 : 7,
+    vibrato: 9,
+    drum: long
+      ? [[0, 0.85], [3, 0.56], [4.5, 0.66], [7, 0.94], [10, 0.62], [11.5, 0.72], [14, 0.90], [17, 0.66]]
+      : [[0, 0.85], [3, 0.56], [4.5, 0.66], [7, 0.92], [10, 0.64]],
+    singers: [
+      { role: 'anchor', up: -12, growl: 0.42, press: 0.02, ring: 0.22, gain: 0.66, pan: -0.34, line: full },
+      { role: 'core', up: 0, growl: 0.14, press: -0.18, ring: 0.18, gain: 1.0, pan: -0.46, line: full },
+      { role: 'core', up: 0, growl: 0.10, press: -0.22, ring: 0.16, gain: 0.94, pan: 0.42, line: full },
+      { role: 'core', up: 0, growl: 0.08, press: -0.24, ring: 0.15, gain: 0.84, pan: -0.06, line: liftAndHome },
+      { role: 'fifth', up: 7, growl: 0.04, press: -0.24, ring: 0.16, gain: 0.62, pan: -0.62, line: liftAndHome },
+      { role: 'halo', up: 12, growl: 0.02, press: -0.26, ring: 0.14, gain: 0.46, size: 1.11, pan: 0.56, line: homeOnly },
     ],
-    drum: each(long ? 2 : 1, 10, [[0, 0.32], [5, 1], [6.5, 0.7]]),
   };
 }
 
-/** Throat singers hold one note while the vowel turns; whispers count over it. */
+/** Antiphonal call-and-response: two warm baritones ask, the full ensemble answers inside the canyon. */
+function vesper(long: boolean, turn: number): Score {
+  const c1: Line = [[0, 1.4, 'h', 'a', 'a', 0.88, 5], [1.5, 0.9, 'm', 'E', 'E', 0.82, T], [2.4, 1.2, 'w', 'a', 'o', 0.84, [[0, R], [0.55, 0]]]];
+  const c2: Line = [[0, 1.4, 'h', 'a', 'a', 0.94, 7], [1.5, 0.9, 'm', 'E', 'a', 0.86, 5], [2.4, 1.2, 'w', 'a', 'o', 0.88, T]];
+  const c3: Line = [[0, 1.4, 'n', 'a', 'a', 0.92, 5], [1.5, 0.9, 'm', 'E', 'E', 0.84, T], [2.4, 1.2, 'w', 'a', 'u', 0.84, [[0, R], [0.5, 0]]]];
+  const a1: Line = [[3.8, 1.4, 'h', 'a', 'u', 0.90, 0], [5.3, 2.5, 'm', 'o', 'a', 0.88, [[0, R], [0.5, 0]], true]];
+  const a2: Line = [[3.8, 1.4, 'h', 'a', 'u', 0.95, R], [5.3, 2.5, 'm', 'o', 'a', 0.92, [[0, -2], [0.45, 0]], true]];
+  const a3: Line = [[3.8, 1.4, 'h', 'a', 'u', 0.96, 0], [5.3, 2.5, 'm', 'o', 'a', 0.92, [[0, R], [0.55, 0]], true]];
+
+  const call: Line = long
+    ? [...c1, ...after(turn ? c3 : c2, 8), ...after(turn ? c2 : c3, 16)]
+    : [...(turn ? c2 : c1), ...after(c3, 8)];
+  const answer: Line = long
+    ? [...a1, ...after(turn ? a3 : a2, 8), ...after(a3, 16)]
+    : [...(turn ? a2 : a1), ...after(a3, 8)];
+  const coreFull: Line = [...call, ...answer].sort((x, y) => x[0] - y[0]);
+
+  return {
+    beat: 0.88,
+    beats: long ? 24 : 15,
+    p1Beats: 8,
+    p2Beats: long ? 16 : 8,
+    vibrato: 9,
+    drum: long
+      ? [[0, 0.42], [3.8, 0.88], [8, 0.45], [11.8, 0.94], [16, 0.48], [19.8, 0.96]]
+      : [[0, 0.42], [3.8, 0.9], [8, 0.46], [11.8, 0.94]],
+    singers: [
+      { role: 'anchor', up: -12, growl: 0.42, press: 0.02, ring: 0.22, gain: 0.66, pan: -0.34, line: answer },
+      { role: 'core', up: 0, growl: 0.14, press: -0.18, ring: 0.18, gain: 1.0, pan: -0.46, line: coreFull },
+      { role: 'core', up: 0, growl: 0.10, press: -0.22, ring: 0.16, gain: 0.94, pan: 0.42, line: coreFull },
+      { role: 'core', up: 0, growl: 0.08, press: -0.24, ring: 0.15, gain: 0.84, pan: -0.06, line: long ? after(a2, 8).concat(after(a3, 16)) : answer },
+      { role: 'fifth', up: 7, growl: 0.04, press: -0.24, ring: 0.16, gain: 0.62, pan: -0.62, line: answer },
+      { role: 'halo', up: 12, growl: 0.02, press: -0.26, ring: 0.14, gain: 0.46, size: 1.11, pan: 0.56, line: long ? after(a3, 16) : after(a3, 8) },
+    ],
+  };
+}
+
+/** Sustained overlapping stone vowels: staggered breathing so the chord never stops. */
 function stone(long: boolean, turn: number): Score {
-  const turns: ReadonlyArray<readonly [Vowel, Vowel]> = turn ? [['u', 'a'], ['E', 'u'], ['a', 'o']] : [['a', 'o'], ['o', 'E'], ['u', 'a']];
-  const spans = long ? [7, 7, 6.4] : [7, 6];
-  const held: Sung[] = [], others: Sung[] = [], counted: Sung[] = [];
-  let b = 0;
-  spans.forEach((span, k) => {
-    const [v, w] = turns[k];
-    const lean: Step = k === 1 ? [[0, 0], [0.35, R], [0.72, 0]] : 0;
-    held.push([b, span - 0.7, k % 2 ? 'm' : '', v, w, 0.88 + 0.03 * k, lean, true]);
-    if (k < spans.length - 1) others.push([b + 3.5, spans[k + 1] - 0.2, '', w, v, 0.84 + 0.04 * k, 0, true]); // breathe where the others hold
-    const words: ReadonlyArray<readonly [Onset, Vowel]> = [['h', 'a'], ['r', 'E'], ['d', 'a'], ['m', 'u'], ['n', 'a'], ['h', 'E']];
-    if (k || !long) words.forEach(([on, x], j) => counted.push([b + 1 + j * 0.5 + (j > 2 ? 1 : 0), 0.4, on, x, x, 1, 0]));
-    b += span;
-  });
-  const from = long ? 14 : 7;
-  const above: Line = [[from, spans[spans.length - 1] - 0.6, '', 'u', 'o', 0.7, [[0, 0], [0.35, R], [0.72, 0]]]];
+  const waveA: Line = long
+    ? [
+      [0, 6.8, '', turn ? 'o' : 'a', turn ? 'a' : 'o', 0.88, 0, true],
+      [7, 6.8, 'm', 'o', 'E', 0.90, [[0, 0], [0.35, R], [0.7, 0]], true],
+      [14, 6.8, 'w', 'u', 'a', 0.86, 0, true],
+    ]
+    : [
+      [0, 6.4, '', turn ? 'u' : 'a', 'o', 0.88, 0, true],
+      [6.6, 6.6, 'm', 'o', 'u', 0.86, [[0, 0], [0.35, R], [0.72, 0]], true],
+    ];
+  const waveB: Line = long
+    ? [
+      [3.6, 6.8, '', 'o', 'a', 0.84, 0, true],
+      [10.6, 6.8, 'n', 'a', 'E', 0.88, [[0, R], [0.42, T], [0.78, 0]], true],
+      [17.6, 3.6, 'm', 'o', 'u', 0.78, 0, true],
+    ]
+    : [
+      [3.2, 6.4, 'n', 'o', 'a', 0.84, 0, true],
+      [9.8, 3.6, 'm', 'a', 'u', 0.80, 0, true],
+    ];
+  const fifth: Line = long
+    ? [
+      [0.4, 6.4, 'h', 'a', 'o', 0.82, 0, true],
+      [7.4, 6.6, 'm', 'o', 'a', 0.88, 0, true],
+      [14.2, 6.8, 'n', 'u', 'o', 0.80, 0, true],
+    ]
+    : [[0.4, 6.0, 'h', 'a', 'o', 0.82, 0, true], [6.8, 6.4, 'n', 'u', 'o', 0.82, 0, true]];
+  const halo: Line = long
+    ? [[7.2, 6.8, 'h', 'u', 'o', 0.74, [[0, 0], [0.38, R], [0.76, 0]], true], [14.4, 6.4, 'm', 'o', 'a', 0.66, 0, true]]
+    : [[6.8, 6.2, 'h', 'u', 'o', 0.72, [[0, 0], [0.38, R], [0.76, 0]], true]];
+
   return {
-    beat: 1, beats: b, vibrato: 5,
-    parts: [
-      { kind: 'throat', sung: 2, doubled: 1, line: held, gain: 1.1 }, { kind: 'throat', sung: 2, doubled: 1, line: others }, { kind: 'low', sung: 2, doubled: 1, line: held },
-      { kind: 'mid', sung: 1, doubled: 2, line: others, gain: 0.9 }, { kind: 'fifth', sung: 1, doubled: 1, line: held, gain: 0.7 }, { kind: 'high', sung: 1, doubled: 1, line: above, gain: 0.7 }, { kind: 'whisper', sung: 3, line: counted, gain: 1.8 },
+    beat: 1.0,
+    beats: long ? 21.5 : 13.5,
+    p1Beats: 7,
+    p2Beats: long ? 14 : 7,
+    vibrato: 6,
+    drum: long ? [[0, 0.88], [7, 0.94], [14, 0.88]] : [[0, 0.88], [6.6, 0.9]],
+    singers: [
+      { role: 'anchor', up: -12, growl: 0.42, press: 0.02, ring: 0.22, gain: 0.66, pan: -0.34, line: waveA },
+      { role: 'core', up: 0, growl: 0.14, press: -0.18, ring: 0.18, gain: 1.0, pan: -0.46, line: waveA },
+      { role: 'core', up: 0, growl: 0.10, press: -0.22, ring: 0.16, gain: 0.94, pan: 0.42, line: waveB },
+      { role: 'core', up: 0, growl: 0.08, press: -0.24, ring: 0.15, gain: 0.84, pan: -0.06, line: long ? waveA.slice(1) : waveB },
+      { role: 'fifth', up: 7, growl: 0.04, press: -0.24, ring: 0.16, gain: 0.62, pan: -0.62, line: fifth },
+      { role: 'halo', up: 12, growl: 0.02, press: -0.26, ring: 0.14, gain: 0.46, size: 1.11, pan: 0.56, line: halo },
     ],
-    drum: long ? [[0, 0.9], [7, 0.9], [14, 0.9]] : [[0, 0.9], [7, 0.9]],
   };
 }
 
-/** Short, struck words in three, three and two, then a roar that holds. */
-function warriors(long: boolean, turn: number): Score {
-  const a: Line = [[0, 2.2, 'd', 'a', 'a', 1, 0], [3, 1.3, 'k', 'a', 'a', 0.98, 0], [4.5, 1.1, 'r', 'E', 'E', 0.8, 0], [6, 1.7, 'h', 'a', 'u', 1, 0]];
-  const b: Line = [[0, 2.2, 'g', 'o', 'a', 1, R], [3, 1.3, 'd', 'a', 'a', 0.96, 0], [4.5, 1.1, 'n', 'u', 'u', 0.8, 0], [6, 1.7, 'h', 'a', 'a', 1, -2]];
-  const c: Line = [[0, 1.1, 'd', 'a', 'a', 0.95, 0], [1.5, 1.1, 'r', 'a', 'a', 0.85, 0], [3, 1.3, 'k', 'E', 'a', 1, R], [4.5, 1.1, 'r', 'E', 'E', 0.85, R], [6, 1.7, 'h', 'a', 'a', 1, 0]];
-  const roar: Line = [[0, 2.2, 'd', 'a', 'a', 1, 3], [3, 9.5, 'h', 'a', 'o', 1, [[0, 3], [0.3, R], [0.6, 0]]]];
-  const words = long ? (turn ? [a, c, b, c, a] : [a, b, c, a, b]) : turn ? [c, b] : [a, c];
-  const line = [...words.flatMap((w, i) => after(w, i * 8)), ...after(roar, words.length * 8)];
-  const threes: ReadonlyArray<readonly [number, number]> = [[0, 1], [3, 0.7], [6, 0.82]];
+/** Dune Horizon: slow descending modal lament over a steady hummed anchor. */
+function horizon(long: boolean, turn: number): Score {
+  const p1: Line = [
+    [0, 2.0, 'h', 'a', 'o', 0.92, 7],
+    [2.1, 1.4, 'm', 'o', 'a', 0.88, 5],
+    [3.6, 1.3, 'w', 'a', 'E', 0.84, T],
+    [5.0, 2.2, 'n', 'a', 'o', 0.86, [[0, R], [0.55, 0]], true],
+  ];
+  const p2: Line = [
+    [0, 2.0, 'h', 'o', 'a', 0.94, 5],
+    [2.1, 1.4, 'm', 'a', 'E', 0.88, T],
+    [3.6, 1.3, 'w', 'a', 'o', 0.84, R],
+    [5.0, 2.2, 'n', 'o', 'u', 0.86, 0, true],
+  ];
+  const p3: Line = [
+    [0, 1.9, 'm', 'a', 'o', 0.88, R],
+    [2.0, 1.5, 'w', 'o', 'a', 0.84, 0],
+    [3.6, 3.6, 'h', 'a', 'u', 0.86, [[0, -2], [0.45, 0]], true],
+  ];
+  const full: Line = long ? [...p1, ...after(p2, 7.5), ...after(p3, 15)] : [...(turn ? p2 : p1), ...after(p3, 7.2)];
+  const lowLine: Line = long
+    ? [[0, 7.0, 'm', 'a', 'o', 0.80, 0, true], [7.5, 7.0, 'n', 'o', 'u', 0.84, 0, true], [15, 7.0, 'm', 'u', 'a', 0.78, 0, true]]
+    : [[0, 6.8, 'm', 'a', 'o', 0.80, 0, true], [7.2, 6.6, 'm', 'u', 'a', 0.78, 0, true]];
+
   return {
-    beat: 0.36, beats: words.length * 8 + 12.6, vibrato: 4,
-    parts: [
-      { kind: 'hoarse', sung: 2, doubled: 2, line }, { kind: 'throat', sung: 2, doubled: 2, line }, { kind: 'low', sung: 2, doubled: 2, line }, { kind: 'mid', sung: 1, doubled: 2, line },
-      { kind: 'fifth', sung: 1, doubled: 2, line: long ? between(line, 16, 99) : line }, { kind: 'whisper', sung: 2, line, gain: 1.3 },
+    beat: 0.95,
+    beats: long ? 22.5 : 14,
+    p1Beats: 7.5,
+    p2Beats: long ? 15 : 7.2,
+    vibrato: 9,
+    drum: long ? [[0, 0.78], [7.5, 0.88], [15.0, 0.92], [19.0, 0.58]] : [[0, 0.8], [7.2, 0.9], [11.0, 0.55]],
+    singers: [
+      { role: 'anchor', up: -12, growl: 0.42, press: 0.02, ring: 0.22, gain: 0.66, pan: -0.34, line: lowLine },
+      { role: 'core', up: 0, growl: 0.14, press: -0.18, ring: 0.18, gain: 1.0, pan: -0.46, line: full },
+      { role: 'core', up: 0, growl: 0.10, press: -0.22, ring: 0.16, gain: 0.94, pan: 0.42, line: full },
+      { role: 'core', up: 0, growl: 0.08, press: -0.24, ring: 0.15, gain: 0.84, pan: -0.06, line: long ? [...p1, ...after(p3, 15)] : after(p3, 7.2) },
+      { role: 'fifth', up: 7, growl: 0.04, press: -0.24, ring: 0.16, gain: 0.62, pan: -0.62, line: long ? [...p1, ...after(p3, 15)] : full },
+      { role: 'halo', up: 12, growl: 0.02, press: -0.26, ring: 0.14, gain: 0.46, size: 1.11, pan: 0.56, line: long ? [...after(p2, 7.5), ...after(p3, 15)] : after(p3, 7.2) },
     ],
-    drum: [...each(words.length, 8, threes), [words.length * 8, 1.15], [words.length * 8 + 3, 0.8]],
   };
 }
 
-/** Three low voices; with each line more join above, until everyone sings. */
+/** Voice by voice: low core opens, fifth and halo bloom across the final phrase. */
 function rising(long: boolean, turn: number): Score {
-  const one: Line = [[0, 1.9, 'n', 'a', 'a', 0.92, 0], [2, 0.95, 'r', 'E', 'a', 0.82, R], [3, 0.95, 'm', 'a', 'a', 0.86, 0], [4, 3.6, 'w', 'a', 'o', 0.95, [[0, -2], [0.35, 0]], true]];
-  const two: Line = [[0, 2.9, 'h', 'a', 'a', 0.95, 0], [3, 0.95, 'r', 'a', 'E', 0.85, R], [4, 3.6, 'd', 'o', 'a', 0.95, [[0, T], [0.3, R], [0.55, 0]], true]];
-  const lines = long ? [one, two, turn ? two : one] : turn ? [two, one] : [one, two];
-  const n = lines.length, line = lines.flatMap((l, i) => after(l, i * 8, 0.78 + 0.22 * (i / (n - 1))));
-  const last = (n - 1) * 8;
-  const top: Line = lines[n - 1] === two
-    ? [[last, 2.9, 'h', 'a', 'a', 0.95, 5], [last + 3, 0.95, 'r', 'a', 'E', 0.85, 7], [last + 4, 3.8, 'd', 'o', 'a', 0.92, [[0, 5], [0.3, T], [0.5, R], [0.75, 0]]]]
-    : [[last, 3.8, '', 'a', 'o', 0.85, [[0, 0], [0.45, R]]], [last + 4, 3.8, 'h', 'a', 'o', 0.92, [[0, 5], [0.3, T], [0.5, R], [0.75, 0]]]];
+  const p1: Line = [
+    [0, 1.9, 'n', 'a', 'a', 0.84, 0],
+    [2, 0.95, 'w', 'E', 'a', 0.78, R],
+    [3, 0.95, 'm', 'a', 'a', 0.82, 0],
+    [4, 3.6, 'w', 'a', 'o', 0.88, [[0, -2], [0.35, 0]], true],
+  ];
+  const p2: Line = [
+    [0, 2.8, 'h', 'a', 'a', 0.94, 0],
+    [3, 0.95, 'm', 'a', 'E', 0.86, R],
+    [4, 3.6, 'n', 'o', 'a', 0.94, [[0, T], [0.32, R], [0.62, 0]], true],
+  ];
+  const p3: Line = [
+    [0, 2.7, 'h', 'a', 'a', 0.98, [[0, 0], [0.35, 5]]],
+    [3, 0.95, 'm', 'a', 'E', 0.90, 7],
+    [4, 3.7, 'n', 'o', 'a', 0.96, [[0, 5], [0.3, T], [0.58, R], [0.8, 0]], true],
+  ];
+  const p3Top: Line = [
+    [0, 2.7, 'h', 'a', 'a', 0.96, 5],
+    [3, 0.95, 'm', 'a', 'E', 0.88, 7],
+    [4, 3.7, 'n', 'o', 'a', 0.94, [[0, 5], [0.3, T], [0.55, R], [0.78, 0]], true],
+  ];
+
+  const full: Line = long ? [...p1, ...after(turn ? p3 : p2, 8), ...after(p3, 16)] : [...(turn ? p2 : p1), ...after(p3, 8)];
+  const p23: Line = long ? [...after(p2, 8), ...after(p3, 16)] : after(p3, 8);
+  const top: Line = after(p3Top, long ? 16 : 8);
+
   return {
-    beat: 0.8, beats: n * 8, vibrato: 11,
-    parts: [
-      { kind: 'throat', sung: 2, line }, { kind: 'low', sung: 1, line }, { kind: 'low', sung: 1, doubled: 2, line: between(line, 8, 99) }, { kind: 'fifth', sung: 1, doubled: 2, line: between(line, 8, 99), gain: 0.9 },
-      { kind: 'mid', sung: 2, doubled: 3, line: between(line, long ? 16 : 8, 99) }, { kind: 'throat', sung: 1, doubled: 1, line: between(line, last, 99) }, { kind: 'high', sung: 2, doubled: 2, line: top, gain: 1.1 },
+    beat: 0.92,
+    beats: long ? 24 : 16,
+    p1Beats: 8,
+    p2Beats: long ? 16 : 8,
+    vibrato: 11,
+    drum: long ? [[0, 0.58], [4, 0.40], [8, 0.80], [12, 0.58], [16, 0.96], [20, 0.70]] : [[0, 0.6], [4, 0.42], [8, 0.9], [12, 0.64]],
+    singers: [
+      { role: 'anchor', up: -12, growl: 0.42, press: 0.02, ring: 0.22, gain: 0.66, pan: -0.34, line: full },
+      { role: 'core', up: 0, growl: 0.14, press: -0.18, ring: 0.18, gain: 1.0, pan: -0.46, line: full },
+      { role: 'core', up: 0, growl: 0.10, press: -0.22, ring: 0.16, gain: 0.94, pan: 0.42, line: full },
+      { role: 'core', up: 0, growl: 0.08, press: -0.24, ring: 0.15, gain: 0.84, pan: -0.06, line: p23 },
+      { role: 'fifth', up: 7, growl: 0.04, press: -0.24, ring: 0.16, gain: 0.62, pan: -0.62, line: p23 },
+      { role: 'halo', up: 12, growl: 0.02, press: -0.26, ring: 0.14, gain: 0.46, size: 1.11, pan: 0.56, line: top },
     ],
-    drum: lines.flatMap((_, k) => [[k * 8, 0.6 + 0.2 * k], [k * 8 + 4, 0.4 + 0.13 * k]] as const),
   };
 }
 
 export const CHANTS = [
-  { id: 'procession', score: procession }, { id: 'answered', score: answered }, { id: 'stone', score: stone }, { id: 'warriors', score: warriors }, { id: 'rising', score: rising },
+  { id: 'procession', score: procession },
+  { id: 'vesper', score: vesper },
+  { id: 'stone', score: stone },
+  { id: 'horizon', score: horizon },
+  { id: 'rising', score: rising },
 ] as const;
-
-const KINDS: Record<Kind, { up: number; growl: number; press: number; ring: number; level: number; size?: number }> = {
-  throat: { up: 0, growl: 0.85, press: 0.12, ring: 0.4, level: 1 },
-  low: { up: 0, growl: 0.18, press: -0.3, ring: 0.1, level: 0.85 },
-  mid: { up: 12, growl: 0.1, press: -0.3, ring: 0.1, level: 0.6 },
-  fifth: { up: 7, growl: 0.1, press: -0.3, ring: 0.1, level: 0.6 },
-  high: { up: 24, growl: 0, press: -0.35, ring: 0.05, level: 0.42, size: 1.12 },
-  hoarse: { up: 12, growl: 0.42, press: 0.2, ring: 0.45, level: 0.8 },
-  whisper: { up: 12, growl: 0, press: 0, ring: 0, level: 0.54, size: 1.08 },
-};
 
 /**
  * Which chant is number `nth` of a cable code: all five are heard before one comes back, and never the same twice
  * running. `turn` picks between two ways of singing it.
  */
 export function chantChoice(seed: string, nth: number): { which: number; turn: number } {
-  const n = CHANTS.length, round = Math.floor(nth / n);
+  const n = CHANTS.length;
+  const round = Math.floor(nth / n);
   const bag = (k: number): number[] => CHANTS.map((_, i) => i).sort((a, b) => pick(seed, k, a, 215) - pick(seed, k, b, 215));
   let now = bag(0);
   for (let k = 1; k <= round; k++) {
@@ -159,87 +321,150 @@ export function chantChoice(seed: string, nth: number): { which: number; turn: n
     now = bag(k);
     if (now[0] === last) now.push(now.shift()!);
   }
-  const which = now[nth % n];
-  return { which, turn: (round + Math.floor(pick(seed, which, 217) * 2)) % 2 };
+  return { which: now[nth % n], turn: pick(seed, nth, 213) < 0.5 ? 0 : 1 };
 }
 
-/** People added to a singer: the same voice a moment later, drifting, from another place in the circle. */
-function double(x: Float32Array, late: number, drift: number, hz: number, phase: number): Float32Array {
-  const y = new Float32Array(x.length), w = (2 * Math.PI * hz) / LOW_SR;
-  for (let i = 0; i < x.length; i++) {
-    const p = i - (late + drift * Math.sin(w * i + phase)) * LOW_SR;
-    if (p < 0) continue;
-    const k = p | 0, u = p - k;
-    y[i] = x[k] + ((x[k + 1] ?? 0) - x[k]) * u;
+function seedHash(s: string): number {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
   }
-  return y;
+  return h & 0xffff;
 }
 
-export interface ChantTake extends Take { bars: number; drum: readonly Hit[]; /** Seconds of singing in the take. */ seconds: number }
+interface Hit { at: number; level: number }
+export interface ChantTake extends Take {
+  bars: number;
+  drum: readonly Hit[];
+  /** Seconds of singing in the take. */
+  seconds: number;
+}
 
-/** Chant number `nth` of a cable code, in the song's key. `long` fills a refrain of eight bars. */
-export function chantTake(seed: string, nth: number, long: boolean, keyPc: number, scale: readonly number[], barSec: number): ChantTake {
+/**
+ * Chant number `nth` of a cable code, in the song's key.
+ * Warm Baritone register (Bb2..A3 around D3), 6 distinct singers, 4 deterministic voicing profiles, vowel shading.
+ */
+export function chantTake(
+  seed: string,
+  nth: number,
+  long: boolean,
+  keyPc: number,
+  scale: readonly number[],
+  barSec: number,
+): ChantTake {
   const { which, turn } = chantChoice(seed, nth);
   const score = CHANTS[which].score(long, turn);
-  const root = placeIn(keyPc, 34);
-  const second = scale.includes(1) ? 1.3 : 2, third = scale.includes(4) ? 4 : 3;
-  // Their own time, a little slower or faster with the song; never longer than the bars they are given.
-  const beat = score.beat * Math.min(1.12, barSec / HOME_BAR);
-  const hits = (list: ReadonlyArray<readonly [number, number]>): Hit[] => list.map(([b, level]) => ({ at: CHANT_LEAD + b * beat, level }));
+  const bars = long ? LONG_BARS : SHORT_BARS;
+  const root = placeIn(keyPc, 46); // Warm Baritone (Bb2..A3, centered around D3)
+  const second = scale.includes(1) ? 1.3 : 2;
+  const third = scale.includes(4) ? 4 : 3;
+
+  // Scale gently with song tempo, and clamp so the entire take ALWAYS fits inside its allotted bars.
+  const maxSeconds = bars * barSec - 0.02;
+  const desiredBeat = score.beat * Math.min(1.12, barSec / HOME_BAR);
+  const maxBeat = (maxSeconds - CHANT_LEAD - 0.35) / Math.max(1, score.beats);
+  const beat = Math.min(desiredBeat, maxBeat);
+  const seconds = CHANT_LEAD + score.beats * beat + 0.35;
+
+  const vIdx = Math.floor(pick(seed, nth, 217) * VOICING_PROFILES.length);
+  const vp = VOICING_PROFILES[vIdx];
+  const sTag = seedHash(seed);
+
+  const shadeVowel = (v: Vowel, sIdx: number): Vowel => {
+    const r = pick(seed, nth, sIdx, 219);
+    if (r < 0.62) return v;
+    if (v === 'a') return 'A';
+    if (v === 'A') return 'a';
+    if (v === 'o') return 'u';
+    if (v === 'u') return 'o';
+    return v;
+  };
+
   const semis = (s: number): number => (s === R ? second : s === T ? third : s);
-  const seconds = CHANT_LEAD + score.beats * beat + 0.3;
+  const hits = (list: ReadonlyArray<readonly [number, number]>): Hit[] =>
+    list.map(([b, level]) => ({ at: CHANT_LEAD + b * beat, level }));
+
   return {
-    key: `chant:${CHANTS[which].id}:${turn}:${long ? 'l' : 's'}:${root}:${second}:${third}:${beat.toFixed(3)}`,
-    bars: long ? LONG_BARS : SHORT_BARS,
+    key: `chant:${CHANTS[which].id}:${turn}:${long ? 'l' : 's'}:${root}:${second}:${third}:v${vIdx}:s${sTag}:${beat.toFixed(3)}`,
+    bars,
     seconds,
     drum: hits(score.drum),
     *render(ctx) {
       const N = Math.floor(seconds * LOW_SR);
-      const left = new Float32Array(N), right = new Float32Array(N);
-      const people = score.parts.reduce((a, p) => a + p.sung + (p.doubled ?? 0), 0);
-      let seat = 0;
-      const add = (x: Float32Array, gain: number): void => {
-        // Seats go round the circle in sevenths, so that no kind of voice sits together. A lone leader stands in the middle.
-        const place = gain > 1.5 ? -0.05 : -0.85 + (1.7 * ((seat * 7) % people)) / Math.max(1, people - 1);
-        seat++;
-        const a = ((place + 1) * Math.PI) / 4, gl = Math.cos(a) * gain, gr = Math.sin(a) * gain;
-        const lag = Math.round(Math.abs(place) * 0.0007 * LOW_SR);
-        const [near, far, gn, gf] = place > 0 ? [right, left, gr, gl] : [left, right, gl, gr];
-        for (let j = 0; j < N; j++) {
-          near[j] += x[j] * gn;
-          if (j >= lag) far[j] += x[j - lag] * gf;
+      const left = new Float32Array(N);
+      const right = new Float32Array(N);
+
+      for (let idx = 0; idx < score.singers.length; idx++) {
+        const sp = score.singers[idx];
+        let activeLine = sp.line;
+        if (vp.split) {
+          if (sp.role === 'core') activeLine = sp.line.filter(([b]) => b < score.p1Beats || b >= score.p2Beats);
+          if (sp.role === 'fifth' || sp.role === 'halo') activeLine = sp.line.filter(([b]) => b >= score.p1Beats);
+          if (!activeLine.length) activeLine = sp.line;
         }
-      };
-      let who = 0;
-      for (const part of score.parts) {
-        const kind = KINDS[part.kind], base = root + kind.up, vib = score.vibrato ?? 8;
-        const p: Phrase = { seconds, syllables: [], pitch: [], effort: [[0, 0.3]], vibrato: [[0, vib]] };
-        for (const [b, held, on, from, to, e, step, hum] of part.line) {
-          const at = CHANT_LEAD + b * beat, d = held * beat;
-          p.syllables.push({ at, dur: d, on, from, to, end: hum ? 'n' : undefined });
-          for (const [f, s] of typeof step === 'number' ? [[0, step] as const] : step) p.pitch.push([at - 0.03 + f * d, base + semis(s), f ? 230 : 75]);
-          p.effort.push([at - 0.02, e], [at + Math.min(0.3, d * 0.5), e * 0.95], [at + d - Math.min(0.13, d * 0.4), e * 0.76], [at + d - 0.04, e * 0.42]);
-        }
-        p.pitch.unshift([0, p.pitch[0][1], 10]);
-        for (let i = 0; i < part.sung; i++, who++) {
-          const r = (n: number): number => pick('chanters', which, who, n);
-          const singer: Singer = {
-            seed: 100 + which * 40 + who, size: (kind.size ?? 1) * (0.94 + 0.12 * r(1)), vibratoHz: 4.6 + r(2), jitter: 0.0025 + 0.0025 * r(3),
-            growl: kind.growl, press: kind.press, ring: kind.ring, late: 0.045 * r(4), cents: 24 * (r(5) - 0.5), whisper: part.kind === 'whisper',
-          };
-          const x = yield* levelled(yield* sing(p, singer, LOW_SR), LOW_SR, 0.03, 1.15);
-          const gain = kind.level * (part.gain ?? 1);
-          add(x, gain);
-          yield;
-          for (let k = i; k < (part.doubled ?? 0); k += part.sung) {
-            const q = k * 10 + 20;
-            const y = double(x, 0.018 + 0.03 * r(q), 0.004 + 0.004 * r(q + 1), 0.11 + 0.16 * r(q + 2), 6.28 * r(q + 3));
-            yield;
-            add(y, gain * 0.94);
-            yield;
+        const roleGain = sp.gain * vp[sp.role];
+        const base = root + sp.up;
+        const p: Phrase = {
+          seconds,
+          syllables: [],
+          pitch: [],
+          effort: [[0, 0.24]],
+          vibrato: [[0, score.vibrato]],
+        };
+        activeLine.forEach(([b, held, on, from, to, e, step, hum], sIdx) => {
+          const at = CHANT_LEAD + b * beat;
+          const d = held * beat;
+          p.syllables.push({
+            at,
+            dur: d,
+            on,
+            from: shadeVowel(from, sIdx),
+            to: shadeVowel(to, sIdx + 1),
+            end: hum ? 'n' : undefined,
+          });
+          const steps = typeof step === 'number' ? ([[0, step]] as const) : step;
+          for (const [f, s] of steps) {
+            p.pitch.push([at - 0.03 + f * d, base + semis(s), f ? 220 : 80]);
           }
+          p.effort.push(
+            [at - 0.02, e],
+            [at + Math.min(0.32, d * 0.5), e * 0.95],
+            [at + d - Math.min(0.14, d * 0.4), e * 0.78],
+            [at + d - 0.04, e * 0.42],
+          );
+        });
+        p.pitch.unshift([0, p.pitch[0][1], 10]);
+
+        const r = (n: number): number => pick(`chantv:${which}`, sTag, idx, n);
+        const singer: Singer = {
+          seed: 310 + idx * 47 + which * 41 + (sTag % 197) + vIdx * 131,
+          size: (sp.size ?? 1) * (0.92 + 0.18 * r(1)),
+          vibratoHz: 4.5 + 1.1 * r(2),
+          jitter: 0.0026 + 0.0022 * r(3),
+          growl: sp.growl,
+          press: sp.press,
+          ring: sp.ring,
+          late: 0.052 * r(4),
+          cents: 24 * (r(5) - 0.5),
+        };
+        const mono = yield* levelled(yield* sing(p, singer, LOW_SR), LOW_SR, 0.045, 1.35);
+        yield;
+
+        // Constant-power pan with subtle interaural time offset (0.65 ms max) and chunked yielding.
+        const a = ((sp.pan + 1) * Math.PI) / 4;
+        const gl = Math.cos(a) * roleGain;
+        const gr = Math.sin(a) * roleGain;
+        const lag = Math.round(Math.abs(sp.pan) * 0.00065 * LOW_SR);
+        const [near, far, gn, gf] = sp.pan > 0 ? [right, left, gr, gl] : [left, right, gl, gr];
+        for (let j = 0; j < N; j++) {
+          near[j] += mono[j] * gn;
+          if (j >= lag) far[j] += mono[j - lag] * gf;
+          if ((j & 16383) === 0 && j) yield;
         }
+        yield;
       }
+
       yield* finish(left, right);
       const b = ctx.createBuffer(2, N, LOW_SR);
       b.copyToChannel(left, 0);
@@ -249,35 +474,53 @@ export function chantTake(seed: string, nth: number, long: boolean, keyPc: numbe
   };
 }
 
-/** Takes the edge off the group, as distance does, and brings every chant to the same loudness. */
+/** Warm Finish Filter: 105 Hz high-pass, gentle 2.35 kHz (-32%) shelf, RMS normalization, soft limiter, 60 ms end fade. */
 function* finish(left: Float32Array, right: Float32Array): Generator<void, void, void> {
-  const a1 = 1 - Math.exp((-2 * Math.PI * 1500) / LOW_SR), a2 = 1 - Math.exp((-2 * Math.PI * 3000) / LOW_SR);
-  let sum = 0, n = 0, block = 0;
+  const hpA = 1 - Math.exp((-2 * Math.PI * 105) / LOW_SR);
+  const shA = 1 - Math.exp((-2 * Math.PI * 2350) / LOW_SR);
+  const blockSize = Math.floor(0.1 * LOW_SR);
   const loud: number[] = [];
+
   for (const x of [left, right]) {
-    let l1 = 0, l2 = 0, l3 = 0;
+    let hpLp = 0;
+    let shLp = 0;
+    let block = 0;
     for (let i = 0; i < x.length; i++) {
-      const v = x[i];
-      l1 += a1 * (v - l1);
-      const h = v - l1;
-      l2 += a2 * (v - l2);
-      l3 += a2 * (v - l2 - l3);
-      x[i] = v - 0.5 * h - 0.3 * (v - l2 - l3);
-      block += x[i] * x[i];
-      if (i % 2400 === 2399) { loud.push(block / 2400); block = 0; }
+      const v0 = x[i];
+      hpLp += hpA * (v0 - hpLp);
+      const hp = v0 - hpLp;
+      shLp += shA * (hp - shLp);
+      const y = hp - 0.32 * (hp - shLp);
+      x[i] = y;
+      block += y * y;
+      if ((i + 1) % blockSize === 0) {
+        loud.push(block / blockSize);
+        block = 0;
+      }
       if ((i & 16383) === 0 && i) yield;
     }
   }
+
   const top = Math.max(...loud, 1e-12);
-  for (const e of loud) if (e > top * 0.02) { sum += e; n++; }
+  let sum = 0;
+  let n = 0;
+  for (const e of loud) {
+    if (e > top * 0.02) {
+      sum += e;
+      n++;
+    }
+  }
   const g = LOUDNESS / Math.sqrt(sum / Math.max(1, n));
-  const fade = Math.floor(0.05 * LOW_SR);
+  const fade = Math.floor(0.06 * LOW_SR);
   for (const x of [left, right]) {
     for (let i = 0; i < x.length; i++) {
       const v = x[i] * g;
-      x[i] = (Math.abs(v) > 0.5 ? Math.sign(v) * (0.5 + 0.4 * Math.tanh((Math.abs(v) - 0.5) / 0.4)) : v) * Math.min(1, (x.length - 1 - i) / fade);
+      const abs = Math.abs(v);
+      const lim = abs > 0.55 ? Math.sign(v) * (0.55 + 0.32 * Math.tanh((abs - 0.55) / 0.32)) : v;
+      x[i] = lim * Math.min(1, i / 480) * Math.min(1, (x.length - 1 - i) / fade);
       if ((i & 16383) === 0 && i) yield;
     }
   }
 }
-const LOUDNESS = 0.095;
+
+const LOUDNESS = 0.098;

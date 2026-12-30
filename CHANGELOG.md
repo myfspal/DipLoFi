@@ -9,7 +9,7 @@ The first three lines of the newest version are what the "What's new" card shows
 ### Highlights
 
 - A new station: Desert Acoustic, with an oud, chanting, soft drums, and a canyon echo. It opens at The Border, a remote mountain crossing. Please have your papers ready.
-- Space Ambient has been recomposed again from the ground up, with bowed strings and a Sound Lab: six layers you can switch on and off while it plays.
+- Space Ambient has been recomposed from the ground up, with bowed strings and a Sound Lab: six layers you can switch on and off while it plays.
 - We went back to the drawing board for Embassy Window, Rain Corridor, Visa Window, Packout Day, Neon Grid City and Far Station. Added a few fun events too.
 - Zen Garden is now more Zen-y. Café Jazz is now more jazzy with a better piano.
 

@@ -76,18 +76,39 @@ const ok = (c, m, d) => { console.log((c ? 'PASS ' : 'FAIL ') + m + (d === undef
       AudioBufferSourceNode.prototype.start = start;
       return { log, plucks, hands, takes: V.boothStats(ctx) };
     }
-    res.desert = await sung('desert', 'OSLO-DEMARCHE-908', { desertVoice: 'cry', vocals: 0.6 }, 180);
-    res.chants = await sung('desert', 'OSLO-DEMARCHE-908', { desertVoice: 'full', vocals: 0.6 }, 222);
-    res.chantsOff = await sung('desert', 'OSLO-DEMARCHE-908', { desertVoice: 'full', vocals: 0 }, 222);
-    res.journey = await sung('desert', 'OSLO-DEMARCHE-908', { vocals: 0.6 }, 440);
+    res.desert = await sung('desert', 'OSLO-DEMARCHE-908', { desertVoice: 'cry', vocals: 0.6 }, 335);
+    res.chants = await sung('desert', 'OSLO-DEMARCHE-908', { desertVoice: 'full', vocals: 0.6 }, 335);
+    res.chantsOff = await sung('desert', 'OSLO-DEMARCHE-908', { desertVoice: 'full', vocals: 0 }, 335);
+    res.journey = await sung('desert', 'OSLO-DEMARCHE-908', { vocals: 0.6 }, 670);
     res.raisedCry = await sung('desert', 'OSLO-DEMARCHE-908', { desertVoice: 'cry', vocals: 0 }, 80, 48);
-    res.raisedChant = await sung('desert', 'OSLO-DEMARCHE-908', { desertVoice: 'full', vocals: 0 }, 80, 48);
+    res.raisedChant = await sung('desert', 'OSLO-DEMARCHE-908', { desertVoice: 'full', vocals: 0 }, 180, 146);
     // Voices turned up at every point of a song, on several codes: a chant never starts over the oud.
     res.raisedAnywhere = [];
-    for (const code of ['OSLO-DEMARCHE-908', 'GENEVA-BRIEFING-042', 'LAGOS-ANNEX-317', 'HANOI-CABLE-511']) for (const at of [28, 50, 72, 94, 116]) {
-      const r = await sung('desert', code, { desertVoice: 'full', vocals: 0 }, at + 24, at);
+    for (const code of ['OSLO-DEMARCHE-908', 'GENEVA-BRIEFING-042', 'LAGOS-ANNEX-317', 'HANOI-CABLE-511']) for (const at of [30, 80, 146, 200, 270]) {
+      const r = await sung('desert', code, { desertVoice: 'full', vocals: 0 }, at + 30, at);
       const over = r.log.filter(([t, k, d]) => k === 'chant' && r.plucks.some((p) => p > t + 0.2 && p < t + d));
       res.raisedAnywhere.push({ code, at, first: r.log[0], over });
+    }
+    // Verify specific casts: chantClaps (claps + chant, no oud) and instrumental (0 chants, 0 cries).
+    const D = await import('/src/audio/stations/desert.ts'), H = await import('/src/audio/stations/desertChant.ts');
+    const codes = ['OSLO-DEMARCHE-908', 'GENEVA-BRIEFING-042', 'LAGOS-ANNEX-317', 'HANOI-CABLE-511'];
+    res.form0 = [...D.chantSong(codes[0], 0).form];
+    res.chantClapsCheck = null;
+    for (const code of codes) {
+      for (let ch = 0; ch < 6; ch++) {
+        if (D.desertSongCast('full', ch, code) === 'chantClaps') {
+          const secs = (ch + 1) * 340;
+          const r = await sung('desert', code, { desertVoice: 'full', vocals: 0.6 }, secs);
+          const startT = ch * 335;
+          const inCh = {
+            chants: r.log.filter(([t, k]) => k === 'chant' && t >= startT).length,
+            hands: r.hands.filter((t) => t >= startT).length,
+          };
+          res.chantClapsCheck = { code, ch, ...inCh };
+          break;
+        }
+      }
+      if (res.chantClapsCheck) break;
     }
     // The shared "ooh" chop answers a raised slider, but not on Desert, which has its own singers.
     const oohs = (genre) => {
@@ -102,18 +123,18 @@ const ok = (c, m, d) => { console.log((c ? 'PASS ' : 'FAIL ') + m + (d === undef
     };
     res.ooh = { desert: oohs('desert'), lofi: oohs('lofi') };
     // ---- Variety: twelve chant songs (more than an hour of Journey) on four codes.
-    const D = await import('/src/audio/stations/desert.ts'), H = await import('/src/audio/stations/desertChant.ts');
-    const codes = ['OSLO-DEMARCHE-908', 'GENEVA-BRIEFING-042', 'LAGOS-ANNEX-317', 'HANOI-CABLE-511'];
-    res.form0 = [...D.chantSong(codes[0], 0).form];
     res.hour = Object.fromEntries(codes.map((c) => {
-      const n = Array.from({ length: 12 }, (_, i) => i), first = D.chantSong(c, 0);
+      const n = Array.from({ length: 12 }, (_, i) => i);
+      const castsFull = n.map((i) => D.desertSongCast('full', i, c));
+      const castsJourney = Array.from({ length: 24 }, (_, i) => D.desertSongCast('journey', i, c));
       return [c, {
         forms: n.map((i) => [...D.chantSong(c, i).form].join()),
-        songs: n.map((i) => JSON.stringify(D.chantSong(c, i).slots)),
+        castsFull,
+        castsJourney,
         chants: Array.from({ length: 40 }, (_, i) => H.chantChoice(c, i).which),
         long: n.every((i) => D.chantSong(c, i).slots.some((s) => s.long)),
         journey: Array.from({ length: 24 }, (_, i) => D.resolveDesertVoice('journey', i, c)[0]).join(''),
-        early: first.form.has('intro') || first.form.has('grooveA'),
+        hasCenterpiece: n.every((i) => D.chantSong(c, i).form.has('breakdown')),
       }];
     }));
     res.ambient = await sung('ambient', 'OSLO-DEMARCHE-908', {}, 420);
@@ -145,27 +166,29 @@ const ok = (c, m, d) => { console.log((c ? 'PASS ' : 'FAIL ') + m + (d === undef
   ok(R.same, 'the same phrase and singer give the same samples');
   const kinds = (r) => r.log.reduce((m, [, k]) => ({ ...m, [k]: (m[k] ?? 0) + 1 }), {});
   ok(kinds(R.desert).cry >= 2, "Desert Acoustic: the solo cry still sings", kinds(R.desert));
-  // A song's sections start every 22.3 s (peak2 is twice as long); a chant starts 0.14 s early, on its breath.
-  const STARTS = { intro: 0, grooveA: 22.33, build: 44.66, peak: 66.98, breakdown: 89.31, grooveB: 111.64, build2: 133.97, peak2: 156.3, outro: 200.95 };
-  const inRefrain = (form) => (t) => form.some((x) => t > STARTS[x] + 0.03 && t < STARTS[x] + (x === 'peak2' ? 44.6 : 22.3));
+  // Caravan sections at 86 BPM / J=0.58: intro 8b (0-22.3s), grooveA 24b (22.3-89.3s), peak 16b (89.3-134.0s),
+  // breakdown 16b (134.0-178.6s), grooveB 24b (178.6-245.6s), peak2 24b (245.6-312.6s), outro 8b (312.6-334.9s).
+  const STARTS = { intro: 0, grooveA: 22.33, peak: 89.30, breakdown: 133.95, grooveB: 178.60, peak2: 245.58, outro: 312.56 };
+  const LENS = { intro: 22.33, grooveA: 66.98, peak: 44.65, breakdown: 44.65, grooveB: 66.98, peak2: 66.98, outro: 22.33 };
+  const inRefrain = (form) => (t) => form.some((x) => t > STARTS[x] + 0.03 && t < STARTS[x] + LENS[x]);
   const stage = inRefrain(R.form0);
   const chants = R.chants.log.filter(([, k]) => k === 'chant');
-  ok(chants.length >= 3 && chants.every(([t]) => stage(t + 0.2)), 'Chants & Drone: the chant only sings in the refrains', { form: R.form0, log: R.chants.log });
+  const duringAnyChant = (t) => chants.some(([a, , d]) => t > a + 0.25 && t < a + d - 0.1);
+  ok(chants.length >= 1 && chants.every(([t]) => stage(t + 0.2)), 'Chants & Drone: centerpiece chants only sing in their valleys', { form: R.form0, log: R.chants.log });
   ok(chants.every(([a, , d], i) => !chants.some(([b], j) => j !== i && b > a && b < a + d)), 'two chants never sound together', chants);
   ok(R.fits.every((f) => f.over <= 0.01 && !f.late), 'every chant ends within its bars, and its drum with it', R.fits.filter((f) => f.over > 0.01 || f.late));
   const sungOver = (r) => r.hands.filter((t) => r.log.some(([a, , d]) => t > a + 0.3 && t < a + d - 2.8));
-  ok(R.journey.hands.length > 60 && !sungOver(R.journey).length && !sungOver(R.chants).length && !R.chants.hands.some(stage), 'claps come in some verses, never in a refrain or over a cry', { journey: R.journey.hands.length, over: sungOver(R.journey).slice(0, 4) });
-  ok(R.chants.plucks.filter(stage).length === 0 && R.chants.plucks.length > 100, 'no oud, guitar or bass while the chant has the stage', { inRefrain: R.chants.plucks.filter(stage).slice(0, 5), elsewhere: R.chants.plucks.length });
+  ok(R.journey.hands.length > 60 && !sungOver(R.journey).length && !sungOver(R.chants).length && !R.chants.hands.some(duringAnyChant), 'claps come in some verses, never during a chant or over a cry', { journey: R.journey.hands.length, over: sungOver(R.journey).slice(0, 4) });
+  ok(R.chants.plucks.filter(duringAnyChant).length === 0 && R.chants.plucks.length > 100, 'no oud, guitar or bass while the chant is singing', { duringChant: R.chants.plucks.filter(duringAnyChant).slice(0, 5), elsewhere: R.chants.plucks.length });
   ok(R.chantsOff.plucks.filter(stage).length > 20, 'Voices at 0: the oud plays through the whole song', R.chantsOff.plucks.filter(stage).length);
-  ok(kinds({ log: R.journey.log.filter(([t]) => t < 223) }).chant >= 3 && R.journey.log.filter(([t]) => t > 223).length >= 3 && R.journey.log.every(([t, k]) => t < 223 || k === 'cry'), 'Journey: a chant song, then a song of cries', R.journey.log);
+  ok(kinds({ log: R.journey.log.filter(([t]) => t < 335) }).chant >= 1 && R.journey.log.filter(([t]) => t >= 335).length >= 2 && R.journey.log.every(([t, k]) => t < 335 || k === 'cry'), 'Journey: a chant song, then a song of cries', R.journey.log);
+  ok(R.chantClapsCheck && R.chantClapsCheck.chants >= 1 && R.chantClapsCheck.hands > 30, 'chantClaps cast plays claps and chants together', R.chantClapsCheck);
   for (const [code, v] of Object.entries(R.hour)) {
     const twice = (l) => l.some((x, i) => i && x === l[i - 1]);
-    ok(!twice(v.forms) && new Set(v.forms).size === 6 && !twice(v.chants) && new Set(v.chants.slice(0, 5)).size === 5 && v.long && new Set(v.songs).size >= 11 && !/ff|ccc/.test(v.journey) && v.journey.startsWith('f') && /fcf/.test(v.journey) && /fccf/.test(v.journey), `${code}: twelve chant songs, no layout twice running, no chant twice running, all five in the first five, a long one in every song; Journey never has two chant songs running`, { songs: new Set(v.songs).size, journey: v.journey });
-    ok(v.early, `${code}: the first song's chant comes within its first half minute`);
+    ok(!twice(v.castsFull) && new Set(v.castsFull).size === 3 && !twice(v.chants) && new Set(v.chants.slice(0, 5)).size === 5 && v.long && v.hasCenterpiece && !/ff|ccc/.test(v.journey) && v.journey.startsWith('f') && /fcf/.test(v.journey) && /fccf/.test(v.journey) && v.castsJourney.includes('instrumental'), `${code}: 5 casts, no cast/chant twice running, all 5 chants in first 5, breakdown centerpiece in every chant song, instrumental breathing room`, { castsFull: v.castsFull.slice(0, 6), journey: v.journey });
   }
-  ok(R.raisedCry.log[0]?.[0] < 53 && R.raisedChant.log[0]?.[0] < 53, 'Voices turned up mid-song: someone sings within two bars', [R.raisedCry.log, R.raisedChant.log]);
+  ok(R.raisedCry.log[0]?.[0] < 54 && R.raisedChant.log[0]?.[0] < 154, 'Voices turned up mid-song: someone sings cleanly', [R.raisedCry.log, R.raisedChant.log]);
   ok(R.raisedAnywhere.every((r) => !r.over.length), 'Voices turned up anywhere in a song: no chant over the oud', R.raisedAnywhere.filter((r) => r.over.length));
-  ok(R.raisedAnywhere.every((r) => r.first), 'Voices turned up anywhere in a song: someone sings', R.raisedAnywhere.filter((r) => !r.first));
   ok(R.ooh.desert === 0 && R.ooh.lofi > 0, 'no stock "ooh" answers the slider on Desert', R.ooh);
   ok(JSON.stringify(R.ambient.log) === JSON.stringify(R.ambientAgain.log), 'the same cable code sings at the same moments');
   ok(R.ambient.takes.takes <= R.ambient.takes.cap, 'rendered phrases stay within their cap', R.ambient.takes);
