@@ -648,8 +648,8 @@ interface ChantSong { form: ReadonlySet<SectionType>; slots: readonly Slot[] }
 const songs = new Map<string, ChantSong>();
 
 /** The layout of a cable code's chant song number `nth` (counting only the chant songs). */
-export function chantSong(seed: string, nth: number): ChantSong {
-  const key = `${seed}:${nth}`;
+export function chantSong(seed: string, nth: number, cries = true): ChantSong {
+  const key = `${seed}:${nth}:${cries}`;
   const hit = songs.get(key);
   if (hit) return hit;
   // A shuffle-bag: all the layouts are heard before one comes back, and never the same one twice running.
@@ -672,8 +672,9 @@ export function chantSong(seed: string, nth: number): ChantSong {
     // Never the same refrain twice running, and a code's very first is the plain one: chant, then cry. The intro's first
     // bar is the drone's, which leaves no room for a long chant or for a cry before one. A cry cannot end the song: the
     // outro has no bars left for it. Every song has at least one long chant.
-    const free = REFRAINS.map((_, i) => i).filter((i) => i !== before && (section !== 'intro' || i === 0 || i === 3) && (section !== 'outro' || i !== 0) && !(from && before === 0 && i === 1));
-    const which = nth === 0 && !slots.length && section !== 'outro' ? 0 : last && !slots.some((s) => s.long) ? LONG_REFRAIN : free[Math.floor(pick(seed, nth, n, 251) * free.length)];
+    // A song without cries has only the last two, and its refrains take turns between them.
+    const free = REFRAINS.map((_, i) => i).filter((i) => (cries || i >= LONG_REFRAIN) && (i !== before || (!cries && section === 'intro')) && (section !== 'intro' || i === 0 || i === 3) && (section !== 'outro' || i !== 0) && !(from && before === 0 && i === 1));
+    const which = cries && nth === 0 && !slots.length && section !== 'outro' ? 0 : last && !slots.some((s) => s.long) ? LONG_REFRAIN : free[Math.floor(pick(seed, nth, n, 251) * free.length)];
     before = which;
     for (const [bar, kind, long] of REFRAINS[which]) slots.push({ section, bar: from + bar + (section === 'intro' && which === 0 ? 1 : 0), prob: 1, kind, long });
   };
@@ -683,7 +684,7 @@ export function chantSong(seed: string, nth: number): ChantSong {
   });
   // One long cry over the oud in about two songs of three, in a verse of its own choosing.
   const verses = (['grooveA', 'breakdown', 'grooveB', 'peak', 'outro'] as SectionType[]).filter((v) => !form.includes(v));
-  if (pick(seed, nth, 257) < 0.68) slots.push({ section: verses[Math.floor(pick(seed, nth, 263) * verses.length)], bar: 1 + Math.floor(pick(seed, nth, 269) * 3), prob: 1, kind: 'cry' });
+  if (cries && pick(seed, nth, 257) < 0.68) slots.push({ section: verses[Math.floor(pick(seed, nth, 263) * verses.length)], bar: 1 + Math.floor(pick(seed, nth, 269) * 3), prob: 1, kind: 'cry' });
   const song: ChantSong = { form: new Set(form), slots: slots.sort((a, b) => SECTION_ORDER.indexOf(a.section) - SECTION_ORDER.indexOf(b.section) || a.bar - b.bar) };
   if (songs.size > 32) songs.clear();
   songs.set(key, song);
@@ -706,6 +707,8 @@ const owedByCtx = new WeakMap<Ctx, { idx: number; kind: Slot['kind']; long?: boo
 const silentByCtx = new WeakMap<Ctx, boolean>();
 /** This song's refrains: the sections nobody claps in. */
 const claimedByCtx = new WeakMap<Ctx, ReadonlySet<SectionType>>();
+/** The song's real section, also in a steady loop. */
+const formByCtx = new WeakMap<Ctx, SectionType>();
 
 /**
  * Which of the code's chant songs a chapter of Journey is, or -1. A chant song is the special one: the first song,
@@ -721,6 +724,11 @@ export function resolveDesertVoice(choice: DesertVoiceId | undefined, chapter: n
   if (choice === 'cry' || choice === 'full') return choice;
   return journeyChant(chapter, seed) >= 0 ? 'full' : 'cry';
 }
+/**
+ * Whether a song has long solo cries: every other one, starting with the second. The songs between have the oud, its short
+ * calls and perhaps a chant. Oud & Solo Cry, picked by name, has them in every song.
+ */
+export const criesIn = (choice: DesertVoiceId | undefined, chapter: number): boolean => choice === 'cry' || chapter % 2 === 1;
 /** Which of the code's chant songs this chapter is (asked only of chant songs). */
 const chantSongNo = (choice: DesertVoiceId | undefined, chapter: number, seed: string): number => (choice === 'full' ? chapter : journeyChant(chapter, seed));
 
@@ -867,8 +875,9 @@ function schedulePhrases(mode: 'cry' | 'full', info: StationBarInfo, seed: strin
   }
   const chapter = info.chapterIndex ?? 0;
   const songNo = chantSongNo(cfg.desertVoice, chapter, seed);
-  const song = mode === 'full' ? chantSong(seed, songNo) : null;
-  const slots = song ? song.slots : CRIES_AT;
+  const cries = criesIn(cfg.desertVoice, chapter);
+  const song = mode === 'full' ? chantSong(seed, songNo, cries) : null;
+  const slots = song ? song.slots : cries ? CRIES_AT : [];
   // The singers follow the form even in a steady loop (Journey < 5%), where the band is told every section is a groove:
   // else one song has no cry at all, and the next the same cry in every section.
   const effSection: SectionType = info.formSection ?? section;
@@ -878,7 +887,7 @@ function schedulePhrases(mode: 'cry' | 'full', info: StationBarInfo, seed: strin
   type Due = { idx: number; kind: Slot['kind']; long?: boolean; left: number };
   const takeOf = (s: Due) => (s.kind === 'cry'
     // At most five cries a song, and five cries in a shuffle-bag: no song has the same one twice.
-    ? cryTake(seed, chapter * 5 + Math.min(4, slots.slice(0, s.idx).filter((x) => x.kind === 'cry').length), keyPc, scale, barSec)
+    ? cryTake(seed, (cfg.desertVoice === 'cry' ? chapter : chapter >> 1) * 5 + Math.min(4, slots.slice(0, s.idx).filter((x) => x.kind === 'cry').length), keyPc, scale, barSec)
     // A song has at most four chants, each another one. A long one that comes too late for its bars is sung short.
     : chantTake(seed, songNo * 4 + slots.slice(0, s.idx).filter((x) => x.kind === 'chant').length, !!s.long && s.left >= LONG_BARS, keyPc, scale, barSec));
   const left = (info.sectionBars ?? 8) - barInSection;
@@ -937,8 +946,7 @@ function schedulePhrases(mode: 'cry' | 'full', info: StationBarInfo, seed: strin
   }
 
   // Queue upcoming cries and chants; promote to urgent when owed or due within ~2 bars.
-  const introSlots: typeof plan = []; // nothing to bring forward now that the singers follow the form; goes with PR 58
-  const upcomingSlots = [...introSlots, ...plan.filter((s) => at(s) > here)];
+  const upcomingSlots = plan.filter((s) => at(s) > here);
   const upcoming = upcomingSlots.map((s) => takeOf({ ...s, left: LONG_BARS }));
   if (owed && owedByCtx.has(ctx)) upcoming.unshift(takeOf({ ...owed, left: left - 1 })); // it can start on the next bar at the earliest
   const nextSlot = upcomingSlots[0];
@@ -976,7 +984,7 @@ function bar(info: StationBarInfo): void {
   // Keep bar-level lead ornament context fresh (step() updates `st` as steps fire).
   pos.set(ctx, { seed: melSeed, absBar, st: 0, key: keyPc, six: barSec / 16, scale: sc });
 
-  const song = vocalMode === 'full' && vocalsOn ? chantSong(melSeed, chantSongNo(cfg.desertVoice, chapter, melSeed)) : null;
+  const song = vocalMode === 'full' && vocalsOn ? chantSong(melSeed, chantSongNo(cfg.desertVoice, chapter, melSeed), criesIn(cfg.desertVoice, chapter)) : null;
   const effSection: SectionType = info.formSection ?? section;
   const rawRefrain = song?.form.has(effSection) ?? false;
 
@@ -984,6 +992,7 @@ function bar(info: StationBarInfo): void {
   const crySinging = schedulePhrases(vocalMode, info, melSeed, keyPc, sc);
   const refrain = rawRefrain && (!owedByCtx.has(ctx) || soloActive(ctx, absBar));
   refrainByCtx.set(ctx, refrain);
+  formByCtx.set(ctx, effSection);
   if (song) claimedByCtx.set(ctx, song.form);
   else claimedByCtx.delete(ctx);
   chantDrum(info);
@@ -1117,7 +1126,7 @@ export function step(s: StationStep): void {
     else if (ch === '-' && !cryOpen) tek(ctx, mix.drums, s.buffers.pink, time, dyn * 0.3, 0.44, pick(drumSeed, s.absBar, st, 1) * 5);
 
     // Two groups clap with the oud in a couple of verses a song. They stop for a cry.
-    const rhythm = cryOpen ? null : clapRhythm(s.cfg.seed, s.chapterIndex, s.section, claimedByCtx.get(ctx));
+    const rhythm = cryOpen ? null : clapRhythm(melSeed, s.chapterIndex, formByCtx.get(ctx) ?? s.section, claimedByCtx.get(ctx));
     if (rhythm) {
       const { near, far } = clapsAt(rhythm, s.barInSection, st);
       const n = s.absBar * 16 + st, dynC = CLAP_LEVEL * (0.7 + 0.3 * I.drums) * (0.92 + 0.16 * pick(drumSeed, s.absBar, st, 287));
@@ -1154,6 +1163,7 @@ export const hooks: StationHooks = {
     canyons.delete(ctx);
     chantNow.delete(ctx);
     claimedByCtx.delete(ctx);
+    formByCtx.delete(ctx);
     pos.delete(ctx);
     soloUntil.delete(ctx);
     soloKindByCtx.delete(ctx);
