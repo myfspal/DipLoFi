@@ -869,8 +869,9 @@ function schedulePhrases(mode: 'cry' | 'full', info: StationBarInfo, seed: strin
   const songNo = chantSongNo(cfg.desertVoice, chapter, seed);
   const song = mode === 'full' ? chantSong(seed, songNo) : null;
   const slots = song ? song.slots : CRIES_AT;
-  // In steady-loop mode (Journey < 5%), remap FORMS[0]/[2] intro refrains onto grooveB so chants still play.
-  const effSection: SectionType = song && cfg.journey < 0.05 && !song.form.has('grooveA') && !song.form.has('grooveB') && section === 'grooveB' ? 'intro' : section;
+  // The singers follow the form even in a steady loop (Journey < 5%), where the band is told every section is a groove:
+  // else one song has no cry at all, and the next the same cry in every section.
+  const effSection: SectionType = info.formSection ?? section;
   const at = (s: { section: SectionType; bar: number }): number => SECTION_ORDER.indexOf(s.section) * 100 + s.bar;
   const here = SECTION_ORDER.indexOf(effSection) * 100 + barInSection;
   const plan = slots.map((s, i) => ({ ...s, idx: i })).filter((s) => s.prob >= 1 || pick(seed, chapter, s.idx, 221) < s.prob);
@@ -936,16 +937,14 @@ function schedulePhrases(mode: 'cry' | 'full', info: StationBarInfo, seed: strin
   }
 
   // Queue upcoming cries and chants; promote to urgent when owed or due within ~2 bars.
-  const steadyToIntro = !!song && cfg.journey < 0.05 && !song.form.has('grooveA') && !song.form.has('grooveB') && section === 'grooveA';
-  const introSlots = steadyToIntro ? plan.filter((s) => s.section === 'intro') : [];
+  const introSlots: typeof plan = []; // nothing to bring forward now that the singers follow the form; goes with PR 58
   const upcomingSlots = [...introSlots, ...plan.filter((s) => at(s) > here)];
   const upcoming = upcomingSlots.map((s) => takeOf({ ...s, left: LONG_BARS }));
   if (owed && owedByCtx.has(ctx)) upcoming.unshift(takeOf({ ...owed, left: left - 1 })); // it can start on the next bar at the earliest
   const nextSlot = upcomingSlots[0];
   const secBars = info.sectionBars ?? 8;
   const nearSame = !!nextSlot && nextSlot.section === effSection && nextSlot.bar - barInSection <= 2;
-  const nearNext = (!!nextSlot && SECTION_ORDER.indexOf(nextSlot.section) === SECTION_ORDER.indexOf(effSection) + 1 && barInSection >= secBars - 2)
-    || (introSlots.length > 0 && barInSection >= secBars - 2);
+  const nearNext = (!!nextSlot && SECTION_ORDER.indexOf(nextSlot.section) === SECTION_ORDER.indexOf(effSection) + 1 && barInSection >= secBars - 2);
   const needUrgent = owedByCtx.has(ctx) || nearSame || nearNext;
   rehearseTakes(ctx, upcoming.slice(0, 3), needUrgent);
   return soloActive(ctx, absBar);
@@ -963,7 +962,7 @@ function bar(info: StationBarInfo): void {
   const chordPc = ((info.chord.rootPc % 12) + 12) % 12;
   const chapter = info.chapterIndex ?? 0;
   chapterByCtx.set(ctx, chapter);
-  const vocalMode = resolveDesertVoice(cfg.desertVoice, chapter, cfg.seed);
+  const vocalMode = resolveDesertVoice(cfg.desertVoice, chapter, melSeed); // the singers belong to the melody: its lock holds them
   const prevMode = activeModeByCtx.get(ctx);
   if (prevMode && prevMode !== vocalMode) {
     soloUntil.delete(ctx);
@@ -977,12 +976,12 @@ function bar(info: StationBarInfo): void {
   // Keep bar-level lead ornament context fresh (step() updates `st` as steps fire).
   pos.set(ctx, { seed: melSeed, absBar, st: 0, key: keyPc, six: barSec / 16, scale: sc });
 
-  const song = vocalMode === 'full' && vocalsOn ? chantSong(cfg.seed, chantSongNo(cfg.desertVoice, chapter, cfg.seed)) : null;
-  const effSection: SectionType = song && cfg.journey < 0.05 && !song.form.has('grooveA') && !song.form.has('grooveB') && section === 'grooveB' ? 'intro' : section;
+  const song = vocalMode === 'full' && vocalsOn ? chantSong(melSeed, chantSongNo(cfg.desertVoice, chapter, melSeed)) : null;
+  const effSection: SectionType = info.formSection ?? section;
   const rawRefrain = song?.form.has(effSection) ?? false;
 
   // Schedule vocals before committing refrainByCtx so the band keeps playing while an unready chant renders.
-  const crySinging = schedulePhrases(vocalMode, info, cfg.seed, keyPc, sc);
+  const crySinging = schedulePhrases(vocalMode, info, melSeed, keyPc, sc);
   const refrain = rawRefrain && (!owedByCtx.has(ctx) || soloActive(ctx, absBar));
   refrainByCtx.set(ctx, refrain);
   if (song) claimedByCtx.set(ctx, song.form);
@@ -999,7 +998,7 @@ function bar(info: StationBarInfo): void {
   const windLvl = I.chords > 0.03 ? (0.055 * windShape * (0.4 + 0.6 * I.chords)) : 0.0001;
   ensureWind(ctx, mix.chords, buffers.pink, time, windLvl);
 
-  const next = SECTION_ORDER[SECTION_ORDER.indexOf(section) + 1];
+  const next = SECTION_ORDER[SECTION_ORDER.indexOf(effSection) + 1];
   if (vocalsOn && !refrain) scheduleDesertVocals(info, withCanyon(ctx, mix.vocals), !crySinging, song?.form.has(next) ?? false);
 
   // Subtle bar-level breath of the ney / duduk counter-voice, 100% deterministic per world seed.
@@ -1135,7 +1134,7 @@ export const hooks: StationHooks = {
   tone,
   layers: (ctx, cfg) => {
     guitar.set(ctx, cfg.stationStyle === 'alt');
-    const mode = resolveDesertVoice(cfg.desertVoice, chapterByCtx.get(ctx) ?? 0, cfg.seed);
+    const mode = resolveDesertVoice(cfg.desertVoice, chapterByCtx.get(ctx) ?? 0, cfg.layerSeeds?.melody ?? cfg.seed);
     const modeChanged = (activeModeByCtx.get(ctx) ?? mode) !== mode;
     if (cfg.vocals < 0.02 || modeChanged) {
       soloUntil.delete(ctx);
