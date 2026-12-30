@@ -773,6 +773,7 @@ export class Sequencer {
       scale: this.barState.prog.scale,
       chapterIndex: this.chapterIndex,
       sectionBars: section.bars,
+      formSection: sectionAt(chapter, this.bar).type,
       onChord: this.events.onChord,
     });
   }

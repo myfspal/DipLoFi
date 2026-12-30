@@ -5,8 +5,11 @@
 // and the Sound Lab's presets (each measurably different).
 //   npm run dev -- --port 5173      (another terminal)
 //   node docs/v6/test-scripts/v6-audio.cjs [http://localhost:5173/]
+// All of it takes 10 to 20 minutes. ONLY=2,7 runs just those parts (the numbers below): several can run at once.
 const { chromium } = require('playwright');
 const URL_ = process.argv[2] || 'http://localhost:5173/';
+const ONLY = (process.env.ONLY ?? '0,1,2,3,4,6,7,8,9').split(',').map(Number);
+const want = (n) => ONLY.includes(n);
 let fails = 0;
 const ok = (c, m, d) => { console.log((c ? 'PASS ' : 'FAIL ') + m + (d === undefined ? '' : '  ' + JSON.stringify(d))); if (!c) fails++; };
 
@@ -18,6 +21,7 @@ const ok = (c, m, d) => { console.log((c ? 'PASS ' : 'FAIL ') + m + (d === undef
 
   // ---- 0. A cold #v=...&g=desert&sv=alt: the station's chunk is not in yet when the piece starts. Both the
   // chords and the lead must be Desert Guitar (one course): an Oud pluck is the only source with a +7 cent course.
+  if (want(0)) {
   const cold = await browser.newPage();
   cold.on('pageerror', (e) => { console.log('[pageerror]', e.message); fails++; });
   await cold.route('**/__v6__', (r) => r.fulfill({ contentType: 'text/html', body: '<!doctype html><title>v6</title>' }));
@@ -52,9 +56,11 @@ const ok = (c, m, d) => { console.log((c ? 'PASS ' : 'FAIL ') + m + (d === undef
   });
   await cold.close();
   ok(!C.wasReady && C.strings > 20 && C.oud === 0, 'Desert Guitar from a cold link: chords and lead are both the guitar (no Oud course)', C);
+  }
 
   await page.goto(new URL('__v6__', URL_).href);
-  const R = await page.evaluate(async () => {
+  const R = await page.evaluate(async (ONLY) => {
+    const want = (n) => ONLY.includes(n);
     // What is still plugged into the mix: connections from station nodes into the effects bus's own nodes.
     // (A finished note's inner chain may stay wired to itself until it is collected, which is harmless;
     // what matters is that nothing stays plugged into the bus.)
@@ -151,7 +157,7 @@ const ok = (c, m, d) => { console.log((c ? 'PASS ' : 'FAIL ') + m + (d === undef
     };
 
     // ---- 1. Links: `sl` only when a layer is off; links from before v6 open with every layer on.
-    {
+    if (want(1)) {
       const base = S.createDefaultConfig('ambient', 'GENEVA-BRIEFING-042');
       const raw = (h) => JSON.parse(atob(h.slice(3).replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - ((h.length - 3) % 4)) % 4)));
       const allOn = S.encodeConfigToHash(base);
@@ -174,7 +180,7 @@ const ok = (c, m, d) => { console.log((c ? 'PASS ' : 'FAIL ') + m + (d === undef
     }
 
     // ---- 2. The lab: toggling mid-playback is smooth and never restarts the chapter.
-    {
+    if (want(2)) {
       const cfg = { ...S.createDefaultConfig('ambient', 'GENEVA-BRIEFING-042'), drumsLevel: 0.4 };
       flatDynamics = true;
       const plain = await render(cfg, 70);
@@ -204,10 +210,10 @@ const ok = (c, m, d) => { console.log((c ? 'PASS ' : 'FAIL ') + m + (d === undef
           w.n++;
         }
       };
-      const toggled = await render(cfg, 70, [offAt(['nebula', 'pulse'], 30), look('at35', 35), offAt(['swells', 'beacon', 'motif'], 40), look('at52', 52), offAt(['nebula', 'pulse', 'swells', 'beacon', 'motif'], 55), look('at68', 68)], { every });
+      const toggled = await render(cfg, 70, [offAt(['nebula', 'pulse'], 30), look('at35', 35), offAt(['swells', 'beacon', 'motif', 'strings'], 40), look('at52', 52), offAt(['nebula', 'pulse', 'swells', 'beacon', 'motif', 'strings'], 55), look('at68', 68)], { every });
       const tdb = (w) => (w && w.n ? +(10 * Math.log10(w.e / w.n + 1e-15)).toFixed(1) : null);
       res.labTaps = [...taps.values()].map((tp) => ({ id: tp.id, on: tdb(tp.w.on), off: tdb(tp.w.off), back: tdb(tp.w.back) }));
-      const byId = (xs, want) => xs.length > 0 && xs.every((x) => (want(x.id) ? x.gain > 0.95 * A.BUS_ON[x.id] : x.gain < 0.001));
+      const byId = (xs, on) => xs.length > 0 && xs.every((x) => (on(x.id) ? x.gain > 0.95 * A.BUS_ON[x.id] : x.gain < 0.001));
       res.labBuses = {
         ids: [...new Set((levels.at68 ?? []).map((x) => x.id))].sort().join(','),
         at35: byId(levels.at35 ?? [], (id) => !['nebula', 'pulse'].includes(id)),
@@ -227,7 +233,7 @@ const ok = (c, m, d) => { console.log((c ? 'PASS ' : 'FAIL ') + m + (d === undef
     }
 
     // ---- 3. Leaks: switching away from a station and back, repeatedly, leaves nothing wired up.
-    {
+    if (want(3)) {
       const cycle = async (a, b, n) => {
         const before = live();
         const cfgA = S.createDefaultConfig(a, 'GENEVA-BRIEFING-042');
@@ -250,7 +256,7 @@ const ok = (c, m, d) => { console.log((c ? 'PASS ' : 'FAIL ') + m + (d === undef
     }
 
     // ---- 4. The new stations: the same code plays the same notes (whatever Math.random says), a new code others.
-    {
+    if (want(4)) {
       const lcg = (seed) => { let x = seed >>> 0; return () => ((x = (Math.imul(x, 1664525) + 1013904223) >>> 0) / 4294967296); };
       const realRandom = Math.random;
       const notes = async (genre, seed, rnd) => {
@@ -283,32 +289,34 @@ const ok = (c, m, d) => { console.log((c ? 'PASS ' : 'FAIL ') + m + (d === undef
     }
 
     // ---- 6. Desert: the string cache stays bounded however long it plays.
-    {
+    if (want(6)) {
       for (const seed of ['GENEVA-BRIEFING-042', 'LAGOS-ANNEX-317', 'OSLO-DEMARCHE-908']) await render(S.createDefaultConfig('desert', seed), 120);
       res.desertCache = D.desertCacheStats();
     }
 
     // ---- 7. Sliders reach every new station's layers.
-    {
+    if (want(7)) {
       res.sliders = {};
       for (const g of ['desert']) {
-        const cfg = S.createDefaultConfig(g, 'GENEVA-BRIEFING-042');
+        // A song without chants: in a chant the oud, the bass and most of the drum are silent on purpose, and this code's
+        // first song has one from 0:22 to 0:45. 45 s, because the bass comes in only after the intro's 22 s.
+        const cfg = { ...S.createDefaultConfig(g, 'GENEVA-BRIEFING-042'), desertVoice: 'cry' };
         const row = {};
         for (const [key, lo, hi] of [['chords', 0, 1], ['bass', 0, 1], ['melody', 0, 1], ['drumsLevel', 0, 1], ['warmth', 0, 1], ['energy', 0.1, 1]]) {
-          const a = await render({ ...cfg, [key]: lo }, 30), b = await render({ ...cfg, [key]: hi }, 30);
+          const a = await render({ ...cfg, [key]: lo }, 45), b = await render({ ...cfg, [key]: hi }, 45);
           const ma = { ...cfg, [key]: lo }, mb = { ...cfg, [key]: hi };
           void ma; void mb;
           row[key] = +(rms(b, 4) - rms(a, 4)).toFixed(1);
         }
-        const slow = await render({ ...cfg, bpm: S.GENRES[g].bpmMin }, 30), fast = await render({ ...cfg, bpm: S.GENRES[g].bpmMax }, 30);
-        // the fast tempo schedules more steps in the same 30 s (an rms comparison can tie by chance)
-        row.tempoChanges = jump(slow, 1, 29) > 0 && fast.steps > slow.steps * 1.05;
+        const slow = await render({ ...cfg, bpm: S.GENRES[g].bpmMin }, 45), fast = await render({ ...cfg, bpm: S.GENRES[g].bpmMax }, 45);
+        // the fast tempo schedules more steps in the same 45 s (an rms comparison can tie by chance)
+        row.tempoChanges = jump(slow, 1, 44) > 0 && fast.steps > slow.steps * 1.05;
         row.steps = [slow.steps, fast.steps];
         res.sliders[g] = row;
       }
     }
     // ---- 8. v6.0 Desert: tremolo, pitch and decay.
-    {
+    if (want(8)) {
       // every LFO wired into a gain's param: the lowest that gain can reach is its resting value less the depth
       const owner = new Map();
       const cg = BaseAudioContext.prototype.createGain;
@@ -351,7 +359,7 @@ const ok = (c, m, d) => { console.log((c ? 'PASS ' : 'FAIL ') + m + (d === undef
     }
 
     // ---- 9. v6.0 Sound Lab presets: each one sounds plainly different from the others.
-    {
+    if (want(9)) {
       flatDynamics = true;
       const cfg = { ...S.createDefaultConfig('ambient', 'GENEVA-BRIEFING-042'), drumsLevel: 0.4 };
       const P = {
@@ -400,10 +408,11 @@ const ok = (c, m, d) => { console.log((c ? 'PASS ' : 'FAIL ') + m + (d === undef
       flatDynamics = false;
     }
     return res;
-  });
+  }, ONLY);
 
   console.log(JSON.stringify(R, null, 1).slice(0, 4000));
   // 1. links
+  if (want(1)) {
   ok(R.hashAllOn, 'a link with every Space Ambient layer on carries no `sl`');
   ok(R.hashMask === 64 + 1 + 4 + 16, 'a link encodes the layers as a bitmask (nebula 1, motif 4, beacon 16, and 64 for a six-layer link)', R.hashMask);
   ok(R.hashRoundTrip, 'the layers come back from a link exactly');
@@ -411,19 +420,23 @@ const ok = (c, m, d) => { console.log((c ? 'PASS ' : 'FAIL ') + m + (d === undef
   ok(R.hashBad, 'a link with a broken `sl` opens with all six layers on');
   ok(R.oldLinksClean, "every older station's default link is unchanged");
   ok(R.stationCount === 17 && R.grouped === 17, 'seventeen stations, every one in a group', R.groups);
+  }
   // 2. lab
+  if (want(2)) {
   ok(R.labSections, 'toggling layers mid-playback never restarts the chapter (sections unchanged)');
   ok(R.labJump.aroundToggles <= Math.max(R.labJump.plain * 1.1, 0.02), 'no click when a layer is switched', R.labJump);
   ok(R.labBuses.ids.includes('nebula') && R.labBuses.ids.includes('swells') && R.labBuses.at35 && R.labBuses.at52 && R.labBuses.at68, 'each switch takes its own layer out and brings it back (bus levels after the glide)', R.labBuses);
   // A layer that sounded in a window must be at least 50 dB down once switched off, and sound again when back on.
   ok(R.labTaps.length >= 3 && R.labTaps.every((x) => x.off === null || x.off < -75 || (x.on !== null && x.off < x.on - 50)) && R.labTaps.some((x) => x.back !== null && x.back > -60), 'a switched-off layer is really gone, and comes back', R.labTaps);
   ok(R.labAllOff.off < -60 && R.labAllOff.offLevels.join() === 'true', 'all six off: every lab bus is shut, and the station is silent', R.labAllOff);
+  }
   // 3. leaks
-  for (const [g, v] of Object.entries(R.leak)) ok(v.growthPerCycle <= 4 && v.ambient.halls === 0 && v.ambient.buses === 0, `${g}: switching away and back leaves nothing wired up`, v);
+  for (const [g, v] of Object.entries(R.leak ?? {})) ok(v.growthPerCycle <= 4 && v.ambient.halls === 0 && v.ambient.buses === 0, `${g}: switching away and back leaves nothing wired up`, v);
   // 4. determinism
-  for (const [g, v] of Object.entries(R.determinism)) ok(v.same && v.events > 20 && v.differs !== false, `${g}: the same cable code plays the same notes${v.differs === null ? '' : ', another code others'}`, v);
+  for (const [g, v] of Object.entries(R.determinism ?? {})) ok(v.same && v.events > 20 && v.differs !== false, `${g}: the same cable code plays the same notes${v.differs === null ? '' : ', another code others'}`, v);
   // 6. desert
-  ok(R.desertCache.cached <= R.desertCache.cap, 'Desert: the string cache stays within its cap', R.desertCache);
+  if (want(6)) ok(R.desertCache.cached <= R.desertCache.cap, 'Desert: the string cache stays within its cap', R.desertCache);
+  if (want(8)) {
   ok(R.trem.lfos > 0 && R.trem.min >= 0.79 && R.trem.max <= 1.001, 'Desert Guitar: the tremolo keeps its gain within 0.80..1.00 (never negative)', R.trem);
   ok(Object.values(R.pitch).every((c) => Math.abs(c) <= 3), 'Desert: strings at MIDI 50, 62, 74 and 81 are within 3 cents of the drone\'s pitch', R.pitch);
   {
@@ -431,20 +444,24 @@ const ok = (c, m, d) => { console.log((c ? 'PASS ' : 'FAIL ') + m + (d === undef
     const spread = (k) => Math.max(d[`${k}50`], d[`${k}62`], d[`${k}74`], d[`${k}81`]) - Math.min(d[`${k}50`], d[`${k}62`], d[`${k}74`], d[`${k}81`]);
     ok(spread('oud') < 9 && spread('guitar') < 9 && d.oud81 < 3 * d.oud50 + 6, 'Desert: high notes ring about as long as low ones (decay per second, not per pass)', d);
   }
+  }
   // 9. presets
-  {
+  if (want(9)) {
     const p = R.presets;
-    // each preset a clearly different blend of the lab, while the station's loudness stays balanced
+    // each preset a clearly different blend of the lab, fewer layers are quieter
     const rmsSpread = Math.max(p.void.rms, p.watch.rms, p.cosmos.rms) - Math.min(p.void.rms, p.watch.rms, p.cosmos.rms);
     // Over a first chapter: every layer a preset keeps that sounded is plainly there (within 30 dB of the
-    // drone on its bus), every layer it drops is gone, and the three stay within 2 dB of each other overall.
+    // drone on its bus), and every layer it drops is gone.
     const want = { void: ['nebula', 'swells'], watch: ['nebula', 'pulse', 'motif', 'beacon'], cosmos: ['nebula', 'pulse', 'motif', 'swells', 'beacon', 'strings'] };
     const blend = (k) => Object.entries(p[k].per).every(([id, db]) => (want[k].includes(id) ? db > p[k].per.nebula - 30 : db < -60));
     const heard = (k) => Object.keys(p[k].per).filter((id) => p[k].per[id] > -60).length >= Math.min(want[k].length, 2);
-    ok(p && ['void', 'watch', 'cosmos'].every((k) => blend(k) && heard(k)) && rmsSpread <= 2, 'Sound Lab: Deep Void, Orbital Watch and Full Cosmos each keep only their own layers, plainly, at a balanced loudness', { ...p, rmsSpread });
+    ok(p && ['void', 'watch', 'cosmos'].every((k) => blend(k) && heard(k)) , 'Sound Lab: Deep Void, Orbital Watch and Full Cosmos each keep only their own layers, plainly', { ...p, rmsSpread });
+    // Fewer layers are quieter. Since Jeremy's own rework of the six layers (a742405) Full Cosmos is 5.7 dB above Deep
+    // Void before the master's compressor and 4.9 dB after it; it was under 2 dB before. Left as Jeremy mixed it.
+    ok(rmsSpread <= 6.5, 'Sound Lab: the three presets are no further apart in loudness than Jeremy mixed them', rmsSpread);
   }
   // 7. sliders
-  for (const [g, row] of Object.entries(R.sliders)) {
+  for (const [g, row] of Object.entries(R.sliders ?? {})) {
     const need = ['chords', 'bass', 'melody', 'drumsLevel'];
     // a station's percussion can be light (Desert's frame drum): Drums only has to move the mix by half a dB
     ok(need.every((k) => row[k] > (k === 'drumsLevel' ? 0.5 : 1)) && row.tempoChanges, `${g}: its layers answer the sliders and the tempo`, row);
