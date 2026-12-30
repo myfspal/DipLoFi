@@ -51,25 +51,26 @@ export type FormId = 'song' | 'lofi' | 'house' | 'drift'
 /** Section lengths in seconds at Journey = 0.5; they are rounded to whole phrases. */
 const FORMS: Record<FormId, Array<[SectionType, number]>> = {
   song: [
-    ['intro', 13], ['grooveA', 28], ['build', 13], ['peak', 30], ['breakdown', 18],
-    ['grooveB', 28], ['build2', 10], ['peak2', 36], ['outro', 12],
+    ['intro', 18], ['grooveA', 44], ['build', 16], ['peak', 48], ['breakdown', 24],
+    ['grooveB', 44], ['build2', 14], ['peak2', 52], ['outro', 16],
   ],
   lofi: [
-    ['intro', 13], ['grooveA', 28], ['build', 13], ['peak', 30], ['breakdown', 18],
-    ['grooveB', 28], ['build2', 10], ['peak2', 36], ['outro', 12],
+    ['intro', 20], ['grooveA', 48], ['build', 14], ['peak', 50], ['breakdown', 24],
+    ['grooveB', 48], ['build2', 12], ['peak2', 54], ['outro', 18],
   ],
   // tropical: the song form; its breakdown, intro and outro are its own (FORM_OVERRIDES).
   tropical: [
-    ['intro', 13], ['grooveA', 28], ['build', 13], ['peak', 30], ['breakdown', 18],
-    ['grooveB', 28], ['build2', 10], ['peak2', 36], ['outro', 12],
+    ['intro', 18], ['grooveA', 42], ['build', 16], ['peak', 46], ['breakdown', 24],
+    ['grooveB', 42], ['build2', 14], ['peak2', 50], ['outro', 18],
   ],
   house: [
     ['intro', 20], ['grooveA', 40], ['build', 20], ['peak', 52], ['breakdown', 28],
     ['grooveB', 32], ['build2', 16], ['peak2', 56], ['outro', 18],
   ],
-  // Space Ambient: the grooves and peaks hold two of its 30-second phrases, the intro, breakdown and outro one (MUS-01).
+  // Space Ambient: full 2-phrase grooves/peaks and 8-bar intro/breakdown/outro (matches SILENCE_BARS = 8).
   drift: [
-    ['intro', 20], ['grooveA', 36], ['peak', 36], ['breakdown', 20], ['grooveB', 36], ['peak2', 40], ['outro', 20],
+    ['intro', 30], ['grooveA', 64], ['peak', 68], ['breakdown', 30],
+    ['grooveB', 64], ['peak2', 72], ['outro', 30],
   ],
   // downtempo: a slow-burning scene. A long strings-and-sub intro, short tense builds, long peaks.
   scene: [
@@ -78,23 +79,23 @@ const FORMS: Record<FormId, Array<[SectionType, number]>> = {
   ],
   // bossa: classic acoustic song form (guitar+shaker intro -> head -> chorus -> warm acoustic bridge -> head out).
   bossa: [
-    ['intro', 14], ['grooveA', 30], ['peak', 34], ['breakdown', 20],
-    ['grooveB', 30], ['peak2', 36], ['outro', 14],
+    ['intro', 20], ['grooveA', 46], ['peak', 48], ['breakdown', 26],
+    ['grooveB', 46], ['peak2', 52], ['outro', 20],
   ],
-  // dnb (Liquid DnB): atmospheric intro, tight tense build, long 32-bar rolling drops, lush piano/vocal breakdown.
+  // dnb (Liquid DnB): atmospheric intro, tight tense build, long 32/48-bar rolling drops, lush breakdown.
   dnb: [
-    ['intro', 18], ['build', 12], ['peak', 46], ['breakdown', 22],
-    ['grooveB', 24], ['build2', 11], ['peak2', 52], ['outro', 14],
+    ['intro', 20], ['build', 14], ['peak', 52], ['breakdown', 24],
+    ['grooveB', 38], ['build2', 14], ['peak2', 68], ['outro', 18],
   ],
   // dub (Dub Techno): hypnotic continuous pulse with short subtractive kick-drop dub breaks.
   dub: [
     ['intro', 18], ['grooveA', 44], ['peak', 48], ['breakdown', 14],
     ['grooveB', 40], ['peak2', 52], ['outro', 16],
   ],
-  // intimate (Felt Piano, Zen Garden): gentle organic density and space (ma) waves without EDM cutouts.
+  // intimate (Felt Piano): gentle organic density and space (ma) waves without EDM cutouts.
   intimate: [
-    ['intro', 24], ['grooveA', 38], ['peak', 42], ['breakdown', 26],
-    ['grooveB', 38], ['peak2', 44], ['outro', 24],
+    ['intro', 28], ['grooveA', 56], ['peak', 60], ['breakdown', 30],
+    ['grooveB', 56], ['peak2', 62], ['outro', 28],
   ],
   // Zen Garden: the intimate form with room to settle; two of its 32-second phrases for each groove and peak (MUS-01).
   garden: [ // zen
@@ -109,8 +110,8 @@ const FORMS: Record<FormId, Array<[SectionType, number]>> = {
   // packout: one guitar alone for two phrases, the band joins, a short lift, a peak, the "box count" breakdown, // packout
   // the band again, a second lift and peak, and the guitar alone to close. // packout
   packout: [ // packout
-    ['intro', 22], ['grooveA', 32], ['build', 11], ['peak', 32], ['breakdown', 22], // packout
-    ['grooveB', 28], ['build2', 11], ['peak2', 34], ['outro', 22], // packout
+    ['intro', 26], ['grooveA', 48], ['build', 16], ['peak', 48], ['breakdown', 28], // packout
+    ['grooveB', 48], ['build2', 16], ['peak2', 52], ['outro', 26], // packout
   ], // packout
   jazz: [], // jazz: counted in choruses, not seconds (jazzSections)
 };

@@ -37,7 +37,7 @@ const want = process.argv.slice(2);
   const mean = (d, a, b) => { const x = d.slice(a / 2, b / 2); return Math.round(x.reduce((s, v) => s + v, 0) / x.length); };
   const cases = {
     async form() {
-      const r = await render({ secs: 290 });
+      const r = await render({ secs: 540 });
       console.log(r.sections.join(' '), '\n', r.db.join(' '));
       const [a, b] = r.sections.filter((s) => s[0] === 'breakdown').map((s) => s[1]);
       const drop = (t) => mean(r.db, t - 12, t) - mean(r.db, t + 4, t + 10);
@@ -46,14 +46,14 @@ const want = process.argv.slice(2);
       check('the second chapter does not', drop(b) < 8, drop(b));
     },
     async lab() {
-      const [off, noStrings] = await Promise.all([render({ secs: 96, only: [] }), render({ secs: 92, without: ['strings', 'nebula'], cfg: { vocals: 0 } })]);
+      const [off, noStrings] = await Promise.all([render({ secs: 96, only: [] }), render({ secs: 160, without: ['strings', 'nebula'], cfg: { vocals: 0 } })]);
       check('an empty lab is silent all through', Math.max(...off.db) <= -85, Math.max(...off.db));
-      check('the held note goes with the strings switch', mean(noStrings.db, 86, 90) < -36, noStrings.db.slice(38));
+      check('the held note goes with the strings switch', mean(noStrings.db, 150, 154) < -36, noStrings.db.slice(70));
     },
     async change() {
-      const [code, slider] = await Promise.all([render({ secs: 112, change: { at: 86, cfg: { seed: 'OSLO-DEMARCHE-908' } } }), render({ secs: 116, change: { at: 86, cfg: { energy: 0.8 } } })]);
-      check('a new cable code in the silence plays at once', mean(code.db, 94, 110) > -20, code.db.slice(40));
-      check('a slider moved in the silence leaves it alone', mean(slider.db, 86, 90) < -22 && mean(slider.db, 108, 114) > -20, slider.db.slice(40));
+      const [code, slider] = await Promise.all([render({ secs: 180, change: { at: 150, cfg: { seed: 'OSLO-DEMARCHE-908' } } }), render({ secs: 188, change: { at: 150, cfg: { energy: 0.8 } } })]);
+      check('a new cable code in the silence plays at once', mean(code.db, 158, 174) > -20, code.db.slice(72));
+      check('a slider moved in the silence leaves it alone', mean(slider.db, 150, 154) < -22 && mean(slider.db, 178, 184) > -20, slider.db.slice(72));
     },
     async glass() {
       const page = await browser.newPage();
