@@ -60,8 +60,34 @@ const ok = (c, m, d) => { console.log((c ? 'PASS ' : 'FAIL ') + m + (d === undef
       const log = sung(code, patch, 0, songs).filter((x) => x[1] === 'cry');
       return { code, ...patch, perSong: Array.from({ length: songs }, (_, i) => log.filter((x) => x[3] === i).length), again: log.filter((x, i) => i && x[2] === log[i - 1][2]).length };
     });
+    // As it is live: a phrase that isn't ready is skipped, so the one prepared must be the one that fits. The breakdown
+    // is too short for the long chant at a high Journey or a slow tempo.
+    const V = await import('/src/audio/singer.ts');
+    Object.defineProperty(AudioContext, Symbol.hasInstance, { value: () => true });
+    const chants = new Map(), start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (...a) {
+      const u = this.buffer;
+      if (u && u.sampleRate === 24000 && u.duration > 5) chants.set(this.context, (chants.get(this.context) ?? 0) + 1);
+      return start.apply(this, a);
+    };
+    res.live = await Promise.all([[0.58, 86], [0.9, 86], [1, 86], [0.58, 72]].map(async ([journey, bpm]) => {
+      const cfg = { ...S.createDefaultConfig('desert', 'GENEVA-BRIEFING-042'), desertVoice: 'full', vocals: 0.6, journey, bpm };
+      const ctx = new OfflineAudioContext(2, 8000, 8000), bus = E.createEffectsBus(ctx);
+      const seq = new Q.Sequencer(ctx, bus, I.createNoiseBuffers(ctx), new I.SampleBank(ctx), cfg, {});
+      G.applyMixer(bus, cfg);
+      seq.nextTime = 0.05;
+      const bar = 240 / bpm, end = seq.chapter.totalBars * bar;
+      for (let k = 0; seq.nextTime < end;) {
+        seq.scheduleNext();
+        if (Math.floor(seq.nextTime / bar) === k) continue;
+        k = Math.floor(seq.nextTime / bar);
+        for (const t0 = performance.now(); V.boothStats(ctx).queued && performance.now() - t0 < 20000;) await new Promise((r) => setTimeout(r, 10));
+      }
+      return { journey, bpm, chants: chants.get(ctx) ?? 0 };
+    }));
     return res;
   });
+  ok(R.live.every((x) => x.chants >= 1), 'live, the chant sings at any Journey and tempo', R.live);
   ok(R.steady.every((x) => (x.desertVoice === 'cry' ? x.cries >= 2 && !x.repeats : x.chants >= 1 && !x.repeats)), 'Journey at 0: every song has its cries or centerpiece chants, not one over and over', R.steady);
   ok(Object.values(R.lock).every((x) => x.held && x.free), 'Melody locked: another code keeps the same cries and chants', R.lock);
   ok(R.cries.every((x) => !x.again && x.perSong.every((n, i) => (x.desertVoice === 'cry' ? n >= 2 && n <= 3 : i % 2 === 0 ? n === 0 : n >= 0 && n <= 3))), 'long cries never repeat back-to-back and follow cast spacing', R.cries);
