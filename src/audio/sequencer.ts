@@ -774,6 +774,7 @@ export class Sequencer {
       chapterIndex: this.chapterIndex,
       sectionBars: section.bars,
       formSection: sectionAt(chapter, this.bar).type,
+      barsOf: (type) => chapter.sections.find((s) => s.type === type)?.bars ?? 0,
       onChord: this.events.onChord,
     });
   }

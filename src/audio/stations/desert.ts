@@ -1068,7 +1068,8 @@ function schedulePhrases(
 
   // Queue upcoming cries and chants; promote to urgent when owed or due within 4 bars (ready before Fall-in starts!).
   const upcomingSlots = plan.filter((s) => at(s) > here);
-  const upcoming = upcomingSlots.map((s) => takeOf({ ...s, left: LONG_BARS }));
+  // With the bars it will really have: at a high Journey or a slow tempo the breakdown only holds the short chant.
+  const upcoming = upcomingSlots.map((s) => takeOf({ ...s, left: (info.barsOf?.(s.section) || LONG_BARS + s.bar) - s.bar }));
   if (owed && owedByCtx.has(ctx)) upcoming.unshift(takeOf({ ...owed, left: left - 1 }));
   const nextSlot = upcomingSlots[0];
   const secBars = info.sectionBars ?? 8;
