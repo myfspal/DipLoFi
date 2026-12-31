@@ -4,7 +4,7 @@ What changed in DipLoFi, newest first, in plain words. The format follows [Keep 
 
 The first three lines of the newest version are what the "What's new" card shows after an update, so put the most noticeable change first. A patch release (5.2.1) keeps its feature release's news in front: the card shows the x.y.0 "Added" lines first, then the patch's lines. A section may start with "### Highlights": then the card shows exactly those lines (up to four), and the guide shows them first. `npm run changelog` (also run by `npm run build`) turns this file into `src/changelog.json`.
 
-## [6.0.0] - 2026-12-28
+## [6.0.0] - 2027-01-01
 
 ### Highlights
 
