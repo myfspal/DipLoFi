@@ -321,6 +321,7 @@ export class DipLoFiUI {
     fromMenu('btn-shortcuts', () => this.store.updateUI({ shortcutsOpen: true }));
     $('menu-lowpower').addEventListener('click', () => this.toggleLowPower());
     $('menu-audioonly').addEventListener('click', () => this.toggleAudioOnly());
+    $('menu-wakelock').addEventListener('click', () => this.toggleKeepAwake());
     // A press anywhere else puts the menu away.
     document.addEventListener('pointerdown', (e) => {
       if (!this.store.get().menuOpen) return;
@@ -634,11 +635,6 @@ export class DipLoFiUI {
     });
     $('toggle-crt').addEventListener('click', () => this.store.updateConfig({ crt: !this.store.get().config.crt }));
     $('toggle-oncall').addEventListener('click', () => this.store.updateConfig({ onCall: !this.store.get().config.onCall }));
-    $('toggle-wakelock').addEventListener('click', () => {
-      const next = !this.store.get().keepAwake;
-      this.store.updateUI({ keepAwake: next });
-      this.showToast(next ? 'Keep screen awake: on while DipLoFi is in front and playing.' : 'The screen sleeps as usual again.');
-    });
     $('toggle-pouchstrays').addEventListener('click', () => {
       const next = !this.store.get().pouchStrays;
       this.store.updateUI({ pouchStrays: next });
@@ -646,6 +642,7 @@ export class DipLoFiUI {
     });
     $('toggle-lowpower').addEventListener('click', () => this.toggleLowPower());
     $('toggle-audioonly').addEventListener('click', () => this.toggleAudioOnly());
+    $('toggle-wakelock').addEventListener('click', () => this.toggleKeepAwake());
     $('btn-audioonly-off').addEventListener('click', () => this.toggleAudioOnly());
 
     // ---- Sprint timer, Handover Note & Quiet Hours
@@ -946,6 +943,12 @@ export class DipLoFiUI {
     const next = !this.store.get().config.lowPower;
     this.store.updateConfig({ lowPower: next });
     this.showToast(next ? 'Laptop saver on. Lower resolution, quieter fan.' : 'Laptop saver off. Full visual detail.');
+  }
+
+  private toggleKeepAwake(): void {
+    const next = !this.store.get().keepAwake;
+    this.store.updateUI({ keepAwake: next });
+    this.showToast(next ? 'Keep screen awake: on while DipLoFi is in front and playing.' : 'The screen sleeps as usual again.');
   }
 
   /* ---- Space Ambient's Sound Lab: live activity dots ---------------------- */
@@ -1565,14 +1568,15 @@ export class DipLoFiUI {
     // v5 WO-0.6; Far Station on any station: the moving box drifts past there only with this on
     $('pouchstrays-section').hidden = !(config.world === 'farStation' || (config.world === 'deepField' && GENRES[config.genre].driftJokes === false));
     setSwitch('toggle-pouchstrays', state.pouchStrays);
-    $('wakelock-row').hidden = !('wakeLock' in navigator); // v5 WO-0.5
-    setSwitch('toggle-wakelock', state.keepAwake);
     mark('[data-desktheme]', 'desktheme', state.deskTheme);
     $('weather-section').hidden = SKYLESS_WORLDS.includes(config.world);
     setSwitch('toggle-lowpower', config.lowPower);
     setSwitch('menu-lowpower', config.lowPower);
     setSwitch('toggle-audioonly', state.audioOnly);
     setSwitch('menu-audioonly', state.audioOnly);
+    $('wakelock-row').hidden = $('menu-wakelock').hidden = !('wakeLock' in navigator); // v5 WO-0.5
+    setSwitch('toggle-wakelock', state.keepAwake);
+    setSwitch('menu-wakelock', state.keepAwake);
     $('audio-only-card').hidden = !state.audioOnly;
     setSwitch('toggle-quiet', quietHours.active);
     if (!quietHours.active) {

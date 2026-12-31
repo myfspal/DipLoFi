@@ -269,6 +269,12 @@ function menu(): string {
           <span><span class="menu-title">Audio only</span><span class="menu-sub">No backdrop at all, so the graphics card can rest</span></span>
           <span class="switch-knob" aria-hidden="true"></span>
         </button>
+        <!-- Shown only where the browser has a Screen Wake Lock (components.ts). -->
+        <button type="button" class="menu-item" id="menu-wakelock" role="menuitemcheckbox" aria-checked="false" tabindex="-1" hidden>
+          ${ICONS.sun}
+          <span><span class="menu-title">Keep screen awake</span><span class="menu-sub">The screen stays on while DipLoFi is in front and playing</span></span>
+          <span class="switch-knob" aria-hidden="true"></span>
+        </button>
         ${item('btn-zen-mode', ICONS.eyeOff, 'Hide controls', 'Leave only the view', 'H')}
         ${item('btn-shortcuts', ICONS.keyboard, 'How it works', 'A short guide, a glossary and the keyboard shortcuts', '?')}
       </div>
@@ -545,6 +551,7 @@ function drawer(): string {
           <section class="control-section">
             ${switchRow('toggle-lowpower', 'Laptop saver', 'Lower resolution at 20 fps to keep the fan quiet')}
             ${switchRow('toggle-audioonly', 'Audio only', 'No backdrop at all, so the graphics card can rest')}
+            <div id="wakelock-row" hidden>${switchRow('toggle-wakelock', 'Keep screen awake', 'The screen stays on while DipLoFi is in front and playing')}</div>
             ${switchRow('toggle-follow', 'Backdrop follows station', 'Each station brings its own world. Off keeps this one.')}
           </section>
 
@@ -588,7 +595,6 @@ ${backdropGroups[2]}
           <section class="control-section">
             <h2 class="section-heading">Display</h2>
             ${switchRow('toggle-crt', 'CRT scanlines', 'Subtle phosphor texture and vignette')}
-            <div id="wakelock-row" hidden>${switchRow('toggle-wakelock', 'Keep screen awake', 'The screen stays on while DipLoFi is in front and playing')}</div>
           </section>
         </div>
 
