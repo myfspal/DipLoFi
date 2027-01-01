@@ -68,6 +68,11 @@ const CAL_SEEDS = process.env.AUDIT_SEED
 const CHECK_TOLERANCE_DB = Number(process.env.AUDIT_TOLERANCE_DB) || 3;
 /** Extra config fields for every render (AUDIT_CONFIG, JSON). */
 const EXTRA = process.env.AUDIT_CONFIG ? JSON.parse(process.env.AUDIT_CONFIG) : {};
+/**
+ * Zen Garden is audited on its Temple Garden style, which STATION_MIX_DB.zen belongs to; its default, Spa Calm, was
+ * balanced by ear. It sits this far under every target on purpose (dB, Dec 28 2026: the owner found it a bit loud).
+ */
+const UNDER_TARGET = { zen: 2.5 };
 
 (async () => {
   const browser = await chromium.launch();
@@ -85,13 +90,15 @@ const EXTRA = process.env.AUDIT_CONFIG ? JSON.parse(process.env.AUDIT_CONFIG) : 
     const I = await import('/src/audio/instruments.ts');
     const Q = await import('/src/audio/sequencer.ts');
     const G = await import('/src/audio/engine.ts');
+    // v6: station engines that load on first use (src/audio/stations/lazy.ts): all of them in before any render
+    await (await import('/src/audio/stations/lazy.ts')).preloadStations();
     const jazzLineup = TRACE ? (await import('/src/audio/stations/jazz.ts')).jazzLineup : null;
     const sr = 44100;
     const LAYERS = ['drums', 'bass', 'chords', 'melody', 'vocals'];
     const db = (x) => 20 * Math.log10(x + 1e-9);
 
     async function render(genre, patch, solo, seconds, seed = SEED, forceLead = null) {
-      const cfg = { ...S.createDefaultConfig(genre, seed), ...EXTRA, ...patch };
+      const cfg = { ...S.createDefaultConfig(genre, seed), ...(genre === 'zen' ? { stationStyle: 'classic', bpm: 60 } : {}), ...EXTRA, ...patch };
       const ctx = new OfflineAudioContext(2, Math.floor(sr * seconds), sr);
       const bus = E.createEffectsBus(ctx);
       const buffers = I.createNoiseBuffers(ctx);
@@ -379,6 +386,9 @@ const EXTRA = process.env.AUDIT_CONFIG ? JSON.parse(process.env.AUDIT_CONFIG) : 
             out[genre].chipHalf = await render(genre, { chiptune: 0.5 }, null, SECONDS).then((r) => stats(r, 1));
             out[genre].chipMax = await render(genre, { ...MAX, energy: 1, rain: 1, vinyl: 0.5, chiptune: 1 }, null, SECONDS).then((r) => stats(r, 1));
           }
+          if (genre === 'zen') {
+            out[genre].spaMax = await render(genre, { ...MAX, stationStyle: 'alt', bpm: 52, energy: 1, rain: 1, vinyl: 0.5 }, null, SECONDS).then((r) => stats(r, 1));
+          }
         }
         console.log((CHECK ? 'checked ' : 'calibrated ') + genre);
       }
@@ -449,7 +459,7 @@ const EXTRA = process.env.AUDIT_CONFIG ? JSON.parse(process.env.AUDIT_CONFIG) : 
     for (const [g, r] of Object.entries(result)) {
       const cells = Object.keys(TARGETS).map((l) => {
         const s = r.layers[l];
-        const off = +(s.activeRms - TARGETS[l]).toFixed(1);
+        const off = +(s.activeRms - TARGETS[l] + (UNDER_TARGET[g] ?? 0)).toFixed(1);
         // A layer that barely plays in the window (the bass on Felt Piano and Zen Garden only enters at
         // the peaks) cannot be measured reliably.
         const bad = s.presence >= 0.15 && Math.abs(off) > CHECK_TOLERANCE_DB;
@@ -457,8 +467,10 @@ const EXTRA = process.env.AUDIT_CONFIG ? JSON.parse(process.env.AUDIT_CONFIG) : 
         return pad(s.presence < 0.15 ? 'sparse' : `${off > 0 ? '+' : ''}${off}${bad ? ' !' : ''}`, 16);
       });
       if (r.allMax.clipped > 0) problems.push(`${g}: ${r.allMax.clipped} samples on the safety ceiling with every slider at 100 %`);
-      if (r.full.rms < -19.5 || r.full.rms > -13) problems.push(`${g}: default mix is ${r.full.rms} dBFS RMS (expected -19.5 to -13)`);
-      console.log(pad(g, 11) + cells.join('') + pad(r.full.rms, 14) + `${r.allMax.peak} / ${r.allMax.clipped}`);
+      if (r.spaMax && r.spaMax.clipped > 0) problems.push(`${g} (spa): ${r.spaMax.clipped} samples on the safety ceiling with every slider at 100 %`);
+      const floor = -19.5 - (UNDER_TARGET[g] ?? 0);
+      if (r.full.rms < floor || r.full.rms > -13) problems.push(`${g}: default mix is ${r.full.rms} dBFS RMS (expected ${floor} to -13)`);
+      console.log(pad(g, 11) + cells.join('') + pad(r.full.rms, 14) + `${r.allMax.peak} / ${r.allMax.clipped}${r.spaMax ? `  (spa ${r.spaMax.peak} / ${r.spaMax.clipped})` : ''}`);
     }
     const chipRows = Object.entries(result).filter(([, r]) => r.chipHalf);
     if (chipRows.length) {

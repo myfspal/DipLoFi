@@ -1,4 +1,4 @@
-import { kBiquad, playArchtopGuitar } from '../acoustic';
+import { kBiquad, lofiNylonNote, playArchtopGuitar } from '../acoustic';
 import type { SampleBank } from '../instruments';
 import type { Lane, Tone } from '../styles';
 import type { ChordStep } from '../theory';
@@ -47,12 +47,12 @@ const warmthLp = (warmth: number): number => 1.2 + 0.7 * Math.max(0, Math.min(1,
 const VOICES: Partial<Record<Tone, KeysVoice>> = {
   rhodes: { gain: 0.3, lp: (v) => 2300 + v * 2100, spread: 0.018 },
   piano: { gain: 0.36, lp: (v) => 1900 + v * 2500, spread: 0.012 },
-  nylon: { gain: 0.58, lp: (v) => 1800 + v * 1800, spread: 0.03 },
+  nylon: { gain: 0.4, lp: (v) => 1800 + v * 1800, spread: 0.03 },
 };
 
-function source(bank: SampleBank, tone: Tone, midi: number, vel: number): { buffer: AudioBuffer; rate: number } {
+function source(ctx: BaseAudioContext, bank: SampleBank, tone: Tone, midi: number, vel: number): { buffer: AudioBuffer; rate: number } {
   if (tone === 'piano') return bank.piano(midi);
-  if (tone === 'nylon') return bank.pluck('nylon', midi);
+  if (tone === 'nylon') return lofiNylonNote(ctx, midi);
   return bank.rhodes(midi, vel);
 }
 
@@ -62,7 +62,7 @@ export function playTapeKey(
   dur: number, vel: number, level: number, wear: number, lpMul = 1
 ): void {
   const voice = VOICES[tone] ?? VOICES.rhodes!;
-  const { buffer, rate } = source(bank, tone, midi, vel);
+  const { buffer, rate } = source(ctx, bank, tone, midi, vel);
   const plucked = tone === 'nylon';
   const len = Math.min(dur + (plucked ? 1.2 : 0.6), buffer.duration / rate - 0.01);
   if (len <= 0.05) return;

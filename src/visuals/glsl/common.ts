@@ -242,6 +242,7 @@ vec3 finish(vec3 col, vec2 uv) {
 
 export const MAIN = (fn: string): string => `
 void main() {
+  stormSky(v_uv);
   vec3 col = ${fn}(v_uv);
   outColor = vec4(finish(col, v_uv), 1.0);
 }

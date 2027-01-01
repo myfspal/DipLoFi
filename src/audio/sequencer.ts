@@ -1,5 +1,5 @@
-import { compositionChanged, effectiveSeeds } from '../state';
-import type { DipLoFiConfig, DrumPatternId } from '../state';
+import { compositionChanged, effectiveSeeds, isSpa } from '../state';
+import type { DipLoFiConfig, DrumPatternId, GenreId } from '../state';
 import {
   approachNote,
   buildChapter,
@@ -55,10 +55,11 @@ import {
 import { playAcousticGuitar, playAcousticWind, playArchtopGuitar, playCrystalEp } from './acoustic';
 import { grandForget, grandHard, grandReady, grandWant, playGrand, type GrandKey } from './grandPiano';
 import { SeededRng } from './prng';
-import { ChordLayer, DRUM_GRIDS, GridId, Lane, LaneKey, STYLES, StyleSpec, Tone } from './styles';
+import { ChordLayer, DRUM_GRIDS, GridId, Lane, LaneKey, styleFor, StyleSpec, Tone } from './styles';
 import { ChordStep, foldInto, openVoicing, Progression, signalRest } from './theory';
-import { STATION_MIX_DB } from './engine';
-import { jazzForget, type ComboStep } from './stations/jazz'; // jazz
+import { STATION_MIX_DB, stationMixDb } from './engine';
+import type { ComboStep } from './stations/jazz'; // jazz
+import { loadStation, stationModule, stationReady } from './stations/lazy'; // v6
 import { lofiKeysStep } from './stations/lofi'; // lofi
 import { feltLeftHand, feltRubato, pianoBar, pianoVoice, playFeltBass, playFeltTone } from './stations/piano'; // piano
 import { playIslandSax, playPanFlute, playTropicalSub } from './stations/tropical'; // tropical
@@ -66,7 +67,7 @@ import { houseArpNote, houseLift, houseRoll, houseSweep, houseTop, playHouseArp,
 import { futureChordStep, futureGrandKeys } from './stations/stutter'; // stutter
 import { playNeonLead, playNeonPad, playNeonToms, setNeonSixteenth } from './stations/synthwave'; // synthwave
 import { dubEchoStep } from './stations/dub'; // dub
-import { gardenStep, playMokugyo, playZenBass, playZenKoto, playZenShaku } from './stations/zen'; // zen
+import { gardenStep, playMokugyo, playSoftKoto, playZenBass, playZenKoto, playZenShaku } from './stations/zen'; // zen
 import { playChipLead } from './stations/chiptune'; // chiptune
 import { noirChordStep, playNoirLead } from './stations/downtempo'; // downtempo
 
@@ -76,9 +77,9 @@ import { noirChordStep, playNoirLead } from './stations/downtempo'; // downtempo
  * takes the trim back off, down to Lo-Fi's, so the blend is about as loud on every station at the
  * same slider setting. It never boosts.
  */
-function chipBlendGain(genre: DipLoFiConfig['genre']): number {
+function chipBlendGain(cfg: DipLoFiConfig): number {
   const ref = STATION_MIX_DB.lofi.melody;
-  const trim = STATION_MIX_DB[genre]?.melody ?? ref;
+  const trim = stationMixDb(cfg)?.melody ?? ref;
   return Math.min(1, Math.pow(10, (ref - trim) / 20));
 }
 
@@ -105,9 +106,10 @@ export const TONE_TRIM: Record<Tone, number> = {
   felt: 1, // piano
   panflute: 0.48, islandSax: 0.56, tropicalPluck: 1, // tropical
   neonSaw: 1.5, neonBrass: 1.5, // synthwave
-  zenShaku: 0.78, zenKoto: 1.86, // zen
+  zenShaku: 0.78, zenKoto: 1.86, spaShaku: 0.78, spaKotoLead: 1.86, spaKoto: 1.43, // zen
   chipPulse12: 1, chipPulse25: 1, chipPulse50: 1, // chiptune
   noirTwang: 1, // downtempo
+  oud: 1, desertGuitar: 1, // v6
 };
 
 /** Hammer tone and trim of the sequencer's grand piano (the 'grand' tone in chords and leads). */
@@ -115,6 +117,8 @@ const GRAND_BRIGHT = 0.48;
 const GRAND_GAIN = 1.05;
 /** Longest a piece that opens on the grand waits for its first keys to be rendered (ms); see `Sequencer.holding`. */
 const GRAND_HOLD_MS = 1500;
+/** v6: longest a piece waits for its station's own chunk (a slow connection at a far post); it is precached offline. */
+const STATION_HOLD_MS = 20000;
 /** How many bars of a new piece a combo station is shown before it starts (StyleSpec.comboOpening). */ // jazz
 const COMBO_OPENING_BARS = 4; // jazz
 /** A new piece's first intro longer than this (and longer than 24 s) starts partway in; later chapters keep theirs whole. */
@@ -182,6 +186,7 @@ interface BarState {
 export interface SequencerEvents {
   onChord?: (label: string, time: number) => void;
   onSection?: (type: SectionType, chapter: number, time: number) => void;
+  onStationError?: (genre: GenreId) => void;
 }
 
 /** Which builds (of every three) Melodic House rolls into: 0, 1 or 2, from the drums seed. */
@@ -249,6 +254,8 @@ export class Sequencer {
   /** A combo station's own first-bar sounds: true once they are made (StyleSpec.comboOpening); null: nothing to wait for. */ // jazz
   private comboReady: (() => boolean) | null = null; // jazz
   private openingUntil = 0;
+  /** v6: until when (performance.now ms) a piece waits for its station's chunk. */
+  private stationUntil = 0;
   private gaveUp = false;
   private comboMem: Record<string, unknown> = {}; // jazz
   /** The first bar of a new piece counts as a section start even when it is not the intro's first bar. */
@@ -269,7 +276,7 @@ export class Sequencer {
     private readonly events: SequencerEvents = {}
   ) {
     this.cfg = { ...config };
-    this.style = STYLES[config.genre];
+    this.style = styleFor(config);
     this.mix = bus.newEpoch(0.01);
     this.restart();
   }
@@ -281,7 +288,8 @@ export class Sequencer {
     const bpmChanged = next.bpm !== prev.bpm;
     this.cfg = { ...next };
     if (structural) {
-      this.style = STYLES[next.genre];
+      this.style.station?.teardown?.(this.ctx); // v6: the old piece's long-lived nodes (halls, echo loops, beds) let go
+      this.style = styleFor(next);
       this.mix = this.bus.newEpoch(0.45);
       this.restart();
     } else if (bpmChanged) {
@@ -289,6 +297,7 @@ export class Sequencer {
       this.bus.setDelayTimeForBpm(next.bpm * this.tempoScale, this.style.delayFeel);
     }
     if (!structural && next.genre === 'piano' && next.pianoVoice !== prev.pianoVoice) pianoVoice(this.ctx, next.pianoVoice, null); // piano
+    if (!structural) this.style.station?.layers?.(this.ctx, this.cfg); // v6: Space Ambient's layers, a station's style, its sliders
     // The Chiptune blend swaps an acoustic lead for a synth one above 0.5: back below it, a grand lead needs its keys.
     if (!structural && (prev.chiptune > 0.5) !== (next.chiptune > 0.5)) this.wantGrand(this.chapter, this.palette, false);
   }
@@ -300,7 +309,29 @@ export class Sequencer {
    * meanwhile, so the first bar starts a moment later instead of stalling the scheduler and
    * starting late. Gives up after `GRAND_HOLD_MS`.
    */
+  private stationFailed = false;
+
+  /** Retry loading the current lazy station chunk after a transient failure (e.g. Pause -> Play back online). */
+  retryStation(): void {
+    const g = this.cfg.genre;
+    if (stationReady(g)) return;
+    this.stationFailed = false;
+    this.stationUntil = performance.now() + STATION_HOLD_MS;
+    void loadStation(g).then(() => {
+      if (this.cfg.genre !== g) return;
+      this.style.station?.layers?.(this.ctx, this.cfg);
+      if (this.comboReady) this.openingUntil = performance.now() + GRAND_HOLD_MS;
+    }).catch(() => {
+      if (this.cfg.genre !== g) return;
+      this.stationFailed = true;
+      this.stationUntil = 0;
+      this.events.onStationError?.(g);
+    });
+  }
+
   holding(): boolean {
+    // v6: a station whose engine is its own chunk (stations/lazy.ts) waits for it, up to STATION_HOLD_MS.
+    if (!stationReady(this.cfg.genre) && !this.stationFailed && performance.now() < this.stationUntil) return true;
     if (!this.opening.length && !this.comboReady) return false;
     const ready = (!this.opening.length || grandReady(this.ctx, this.opening)) && (!this.comboReady || this.comboReady());
     if (ready || performance.now() > this.openingUntil) {
@@ -336,9 +367,28 @@ export class Sequencer {
     this.comboMem = {}; // jazz
     // Grand piano keys another station was still waiting for are dropped; this one asks for its own.
     grandForget(this.ctx);
-    jazzForget(this.ctx); // jazz: so are the sounds Café Jazz was still making for its own band
+    stationModule('jazz')?.jazzForget(this.ctx); // jazz: so are the sounds Café Jazz was still making for its own band
+    stationModule('packout')?.packoutForget(this.ctx); // packout: drop queued background string renders
     this.opening = [];
     this.comboReady = null;
+    this.stationFailed = false;
+    // v6: a station whose engine is its own chunk: fetch it now; the first bar waits for it (holding).
+    if (!stationReady(this.cfg.genre)) {
+      const g = this.cfg.genre;
+      // once the chunk is in, tell it the listener's layers and style again: the call below reached nobody (v6 cold-load fix)
+      void loadStation(g).then(() => {
+        if (this.cfg.genre !== g) return;
+        this.style.station?.layers?.(this.ctx, this.cfg);
+        if (this.comboReady) this.openingUntil = performance.now() + GRAND_HOLD_MS;
+      }).catch(() => {
+        if (this.cfg.genre !== g) return;
+        this.stationFailed = true;
+        this.stationUntil = 0;
+        this.events.onStationError?.(g);
+      });
+      this.stationUntil = performance.now() + STATION_HOLD_MS;
+    }
+    this.style.station?.layers?.(this.ctx, this.cfg); // v6
     this.loadChapter(true);
     this.bar = this.firstIntroSkip();
     this.freshStart = true;
@@ -387,7 +437,7 @@ export class Sequencer {
   private chapterAt(index: number): { chapter: Chapter; palette: Palette; tempoScale: number } {
     const seeds = effectiveSeeds(this.cfg);
     const tempoScale = this.style.chapterTempo ? this.style.chapterTempo(seeds, index, this.cfg.bpm) : 1; // jazz
-    const spec = { form: this.style.form, lead: this.style.lead.profile, vocal: this.style.vocal.profile, slow: tempoScale < 0.95, breathe: this.style.breathe };
+    const spec = { form: this.style.form, lead: this.style.lead.profile, vocal: this.style.vocal.profile, slow: tempoScale < 0.95, breathe: this.style.breathe, spa: isSpa(this.cfg) };
     const chapter = buildChapter(seeds, this.cfg.genre, index, spec, this.cfg.bpm * tempoScale, this.cfg.journey);
     const L = this.style.lead;
     const lead = L.weights ? chapter.melodyRng.weighted(L.tones, L.weights) : chapter.melodyRng.pick(L.tones);
@@ -652,8 +702,8 @@ export class Sequencer {
     const isBuild = section.type === 'build' || section.type === 'build2';
     const risingNext = !!nextSection && sectionEnergy(nextSection.type, 1, 1) > sectionEnergy(section.type, 1, 1);
     const fillBar = isLastBar && style.fill !== 'none' && tier >= 2 && (isBuild || risingNext) && contrast > 0.3;
-    // Not on the hypnotic pulses (Dub Techno, Space Ambient), whose point is that the beat does not move.
-    const inPeak = (section.type === 'peak' || section.type === 'peak2') && style.form !== 'dub' && style.form !== 'drift';
+    // Not on the hypnotic pulses (Dub Techno, Space Ambient) or Zen Garden, whose point is that the beat does not break.
+    const inPeak = (section.type === 'peak' || section.type === 'peak2') && style.form !== 'dub' && style.form !== 'drift' && style.form !== 'garden';
     const turn: 0 | 1 | 2 = inPeak && tier >= 3 && contrast > 0.3 && !isLastBar && barInSection % 4 === 3 ? (barInSection % 8 === 7 ? 2 : 1) : 0;
 
     return {
@@ -679,7 +729,9 @@ export class Sequencer {
       this.events.onSection?.(section.type, this.chapterIndex, time);
       const sectionSec = section.bars * barSec;
       const open = 1 - (1 - CHORD_OPEN[section.type]) * contrast;
-      if (isBuild) {
+      if (style.station?.ownMix) {
+        this.bus.rampChordTone(1, time, 0.08);
+      } else if (isBuild) {
         this.bus.rampChordTone(1 - 0.45 * contrast, time, 0.2);
         this.bus.rampChordTone(1, time + 0.25, sectionSec);
       } else {
@@ -718,6 +770,12 @@ export class Sequencer {
       ctx: this.ctx, mix: this.mix, buffers: this.buffers, bank: this.bank, cfg: this.cfg, time, barSec, key: chapter.key, chord,
       barInPhrase, phraseBars: chapter.phraseBars, barInSection, section: section.type, absBar: this.absBar, I, contrast,
       chapterBarsLeft: chapter.totalBars - this.bar,
+      scale: this.barState.prog.scale,
+      chapterIndex: this.chapterIndex,
+      sectionBars: section.bars,
+      formSection: sectionAt(chapter, this.bar).type,
+      barsOf: (type) => chapter.sections.find((s) => s.type === type)?.bars ?? 0,
+      onChord: this.events.onChord,
     });
   }
 
@@ -734,6 +792,7 @@ export class Sequencer {
 
     // A bar of ringing silence (Felt Piano, V4-26): the tails ring, nothing new starts, the chord readout stays (A4).
     if (style.breathe && b.breath) return; // piano
+    if (style.station?.ownMix) return; // ambient v6.1: all six Sound Lab layers run in station.bar()
     if (step === 0 && b.isChordStart) this.events.onChord?.(b.chord.label, time);
     // A bar's second chord (ChordStep.half) reaches the readout too (A5); comboStep has its own.
     if (step === 8 && b.chord.half && !style.combo) this.events.onChord?.(b.chord.half.label, time); // bossa
@@ -784,6 +843,8 @@ export class Sequencer {
       absBar: this.absBar, chapterIndex: this.chapterIndex, variant: this.palette.variant, chordVariant: this.palette.chordVariant, I: b.I, tier: b.tier,
       chord: b.chord, nextChord: b.nextChord, section: b.section.type, barInSection: b.barInSection,
       tone: (tone, out, midi, t, dur, vel, pan = 0, damp = false) => this.tone(tone, out, midi, t, dur, vel, pan, damp),
+      isChordStart: b.isChordStart, chordBarsLeft: b.chordBarsLeft, barInPhrase: b.barInPhrase, phraseBars: this.chapter.phraseBars, // v6
+      sectionBars: b.section.bars, seeds: effectiveSeeds(this.cfg), key: this.chapter.key, scale: b.prog.scale, // v6
     });
   }
 
@@ -915,7 +976,7 @@ export class Sequencer {
     }
     // MUS-05.2: inside a long peak, a soft turnaround on the last beat of every fourth bar (a little more on the
     // eighth) so the groove does not repeat itself sixteen times over. Ghost notes only, well under the backbeat.
-    if (b.turn && step >= 13) {
+    if (b.turn && step >= 13 && style.grid !== 'station' && style.grid !== 'spa' && style.grid !== 'zen') {
       const ghost: Record<number, number> = b.turn === 2 ? { 13: 0.2, 14: 0.26, 15: 0.34 } : { 13: 0.18, 15: 0.26 };
       const v = ghost[step];
       if (v && vd) vd(ctx, out, 's', time + jitter, v * dyn); // chiptune
@@ -1007,8 +1068,11 @@ export class Sequencer {
             release: sustainedForm(style.form) ? 2.6 : 0.7,
           };
           if (step === 0 && b.isChordStart) {
-            // Space Ambient: in the breakdown and the second groove the same chord is voiced open and cold
-            const cold = cfg.genre === 'ambient' && (sec === 'breakdown' || sec === 'grooveB') ? openVoicing(b.chord) : voicing;
+            // Space Ambient: in the breakdown and the second groove the same chord is voiced open and cold,
+            // except open5 / maj7no3 / lyd whose intervals are already austere (openVoicing would overwrite them).
+            const q = b.chord.quality;
+            const keepAsIs = q === 'open5' || q === 'maj7no3' || q === 'lyd';
+            const cold = cfg.genre === 'ambient' && !keepAsIs && (sec === 'breakdown' || sec === 'grooveB') ? openVoicing(b.chord) : voicing;
             playPad(ctx, out, this.bank, cold.map((n) => n + oct), time, (hc ? barSec * 0.5 : chordSec) * 0.98, gain, padOpts);
           } else if (step === 8 && hc) {
             playPad(ctx, out, this.bank, hc.voicing.map((n) => n + oct), time, barSec * 0.5 * 0.98, gain, padOpts);
@@ -1037,7 +1101,9 @@ export class Sequencer {
           this.arpPos++;
           const vel = (VELOCITY[ch] ?? 0.75) * gain * (0.65 + 0.35 * breath);
           const pan = Math.sin(this.arpPos * 0.65) * 0.42;
-          playPulseArp(ctx, out, n, time, (layer.dur ?? 2.0) * six, vel, (0.25 + bright * 0.55 + breath * 0.25) * (whisper ? 0.45 : 1), pan);
+          // v6: through the station's 'pulse' sub-bus (Space Ambient's lab fades it in and out)
+          const dest = style.station?.bus?.(ctx, 'pulse', out) ?? out;
+          playPulseArp(ctx, dest, n, time, (layer.dur ?? 2.0) * six, vel, (0.25 + bright * 0.55 + breath * 0.25) * (whisper ? 0.45 : 1), pan);
           break;
         }
         case 'roll': {
@@ -1045,6 +1111,7 @@ export class Sequencer {
           const full = ch === 'X';
           const notes = full ? voicing : voicing.slice(-2);
           const spread =
+            tone === 'spaKoto' ? 0.17 :
             tone === 'koto' || tone === 'harp' ? 0.07 :
             tone === 'nylon' ? 0.03 :
             tone === 'steelGuitar' || tone === 'archtop' ? 0.02 : 0.022;
@@ -1170,7 +1237,7 @@ export class Sequencer {
       if (step % every === 0 && this.rng.chance(0.55 + cfg.chiptune * 0.4)) {
         const v = b.chord.voicing;
         const n = v[(step / every + this.absBar) % v.length] + (step % 8 < 4 ? 12 : 24);
-        playSynthPluck(this.ctx, out, n, human(), six * 0.9, 0.5 * cfg.chiptune * chipBlendGain(cfg.genre), 0.8, 1, step % 4 < 2 ? -0.5 : 0.5);
+        playSynthPluck(this.ctx, out, n, human(), six * 0.9, 0.5 * cfg.chiptune * chipBlendGain(cfg), 0.8, 1, step % 4 < 2 ? -0.5 : 0.5);
       }
     }
 
@@ -1193,13 +1260,15 @@ export class Sequencer {
       const thin = pass % 2 === 1 && !peak ? 0.12 : 0;
       if (note.rank > I - thin) continue;
       if (!peak && style.leadFocus && note.rank > I - style.leadFocus) continue; // indie
+      // The drops and the breakdown may have their own lead (StyleSpec.lead.dropTones / breakdownTones).
+      const tone = peak ? this.palette.dropLead : b.section.type === 'breakdown' ? this.palette.breakLead : this.palette.lead;
       let midi = note.midi;
-      if (peak && style.lead.dropOctave) {
+      if (tone === 'flute') {
+        // The alto flute stays low: no octave lift in the peaks.
+      } else if (peak && style.lead.dropOctave) {
         if (midi + 12 <= 93) midi += 12;
       } else if (peak && (style.lead.peakOctave || (b.section.type === 'peak2' && !style.lead.noPeak2Lift)) && midi + 12 <= 93 && b.phraseIndex % 2 === 1) midi += 12;
       const vel = note.vel * (0.75 + I * 0.25) * (style.lead.gain ?? 1) * (b.section.type === 'breakdown' ? style.lead.breakdownGain ?? 1 : 1);
-      // The drops and the breakdown may have their own lead (StyleSpec.lead.dropTones / breakdownTones).
-      const tone = peak ? this.palette.dropLead : b.section.type === 'breakdown' ? this.palette.breakLead : this.palette.lead;
       this.lead(out, midi, human(), note.dur * six, vel, tone);
       if ((b.section.type === 'peak2' || (cfg.genre === 'chiptune' && peak)) && note.rank < 0.35 && cfg.melody > 0.4) {
         // The harmony follows the bar's second chord from the middle on (A5).
@@ -1231,7 +1300,7 @@ export class Sequencer {
     const swapped = chip > 0.5 && !synth && !neon && !midnightSax && this.cfg.genre !== 'chiptune';
     if (swapped) tone = 'soft';
     const trimDb = this.style.lead.trim?.[tone] ?? 0;
-    withVoiceGain(Math.pow(10, trimDb / 20) * (swapped ? chipBlendGain(this.cfg.genre) : 1), () => {
+    withVoiceGain(Math.pow(10, trimDb / 20) * (swapped ? chipBlendGain(this.cfg) : 1), () => {
       this.tone(tone, out, midi, time, dur, vel, Math.sin(this.absBar * 0.7 + this.step) * 0.3);
     });
   }
@@ -1243,6 +1312,7 @@ export class Sequencer {
     if (I <= 0.02) return;
     const step = this.step;
     const v = style.vocal;
+    if (v.own) return void this.audition.delete('vocals');
 
     // A bar with two chords (ChordStep.half): the choir holds each for half the bar, as the pad does (A5).
     const half = b.chord.half;
@@ -1251,7 +1321,7 @@ export class Sequencer {
       const top = choirAt.voicing.slice(-3).map((n) => foldInto(n, 57, 74));
       const [from, to] = this.rng.pick(v.vowels);
       const chordSec = half ? 8 * six : b.chordBarsLeft * six * 16;
-      playChoir(ctx, this.layerOut('vocals'), this.bank, buffers, top, human(), chordSec * 0.92, (0.55 + I * 0.35) * (v.choirGain ?? 1), from === 'ee' ? 'ah' : from, to === 'ee' ? 'oo' : to);
+      playChoir(ctx, this.layerOut('vocals'), this.bank, buffers, top, human(), chordSec * 0.92, (0.55 + I * 0.35) * (v.choirGain ?? 1), from === 'ee' ? 'ah' : from, to === 'ee' ? 'oo' : to, this.cfg.choirVoice, choirAt);
     }
 
     if (v.reverse && step === 8 && I >= 0.25) this.reverseSwell(this.nextTime, six); // garage
@@ -1315,7 +1385,7 @@ export class Sequencer {
       gardenStep({ // zen
         ctx: this.ctx, bank: this.bank, buffers: this.buffers, rng: this.rng, drums: mix.drums, drumsWet: mix.wet.drums, chords: mix.chords, // zen
         step: this.step, time, six, absBar: this.absBar, barInSection: b.barInSection, barInPhrase: b.barInPhrase, section: b.section.type, // zen
-        rootKey: b.prog.rootKey, scale: b.prog.scale, chordRoot: b.chord.rootMidi, chordPcs: b.chord.pcs, drumsI: b.I.drums, chordsI: b.I.chords, // zen
+        rootKey: b.prog.rootKey, scale: b.prog.scale, chordRoot: b.chord.rootMidi, chordPcs: b.chord.pcs, drumsI: b.I.drums, chordsI: b.I.chords, spa: isSpa(this.cfg), // zen
       }); // zen
     } // zen
     if (style.chip?.sparkle && b.I.melody > 0.02) { // chiptune
@@ -1450,6 +1520,15 @@ export function playTone(
       case 'zenKoto': // zen
         playZenKoto(ctx, out, bank, buffers, midi, time, dur, vel, pan); // zen
         break; // zen
+      case 'spaShaku': // zen
+        playZenShaku(ctx, out, buffers, midi, time, dur, vel, pan, true); // zen
+        break; // zen
+      case 'spaKotoLead': // zen
+        playZenKoto(ctx, out, bank, buffers, midi, time, dur, vel, pan, true); // zen
+        break; // zen
+      case 'spaKoto': // zen
+        playSoftKoto(ctx, out, bank, midi, time, vel, pan); // zen
+        break; // zen
       case 'chipPulse12': // chiptune
       case 'chipPulse25': // chiptune
       case 'chipPulse50': // chiptune
@@ -1458,6 +1537,8 @@ export function playTone(
       case 'noirTwang': // downtempo
         playNoirLead(ctx, out, midi, time, dur, vel, pan); // downtempo
         break; // downtempo
+      case 'oud': case 'desertGuitar': // v6: played by their station (StationHooks.tone)
+        break;
       default:
         playLead(ctx, out, midi, time, dur, vel, tone, chiptune, pan);
     }

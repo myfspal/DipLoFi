@@ -89,10 +89,11 @@ function fluteWave(ctx: Ctx): PeriodicWave {
 /**
  * End-blown bamboo flute. Each note scoops up from below (a head-down bend lifted into pitch),
  * swells and recedes, grows a slow vibrato only once it has settled, sometimes starts with
- * an explosive rush of breath and sometimes falls off at the end.
+ * an explosive rush of breath and sometimes falls off at the end. `soft` (Spa Calm): a slower start, a
+ * smaller scoop and never the rush of breath.
  */
 export function playZenShaku(
-  ctx: Ctx, out: AudioNode, buffers: NoiseBuffers, midi: number, time: number, duration: number, velocity: number, pan = 0
+  ctx: Ctx, out: AudioNode, buffers: NoiseBuffers, midi: number, time: number, duration: number, velocity: number, pan = 0, soft = false
 ): void {
   const v = new ZVoice(ctx);
   const dur = Math.max(0.35, duration);
@@ -102,7 +103,7 @@ export function playZenShaku(
 
   const tone = v.src(ctx.createOscillator());
   tone.setPeriodicWave(fluteWave(ctx));
-  const scoop = r() < 0.6 ? -(55 + r() * 95) : -(10 + r() * 15);
+  const scoop = r() < (soft ? 0.35 : 0.6) ? -(soft ? 30 + r() * 40 : 55 + r() * 95) : -(10 + r() * 15);
   const scoopT = Math.min(dur * 0.4, 0.1 + r() * 0.25);
   tone.frequency.setValueAtTime(f * Math.pow(2, scoop / 1200), time);
   tone.frequency.exponentialRampToValueAtTime(f, time + scoopT);
@@ -135,7 +136,7 @@ export function playZenShaku(
   const amp = ctx.createGain();
   const peak = 0.36 * velocity;
   amp.gain.setValueAtTime(0.0001, time);
-  amp.gain.linearRampToValueAtTime(peak * 0.5, time + 0.09);
+  amp.gain.linearRampToValueAtTime(peak * 0.5, time + (soft ? Math.min(0.22, (swellAt - time) * 0.5) : 0.09));
   amp.gain.linearRampToValueAtTime(peak, swellAt);
   amp.gain.linearRampToValueAtTime(peak * 0.62, end);
   amp.gain.setTargetAtTime(0.0001, end, 0.09);
@@ -147,7 +148,7 @@ export function playZenShaku(
   airTubeG.gain.value = 0.42;
   const airBP = filt(ctx, 'bandpass', Math.min(3600, f * 2.1), 1.0);
   const airG = ctx.createGain();
-  const muraiki = r() < 0.3;
+  const muraiki = !soft && r() < 0.3;
   airG.gain.setValueAtTime(muraiki ? 1.1 : 0.45, time);
   airG.gain.exponentialRampToValueAtTime(0.14, time + (muraiki ? 0.32 : 0.12));
   air.connect(airTube);
@@ -170,7 +171,7 @@ export function playZenShaku(
 /** Koto line note: paulownia soundboard resonance, plectrum click, pitch bloom, and press-and-release ornaments. */
 export function playZenKoto(
   ctx: Ctx, out: AudioNode, bank: SampleBank, buffers: NoiseBuffers, midi: number, time: number, duration: number,
-  velocity: number, pan = 0
+  velocity: number, pan = 0, soft = false
 ): void {
   const v = new ZVoice(ctx);
   const { buffer, rate } = bank.pluck('koto', midi);
@@ -197,13 +198,13 @@ export function playZenKoto(
   }
   const body1 = filt(ctx, 'peaking', 220, 2.2, 3.8);
   const body2 = filt(ctx, 'peaking', 490, 1.8, 2.6);
-  const lp = filt(ctx, 'lowpass', 4200 + velocity * 3400, 0.6);
+  const lp = filt(ctx, 'lowpass', soft ? 1500 + velocity * 1300 : 4200 + velocity * 3400, 0.6);
   const amp = ctx.createGain();
   // Silk strings under a soft-held plectrum: the first few milliseconds are rounded off, which keeps
   // the line's peaks near its body instead of spiking into the limiter.
   const peak = 0.42 * (0.3 + velocity * 0.7);
-  amp.gain.setValueAtTime(peak * 0.4, time);
-  amp.gain.linearRampToValueAtTime(peak, time + 0.03);
+  amp.gain.setValueAtTime(soft ? 0.0001 : peak * 0.4, time);
+  amp.gain.linearRampToValueAtTime(peak, time + (soft ? 0.05 : 0.03));
   amp.gain.setTargetAtTime(0.0001, time + Math.max(1.2, duration + 0.8), 0.4);
   src.connect(body1);
   body1.connect(body2);
@@ -215,13 +216,32 @@ export function playZenKoto(
   const click = noise(v, ctx, buffers.white, time, 0.03);
   const hp = filt(ctx, 'bandpass', 3200, 1.1);
   const cg = ctx.createGain();
-  cg.gain.setValueAtTime(0.1 * velocity, time);
+  cg.gain.setValueAtTime((soft ? 0.02 : 0.1) * velocity, time);
   cg.gain.exponentialRampToValueAtTime(0.0001, time + 0.022);
   click.connect(hp);
   hp.connect(cg);
   cg.connect(dest);
   src.start(time);
   src.stop(time + Math.min(buffer.duration / rate, Math.max(1.6, duration + 2.4)));
+}
+
+/** Spa Calm's chord and glissando koto: the shared koto string under a fingertip, dark and with no click. */
+export function playSoftKoto(ctx: Ctx, out: AudioNode, bank: SampleBank, midi: number, time: number, velocity: number, pan = 0): void {
+  const v = new ZVoice(ctx);
+  const { buffer, rate } = bank.pluck('koto', midi);
+  const src = v.src(ctx.createBufferSource());
+  src.buffer = buffer;
+  src.playbackRate.setValueAtTime(rate * 1.012, time);
+  src.playbackRate.exponentialRampToValueAtTime(rate, time + 0.09);
+  const lp = filt(ctx, 'lowpass', 1300 + velocity * 1200, 1);
+  const amp = ctx.createGain();
+  amp.gain.setValueAtTime(0.0001, time);
+  amp.gain.linearRampToValueAtTime(0.42 * (0.3 + velocity * 0.7), time + 0.035);
+  src.connect(lp);
+  lp.connect(amp);
+  amp.connect(v.to(out, pan));
+  src.start(time);
+  src.stop(time + buffer.duration / rate);
 }
 
 /* =========================================================================
@@ -311,10 +331,11 @@ export function playTempleBell(ctx: Ctx, out: AudioNode, wet: AudioNode, buffers
 }
 
 /** Small singing bowl / altar bell, struck lightly. */
-export function playRin(ctx: Ctx, out: AudioNode, wet: AudioNode, midi: number, time: number, level: number, pan = 0): void {
-  bell(ctx, out, wet, midiToFreq(midi), time, 0.07 * level, [
-    [1, 1, 7], [2.74, 0.42, 4.5], [5.36, 0.18, 2.6], [8.86, 0.08, 1.4],
-  ], 2.1, 0.5, pan);
+export function playRin(ctx: Ctx, out: AudioNode, wet: AudioNode, midi: number, time: number, level: number, pan = 0, soft = false): void {
+  // `soft`: a larger bowl under a felt mallet, longer, rounder and beating more slowly.
+  bell(ctx, out, wet, midiToFreq(midi), time, (soft ? 0.31 : 0.07) * level, soft
+    ? [[1, 1, 12], [2.74, 0.26, 7], [5.36, 0.05, 3]]
+    : [[1, 1, 7], [2.74, 0.42, 4.5], [5.36, 0.18, 2.6], [8.86, 0.08, 1.4]], soft ? 0.9 : 2.1, 0.5, pan);
 }
 
 /** Wooden fish: a hollow, rounded knock with a short cavity resonance. */
@@ -398,6 +419,8 @@ export interface GardenStep {
   chordPcs: number[];
   drumsI: number;
   chordsI: number;
+  /** Spa Calm: more and lower bowls, a fainter temple bell and water-knocker, slower glissandi. */
+  spa: boolean;
 }
 
 /** The koto's strings are tuned to the scale: this is that tuning between lo and hi. */
@@ -408,39 +431,40 @@ function strings(rootKey: number, scale: number[], lo: number, hi: number): numb
 }
 
 export function gardenStep(g: GardenStep): void {
-  const { ctx, rng, step, time, six } = g;
+  const { ctx, rng, step, time, six, spa } = g;
   const atSection = g.barInSection === 0 && step === 0;
 
   // Temple bell: opens the piece and marks the quiet turns of the form; rarely, a lone strike mid-phrase.
   if (step === 0 && g.drumsI > 0.02) {
-    const mark = atSection && (g.section === 'intro' || g.section === 'breakdown' || g.section === 'outro' || g.section === 'peak');
+    const mark = atSection && (g.section === 'intro' || g.section === 'breakdown' || (!spa && (g.section === 'outro' || g.section === 'peak')));
     if (mark || (g.barInPhrase === 0 && rng.chance(0.06))) {
       const m = 43 + ((g.rootKey - 43 + 120) % 12);
-      playTempleBell(ctx, g.drums, g.drumsWet, g.buffers, m, time, 0.6 + g.drumsI * 0.5);
+      playTempleBell(ctx, g.drums, g.drumsWet, g.buffers, m, time, spa ? 0.35 + g.drumsI * 0.2 : 0.6 + g.drumsI * 0.5);
     }
   }
 
   // Singing bowl on the first bar of some phrases, on a chord tone, two octaves up.
-  if (step === 8 && g.barInPhrase === 0 && g.drumsI > 0.02 && rng.chance(0.3 + g.drumsI * 0.3)) {
+  if (step === 8 && (spa ? g.barInPhrase % 4 === 0 : g.barInPhrase === 0) && g.drumsI > 0.02 && rng.chance(spa ? 0.8 : 0.3 + g.drumsI * 0.3)) {
     const pc = rng.pick(g.chordPcs);
-    const m = 74 + ((pc - 74 + 120) % 12);
-    playRin(ctx, g.drums, g.drumsWet, m, time + rng.range(0, six), 0.6 + g.drumsI * 0.4, rng.range(-0.5, 0.5));
+    const lo = spa ? 62 : 74;
+    const m = lo + ((pc - lo + 120) % 12);
+    playRin(ctx, g.drums, g.drumsWet, m, time + rng.range(0, six), 0.6 + g.drumsI * 0.4, rng.range(-0.5, 0.5), spa);
   }
 
   // Bamboo water-knocker: fills and tips on a slow, almost regular cycle.
-  if (g.absBar % 8 === 5 && step === 6 && g.drumsI > 0.02 && rng.chance(0.7)) {
-    playShishiOdoshi(ctx, g.drums, g.drumsWet, g.buffers, time + rng.range(0, six * 2), 0.55 + g.drumsI * 0.3);
+  if ((spa ? g.absBar % 16 === 13 : g.absBar % 8 === 5) && step === 6 && g.drumsI > 0.02 && rng.chance(0.7)) {
+    playShishiOdoshi(ctx, g.drums, g.drumsWet, g.buffers, time + rng.range(0, six * 2), spa ? 0.16 + g.drumsI * 0.08 : 0.55 + g.drumsI * 0.3);
   }
 
   // Water drops, sometimes a small cluster.
   if (g.drumsI > 0.02 && rng.chance(0.022)) {
     const n = rng.chance(0.3) ? rng.int(2, 3) : 1;
     const pan = rng.range(-0.7, 0.7);
-    for (let i = 0; i < n; i++) playDrop(ctx, g.drumsWet, time + i * rng.range(0.07, 0.2), rng.range(0.5, 1), pan + i * 0.1);
+    for (let i = 0; i < n; i++) playDrop(ctx, g.drumsWet, time + i * rng.range(0.07, 0.2), spa ? rng.range(0.32, 0.65) : rng.range(0.5, 1), pan + i * 0.1);
   }
 
   // Koto glissando across the strings into a new section or (sometimes) a new phrase.
-  const gliss = atSection ? g.section !== 'outro' : step === 0 && g.barInPhrase === 0 && rng.chance(0.25);
+  const gliss = atSection ? g.section !== 'outro' : step === 0 && g.barInPhrase === 0 && rng.chance(spa ? 0.12 : 0.25);
   if (gliss && g.chordsI > 0.3) {
     const set = strings(g.rootKey, g.scale, 55, 81);
     const down = rng.chance(0.3);
@@ -448,12 +472,13 @@ export function gardenStep(g: GardenStep): void {
     const start = rng.int(0, Math.max(0, set.length - n));
     const run = set.slice(start, start + n);
     if (down) run.reverse();
-    const gap = rng.range(0.045, 0.07);
+    const gap = spa ? rng.range(0.1, 0.15) : rng.range(0.045, 0.07);
     const t0 = time + six * 0.02;
     run.forEach((m, i) => {
       const last = i === run.length - 1;
       const vel = (0.32 + (i / run.length) * 0.25 + (last ? 0.2 : 0)) * (0.7 + g.chordsI * 0.4);
-      playPluck(ctx, g.chords, g.bank, 'koto', m, t0 + i * gap, vel * 0.55, (m - 68) * 0.03);
+      if (spa) playSoftKoto(ctx, g.chords, g.bank, m, t0 + i * gap, vel * 0.55, (m - 68) * 0.03);
+      else playPluck(ctx, g.chords, g.bank, 'koto', m, t0 + i * gap, vel * 0.55, (m - 68) * 0.03);
     });
   }
 }

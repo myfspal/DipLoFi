@@ -92,7 +92,8 @@ export function initPassportChip(passport: Passport, store: Store, isOpen: () =>
   let seen = readSeen() ?? snapshot(passport);
   writeSeen(seen);
   let hideTimer: number | null = null;
-  let shownFor = '';
+  // What an earlier visit left unseen has the dot, not a second chip.
+  let shownFor = JSON.stringify(diff(snapshot(passport), seen));
   let showing: Item[] = [];
 
   const setDot = (n: number): void => {
@@ -110,11 +111,14 @@ export function initPassportChip(passport: Passport, store: Store, isOpen: () =>
     }, 400);
   };
 
+  // Not over a panel, the mini player's dock, the guide, or hidden controls: the dot says it until those are gone.
+  const blocked = (): boolean => {
+    const s = store.get();
+    return !s.hasEntered || s.zenMode || s.drawerOpen || s.stationsOpen || s.shortcutsOpen || document.body.classList.contains('mini-docked');
+  };
+
   const show = (line: string, more: number): void => {
     if (!chip || !what || !sub) return;
-    const s = store.get();
-    // Not over a panel, the mini player's dock, the guide, or hidden controls; the dot still says it.
-    if (!s.hasEntered || s.zenMode || s.drawerOpen || s.stationsOpen || s.shortcutsOpen || document.body.classList.contains('mini-docked')) return;
     what.textContent = line;
     sub.textContent = more > 0 ? `and ${more === 1 ? 'one more' : more} · Diplomatic Passport` : 'Diplomatic Passport';
     chip.hidden = false;
@@ -149,7 +153,7 @@ export function initPassportChip(passport: Passport, store: Store, isOpen: () =>
     const items = diff(now, seen);
     setDot(items.length);
     const key = JSON.stringify(items);
-    if (!items.length || key === shownFor) return;
+    if (!items.length || key === shownFor || blocked()) return;
     // Say only what is new since the chip last spoke. A promotion has its own toast already.
     const fresh = items.filter((i) => !shownFor.includes(JSON.stringify(i))).filter((i) => i.kind !== 'rank');
     shownFor = key;
@@ -168,6 +172,9 @@ export function initPassportChip(passport: Passport, store: Store, isOpen: () =>
     open(barBtn && barBtn.getClientRects().length ? barBtn : (more ?? chip));
   });
   passport.onChange(check);
+  // What was stamped while a panel or docked mini-player was open is said once it closes.
+  store.subscribe((_s, changed) => { if (['hasEntered', 'zenMode', 'drawerOpen', 'stationsOpen', 'shortcutsOpen'].some((k) => changed.has(k))) check(); });
+  window.addEventListener('diplofi:mini-dock', check);
   check();
   return { markSeen };
 }

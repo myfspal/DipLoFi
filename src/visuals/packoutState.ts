@@ -105,7 +105,7 @@ export class PackoutState {
     // The light walks slowly across the floor over the session (frozen under reduced motion).
     if (!reduced) az += 0.14 * Math.sin((min / 95) * TAU);
     const tickAge = this.ticks > 0 ? Math.min(1e4, (now - this.doneAt) / 1000) : 1e4;
-    const boxNo = 47 + this.ticks - (this.closeTarget === 1 ? 1 : 0);
+    const boxNo = 42 + this.ticks - (this.closeTarget === 1 ? 1 : 0);
     gl.uniform4f(u.u_poA, (lowPower ? 1 : 0) + (reduced ? 2 : 0), min / BOX_MIN, sprintProgress ?? -1, min);
     gl.uniform4f(u.u_poB, this.close, boxNo, this.ticks, tickAge);
     gl.uniform4f(u.u_poT, w[0], w[1], w[2], w[3]);

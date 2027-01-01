@@ -114,6 +114,18 @@ export function trackUpdate(from: string, to: string, applied: boolean): void {
   track('diplofi_update', { from: v(from), to: v(to), applied: applied ? 1 : 0 });
 }
 
+/** A Passport stamp was earned (its id, from passport.ts ENDORSEMENTS) with this scene showing. Never whose. */
+export function trackStamp(stamp: string, world: string): void {
+  if (!__DIPLOFI_ANALYTICS__) return;
+  track('diplofi_stamp', { stamp, world });
+}
+
+/** The Passport was opened, with this many stamps in it. */
+export function trackPassportOpen(stamps: number): void {
+  if (!__DIPLOFI_ANALYTICS__) return;
+  track('diplofi_passport_open', { stamps });
+}
+
 type Hook = () => void;
 let firstNoteHook: Hook | null = null;
 let audioStateHook: ((state: string) => void) | null = null;

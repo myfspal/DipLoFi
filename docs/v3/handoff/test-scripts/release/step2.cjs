@@ -54,7 +54,7 @@ const ok = (c, m) => { if (c) pass++; else { fail++; console.log('FAIL', m); } }
   ok(hashOff === false, 'address bar link has it off');
 
   // ---- Weather hidden on skyless worlds
-  for (const [w, hidden] of [['orbitalHorizon', true], ['deepField', true], ['tropicalCoast', false], ['rainCorridor', false]]) {
+  for (const [w, hidden] of [['farStation', true], ['deepField', true], ['tropicalCoast', false], ['rainCorridor', false]]) {
     await page.evaluate((w) => window.__store.updateConfig({ world: w }, true), w);
     await page.waitForTimeout(200);
     ok((await page.$eval('#weather-section', (e) => e.hidden)) === hidden, `Weather ${hidden ? 'hidden' : 'shown'} on ${w}`);

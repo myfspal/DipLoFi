@@ -36,7 +36,7 @@ export interface Section {
   motif: 'A' | 'B';
 }
 
-export type FormId = 'song' | 'house' | 'drift'
+export type FormId = 'song' | 'lofi' | 'house' | 'drift'
   | 'tropical' // tropical
   | 'packout' // packout
   | 'scene' // downtempo
@@ -45,26 +45,32 @@ export type FormId = 'song' | 'house' | 'drift'
   | 'dub'
   | 'intimate'
   | 'garden' // zen
+  | 'caravan' // desert
   | 'jazz'; // jazz
 
 /** Section lengths in seconds at Journey = 0.5; they are rounded to whole phrases. */
 const FORMS: Record<FormId, Array<[SectionType, number]>> = {
   song: [
-    ['intro', 13], ['grooveA', 28], ['build', 13], ['peak', 30], ['breakdown', 18],
-    ['grooveB', 28], ['build2', 10], ['peak2', 36], ['outro', 12],
+    ['intro', 18], ['grooveA', 44], ['build', 16], ['peak', 48], ['breakdown', 24],
+    ['grooveB', 44], ['build2', 14], ['peak2', 52], ['outro', 16],
+  ],
+  lofi: [
+    ['intro', 20], ['grooveA', 48], ['build', 14], ['peak', 50], ['breakdown', 24],
+    ['grooveB', 48], ['build2', 12], ['peak2', 54], ['outro', 18],
   ],
   // tropical: the song form; its breakdown, intro and outro are its own (FORM_OVERRIDES).
   tropical: [
-    ['intro', 13], ['grooveA', 28], ['build', 13], ['peak', 30], ['breakdown', 18],
-    ['grooveB', 28], ['build2', 10], ['peak2', 36], ['outro', 12],
+    ['intro', 18], ['grooveA', 42], ['build', 16], ['peak', 46], ['breakdown', 24],
+    ['grooveB', 42], ['build2', 14], ['peak2', 50], ['outro', 18],
   ],
   house: [
     ['intro', 20], ['grooveA', 40], ['build', 20], ['peak', 52], ['breakdown', 28],
     ['grooveB', 32], ['build2', 16], ['peak2', 56], ['outro', 18],
   ],
-  // Space Ambient: the grooves and peaks hold two of its 30-second phrases, the intro, breakdown and outro one (MUS-01).
+  // Space Ambient: full 2-phrase grooves/peaks and 8-bar intro/breakdown/outro (matches SILENCE_BARS = 8).
   drift: [
-    ['intro', 32], ['grooveA', 70], ['peak', 74], ['breakdown', 36], ['grooveB', 70], ['peak2', 76], ['outro', 28],
+    ['intro', 30], ['grooveA', 64], ['peak', 68], ['breakdown', 30],
+    ['grooveB', 64], ['peak2', 72], ['outro', 30],
   ],
   // downtempo: a slow-burning scene. A long strings-and-sub intro, short tense builds, long peaks.
   scene: [
@@ -73,34 +79,39 @@ const FORMS: Record<FormId, Array<[SectionType, number]>> = {
   ],
   // bossa: classic acoustic song form (guitar+shaker intro -> head -> chorus -> warm acoustic bridge -> head out).
   bossa: [
-    ['intro', 14], ['grooveA', 30], ['peak', 34], ['breakdown', 20],
-    ['grooveB', 30], ['peak2', 36], ['outro', 14],
+    ['intro', 20], ['grooveA', 46], ['peak', 48], ['breakdown', 26],
+    ['grooveB', 46], ['peak2', 52], ['outro', 20],
   ],
-  // dnb (Liquid DnB): atmospheric intro, tight tense build, long 32-bar rolling drops, lush piano/vocal breakdown.
+  // dnb (Liquid DnB): atmospheric intro, tight tense build, long 32/48-bar rolling drops, lush breakdown.
   dnb: [
-    ['intro', 18], ['build', 12], ['peak', 46], ['breakdown', 22],
-    ['grooveB', 24], ['build2', 11], ['peak2', 52], ['outro', 14],
+    ['intro', 20], ['build', 14], ['peak', 52], ['breakdown', 24],
+    ['grooveB', 38], ['build2', 14], ['peak2', 68], ['outro', 18],
   ],
   // dub (Dub Techno): hypnotic continuous pulse with short subtractive kick-drop dub breaks.
   dub: [
     ['intro', 18], ['grooveA', 44], ['peak', 48], ['breakdown', 14],
     ['grooveB', 40], ['peak2', 52], ['outro', 16],
   ],
-  // intimate (Felt Piano, Zen Garden): gentle organic density and space (ma) waves without EDM cutouts.
+  // intimate (Felt Piano): gentle organic density and space (ma) waves without EDM cutouts.
   intimate: [
-    ['intro', 24], ['grooveA', 38], ['peak', 42], ['breakdown', 26],
-    ['grooveB', 38], ['peak2', 44], ['outro', 24],
+    ['intro', 28], ['grooveA', 56], ['peak', 60], ['breakdown', 30],
+    ['grooveB', 56], ['peak2', 62], ['outro', 28],
   ],
   // Zen Garden: the intimate form with room to settle; two of its 32-second phrases for each groove and peak (MUS-01).
   garden: [ // zen
     ['intro', 24], ['grooveA', 62], ['peak', 66], ['breakdown', 26], // zen
     ['grooveB', 62], ['peak2', 68], ['outro', 24], // zen
   ], // zen
+  // Desert Acoustic: long hypnotic stretches (45-67 s) with a wide 16-bar breakdown valley, no choppy builds.
+  caravan: [ // desert
+    ['intro', 24], ['grooveA', 60], ['peak', 56], ['breakdown', 40], // desert
+    ['grooveB', 60], ['peak2', 64], ['outro', 26], // desert
+  ], // desert
   // packout: one guitar alone for two phrases, the band joins, a short lift, a peak, the "box count" breakdown, // packout
   // the band again, a second lift and peak, and the guitar alone to close. // packout
   packout: [ // packout
-    ['intro', 22], ['grooveA', 32], ['build', 11], ['peak', 32], ['breakdown', 22], // packout
-    ['grooveB', 28], ['build2', 11], ['peak2', 34], ['outro', 22], // packout
+    ['intro', 26], ['grooveA', 48], ['build', 16], ['peak', 48], ['breakdown', 28], // packout
+    ['grooveB', 48], ['build2', 16], ['peak2', 52], ['outro', 26], // packout
   ], // packout
   jazz: [], // jazz: counted in choruses, not seconds (jazzSections)
 };
@@ -152,6 +163,12 @@ const TARGETS: Record<SectionType, Intensities> = {
 
 /** Per-form target overrides so acoustic/dub/dnb genres never get forced into EDM cutouts. */
 const FORM_OVERRIDES: Partial<Record<FormId, Partial<Record<SectionType, Partial<Intensities>>>>> = {
+  // Lo-Fi Study (v6.0): keep bass and soft drums present in intro/breakdown/outro so the gap stays <= 5 dB for focus.
+  lofi: {
+    intro: { drums: 0.28, bass: 0.34, chords: 0.68, melody: 0.36, vocals: 0.22 },
+    breakdown: { drums: 0.32, bass: 0.38, chords: 0.72, melody: 0.44, vocals: 0.45 },
+    outro: { drums: 0.28, bass: 0.36, chords: 0.60, melody: 0.30, vocals: 0.22 },
+  },
   // Tropical House (V4-09): the breakdown strips kick and bass and thins the pads, so the drop
   // (kick, a sine sub and the hook an octave up) lands about 3-4.5 dB above it, no more.
   tropical: {
@@ -190,6 +207,11 @@ const FORM_OVERRIDES: Partial<Record<FormId, Partial<Record<SectionType, Partial
     breakdown: { drums: 0.16, bass: 0.32, chords: 0.58, melody: 0.44, vocals: 0.35 },
     peak: { drums: 0.78, bass: 0.86, chords: 0.92, melody: 0.94, vocals: 0.72 },
     peak2: { drums: 0.86, bass: 0.92, chords: 0.96, melody: 1.0, vocals: 0.78 },
+  },
+  caravan: { // desert: long hypnotic stretches with a warm chant-ready breakdown valley
+    intro: { drums: 0.28, bass: 0.30, chords: 0.62, melody: 0.35, vocals: 0.55 },
+    breakdown: { drums: 0.24, bass: 0.26, chords: 0.68, melody: 0.42, vocals: 0.92 },
+    outro: { drums: 0.24, bass: 0.32, chords: 0.58, melody: 0.32, vocals: 0.45 },
   },
 };
 
@@ -307,7 +329,7 @@ interface Cell {
 function makeCell(rng: SeededRng, p: MelodyProfile, sparse = false): Cell {
   const weights = p.weights ?? p.slots.map(() => 1);
   const pool = p.slots.map((s, i) => ({ s, w: weights[i] }));
-  const want = sparse ? Math.max(1, Math.floor(p.count[0] / 2)) : rng.int(p.count[0], p.count[1]);
+  const want = p.count[1] <= 0 ? 0 : sparse ? Math.max(1, Math.floor(p.count[0] / 2)) : rng.int(p.count[0], p.count[1]);
   const steps: number[] = [];
   while (steps.length < want && pool.length > 0) {
     const pick = rng.weighted(pool, pool.map((x) => x.w));
@@ -614,6 +636,8 @@ export interface ChapterSpec {
   slow?: boolean;
   /** A bar or two of ringing silence in each sixteen (Felt Piano, V4-26). */
   breathe?: boolean;
+  /** Zen Garden's Spa Calm chords and scale. */
+  spa?: boolean;
 }
 
 export interface ChapterSeeds {
@@ -642,8 +666,8 @@ export interface Chapter {
   breaths?: Set<number>;
 }
 
-function chapterKey(seed: string, genre: GenreId, index: number, journey: number): number {
-  const h = harmonyFor(genre);
+function chapterKey(seed: string, genre: GenreId, index: number, journey: number, spa = false): number {
+  const h = harmonyFor(genre, spa);
   let key = new SeededRng(`${seed}:${genre}:key`).pick(h.keys);
   for (let i = 1; i <= index; i++) {
     const r = new SeededRng(`${seed}:${genre}:key:${i}`);
@@ -658,11 +682,11 @@ export function buildChapter(
   const chordRng = new SeededRng(`${seeds.chords}:${genre}:chapter:${index}`);
   const melodyRng = new SeededRng(`${seeds.melody}:${genre}:melody:${index}`);
   const drumsRng = new SeededRng(`${seeds.drums}:${genre}:drums:${index}`);
-  const h = harmonyFor(genre);
-  const key = chapterKey(seeds.chords, genre, index, journey);
+  const h = harmonyFor(genre, spec.spa);
+  const key = chapterKey(seeds.chords, genre, index, journey, spec.spa);
   const tune = { seed: seeds.chords, index }; // jazz: both banks are one tune
-  const progA = buildProgression(genre, key, 'A', chordRng, tune);
-  const progB = buildProgression(genre, key, 'B', chordRng, tune);
+  const progA = buildProgression(genre, key, 'A', chordRng, tune, spec.spa);
+  const progB = buildProgression(genre, key, 'B', chordRng, tune, spec.spa);
   const phraseBars = progA.chords.length * progA.barsPerChord;
   const barSec = (60 / bpm) * 4;
   const phraseSec = phraseBars * barSec;
@@ -704,6 +728,8 @@ export function buildChapter(
   }
 
   const melodyScale = SCALES[h.melodyScale ?? h.scale];
+  // v6: over a bank-B progression in its own scale (Desert's Hijaz), the lead and vocal follow it when the spec asks
+  const melB: readonly number[] = h.austereB?.lead && progB.scale.join() === SCALES[h.austereB.scale].join() ? SCALES[h.austereB.scale] : melodyScale;
   // A hook station (Tropical House) plays one riff per chapter in both banks.
   const hook = spec.lead.hook ? buildHook(melodyRng, progA, spec.lead, melodyScale) : null;
   return {
@@ -715,9 +741,9 @@ export function buildChapter(
     sections,
     totalBars: bar,
     motifA: hook ? hookMotif(hook, progA, spec.lead, melodyScale, phraseBars) : buildMotif(melodyRng, progA, spec.lead, melodyScale),
-    motifB: hook ? hookMotif(hook, progB, spec.lead, melodyScale, phraseBars) : buildMotif(melodyRng, progB, spec.lead, melodyScale),
+    motifB: hook ? hookMotif(hook, progB, spec.lead, melodyScale, phraseBars) : buildMotif(melodyRng, progB, spec.lead, melB),
     vocalA: buildMotif(melodyRng, progA, spec.vocal, melodyScale),
-    vocalB: buildMotif(melodyRng, progB, spec.vocal, melodyScale),
+    vocalB: buildMotif(melodyRng, progB, spec.vocal, melB),
     rng: chordRng,
     drumsRng,
     melodyRng,

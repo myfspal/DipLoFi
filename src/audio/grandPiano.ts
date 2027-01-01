@@ -56,6 +56,8 @@ export interface GrandOptions {
   gain?: number;
   /** Damper felt noise at key-up, 0..1. Default 1. */
   damperNoise?: number;
+  /** Play the club grand (clubPiano.ts) instead of the concert one. The station that uses it calls `setClubPiano` first. */
+  club?: boolean;
 }
 
 const midiToHz = (m: number): number => 440 * Math.pow(2, (m - 69) / 12);
@@ -112,7 +114,15 @@ function stretchCents(midi: number): number {
 }
 
 /** One buffer of the grand: a key (any MIDI note; rendered on the two-semitone grid), a hammer layer, a pedal state. */
-export interface GrandKey { midi: number; hard: boolean; pedal: boolean }
+export interface GrandKey { midi: number; hard: boolean; pedal: boolean; club?: boolean }
+
+type KeySteps = Generator<void, AudioBuffer, void>;
+type ClubRenderer = (ctx: BaseAudioContext, midi: number, f0: number) => KeySteps;
+let clubRenderer: ClubRenderer | null = null;
+/** Hands over the club grand's renderer: it lives in the chunk of the station that plays it, so no other station loads it. */
+export function setClubPiano(render: ClubRenderer): void {
+  clubRenderer = render;
+}
 
 /**
  * Most audio the rendered keys of one context may hold, in seconds of mono float32 (59 MiB at
@@ -129,7 +139,7 @@ const grandCapBytes = (): number => cacheCapBytes(GRAND_CACHE_SECONDS * 44100 * 
 const FINE_LO = 36;
 const FINE_HI = 84;
 
-interface Job { base: number; hard: boolean; pedal: boolean }
+interface Job { base: number; hard: boolean; pedal: boolean; club: boolean }
 
 interface GrandCache {
   /** Rendered keys; iteration order is least recently used first. */
@@ -182,8 +192,9 @@ export function grandCacheStats(ctx: BaseAudioContext): { bytes: number; cap: nu
  * A phone keeps one buffer a key (A9): the soft, pedalled strike stands in for both hammer layers and
  * both pedal states (the damper envelope and the velocity filter still shape each note), so the keys a
  * chapter plays fit the 15 MB cache instead of four buffers a key churning through it.
+ * The club grand has one buffer a key everywhere.
  */
-const keyOf = (base: number, hard: boolean, pedal: boolean): string => (isMobileDevice() ? `${base}:0:1` : `${base}:${hard ? 1 : 0}:${pedal ? 1 : 0}`);
+const keyOf = (base: number, hard: boolean, pedal: boolean, club: boolean): string => (club ? `${base}:club` : isMobileDevice() ? `${base}:0:1` : `${base}:${hard ? 1 : 0}:${pedal ? 1 : 0}`);
 
 /** Keeps a rendered key, and lets go of the least recently used ones above the memory cap. */
 function store(c: GrandCache, key: string, buffer: AudioBuffer): void {
@@ -318,6 +329,12 @@ function* renderKey(ctx: Ctx, base: number, hardAsked: boolean, pedalAsked: bool
   return buf;
 }
 
+/** The steps that make a key: the club grand's or the concert grand's. */
+function keySteps(ctx: Ctx, base: number, hard: boolean, pedal: boolean, club: boolean): KeySteps {
+  if (club && clubRenderer) return clubRenderer(ctx, base, midiToHz(base) * Math.pow(2, (stretchCents(base) + keyHash(base, 1) * 0.8) / 1200));
+  return renderKey(ctx, base, hard, pedal);
+}
+
 /** The damper landing back on the strings: a faint, short brush of felt. */
 function damperBuffer(ctx: Ctx): AudioBuffer {
   const c = cache(ctx);
@@ -353,15 +370,15 @@ function thudBuffer(ctx: Ctx): AudioBuffer {
 const damperTau = (midi: number): number => clamp(0.06 + 0.11 * Math.pow(clamp((91 - midi) / 70, 0, 1), 1.2), 0.06, 0.17);
 
 /** Renders a key right now (finishing the slices already done if it is the one in progress) and keeps it. */
-function renderNow(ctx: Ctx, c: GrandCache, base: number, hard: boolean, pedal: boolean): AudioBuffer {
-  const key = keyOf(base, hard, pedal);
+function renderNow(ctx: Ctx, c: GrandCache, base: number, hard: boolean, pedal: boolean, club: boolean): AudioBuffer {
+  const key = keyOf(base, hard, pedal, club);
   let steps: Generator<void, AudioBuffer, void>;
   if (c.current?.key === key) {
     steps = c.current.steps;
     c.current = null;
-  } else steps = renderKey(ctx, base, hard, pedal);
+  } else steps = keySteps(ctx, base, hard, pedal, club);
   const buffer = runNow(steps);
-  const at = c.queue.findIndex((j) => keyOf(j.base, j.hard, j.pedal) === key);
+  const at = c.queue.findIndex((j) => keyOf(j.base, j.hard, j.pedal, j.club) === key);
   if (at >= 0) c.queue.splice(at, 1);
   store(c, key, buffer);
   return buffer;
@@ -373,9 +390,9 @@ function* worker(ctx: Ctx, c: GrandCache): SliceJob {
     for (;;) {
       const job = c.queue.shift();
       if (!job) break;
-      const key = keyOf(job.base, job.hard, job.pedal);
+      const key = keyOf(job.base, job.hard, job.pedal, job.club);
       if (c.notes.has(key)) continue;
-      const steps = renderKey(ctx, job.base, job.hard, job.pedal);
+      const steps = keySteps(ctx, job.base, job.hard, job.pedal, job.club);
       c.current = { key, steps };
       for (;;) {
         // (A note that could not wait may have finished these steps itself: then there is nothing left to keep.)
@@ -417,26 +434,26 @@ function enqueue(c: GrandCache, jobs: Job[], first: boolean): void {
   const fresh: Job[] = [];
   const seen = new Set<string>();
   for (const j of jobs) {
-    const key = keyOf(j.base, j.hard, j.pedal);
+    const key = keyOf(j.base, j.hard, j.pedal, j.club);
     if (seen.has(key) || c.notes.has(key) || c.current?.key === key) continue;
     seen.add(key);
     fresh.push(j);
   }
   if (!fresh.length) return;
-  if (first) c.queue = [...fresh, ...c.queue.filter((j) => !seen.has(keyOf(j.base, j.hard, j.pedal)))];
+  if (first) c.queue = [...fresh, ...c.queue.filter((j) => !seen.has(keyOf(j.base, j.hard, j.pedal, j.club)))];
   else {
-    const queued = new Set(c.queue.map((j) => keyOf(j.base, j.hard, j.pedal)));
-    for (const j of fresh) if (!queued.has(keyOf(j.base, j.hard, j.pedal))) c.queue.push(j);
+    const queued = new Set(c.queue.map((j) => keyOf(j.base, j.hard, j.pedal, j.club)));
+    for (const j of fresh) if (!queued.has(keyOf(j.base, j.hard, j.pedal, j.club))) c.queue.push(j);
   }
 }
 
 /** The nearest rendered buffer that can stand in for a key that is not ready: same key first, then up to two keys away. */
-function borrow(c: GrandCache, base: number, hard: boolean, pedal: boolean): { buffer: AudioBuffer; base: number } | null {
+function borrow(c: GrandCache, base: number, hard: boolean, pedal: boolean, club: boolean): { buffer: AudioBuffer; base: number } | null {
   for (const d of [0, 1, -1, 2, -2, 3, -3, 4, -4]) {
     const nb = base + d;
     if (nb < 21 || nb > 108 || baseOf(nb) !== nb) continue;
     for (const [h, p] of [[hard, pedal], [!hard, pedal], [hard, !pedal], [!hard, !pedal]]) {
-      const key = keyOf(nb, h, p);
+      const key = keyOf(nb, h, p, club);
       const buffer = c.notes.get(key);
       // (A stand-in keeps its place in the cache order: a station that keeps borrowing another
       // station's keys must not hold them in memory ahead of its own.)
@@ -446,9 +463,9 @@ function borrow(c: GrandCache, base: number, hard: boolean, pedal: boolean): { b
   return null;
 }
 
-function grandBuffer(ctx: Ctx, midi: number, hard: boolean, pedal: boolean): { buffer: AudioBuffer; rate: number } {
+function grandBuffer(ctx: Ctx, midi: number, hard: boolean, pedal: boolean, club: boolean): { buffer: AudioBuffer; rate: number } {
   const base = baseOf(midi);
-  const key = keyOf(base, hard, pedal);
+  const key = keyOf(base, hard, pedal, club);
   const c = cache(ctx);
   let buffer = c.notes.get(key);
   if (buffer) {
@@ -458,16 +475,16 @@ function grandBuffer(ctx: Ctx, midi: number, hard: boolean, pedal: boolean): { b
     return { buffer, rate: Math.pow(2, (midi - base) / 12) };
   }
   if (c.background) {
-    const near = borrow(c, base, hard, pedal);
+    const near = borrow(c, base, hard, pedal, club);
     if (near) {
       c.stats.borrowed++;
-      enqueue(c, [{ base, hard, pedal }], true);
+      enqueue(c, [{ base, hard, pedal, club }], true);
       startWorker(ctx, c);
       return { buffer: near.buffer, rate: Math.pow(2, (midi - near.base) / 12) };
     }
     c.stats.atNoteTime++;
   }
-  buffer = renderNow(ctx, c, base, hard, pedal);
+  buffer = renderNow(ctx, c, base, hard, pedal, club);
   return { buffer, rate: Math.pow(2, (midi - base) / 12) };
 }
 
@@ -476,20 +493,20 @@ export const grandHard = (velocity: number, bright = 0.5): boolean => clamp(velo
 
 /** True when this key's buffer (hammer layer, pedal state) has been rendered on this context already. Read-only. */
 export function grandCached(ctx: Ctx, midi: number, hard: boolean, pedal: boolean): boolean {
-  return !!CACHE.get(ctx)?.notes.has(keyOf(baseOf(midi), hard, pedal));
+  return !!CACHE.get(ctx)?.notes.has(keyOf(baseOf(midi), hard, pedal, false));
 }
 
 /** True when every one of these keys is rendered (or the context renders on first use anyway: offline). */
 export function grandReady(ctx: Ctx, keys: GrandKey[]): boolean {
   const c = cache(ctx);
-  return !c.background || keys.every((k) => c.notes.has(keyOf(baseOf(k.midi), k.hard, k.pedal)));
+  return !c.background || keys.every((k) => c.notes.has(keyOf(baseOf(k.midi), k.hard, k.pedal, !!k.club)));
 }
 
 /** Renders the buffers for these keys now, in one go (before a station's clock starts, or offline). */
 export function prewarmGrand(ctx: Ctx, midis: number[], opts: { hard?: boolean[]; pedal?: boolean } = {}): void {
   const c = cache(ctx);
   for (const m of midis) for (const h of opts.hard ?? [false, true]) {
-    if (!c.notes.has(keyOf(baseOf(m), h, !!opts.pedal))) renderNow(ctx, c, baseOf(m), h, !!opts.pedal);
+    if (!c.notes.has(keyOf(baseOf(m), h, !!opts.pedal, false))) renderNow(ctx, c, baseOf(m), h, !!opts.pedal, false);
   }
 }
 
@@ -508,10 +525,10 @@ export function grandWant(ctx: Ctx, keys: GrandKey[], opts: { replace?: boolean;
     c.queue.length = 0;
     c.rush = [];
   }
-  const jobs = keys.map((k) => ({ base: baseOf(k.midi), hard: k.hard, pedal: k.pedal }));
+  const jobs = keys.map((k) => ({ base: baseOf(k.midi), hard: k.hard, pedal: k.pedal, club: !!k.club }));
   enqueue(c, jobs, !!opts.first || !!opts.rush);
   if (opts.rush) {
-    c.rush = jobs.slice(0, opts.rush).map((j) => keyOf(j.base, j.hard, j.pedal)).filter((k) => !c.notes.has(k));
+    c.rush = jobs.slice(0, opts.rush).map((j) => keyOf(j.base, j.hard, j.pedal, j.club)).filter((k) => !c.notes.has(k));
     c.rushUntil = performance.now() + (opts.rushMs ?? 1500);
   }
   startWorker(ctx, c);
@@ -530,9 +547,9 @@ export function grandForget(ctx: Ctx): void {
  * station can ask early for the range it will play and never stall the scheduler on a first note.
  * Offline (audit) contexts render on first use instead.
  */
-export function prewarmGrandIdle(ctx: Ctx, midis: number[], opts: { hard?: boolean[]; pedal?: boolean } = {}): void {
+export function prewarmGrandIdle(ctx: Ctx, midis: number[], opts: { hard?: boolean[]; pedal?: boolean; club?: boolean } = {}): void {
   const keys: GrandKey[] = [];
-  for (const m of midis) for (const h of opts.hard ?? [false, true]) keys.push({ midi: m, hard: h, pedal: !!opts.pedal });
+  for (const m of midis) for (const h of opts.hard ?? [false, true]) keys.push({ midi: m, hard: h, pedal: !!opts.pedal, club: opts.club });
   grandWant(ctx, keys);
 }
 
@@ -570,7 +587,8 @@ export function playGrand(ctx: Ctx, out: AudioNode, midi: number, time: number, 
   const bright = clamp(opts.bright ?? 0.5, 0, 1);
   const pedal = !!opts.pedal;
   const hard = grandHard(vel, bright);
-  const { buffer, rate } = grandBuffer(ctx, midi, hard, pedal);
+  const club = !!opts.club;
+  const { buffer, rate } = grandBuffer(ctx, midi, hard, pedal, club);
   const c = cache(ctx);
   // This strike's own tuning: the other side of the last strike of this key, 0.6 to 1.5 cents out.
   const side = -(c.lastSide.get(midi) ?? (Math.random() < 0.5 ? 1 : -1));
@@ -585,6 +603,13 @@ export function playGrand(ctx: Ctx, out: AudioNode, midi: number, time: number, 
   // (A few per cent either way from one strike to the next: no hand strikes twice alike.)
   lp.frequency.value = Math.min(12000, (1300 + vel * vel * 5600) * (0.7 + bright * 0.6) * (midi > 76 ? 1.2 : 1) * (0.94 + Math.random() * 0.12));
   lp.Q.value = 0.45;
+  if (club) {
+    // Measured on the real one: from piano to forte the overtones above 1 or 2 kHz gain about 15 dB
+    // on the rest and nothing else changes much, so the touch is a shelf, not a low-pass.
+    lp.type = 'highshelf';
+    lp.frequency.value = 1900;
+    lp.gain.value = clamp((vel - 0.4) * 20, -8, 8) + Math.random() * 1.6 - 0.8;
+  }
   const amp = ctx.createGain();
   const level = 0.5 * (0.16 + 0.84 * vel) * (opts.gain ?? 1) * Math.pow(10, ((Math.random() * 2 - 1) * 0.8) / 20);
   const ring = buffer.duration / rate - 0.02;
@@ -627,7 +652,8 @@ export function playGrand(ctx: Ctx, out: AudioNode, midi: number, time: number, 
   tf.frequency.value = (hard ? 1500 : 820) * (0.75 + Math.random() * 0.5) * (midi > 80 ? 1.25 : 1);
   tf.Q.value = 0.7 + Math.random() * 0.4;
   const tg = ctx.createGain();
-  const tl = 0.6 * (hard ? 0.2 : 0.13) * (midi > 80 ? 1.2 : 1) * level * 1.9;
+  // (The club grand's knock is measured, and already in the key: only a trace is added, so no two strikes match.)
+  const tl = (club ? 0.2 : 0.6) * (hard ? 0.2 : 0.13) * (midi > 80 ? 1.2 : 1) * level * 1.9;
   tg.gain.setValueAtTime(0, time);
   tg.gain.linearRampToValueAtTime(tl, time + 0.001);
   tg.gain.setTargetAtTime(0, time + 0.001, hard ? 0.005 : 0.0065);

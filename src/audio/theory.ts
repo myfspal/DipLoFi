@@ -14,7 +14,7 @@ export function midiToName(midi: number): string {
 
 export type ChordQuality =
   | 'maj' | 'maj7' | 'maj9' | 'six9' | 'add9' | 'lyd'
-  | 'sus2' | 'sus4' | 'sus7' | 'open5' | 'quartal'
+  | 'sus2' | 'sus4' | 'sus7' | 'open5' | 'quartal' | 'maj7no3'
   | 'dom7' | 'dom9' | 'dom13' | 'dom7b9'
   | 'min' | 'min7' | 'min9' | 'min11' | 'madd9' | 'min6' | 'm7b5' | 'dim7'
   | 'mMaj7'; // downtempo
@@ -30,6 +30,7 @@ const CHORD_INTERVALS: Record<ChordQuality, number[]> = {
   sus4: [0, 5, 7],
   sus7: [0, 5, 7, 10, 14],
   open5: [0, 7, 12],
+  maj7no3: [0, 7, 11], // v6 Space Ambient: a major seventh with no third, cold and open
   quartal: [0, 5, 10, 15],
   dom7: [0, 4, 7, 10],
   dom9: [0, 4, 7, 10, 14],
@@ -48,7 +49,7 @@ const CHORD_INTERVALS: Record<ChordQuality, number[]> = {
 
 const QUALITY_LABELS: Record<ChordQuality, string> = {
   maj: '', maj7: 'maj7', maj9: 'maj9', six9: '6/9', add9: 'add9', lyd: 'maj7♯11',
-  sus2: 'sus2', sus4: 'sus4', sus7: '9sus', open5: '5', quartal: 'sus4(7)',
+  sus2: 'sus2', sus4: 'sus4', sus7: '9sus', open5: '5', quartal: 'sus4(7)', maj7no3: 'maj7(no3)',
   dom7: '7', dom9: '9', dom13: '13', dom7b9: '7♭9',
   min: 'm', min7: 'm7', min9: 'm9', min11: 'm11', madd9: 'm(add9)', min6: 'm6', m7b5: 'm7♭5', dim7: '°7',
   mMaj7: 'm(maj7)', // downtempo
@@ -88,6 +89,8 @@ export const SCALES = {
   minPent: [0, 3, 5, 7, 10],
   hirajoshi: [0, 2, 3, 7, 8],
   yo: [0, 2, 5, 7, 9],
+  phrygian: [0, 1, 3, 5, 7, 8, 10], // v6: Desert Acoustic
+  hijaz: [0, 1, 4, 5, 7, 8, 10], // v6: Desert Acoustic's bank B (Phrygian dominant: the raised third)
 } as const;
 
 export type ScaleId = keyof typeof SCALES;
@@ -100,6 +103,9 @@ interface HarmonySpec {
   barsPerChord: number;
   A: Bank;
   B: Bank;
+  /** Extra bank-B progressions in their own scale (v6 Space Ambient's austere Phrygian set), drawn from with B. */
+  /** `lead`: the melody also plays in that scale over those progressions (Desert's Hijaz, Space Ambient's Phrygian). */
+  austereB?: { scale: ScaleId; patterns: Bank; lead?: boolean };
   /** Station-built chart that replaces the banks (see stations/jazzChart.ts). */ // jazz
   chart?: (rootKey: number, bank: 'A' | 'B', tune: { seed: string; index: number }) => Progression; // jazz
 }
@@ -128,7 +134,7 @@ const HARMONY: Record<GenreId, HarmonySpec> = {
       [[2, 'min11'], [2, 'min11'], [7, 'dom9'], [7, 'dom9']],
       [[0, 'maj9'], [5, 'maj9'], [0, 'maj9'], [5, 'maj9']],
       [[5, 'maj9'], [5, 'min6'], [0, 'maj9'], [9, 'dom7b9']],
-      [[2, 'min9'], [1, 'dom9'], [0, 'maj9'], [0, 'six9']],
+      [[2, 'min9'], [7, 'dom13'], [0, 'maj9'], [0, 'six9']],
       [[2, 'min11'], [7, 'sus7'], [0, 'maj9'], [5, 'lyd']],
     ],
   },
@@ -207,7 +213,7 @@ const HARMONY: Record<GenreId, HarmonySpec> = {
     // in bank A, and a Lydian float on the relative bIII (bIII maj7#11 <-> IV, the Lydian
     // I <-> II) in bank B. Ten bars a chord (V4-24): at the default 64 BPM a move every 37 s,
     // and never under 30 s below 80 BPM. No dominant, no cadence.
-    scale: 'dorian', keys: [2, 4, 5, 7, 9, 0], barsPerChord: 10,
+    scale: 'dorian', keys: [2, 4, 5, 7, 9, 0], barsPerChord: 4,
     A: [
       [[0, 'min9'], [5, 'six9']],
       [[0, 'min11'], [10, 'add9']],
@@ -221,6 +227,19 @@ const HARMONY: Record<GenreId, HarmonySpec> = {
       [[10, 'add9'], [3, 'lyd']],
       [[5, 'add9'], [3, 'maj9']],
     ],
+    // v6 (owner, Dec 2026): the runbook's austere, bittersweet palette joins bank B, in Phrygian: i(add9) to
+    // a thirdless bVI maj7, the Phrygian bII maj7#11 settling on a bare fifth, vsus4 to the bare fifth, and
+    // bVI to bII. This changes the chords of existing Space Ambient cable codes, by the owner's choice.
+    austereB: {
+      scale: 'phrygian',
+      lead: true,
+      patterns: [
+        [[0, 'madd9'], [8, 'maj7no3']],
+        [[1, 'lyd'], [0, 'open5']],
+        [[7, 'sus4'], [0, 'open5']],
+        [[8, 'maj7no3'], [1, 'lyd']],
+      ],
+    },
   },
   piano: {
     // Diatonic and unhurried: I, vi, IV and V coloured with added ninths and suspensions,
@@ -408,10 +427,58 @@ const HARMONY: Record<GenreId, HarmonySpec> = {
       [[4, 'min7'], [9, 'min7'], [5, 'add9'], [0, 'add9'], [2, 'min7'], [7, 'sus4'], [5, 'add9'], [5, 'min6']], // packout
     ], // packout
   }, // packout
+  desert: { // v6
+    // Phrygian on a pedal: i to the flat two and back, the flat seven as the way home; bank B leans on the
+    // flat two, flat three and true Hijaz (Phrygian dominant) chapters so long sessions keep unfolding.
+    scale: 'phrygian', melodyScale: 'phrygian', keys: [2, 4, 7, 9, 0], barsPerChord: 2,
+    A: [
+      [[0, 'min'], [1, 'maj'], [0, 'min'], [10, 'min']],
+      [[0, 'min'], [0, 'min'], [1, 'maj'], [0, 'min']],
+      [[0, 'min'], [10, 'min'], [8, 'maj'], [1, 'maj']],
+      [[0, 'sus4'], [0, 'min'], [1, 'maj7'], [0, 'min']],
+      [[0, 'min'], [1, 'maj7'], [10, 'min'], [0, 'min']],
+      [[0, 'min'], [8, 'maj'], [10, 'min'], [1, 'maj']],
+    ],
+    B: [
+      [[1, 'maj7'], [3, 'maj'], [1, 'maj'], [0, 'sus4']],
+      [[8, 'maj'], [1, 'maj'], [10, 'min'], [0, 'sus4']],
+      [[1, 'maj'], [0, 'min'], [3, 'maj'], [0, 'sus4']],
+      [[3, 'maj'], [1, 'maj7'], [8, 'maj'], [0, 'sus4']],
+    ],
+    // True Hijaz (Phrygian dominant, the raised third): the tonic turns major and the lead & ney sing the major
+    // third over it, against the flat two.
+    austereB: {
+      scale: 'hijaz',
+      lead: true,
+      patterns: [
+        [[0, 'maj'], [1, 'maj'], [0, 'maj'], [10, 'min']],
+        [[0, 'maj'], [5, 'min'], [1, 'maj'], [0, 'maj']],
+        [[5, 'min'], [1, 'maj'], [0, 'sus4'], [0, 'maj']],
+        [[0, 'maj'], [1, 'maj'], [5, 'min'], [0, 'maj']],
+      ],
+    },
+  },
 };
 
-export function harmonyFor(genre: GenreId): HarmonySpec {
-  return HARMONY[genre];
+/**
+ * Zen Garden's Spa Calm: the major pentatonic, with no semitone anywhere in the melody, over warm added-note
+ * chords that never pull hard towards each other.
+ */
+const SPA_HARMONY: HarmonySpec = {
+  scale: 'majPent', keys: [0, 2, 3, 5, 7], barsPerChord: 2,
+  A: [
+    [[0, 'add9'], [9, 'min7'], [0, 'add9'], [7, 'sus2']],
+    [[0, 'add9'], [5, 'maj9'], [0, 'add9'], [5, 'maj9']],
+    [[9, 'min7'], [5, 'maj9'], [0, 'add9'], [7, 'sus4']],
+  ],
+  B: [
+    [[5, 'maj9'], [0, 'add9'], [2, 'min9'], [0, 'add9']],
+    [[9, 'min7'], [0, 'add9'], [5, 'maj9'], [0, 'add9']],
+  ],
+};
+
+export function harmonyFor(genre: GenreId, spa = false): HarmonySpec {
+  return spa ? SPA_HARMONY : HARMONY[genre];
 }
 
 /** Voice-lead chord notes near the previous voicing's centre so changes glide instead of jumping. */
@@ -426,10 +493,12 @@ function voiceLead(pcRoot: number, quality: ChordQuality, prevCenter: number): n
   return Array.from(new Set(notes)).sort((a, b) => a - b);
 }
 
-export function buildProgression(genre: GenreId, rootKey: number, bank: 'A' | 'B', rng: SeededRng, tune?: { seed: string; index: number }): Progression {
-  const h = HARMONY[genre];
+export function buildProgression(genre: GenreId, rootKey: number, bank: 'A' | 'B', rng: SeededRng, tune?: { seed: string; index: number }, spa = false): Progression {
+  const h = harmonyFor(genre, spa);
   if (h.chart && tune) return h.chart(rootKey, bank, tune); // jazz
-  const pattern = rng.pick(h[bank]);
+  const pool = bank === 'B' && h.austereB ? [...h.B, ...h.austereB.patterns] : h[bank];
+  const pattern = rng.pick(pool);
+  const scale = bank === 'B' && h.austereB && h.austereB.patterns.includes(pattern) ? h.austereB.scale : h.scale;
   let center = 62;
   const step = (semi: number, quality: ChordQuality): ChordStep => {
     const rootPc = (rootKey + semi) % 12;
@@ -456,7 +525,7 @@ export function buildProgression(genre: GenreId, rootKey: number, bank: 'A' | 'B
     if (d.length === 4) first.half = step(d[2], d[3]);
     return first;
   });
-  return { rootKey, scale: [...SCALES[h.scale]], chords, barsPerChord: h.barsPerChord };
+  return { rootKey, scale: [...SCALES[scale]], chords, barsPerChord: h.barsPerChord };
 }
 
 /** Related keys for chapter-to-chapter modulation: fourth, fifth, relative, whole step. */

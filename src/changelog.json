@@ -1,5 +1,123 @@
 [
   {
+    "version": "6.0.0",
+    "date": "2027-01-01",
+    "items": [
+      {
+        "kind": "highlights",
+        "text": "A new station: Desert Acoustic, with an oud, chanting, soft drums, and a canyon echo. It opens at The Border, a remote mountain crossing. Please have your papers ready."
+      },
+      {
+        "kind": "highlights",
+        "text": "Space Ambient has been recomposed from the ground up, with bowed strings and a Sound Lab: six layers you can switch on and off while it plays."
+      },
+      {
+        "kind": "highlights",
+        "text": "We went back to the drawing board for Embassy Window, Rain Corridor, Visa Window, Packout Day, Neon Grid City and Far Station. Added a few fun events too."
+      },
+      {
+        "kind": "highlights",
+        "text": "Zen Garden is now more Zen-y. Café Jazz is now more jazzy with a better piano."
+      },
+      {
+        "kind": "added",
+        "text": "Desert Acoustic has singers: calls and long cries over the oud, and now and then a low chant. Choose how much you hear under Desert voices in the Mix tab."
+      },
+      {
+        "kind": "added",
+        "text": "Space Ambient has a voice too: one long breath from very far away, a few times a chapter. It follows the Voices slider."
+      },
+      {
+        "kind": "added",
+        "text": "We got bored with the same old Rain Corridor, so now you turn corners. About two minutes in, and every four to six minutes after that, the flight banks into a new avenue and carries on."
+      },
+      {
+        "kind": "added",
+        "text": "After dark on Endless Range, there are boats out fishing by lamplight, and a lit camp here and there."
+      },
+      {
+        "kind": "added",
+        "text": "When it rains, there is distant thunder now and then: a soft glow in the clouds, then a low roll. It follows the Rain slider."
+      },
+      {
+        "kind": "added",
+        "text": "Stations with a choir have a choice of Choir voice under Fine-tune in the Mix tab: Classic, Wide SATB or Baritone."
+      },
+      {
+        "kind": "added",
+        "text": "A quick switcher: press / or Ctrl+K (Cmd+K on a Mac), type a few letters, and go to any station, backdrop, tasking or saved mix."
+      },
+      {
+        "kind": "added",
+        "text": "New Passport stamps, and new dispatches from the scenes above."
+      },
+      {
+        "kind": "added",
+        "text": "The posts on your Passport's bid list are buttons now. Press one and you are posted there."
+      },
+      {
+        "kind": "added",
+        "text": "If you open someone else's link, the welcome screen offers to resume your own last mix instead."
+      },
+      {
+        "kind": "changed",
+        "text": "Older cable codes on rebuilt stations will now play the newer upgrades."
+      },
+      {
+        "kind": "changed",
+        "text": "Café Jazz's new piano is rebuilt from measurements of a real grand, in stereo. It is still made on your device, with no recording to download. (Measured from the Salamander Grand Piano by Alexander Holm, CC BY 3.0.)"
+      },
+      {
+        "kind": "changed",
+        "text": "Orbital Horizon has fallen into a black hole and is no more. Links and saved mixes that used it open at Far Station with their own station and settings. If your Passport has a sighting from there, it shows an Orbital Horizon stamp marked \"Expired\"."
+      },
+      {
+        "kind": "changed",
+        "text": "The flute in Lo-Fi Study and Bossa Nova is a low, breathy alto flute, and Lo-Fi's nylon guitar is warmer and rounder."
+      },
+      {
+        "kind": "changed",
+        "text": "Felt Piano's post is renamed Line Advance Haze. It was The Residence Salon."
+      },
+      {
+        "kind": "changed",
+        "text": "Backdrops are sorted into Infinite Journeys, Posts & Windows and Space & Sky, each with a strip of its colors."
+      },
+      {
+        "kind": "changed",
+        "text": "Controls that only one station has, such as the Sound Lab, come first in the Mix tab. Space Ambient hides the sliders that do nothing there."
+      },
+      {
+        "kind": "fixed",
+        "text": "The music no longer drops out while a new scene is being drawn, or when a phone is busy for a moment."
+      },
+      {
+        "kind": "fixed",
+        "text": "What happens low in the picture is no longer lost in the dark behind the caption."
+      },
+      {
+        "kind": "fixed",
+        "text": "Moving a slider no longer makes the scene race ahead until you let go."
+      },
+      {
+        "kind": "fixed",
+        "text": "The keyboard can reach every link, box and button in the guide."
+      },
+      {
+        "kind": "fixed",
+        "text": "Only one panel opens at a time, so the menu, the stations and the settings no longer cover each other."
+      },
+      {
+        "kind": "fixed",
+        "text": "A station that can't load because you are offline now says so. Pause and press Play once you are back online."
+      },
+      {
+        "kind": "fixed",
+        "text": "Restoring a Passport from another browser also gives you the stamps your combined hours have earned."
+      }
+    ]
+  },
+  {
     "version": "5.3.0",
     "date": "2026-12-20",
     "items": [
@@ -152,40 +270,6 @@
       {
         "kind": "changed",
         "text": "\"Nothing further to report\" now also needs Far Station's encounters. If you already have it, you keep it."
-      }
-    ]
-  },
-  {
-    "version": "5.1.0",
-    "date": "2026-12-18",
-    "items": [
-      {
-        "kind": "added",
-        "text": "The Diplomatic Passport is on the player bar, and a small note at the bottom right says when you earn a stamp."
-      },
-      {
-        "kind": "added",
-        "text": "Space Ambient opens on Deep Field, with only stars and stone drifting past. \"Postcards from the Pouch\" in Backdrop brings back the strays from moving day."
-      },
-      {
-        "kind": "added",
-        "text": "\"Keep screen awake\" in Backdrop keeps the scene on screen while music plays, where your browser allows it."
-      },
-      {
-        "kind": "added",
-        "text": "The guide (?) has a \"Trouble?\" section with the usual fixes, a \"Copy diagnostics\" button and a way to report a problem."
-      },
-      {
-        "kind": "added",
-        "text": "The guide shows which version you are on, and after an update a short \"What's new\" card says what changed, once."
-      },
-      {
-        "kind": "changed",
-        "text": "Updates never interrupt the music: a new version waits until the next time you open DipLoFi, or applies straight away with \"Restart now\" while paused."
-      },
-      {
-        "kind": "fixed",
-        "text": "Following a share link while DipLoFi was already open no longer says the link could not be read."
       }
     ]
   }

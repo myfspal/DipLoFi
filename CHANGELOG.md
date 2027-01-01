@@ -4,7 +4,47 @@ What changed in DipLoFi, newest first, in plain words. The format follows [Keep 
 
 The first three lines of the newest version are what the "What's new" card shows after an update, so put the most noticeable change first. A patch release (5.2.1) keeps its feature release's news in front: the card shows the x.y.0 "Added" lines first, then the patch's lines. A section may start with "### Highlights": then the card shows exactly those lines (up to four), and the guide shows them first. `npm run changelog` (also run by `npm run build`) turns this file into `src/changelog.json`.
 
-## [Unreleased]
+## [6.0.0] - 2027-01-01
+
+### Highlights
+
+- A new station: Desert Acoustic, with an oud, chanting, soft drums, and a canyon echo. It opens at The Border, a remote mountain crossing. Please have your papers ready.
+- Space Ambient has been recomposed from the ground up, with bowed strings and a Sound Lab: six layers you can switch on and off while it plays.
+- We went back to the drawing board for Embassy Window, Rain Corridor, Visa Window, Packout Day, Neon Grid City and Far Station. Added a few fun events too.
+- Zen Garden is now more Zen-y. Café Jazz is now more jazzy with a better piano.
+
+### Added
+
+- Desert Acoustic has singers: calls and long cries over the oud, and now and then a low chant. Choose how much you hear under Desert voices in the Mix tab.
+- Space Ambient has a voice too: one long breath from very far away, a few times a chapter. It follows the Voices slider.
+- We got bored with the same old Rain Corridor, so now you turn corners. About two minutes in, and every four to six minutes after that, the flight banks into a new avenue and carries on.
+- After dark on Endless Range, there are boats out fishing by lamplight, and a lit camp here and there.
+- When it rains, there is distant thunder now and then: a soft glow in the clouds, then a low roll. It follows the Rain slider.
+- Stations with a choir have a choice of Choir voice under Fine-tune in the Mix tab: Classic, Wide SATB or Baritone.
+- A quick switcher: press `/` or Ctrl+K (Cmd+K on a Mac), type a few letters, and go to any station, backdrop, tasking or saved mix.
+- New Passport stamps, and new dispatches from the scenes above.
+- The posts on your Passport's bid list are buttons now. Press one and you are posted there.
+- If you open someone else's link, the welcome screen offers to resume your own last mix instead.
+
+### Changed
+
+- Older cable codes on rebuilt stations will now play the newer upgrades.
+- Café Jazz's new piano is rebuilt from measurements of a real grand, in stereo. It is still made on your device, with no recording to download. (Measured from the Salamander Grand Piano by Alexander Holm, CC BY 3.0.)
+- Orbital Horizon has fallen into a black hole and is no more. Links and saved mixes that used it open at Far Station with their own station and settings. If your Passport has a sighting from there, it shows an Orbital Horizon stamp marked "Expired".
+- The flute in Lo-Fi Study and Bossa Nova is a low, breathy alto flute, and Lo-Fi's nylon guitar is warmer and rounder.
+- Felt Piano's post is renamed Line Advance Haze. It was The Residence Salon.
+- Backdrops are sorted into Infinite Journeys, Posts & Windows and Space & Sky, each with a strip of its colors.
+- Controls that only one station has, such as the Sound Lab, come first in the Mix tab. Space Ambient hides the sliders that do nothing there.
+
+### Fixed
+
+- The music no longer drops out while a new scene is being drawn, or when a phone is busy for a moment.
+- What happens low in the picture is no longer lost in the dark behind the caption.
+- Moving a slider no longer makes the scene race ahead until you let go.
+- The keyboard can reach every link, box and button in the guide.
+- Only one panel opens at a time, so the menu, the stations and the settings no longer cover each other.
+- A station that can't load because you are offline now says so. Pause and press Play once you are back online.
+- Restoring a Passport from another browser also gives you the stamps your combined hours have earned.
 
 ## [5.3.0] - 2026-12-20
 

@@ -1,4 +1,5 @@
-import type { GenreId } from '../state';
+import { isSpa } from '../state';
+import type { DipLoFiConfig, GenreId } from '../state';
 import type { FormId, MelodyProfile } from './arrangement';
 import type { BusRouting } from './effects';
 import type { BassStyle, HatType, KickKit, PadType, PercType, SnareKit, Vowel } from './instruments';
@@ -14,9 +15,10 @@ import type { NoiseBuffers, SampleBank } from './instruments'; // ambient
 import type { ChordStep } from './theory'; // ambient
 import { AMBIENT_HOOKS } from './stations/ambient'; // ambient
 import { CHIP_GRID, CHIP_VOICES } from './stations/chiptune'; // chiptune
-import { jazzChapterTempo, jazzOpening, jazzStep, type ComboStep } from './stations/jazz'; // jazz
+import type { ComboStep } from './stations/jazz'; // jazz
+import { jazzChapterTempo } from './stations/jazzChart'; // jazz
+import { lazyHooks, lazyStep, stationModule } from './stations/lazy'; // v6: station engines that load on first use
 import { DOWNTEMPO_HOOKS, DOWNTEMPO_VOICES, NOIR_GRID, playNoirVoice } from './stations/downtempo'; // downtempo
-import { packoutStep } from './stations/packout'; // packout
 
 /**
  * Station definitions. Each station is data: its own drum grid and kit, bass
@@ -34,9 +36,10 @@ export type Tone =
   | 'felt' // piano
   | 'panflute' | 'islandSax' | 'tropicalPluck' // tropical
   | 'neonSaw' | 'neonBrass' // synthwave
-  | 'zenShaku' | 'zenKoto' // zen
+  | 'zenShaku' | 'zenKoto' | 'spaShaku' | 'spaKotoLead' | 'spaKoto' // zen
   | 'chipPulse12' | 'chipPulse25' | 'chipPulse50' // chiptune
-  | 'noirTwang'; // downtempo
+  | 'noirTwang' // downtempo
+  | 'oud' | 'desertGuitar'; // v6 desert
 
 /** A 16-step lane, or two alternating bars. X=accent x=normal o=soft -=ghost r=roll .=rest */
 export type Lane = string | [string, string];
@@ -47,7 +50,7 @@ export type DrumGrid = [Tier, Tier, Tier, Tier];
 
 export type GridId =
   | 'boombap' | 'fourOnFloor' | 'tropical' | 'stutterBreak' | 'halftime' | 'synth'
-  | 'twoStep' | 'breakbeat' | 'bossa' | 'dub' | 'zen' | 'pulse' | 'rpg' | 'none'
+  | 'twoStep' | 'breakbeat' | 'bossa' | 'dub' | 'zen' | 'spa' | 'pulse' | 'rpg' | 'none'
   | 'lofiBap' // lofi
   | 'bossaNova' // bossa
   | 'melodicHouse' // indie
@@ -55,7 +58,8 @@ export type GridId =
   | 'neon' // synthwave
   | 'liquid' // liquid
   | 'chipQuest' // chiptune
-  | 'noirBreak'; // downtempo
+  | 'noirBreak' // downtempo
+  | 'station'; // v6: the station plays its own percussion (stepHook); Auto never swaps in a stock grid
 
 export const DRUM_GRIDS: Record<GridId, DrumGrid> = {
   boombap: [
@@ -126,6 +130,8 @@ export const DRUM_GRIDS: Record<GridId, DrumGrid> = {
     { p: ['X.........o.....', '................'], q: ['......o.........', '..o.......o.....'] },
     { p: ['X.........o.....', 'x...............'], q: ['o.......o.......', 'o.......o...-...'] },
   ],
+  // Spa Calm: no beat at all. (Not 'none', which brings a quiet groove in when Drums is up: here Drums is the bowls.)
+  spa: [{}, {}, {}, {}],
   pulse: [
     {},
     {},
@@ -172,6 +178,7 @@ export const DRUM_GRIDS: Record<GridId, DrumGrid> = {
   liquid: LIQUID_GRID, // liquid
   chipQuest: CHIP_GRID, // chiptune
   noirBreak: NOIR_GRID, // downtempo
+  station: [{}, {}, {}, {}], // v6
 };
 
 export interface DrumKitSpec {
@@ -283,6 +290,8 @@ export interface StyleSpec {
     vowels: Array<[Vowel, Vowel]>;
     chopGain?: number;
     choirGain?: number;
+    /** The station sings in its own bar hook: no shared chops or choir, not even the one that answers a raised slider. */
+    own?: boolean;
     /** Station-owned chop voice replacing the shared one (same arguments as playVocalChop). */
     voice?: typeof playFutureChop; // stutter
     /** Chance of a reversed vocal swell into a chord change (needs voices.reverseChop). */ // garage
@@ -339,6 +348,18 @@ export interface StationBarInfo { // ambient
   absBar: number; I: Intensities; contrast: number;
   /** Bars left in this chapter, this one included: a long tail can end with the chapter (the next may change key). */
   chapterBarsLeft: number;
+  /** Current progression's scale pitch-class offsets (e.g. [0,1,3,5,7,8,10] in Phrygian). */
+  scale?: number[];
+  /** Chapter index (0-based) for deterministic cross-chapter arc rotation. */
+  chapterIndex?: number;
+  /** Number of bars in the current section. */
+  sectionBars?: number;
+  /** The section's place in the form. Below 5% Journey `section` is always a plain groove; this still moves on. */
+  formSection?: SectionType;
+  /** How many bars a section of this chapter has: a phrase prepared ahead must be the one that will fit there. */
+  barsOf?: (type: SectionType) => number;
+  /** Live chord readout hook for stations that own their own harmony. */
+  onChord?: (label: string, time: number) => void;
 }
 
 export interface StationHooks { // ambient
@@ -353,8 +374,16 @@ export interface StationHooks { // ambient
   bar?: (info: StationBarInfo) => void;
   /** The station draws its own section-boundary effects (no stock impact / crash / downlifter). */
   ownSectionFx?: boolean;
+  /** The station renders all of its own musical layers inside `bar` (skips stock step drums/bass/chords/lead/vocals/extras). */
+  ownMix?: boolean;
   /** Plays a tone itself (true) instead of the stock voice, e.g. Bossa Nova's nylon lead through its guitar body. */
   tone?: (ctx: BaseAudioContext, tone: Tone, out: AudioNode, midi: number, time: number, dur: number, vel: number, pan: number, damp: boolean) => boolean;
+  /** v6: a named sub-bus in front of `out` for a stock voice the station can fade (Space Ambient's pulse). */
+  bus?: (ctx: BaseAudioContext, id: string, out: AudioNode) => AudioNode;
+  /** v6: the listener changed something that is not a new composition (Space Ambient's layers, a station's style). */
+  layers?: (ctx: BaseAudioContext, cfg: import('../state').DipLoFiConfig) => void;
+  /** v6: the station's piece ends (another station, another cable code): let go of its long-lived nodes. */
+  teardown?: (ctx: BaseAudioContext) => void;
 }
 
 /** One 16th of a station-owned drum lane set (used only with the Auto drum pattern). */ // garage
@@ -408,7 +437,7 @@ export const STYLES: Record<GenreId, StyleSpec> = {
     // bass, and sparse mellow leads (vibes, muted trumpet, flute, archtop, piano).
     grid: 'lofiBap',
     kit: { kick: 'lofiDusty', snare: 'lofiDusty', hat: 'dusty', open: 'open', p: 'rim', q: 'wood', clapTail: 0.1 },
-    swing: 0.2, humanize: 0.012, lateSnare: 0.014, form: 'song', fill: 'drop', riser: false, duck: 0.35, delayFeel: 'dotted',
+    swing: 0.2, humanize: 0.012, lateSnare: 0.014, form: 'lofi', fill: 'drop', riser: false, duck: 0.35, delayFeel: 'dotted',
     // Per lane (V4-25): hats at 57 %, the kick nearly straight at 53 %, the snare 14-19 ms late.
     laneSwing: { h: { mpc: 57 }, o: { mpc: 57 }, k: { mpc: 53 }, s: { mpc: 57 } },
     routing: route([0.05, 0, 0], [0, 0, 0.5], [0.22, 0.04, 0.5], [0.3, 0.22, 0.15], [0.5, 0.3, 0.2]),
@@ -419,7 +448,7 @@ export const STYLES: Record<GenreId, StyleSpec> = {
     ],
     lead: {
       tones: ['vibes', 'mutedTrumpet', 'flute', 'piano', 'archtop'],
-      trim: { vibes: 0.4, mutedTrumpet: 0, flute: -0.2, piano: 1.8, archtop: 0.2 },
+      trim: { vibes: 0.4, mutedTrumpet: 0, flute: -1.2, piano: 1.8, archtop: 0.2 },
       profile: { lo: 65, hi: 83, slots: [0, 2, 3, 6, 7, 8, 10, 11, 14], weights: [3, 1, 2, 3, 1, 2, 3, 1, 2], count: [2, 4], durs: [2, 3, 4, 6], leap: 0.15, space: 0.35 },
     },
     vocal: {
@@ -557,7 +586,8 @@ export const STYLES: Record<GenreId, StyleSpec> = {
     grid: 'pulse',
     kit: { kick: 'deep', snare: 'brush', hat: 'tick', open: 'ride', p: 'wood', q: 'taiko', clapTail: 0.65 },
     swing: 0, humanize: 0.015, lateSnare: 0, form: 'drift', fill: 'none', riser: true, duck: 0.12, delayFeel: 'dotted',
-    routing: route([0.38, 0.15, 0], [0.04, 0, 0], [0.5, 0.3, 0.06], [0.6, 0.5, 0.05], [0.62, 0.36, 0.05]),
+    // nothing at all, the unused fx layer included: the shared hall then rests (effects.ts), the station has its own
+    routing: { ...route([0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]), fx: { reverb: 0, delay: 0, duck: 0 } },
     bass: { tones: ['sub'], lo: 'R...............', hi: 'R...............', legato: 1, glide: true, sustain: true },
     chords: [
       { mode: 'pad', min: 0, pad: 'spaceBrass', attack: 3.4, bright: 0.44, gain: 0.74 },
@@ -723,7 +753,7 @@ export const STYLES: Record<GenreId, StyleSpec> = {
     ],
     lead: {
       tones: ['zenShaku', 'zenKoto'],
-      trim: { zenShaku: -4.2, zenKoto: 3.2 },
+      trim: { zenShaku: -7.7, zenKoto: 3.2 }, // the flute was 2 to 4 dB louder than the koto (Dec 28 2026)
       profile: { lo: 64, hi: 84, slots: [0, 4, 6, 8, 10, 12], weights: [4, 2, 1, 3, 1, 1], count: [1, 3], durs: [6, 8, 12], space: 0.65, leap: 0.3 },
     },
     vocal: {
@@ -775,8 +805,19 @@ export const STYLES: Record<GenreId, StyleSpec> = {
     lead: { tones: ['vibes'], profile: { lo: 62, hi: 84, slots: [0, 8], count: [0, 0], durs: [4] } },
     vocal: { profile: { lo: 55, hi: 72, slots: [0, 8], count: [0, 0], durs: [4], chordOnly: true }, stutter: 0, oohs: 2, vowels: [['oo', 'oh']] },
     station: { ownSectionFx: true },
-    combo: jazzStep,
-    comboOpening: jazzOpening,
+    // v6: the combo's engine is its own chunk (stations/lazy.ts); the sequencer waits for it before a piece starts.
+    combo: (s) => stationModule('jazz')?.jazzStep(s),
+    comboOpening: (bars) => {
+      const now = stationModule('jazz');
+      if (now) return now.jazzOpening(bars);
+      let inner: (() => boolean) | null | undefined;
+      return () => {
+        const m = stationModule('jazz');
+        if (!m) return false;
+        if (inner === undefined) inner = m.jazzOpening(bars);
+        return inner ? inner() : true;
+      };
+    },
     chapterTempo: jazzChapterTempo,
   },
 
@@ -818,6 +859,56 @@ export const STYLES: Record<GenreId, StyleSpec> = {
     lead: { tones: ['steelGuitar'], profile: { lo: 64, hi: 79, slots: [0, 8], count: [0, 0], durs: [4] } }, // packout
     vocal: { profile: { lo: 55, hi: 67, slots: [0, 8], count: [0, 0], durs: [4], chordOnly: true }, stutter: 0, oohs: 2, vowels: [['oo', 'oo']] }, // packout
     station: { ownSectionFx: true }, // packout
-    combo: packoutStep, // packout
+    combo: (s) => stationModule('packout')?.packoutStep(s), // packout (v6: its own chunk, stations/lazy.ts)
   }, // packout
+
+
+  desert: { // v6
+    // Desert acoustic (stations/desert.ts): a double-course oud (or level-matched desert guitar) plucked from
+    // Karplus-Strong strings, continuous tanpura-like drone, stereo ping-pong canyon slapback, bendir with
+    // turnaround fills, wide breeze, and a seeded breathy ney/duduk counter-voice. Phrygian, with true Hijaz chapters.
+    grid: 'station',
+    kit: { kick: 'soft', snare: 'brush', hat: 'shaker', open: 'ride', p: 'rim', q: 'wood', clapTail: 0.1 },
+    swing: 0.04, humanize: 0.006, lateSnare: 0, form: 'caravan', fill: 'none', riser: false, duck: 0, delayFeel: 'dotted',
+    routing: route([0.14, 0, 0], [0.04, 0, 0], [0.34, 0, 0], [0.4, 0, 0], [0.06, 0, 0]),
+    bass: { tones: ['upright'], lo: '................', hi: '................', legato: 1 },
+    chords: [],
+    lead: {
+      tones: ['oud'],
+      noPeak2Lift: true,
+      profile: { lo: 62, hi: 81, slots: [0, 2, 3, 4, 6, 8, 10, 11, 12, 14], weights: [4, 2, 2, 2, 3, 4, 2, 2, 3, 2], count: [2, 4], durs: [1, 2, 2, 3, 4, 6], leap: 0.12, space: 0.45 },
+    },
+    vocal: {
+      profile: { lo: 57, hi: 69, slots: [0, 8], count: [0, 0], durs: [8], chordOnly: true },
+      stutter: 0, oohs: 2, vowels: [['oo', 'oo']], chopGain: 0.5, own: true,
+    },
+    station: lazyHooks('desert'),
+    stepHook: lazyStep('desert'),
+  },
+
+
 };
+
+/**
+ * Zen Garden's Spa Calm: the same garden with nothing sudden in it. Fingertips instead of plectra, a low and
+ * breath-soft flute, bowed strings held underneath, bowls and water, and no drum or wooden fish.
+ */
+const ZEN_SPA: StyleSpec = {
+  ...STYLES.zen,
+  grid: 'spa',
+  humanize: 0.045,
+  chords: [
+    { mode: 'roll', min: 0, tones: ['spaKoto'], pattern: ['X...............', 'X.......o.......'], gain: 0.6 },
+    { mode: 'broken', min: 0.6, tones: ['spaKoto'], pattern: ['......2.....3...', '..........1...2.'] },
+    { mode: 'pad', min: 0, pad: 'strings', attack: 3.2, bright: 0.12, gain: 0.2 },
+  ],
+  lead: {
+    tones: ['spaShaku', 'spaKotoLead'],
+    trim: { spaShaku: -12.5, spaKotoLead: -3.5 },
+    profile: { lo: 60, hi: 77, slots: [0, 4, 8, 12], weights: [4, 1, 3, 1], count: [1, 2], durs: [8, 12, 16], space: 0.6, leap: 0.3 },
+  },
+};
+
+export function styleFor(cfg: Pick<DipLoFiConfig, 'genre' | 'stationStyle'>): StyleSpec {
+  return isSpa(cfg) ? ZEN_SPA : STYLES[cfg.genre];
+}

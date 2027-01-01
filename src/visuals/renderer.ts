@@ -16,14 +16,16 @@ import { VisaWindowDesk } from './visaWindowDesk'; // visaWindow
 import { DeskInboxHost } from './deskInboxHost'; // deskInbox
 import { PackoutState } from './packoutState'; // packout
 import { PoolScene } from './poolside'; // poolside
+import { BorderScene, BP_RARE, type BorderRare } from './borderPost'; // borderPost
 import { NeonSky } from './neonSky'; // neonCity
+import { SceneEvents, type EventWorld, type SceneRare } from './sceneEvents'; // studyWindow, nightTrain, residence, rainCorridor
 import { RangeSky } from './rangeSky';
 import { FarStationState } from './farStation'; // farStation
 import { FsBoard, type FsTimer } from './fsBoard'; // farStation: the notice board on the shuttle's window
 import { FsEncounters, FsLog, watchHeader, FAR_RARE, type FarRare, type FeKind } from './fsEncounters'; // farStation: step 4
 import type { SpaceDrift } from './spaceDrift'; // spaceDrift: its own chunk
 
-const WORLD_INDEX: Record<WorldId, number> = {
+export const WORLD_INDEX: Record<WorldId, number> = {
   rainCorridor: 9,
   pixelForest: 10,
   endlessRange: 5,
@@ -34,13 +36,13 @@ const WORLD_INDEX: Record<WorldId, number> = {
   tropicalCoast: 1,
   cascadeValley: 2,
   neonCity: 3,
-  orbitalHorizon: 4,
   visaWindow: 11, // visaWindow
   residence: 13, // residence
   deskInbox: 12, // deskInbox
   packout: 14, // packout
   poolside: 15, // poolside
   farStation: 16, // farStation
+  borderPost: 17, // borderPost (v6)
 };
 
 /**
@@ -48,7 +50,16 @@ const WORLD_INDEX: Record<WorldId, number> = {
  * their windows, if anywhere), in space, and above the cloud sea (its shader draws the storms below).
  * Visa Window (11) and Inbox Desk (12) have their own handling.
  */
-const SHELTERED_WORLDS = new Set([0, 4, 6, 8, 13, 14, 16]); // studyWindow (its shader rains outside the glass), orbitalHorizon, cloudSea, deepField, residence, packout, farStation
+/** The scenes whose events visuals/sceneEvents.ts deals. */
+const EVENT_WORLDS: Partial<Record<number, EventWorld>> = { 0: 'studyWindow', 7: 'nightTrain', 9: 'rainCorridor', 11: 'visaWindow', 13: 'residence', 14: 'packout' };
+const SHELTERED_WORLDS = new Set([0, 6, 8, 13, 14, 16, 17]); // studyWindow (its shader rains outside the glass), cloudSea, deepField, residence, packout, farStation, borderPost (its own snow)
+
+/** How far the glow before distant thunder lifts the sky colours at its brightest: easy to see, but soft and slow. */
+const STORM_LIFT = 0.5;
+/** neonCity at midnight: its violet sky takes in little of the lift, so it gets more. */
+const STORM_LIFT_NEON = 1.2;
+/** No lift in the sky: cloudSea (above the weather; its storm cell glows instead), deepField (deep space), deskInbox (its sky is a wallpaper). */
+const NO_STORM_LIFT = new Set([6, 8, 12]);
 
 /** Raymarched worlds: rendered at 30 FPS and a conservative starting resolution. */
 const HEAVY_WORLDS = new Set([5, 6, 9]);
@@ -59,7 +70,17 @@ const pfEncId = (k: string): string => (k === 'pigeon' || k === 'bottle' ? `rare
  * Calm indoor rooms with long shaders: 30 FPS is plenty for them. Only the frame rate is capped; unlike
  * HEAVY_WORLDS they keep full resolution (Visa Window's ticket text must stay sharp).
  */
-const CALM_WORLDS = new Set([2, 4, 11, 13, 14, 16]); // cascadeValley, orbitalHorizon, visaWindow, residence, packout, farStation
+const CALM_WORLDS = new Set([2, 11, 13, 14, 16, 17]); // cascadeValley, visaWindow, residence, packout, farStation
+
+/**
+ * The most pixels drawn per screen point on a phone (1.5 elsewhere): over a third fewer pixels, so less heat and
+ * battery, for a softness that is hard to see at that size. Chosen by eye from 1.5, 1.2 and 1.
+ */
+const PHONE_DPR = 1.2;
+/** A touch screen with a short side of a phone's (a tablet's or a touch laptop's is 600 or more), either way up. */
+function onPhone(): boolean {
+  return Math.min(window.screen.width, window.screen.height) < 600 && window.matchMedia('(pointer: coarse)').matches;
+}
 
 const UNIFORM_NAMES = [
   'u_resolution',
@@ -70,6 +91,7 @@ const UNIFORM_NAMES = [
   'u_intensity',
   'u_pointer',
   'u_rain',
+  'u_storm',
   'u_skyTop',
   'u_skyMid',
   'u_horizon',
@@ -102,6 +124,8 @@ const UNIFORM_NAMES = [
   'u_rcDist', // rainCorridor
   'u_rcDistB', // rainCorridor
   'u_rcMot', // rcMotorcade
+  'u_rcTurn', // rcTurns
+  'u_rcFA', // rcTurns
   'u_pfState', // pixelForest
   'u_pfLift', // pixelForest
   'u_pfTrav', // pixelForest
@@ -132,8 +156,13 @@ const UNIFORM_NAMES = [
   'u_poolW', // poolside
   'u_poolE', // poolside
   'u_poolS', // poolside
+  'u_bpW', // borderPost
+  'u_bpE', // borderPost
+  'u_bpR', // borderPost
+  'u_bpS', // borderPost
   'u_neonE', // neonCity
   'u_neonS', // neonCity
+  'u_evE', // sceneEvents
   'u_poA', // packout
   'u_fsA', // farStation
   'u_fsB', // farStation
@@ -223,6 +252,7 @@ export class WorldRenderer {
   private governHoldUntil = 0;
   /** Worlds whose shader chunk could not be fetched (offline before it was ever cached): drawn by the fallback. */
   private srcFailed = new Set<number>();
+  private sdFailed = false;
   private skySettled = false; // deskInbox idle rate
   private wakeAt = 0;
   private wasIdle = false;
@@ -244,6 +274,8 @@ export class WorldRenderer {
 
   private rafId = 0;
   private lastFrameMs = 0;
+  /** Paint on the next animation frame without waiting out the frame interval (see wake). */
+  private frameDue = false;
   private audioOnly = false;
   /** Audio only: the context was restored while nothing was drawn; it is set up again when the backdrop returns. */
   private glStale = false;
@@ -261,6 +293,7 @@ export class WorldRenderer {
   private sprintProgress: number | null = null;
   private ntStop = new NightTrainStop(); // nightTrain: the train calls at a halt when a focus sprint completes
   private onCallTarget = 0;
+  private entered = false;
   private cloudSeaSprintDoneMs = -1e9; // cloudSea: when the last focus sprint ran to its end
   private csStory: CloudSeaStory | null = null; // cloudSea: chapters of a long flight, driven by time on this world (loaded with the world)
   private onCall = 0;
@@ -270,6 +303,7 @@ export class WorldRenderer {
   private rcQuiet = 0; // rainCorridor
   private rcQuietTarget = 0; // rainCorridor
   private rcMonth = new Date().getMonth() + 1; // rainCorridor: December brings string lights
+  private rcTurnU = new Float32Array(4); // rcTurns: u_rcTurn
   private rcMot = new RcMotorcade(); // rcMotorcade: the very rare motorcade down the avenue
   private rcState = new RainCorridorState(); // rainCorridor: lens drops, wet streets, districts from the music
   private rcLowOf = new WeakMap<WebGLProgram, boolean>(); // rainCorridor: which variant (Laptop saver or not) each corridor program was built as
@@ -315,18 +349,23 @@ export class WorldRenderer {
     if (!this.fsBoardEl) { this.fsBoardEl = new FsBoard(); this.fsBoardEl.setQuiet(this.fsQuiet); } // farStation
     return this.fsBoardEl; // farStation
   } // farStation
+  private bp = new BorderScene(); // borderPost: time of day, the flags and the crossing's encounters
   private pool = new PoolScene(); // poolside: its own time-of-day palette, and the encounters on and over the pool
+  private ev = new SceneEvents(); // studyWindow, nightTrain, residence, rainCorridor: what happens there now and then
+  /** The glow in the clouds before distant thunder: eased level 0..1, and where along the skyline. */
+  private storm = { level: 0, x: 0.5 };
   private neon = new NeonSky(); // neonCity: the airship now and then, and the wet grid in rain
   // neonCity: the rooftop beacons flash with the kick
   private nkEnv = 0;
   private nkLast = -1e9;
   private rangeEv = new RangeSky(); // rangeSky: now and then a far-off launch, or fireworks at night, over Endless Range
-  private sd: SpaceDrift | null = null; // spaceDrift: now and then something drifts past in Orbital Horizon and Deep Field (loaded on the first visit)
+  private sd: SpaceDrift | null = null; // spaceDrift: now and then something drifts past in Deep Field (loaded on the first visit)
   private sdLoading = false; // spaceDrift
 
   // Transitions
   private activeWorld: number;
   private fadeAlpha = 0;
+  private fadeSec = TRANSITION_SEC; // rcTurns: a turn's frame swap dissolves more slowly
 
   // Dynamic resolution
   private scale = 1;
@@ -368,6 +407,7 @@ export class WorldRenderer {
     this.activeWeather = initialConfig.weather;
     this.getMetrics = getMetrics;
     this.activeWorld = WORLD_INDEX[initialConfig.world] ?? 0;
+    this.ev.enter(EVENT_WORLDS[this.activeWorld] ?? null); // sceneEvents
     this.desk = new DeskInboxHost(initialConfig, audioOnly); // deskInbox
     this.desk.setActive(this.activeWorld === 12 && !audioOnly); // deskInbox
     this.sky = skyAt(TOD_INDEX[initialConfig.timeOfDay] ?? 3);
@@ -407,6 +447,7 @@ export class WorldRenderer {
     this.audioOnly = on;
     if (on) this.pfNote?.stop();
     if (on) { this.fsBoardEl?.stop(); this.fsLogEl?.stop(); this.fsEnc.cancelShadow(); } // farStation
+    if (on) this.bp.cancel(); // borderPost: the storm's wind stops with the scene
     this.wake();
     this.desk.setAudioOnly(on); // deskInbox
     this.desk.setActive(this.activeWorld === 12 && !on); // deskInbox
@@ -431,8 +472,8 @@ export class WorldRenderer {
     if (want !== this.activeWorld) {
       if (this.programs.has(want) || !this.programs.has(this.activeWorld)) this.switchWorld(want); // nothing built to dissolve from
       else {
-        this.startBuild(want);
-        this.pendingWorld = want;
+        this.needSource(want);
+        this.pendingWorld = want; // buildReady starts its build
       }
     }
     this.lastFrameMs = performance.now();
@@ -444,6 +485,13 @@ export class WorldRenderer {
   isAudioOnly(): boolean {
     return this.audioOnly;
   }
+
+  /**
+   * Building a program can freeze the page for seconds, so the engine first schedules enough music to play through it
+   * (DipLoFiAudioEngine.reserve). False: not yet, ask again next frame. Asked on every frame of a build as well.
+   */
+  private roomToBuild: () => boolean = () => true;
+  onBuild(ready: () => boolean): void { this.roomToBuild = ready; }
 
   // ---------------------------------------------------------------------
   // Public API
@@ -477,6 +525,7 @@ export class WorldRenderer {
       return;
     }
     if (worldChanged && !this.programs.has(nextWorld)) {
+      if (this.pendingWorld !== null && this.pendingWorld !== nextWorld) this.dropBuild(this.pendingWorld);
       // Build the new world's program in the background. A plain world change keeps the old world
       // moving until it is ready, then dissolves; with a new seed too, the last frame is held instead
       // (the old world would otherwise jump to the new seed).
@@ -491,6 +540,7 @@ export class WorldRenderer {
       }
       if (seedChanged) this.journey.setSeed(next.seed);
     } else {
+      if (this.pendingWorld !== null) this.dropBuild(this.pendingWorld);
       this.pendingWorld = null;
       this.holdSnapshot = false;
       // Capture the frame on screen (old world, old seed) and dissolve it into the new one.
@@ -507,6 +557,8 @@ export class WorldRenderer {
   private switchWorld(world: number): void {
     const profileChanged = HEAVY_WORLDS.has(world) !== HEAVY_WORLDS.has(this.activeWorld);
     this.activeWorld = world;
+    this.storm.level = 0;
+    this.sdFailed = false;
     if (world !== 10) this.pfNote?.stop(); // pfEncounter: the bottle's message goes with the woods
     if (world !== 16) { this.fsBoardEl?.stop(); this.fsLogEl?.stop(); this.fsEnc.cancelShadow(); } // farStation: the board goes with the shuttle
     this.governHoldUntil = performance.now() + 1500;
@@ -514,6 +566,9 @@ export class WorldRenderer {
     if (world === 10) this.pfWalker?.enc.freshVisit(); // pfEncounter: arriving from another world starts the wait afresh (a hidden tab only pauses it)
     if (world === 14) this.po.resettle(); // packout: props snap to the current time of day
     if (world === 15) this.pool.resettle(this.poTod()); // poolside: the palette snaps to the time of day
+    if (world === 17) this.bp.resettle(this.poTod()); // borderPost
+    else this.bp.cancel(); // borderPost: a dust storm's shelter audio goes with the scene
+    this.ev.enter(EVENT_WORLDS[world] ?? null); // sceneEvents
     if (world === 3) this.neon.resettle(this.config.weather === 'rain'); // neonCity: the grid is wet at once if it is raining
     if (profileChanged) this.resetScale();
   }
@@ -534,6 +589,12 @@ export class WorldRenderer {
   pfOnEncounter(fn: (line: string) => void): void { this.pfLineFn = fn; if (this.pfWalker) this.pfWalker.enc.onLine = fn; } // pfEncounter: one quiet ticker line per encounter on the road
   poolOnEncounter(fn: (line: string) => void): void { this.pool.onLine = fn; } // poolside: one quiet caption when something drifts by
   poolForce(kind: number): void { this.pool.force(kind); } // poolside: tests
+  bpOnEncounter(fn: (line: string) => void): void { this.bp.onLine = fn; } // borderPost: one quiet caption
+  bpForce(kind: number, at = 0): void { this.bp.force(kind, at); } // borderPost: tests
+  /** The Border: the dust storm begins (its seconds) or ends (0). main.ts gives the music its shelter. */ // borderPost
+  bpOnStorm(fn: (sec: number) => void): void { this.bp.onStorm = fn; } // borderPost
+  /** The Border: the encounter on now and seconds into it (tests). */ // borderPost
+  get bpActive(): { kind: number; t: number } { return this.bp.active; } // borderPost
   /** Poolside: a focus sprint ran to its end: the pool lights swell and a ripple spreads (owner, 16 Dec 2026). */
   poolSprintDone(): void { this.poolDoneAt = performance.now(); } // poolside
   private fsMeasureIn = 0; // farStation
@@ -590,7 +651,12 @@ export class WorldRenderer {
     if (sec <= 0 || sec >= 32) return 0;
     return this.reducedMotion ? 12 : sec;
   }
+  evOnEncounter(fn: (line: string) => void): void { this.ev.onLine = fn; } // sceneEvents: one quiet caption
+  evForce(kind: number, at = 0): void { this.ev.force(kind, at); } // sceneEvents: tests
+  rangeOnEncounter(fn: (line: string) => void): void { this.rangeEv.onLine = fn; } // rangeSky: one short caption
   neonOnEncounter(fn: (line: string) => void): void { this.neon.onLine = fn; } // neonCity: a caption when the airship comes over
+  private sdLineFn: ((line: string) => void) | null = null;
+  sdOnEncounter(fn: (line: string) => void): void { this.sdLineFn = fn; if (this.sd) this.sd.onLine = fn; } // spaceDrift: one quiet caption as a stray goes by
   neonForce(): void { this.neon.force(); } // neonCity: tests
 
   /** Every encounter a scene shows, once each time it is seen (ids as in encounters.ts), for the Passport. */
@@ -603,8 +669,21 @@ export class WorldRenderer {
     this.vwDesk.onSeen = fn;
     this.rcMot.onSeen = fn;
     this.pool.onSeen = fn; // poolside
+    this.bp.onSeen = fn; // borderPost
     this.neon.onSeen = fn; // neonCity
+    this.ev.onSeen = fn; // sceneEvents
     this.desk.onSeen = fn; // deskInbox: the courier's burn bag
+  }
+
+  private rcTurnFn: (() => void) | null = null;
+  /** Rain Corridor: the flight has taken a corner. */ // rainCorridor
+  rainCorridorOnTurn(fn: () => void): void { this.rcTurnFn = fn; } // rainCorridor
+
+  private wholeFn: ((world: 'cloudSea' | 'deskInbox') => void) | null = null;
+  /** A scene that tells one long story has been seen from end to end (Above the Weather, the Inbox Desk). */
+  onWholeStory(fn: (world: 'cloudSea' | 'deskInbox') => void): void {
+    this.wholeFn = fn;
+    this.desk.onWholeDay = () => fn('deskInbox');
   }
 
   /** A very rare encounter armed at load: its scene plays it the next time it would show something. */
@@ -614,6 +693,8 @@ export class WorldRenderer {
     if (id === 'motorcade') this.rcMot.arm();
     if (id === 'inboxBurnBag') this.desk.armCourier(); // deskInbox
     if ((FAR_RARE as readonly string[]).includes(id)) this.fsEnc.armRare(id as FarRare); // farStation
+    if (id in BP_RARE) this.bp.armRare(id as BorderRare); // borderPost
+    if (id === 'windowCourier' || id === 'trainTunnel' || id === 'packoutCourier') this.ev.armRare(id satisfies SceneRare); // sceneEvents
   }
   /**
    * Optional: tie the sky to a focus sprint. Pass 0..1 as the sprint elapses and
@@ -665,7 +746,7 @@ export class WorldRenderer {
     if (this.activeWorld === 8) this.dfSpotter.fileProtostar(this.config.seed); // deepField: file it in the field log
   } // deepField
 
-  /** The five classic postcards: a focus sprint ran to its end, so each plays its own quiet moment (V4V-06). */
+  /** The four classic postcards: a focus sprint ran to its end, so each plays its own quiet moment (V4V-06). */
   postcardSprintDone(): void { this.pcSprintDoneAt = performance.now(); }
   /** (envelope 0..1, seconds since): ~32 s, in over 2 s and out over the last 10. Still under reduced motion. */
   private postcardGlow(): [number, number] {
@@ -711,6 +792,11 @@ export class WorldRenderer {
     this.onCallTarget = on ? 1 : 0;
   }
 
+  /** Landing screen: hold encounter/event timers until the listener enters the app. */
+  setEntered(entered: boolean): void {
+    this.entered = entered;
+  }
+
   /** Rain Corridor: quiet hours dim the signs and thin the sky traffic. */ // rainCorridor
   setRainCorridorQuiet(on: boolean): void { this.rcQuietTarget = on ? 1 : 0; } // rainCorridor
   /** Rain Corridor: a focus sprint really completed (not paused or stopped). */ // rainCorridor
@@ -741,6 +827,7 @@ export class WorldRenderer {
     const gl = this.gl; // rainCorridor
     const b = this.rcSwap; // rainCorridor
     if (!b || !gl || this.contextLost) return; // rainCorridor
+    this.roomToBuild(); // rainCorridor
     const ext = this.parallelExt; // rainCorridor
     if (ext && !gl.getProgramParameter(b.program, ext.COMPLETION_STATUS_KHR)) return; // rainCorridor
     this.rcSwap = null; // rainCorridor
@@ -750,6 +837,7 @@ export class WorldRenderer {
     if (!entry) return; // rainCorridor: the variant would not build (logged): better the other variant than no corridor
     if (old) gl.deleteProgram(old.program); // rainCorridor
     this.programs.set(9, entry); // rainCorridor
+    this.governHoldUntil = Math.max(this.governHoldUntil, performance.now() + 800);
   } // rainCorridor
   /** Above the Weather: a focus sprint just ran to its end (not paused or stopped). */ // cloudSea
   cloudSeaSprintDone(): void { this.cloudSeaSprintDoneMs = performance.now(); } // cloudSea
@@ -807,9 +895,22 @@ export class WorldRenderer {
     this.fsBoardEl?.stop(); // farStation
     this.fsLogEl?.stop(); // farStation
     this.fsEnc.cancelShadow(); // farStation
+    this.bp.cancel(); // borderPost
     // release the GPU's copies too, rather than waiting for the context to be collected
     const gl = this.gl;
     if (gl && !this.contextLost) {
+      for (const b of this.building.values()) {
+        gl.deleteProgram(b.program);
+        gl.deleteShader(b.vs);
+        gl.deleteShader(b.fs);
+      }
+      this.building.clear();
+      if (this.rcSwap) {
+        gl.deleteProgram(this.rcSwap.program);
+        gl.deleteShader(this.rcSwap.vs);
+        gl.deleteShader(this.rcSwap.fs);
+        this.rcSwap = null;
+      }
       for (const p of this.programs.values()) if (p) gl.deleteProgram(p.program);
       this.programs.clear();
       if (this.blit) gl.deleteProgram(this.blit.program);
@@ -995,6 +1096,11 @@ export class WorldRenderer {
     return !this.srcFailed.has(world) && (!worldShaderReady(world) || !this.ctlReady(world));
   }
 
+  /** Everything a world needs is here, but its program has not been tried yet (a failed one is kept as null). */
+  private awaitingBuild(world: number): boolean {
+    return !this.srcFailed.has(world) && !this.programs.has(world);
+  }
+
   /** The scene scripts a world cannot draw without are here (8-Bit Woods: the walker; Above the Weather: its chapters). */
   private ctlReady(world: number): boolean {
     return world === 10 ? !!this.pfWalker : world === 6 ? !!this.csStory : true;
@@ -1021,19 +1127,38 @@ export class WorldRenderer {
         done();
       }, fail);
     } else if (world === 6) {
-      import('./cloudSeaStory').then((m) => { this.csStory = new m.CloudSeaStory(); done(); }, fail);
+      import('./cloudSeaStory').then((m) => { this.csStory = new m.CloudSeaStory(); this.csStory.onAllSeen = () => this.wholeFn?.('cloudSea'); done(); }, fail);
     } else done();
   }
 
-  /** Space drift (Orbital Horizon, Deep Field): fetched on the first visit; until then nothing drifts past. */
+  /** Space drift (Deep Field): fetched on the first visit; until then nothing drifts past. */
   private sdLoad(): void {
-    if (this.sd || this.sdLoading || this.audioOnly) return;
+    if (this.sd || this.sdLoading || this.sdFailed || this.audioOnly) return;
     this.sdLoading = true;
     import('./spaceDrift').then((m) => {
       const d = new m.SpaceDrift();
       if (this.seenFn) d.onSeen = this.seenFn;
+      d.roomToBuild = () => this.roomToBuild();
+      d.onLine = this.sdLineFn;
       this.sd = d;
-    }, () => { this.sdLoading = false; });
+      this.governHoldUntil = Math.max(this.governHoldUntil, performance.now() + 800);
+    }, () => {
+      this.sdLoading = false;
+      this.sdFailed = true;
+    });
+  }
+
+  /** Drops an abandoned background program build so it never leaks or paralyzes the resolution governor. */
+  private dropBuild(world: number): void {
+    const b = this.building.get(world);
+    if (!b) return;
+    this.building.delete(world);
+    const gl = this.gl;
+    if (gl && !this.contextLost) {
+      gl.deleteProgram(b.program);
+      gl.deleteShader(b.vs);
+      gl.deleteShader(b.fs);
+    }
   }
 
   /** True once a world's program can be drawn without a wait (built, failed, or nothing to build). */
@@ -1044,9 +1169,11 @@ export class WorldRenderer {
     if (!this.needSource(world)) return this.srcFailed.has(world); // still fetching; or failed, and the fallback draws it
     if (!this.building.has(world)) {
       if (performance.now() < this.buildHoldUntil) return false; // still skipping: wait for the pick to rest
+      if (!this.roomToBuild()) return false;
       this.startBuild(world); // the chunk has just come in
       if (!this.building.has(world)) return true;
     }
+    this.roomToBuild(); // keep the music's reserve through the build and the first frames after it
     const b = this.building.get(world)!;
     const ext = this.parallelExt;
     if (ext && !gl.getProgramParameter(b.program, ext.COMPLETION_STATUS_KHR)) return false;
@@ -1060,9 +1187,11 @@ export class WorldRenderer {
   private programFor(world: number): WorldProgram | null {
     const gl = this.gl;
     if (!gl || this.contextLost) return null;
-    if (world === 6 && this.csStory?.need) { const p = this.csStory.program(gl, VERTEX_SHADER, () => buildFragmentShader(6), UNIFORM_NAMES); if (p) return p; } // cloudSea: a chapter's build of the program
+    if (world === 6 && this.csStory?.need && (!this.csStory.unbuilt || this.roomToBuild())) { const p = this.csStory.program(gl, VERTEX_SHADER, () => buildFragmentShader(6), UNIFORM_NAMES); if (p) { this.governHoldUntil = Math.max(this.governHoldUntil, performance.now() + 800); return p; } } // cloudSea: a chapter's build of the program
     if (this.programs.has(world)) return this.programs.get(world) ?? null;
     if (!this.needSource(world)) return null; // the chunk is on its way (see sourcePending)
+    if (!this.roomToBuild()) return null; // a moment later (see awaitingBuild)
+    if (this.building.has(world)) this.dropBuild(world);
     const program = this.link(gl, VERTEX_SHADER, buildFragmentShader(world), `world ${world}`);
     let entry: WorldProgram | null = null;
     if (program) {
@@ -1114,10 +1243,14 @@ export class WorldRenderer {
     return this.activeWorld === 12 && this.fadeAlpha <= 0 && this.pendingWorld === null && !this.config.skyDrift && this.skySettled && performance.now() - this.wakeAt > 3000;
   }
 
-  /** Back to full rate at once (a settings change), with the governor's evidence from the slow frames discarded. */
+  /**
+   * Back to full rate at once (a settings change). Only the wait for the next frame is skipped: the time since
+   * the last one stays true. (Zeroing lastFrameMs here made every frame of a slider drag count as the longest
+   * step allowed, so scenes ran up to six times too fast while a slider moved.)
+   */
   private wake(): void {
     this.wakeAt = performance.now();
-    this.lastFrameMs = 0;
+    this.frameDue = true;
   }
 
   private targetMs(): number {
@@ -1130,7 +1263,7 @@ export class WorldRenderer {
   }
 
   private scaleBounds(): { min: number; max: number; start: number } {
-    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    const dpr = Math.min(window.devicePixelRatio || 1, onPhone() ? PHONE_DPR : 1.5);
     const heavy = HEAVY_WORLDS.has(this.activeWorld);
     if (this.config.lowPower) {
       return heavy ? { min: 0.28, max: 0.5, start: 0.38 } : { min: 0.3, max: 0.65, start: 0.65 };
@@ -1238,11 +1371,17 @@ export class WorldRenderer {
         this.nextProbeMs = now + this.probeBackoffMs;
         this.setScale(this.scale * Math.max(0.6, Math.min(0.92, ratio)), now);
       }
-    } else if (this.emaMs < target * 1.12 && now >= this.nextProbeMs && this.scale < b.max - 0.01) {
-      this.scaleBeforeProbe = this.scale;
-      this.probedAtMs = now;
-      this.nextProbeMs = now + this.probeBackoffMs;
-      this.setScale(this.scale * 1.15, now);
+    } else if (this.emaMs < target * 1.12) {
+      if (this.probedAtMs > 0 && now - this.probedAtMs >= 6000) {
+        this.probedAtMs = -1;
+        this.probeBackoffMs = Math.max(8000, Math.round(this.probeBackoffMs * 0.5));
+      }
+      if (now >= this.nextProbeMs && this.scale < b.max - 0.01) {
+        this.scaleBeforeProbe = this.scale;
+        this.probedAtMs = now;
+        this.nextProbeMs = now + this.probeBackoffMs;
+        this.setScale(this.scale * 1.15, now);
+      }
     }
   }
 
@@ -1284,7 +1423,9 @@ export class WorldRenderer {
     // 2 ms of tolerance: a 60 Hz display delivers frames 16.6 ms apart, and
     // v1's strict "< 16" test dropped every frame that arrived a hair early.
     const delta = now - this.lastFrameMs;
-    if (delta < this.targetMs() - 2) return;
+    const early = delta < this.targetMs() - 2;
+    if (early && !this.frameDue) return;
+    this.frameDue = false;
     this.lastFrameMs = now;
     const idle = this.deskIdle();
     if (idle !== this.wasIdle) { this.wasIdle = idle; this.emaMs = 0; this.framesSinceChange = 0; }
@@ -1293,7 +1434,7 @@ export class WorldRenderer {
     // encounter waits, session details) at 0.4x. Travel and twinkle stay frozen there regardless (motion = 0).
     const dt = Math.min(Math.max(0.1, this.targetMs() * 0.0013), delta / 1000 || 0.016);
 
-    if (!idle) this.governScale(delta, now); // a deliberate 1 FPS is no evidence about the GPU
+    if (!idle && !early) this.governScale(delta, now); // a deliberate 1 FPS, or a frame painted early, is no evidence about the GPU
     this.renderFrame(dt, now);
   };
 
@@ -1329,11 +1470,13 @@ export class WorldRenderer {
     const intensity = Number.isFinite(metrics.intensity) ? metrics.intensity : 0.5;
 
     this.simTime += dt * motion;
+    this.stormGlow(dt, metrics);
     this.wrapClock(true);
     if (this.config.skyDrift) this.driftSec += dt;
     if (this.activeWorld === 7) this.journey.ntSpeed = this.ntStop.update(dt, this.journey.ntPoles(), intensity, this.worldCanvas.width / Math.max(1, this.worldCanvas.height), this.reducedMotion); // nightTrain
     this.journey.advance(dt, this.activeWorld, intensity, motion);
-    if (this.activeWorld === 5) this.rangeEv.update(dt, this.sky.night, this.config.weather === 'rain', this.reducedMotion); // rangeSky
+    const evDt = this.entered ? dt : 0;
+    if (this.activeWorld === 5) this.rangeEv.update(evDt, this.sky.night, this.config.weather === 'rain', this.reducedMotion); // rangeSky
     const pw = this.activeWorld === 10 ? this.pfWalker : null; // pixelForest
     if (pw) pw.setEnv(this.sky.night, this.config.weather === 'rain', this.config.lowPower); // pfEncounter
     if (pw) pw.viewH = this.worldCanvas.clientHeight || window.innerHeight; // pixelForest
@@ -1346,26 +1489,30 @@ export class WorldRenderer {
     this.skySettled = Math.abs(this.sky.night - skyTo.night) < 0.002 && Math.abs(this.sky.ambient - skyTo.ambient) < 0.002 && Math.abs(this.sky.skyTop[2] - skyTo.skyTop[2]) < 0.002;
     if (this.activeWorld === 16) this.fsMeasure(dt); // farStation
     if (this.activeWorld === 16) { const b = this.fsBoard; if (!b.showing && this.fsLastTimer) b.setTimer(this.fsLastTimer); b.update(dt, this.poTod(), this.config.skyDrift, this.reducedMotion); } // farStation: the notice board (it catches up on the timer when it comes up)
-    if (this.activeWorld === 16) { this.fsEnc.setSunlit(1 - this.fs.d[3]); this.fsEnc.update(dt, this.reducedMotion); this.fs.setShade(this.fsEnc.shade[0], this.fsEnc.shade[1]); } // farStation: encounters and the shadow
+    if (this.activeWorld === 16) { this.fsEnc.setSunlit(1 - this.fs.d[3]); this.fsEnc.update(evDt, this.reducedMotion); this.fs.setShade(this.fsEnc.shade[0], this.fsEnc.shade[1]); } // farStation: encounters and the shadow
     if (this.activeWorld === 16) this.fs.update(dt, this.poTod(), this.sprintProgress, intensity, this.reducedMotion, this.config.lowPower); // farStation
-    if (this.activeWorld === 15) this.pool.update(dt, this.poTod(), this.config.weather === 'rain', this.reducedMotion); // poolside
-    if (this.activeWorld === 3) this.neon.update(dt, this.config.weather === 'rain', this.reducedMotion); // neonCity
+    if (this.activeWorld === 15) this.pool.update(evDt, this.poTod(), this.config.weather === 'rain', this.reducedMotion); // poolside
+    if (this.activeWorld === 17) this.bp.update(evDt, this.poTod(), this.config.weather === 'rain', this.reducedMotion, this.config.weather === 'mist'); // borderPost: rain falls as snow and closes the road
+    const rcBusy = this.activeWorld === 9 && (this.rcMot.uni[0] > 0 || this.journey.rcTurns.busy); // rainCorridor: nothing begins while the motorcade passes, or from when a corner is laid until it is well behind
+    this.ev.update(evDt, this.poTod(), this.config.weather === 'rain', this.reducedMotion, rcBusy); // sceneEvents: does nothing in any other scene
+    if (this.activeWorld === 3) this.neon.update(evDt, this.config.weather === 'rain', this.reducedMotion); // neonCity
     if (this.activeWorld === 14) this.po.update(this.poTod(), k, dt, this.reducedMotion, this.config.weather); // packout: the weather shows through its window
-    if ((this.activeWorld === 4 || this.activeWorld === 8) && !this.sd) this.sdLoad(); // spaceDrift
-    if (this.activeWorld === 4 || this.activeWorld === 8) this.sd?.setJokes(this.pouchStrays || GENRES[this.config.genre]?.driftJokes !== false); // v5 WO-0.6
-    if (this.activeWorld === 4 || this.activeWorld === 8) this.sd?.update(_now, this.activeWorld, this.sky.night, this.reducedMotion, this.config.lowPower, this.worldCanvas.width / Math.max(1, this.worldCanvas.height), this.config.seed, [this.pointerX, this.pointerY]); // spaceDrift: strays seen in Deep Field go in its field log
+    if (this.activeWorld === 8 && !this.sd) this.sdLoad(); // spaceDrift
+    if (this.activeWorld === 8) this.sd?.setJokes(this.pouchStrays || GENRES[this.config.genre]?.driftJokes !== false); // v5 WO-0.6
+    if (this.activeWorld === 8 && this.entered) this.sd?.update(_now, this.reducedMotion, this.config.lowPower, this.worldCanvas.width / Math.max(1, this.worldCanvas.height), this.config.seed); // spaceDrift: strays seen in Deep Field go in its field log
     this.onCall += (this.onCallTarget - this.onCall) * k;
     this.veranda += ((this.config.genre === 'bossa' && this.onCallTarget === 0 ? 1 : 0) - this.veranda) * k; // tropicalCoast
     this.rcSessionSec += dt; // rainCorridor
     if (this.activeWorld === 11) this.vwDesk.update(dt, motion, this.sky.night, this.config.weather, metrics.energy, intensity, this.worldCanvas.width / Math.max(1, this.worldCanvas.height)); else this.vwDesk.rest(dt); // visaWindow
     if (this.activeWorld === 12) this.desk.setNight(this.sky.night); // deskInbox: the screen dims with the sky
-    if (this.activeWorld === 6) this.csStory?.update(_now, this.journey.cloudSeaZ, this.reducedMotion, this.config.seed, this.journey.seedF[1], this.config.lowPower); // cloudSea
+    if (this.activeWorld === 6 && this.entered) this.csStory?.update(_now, this.journey.cloudSeaZ, this.reducedMotion, this.config.seed, this.journey.seedF[1], this.config.lowPower); // cloudSea
     this.rcQuiet += (this.rcQuietTarget - this.rcQuiet) * k * 0.1; // rainCorridor
     if (this.activeWorld === 13) this.resTick(dt, metrics.energy); // residence
     if (this.activeWorld === 3) this.neonKick(metrics.kick ?? 0); // neonCity
     if (this.activeWorld === 9) {
       this.rcState.tick(dt, { weather: this.config.weather, lowPower: this.config.lowPower, reducedMotion: this.reducedMotion, journey: this.config.journey, aspect: this.worldCanvas.width / Math.max(1, this.worldCanvas.height) }); // rainCorridor
-      this.rcMot.update(dt, this.reducedMotion); // rcMotorcade
+      this.rcMot.update(evDt, this.reducedMotion, this.ev.active.id !== null || this.journey.rcTurns.busy); // rcMotorcade
+      this.journey.rcHold = this.rcMot.uni[0] > 0 || this.ev.active.id !== null; // rcTurns: updated before rainCorridor() reads it
     }
 
     this.pointerX += (this.targetPointerX - this.pointerX) * 0.04;
@@ -1387,14 +1534,23 @@ export class WorldRenderer {
     } else if (prog && this.gl) {
       this.renderWebGL(prog, metrics, intensity);
       if (this.fadeAlpha > 0) this.drawTransition(dt);
+      if (this.activeWorld === 9 && this.journey.rcTurns.due) {
+        // rcTurns: the turn into the boulevard is done. Swap the corridor's frame and dissolve from this
+        // frame, so the few things laid along the old avenue (a sign's colour, a window) change softly.
+        if (this.fadeAlpha <= 0) { this.captureSnapshot(); this.fadeSec = 2.2; }
+        this.journey.rcTurnCommit();
+        this.rcTurnFn?.();
+        this.rcState.rebase();
+      }
       if (pendingReady && this.pendingWorld !== null) {
         // dissolve from this very frame into the new world, from the next frame on
         this.captureSnapshot();
         this.switchWorld(this.pendingWorld);
         this.pendingWorld = null;
       }
-    } else if (this.gl && !this.contextLost && this.sourcePending(this.activeWorld)) {
-      // the first frames after load: the scene's shader chunk is still on its way; the canvas waits as it is
+    } else if (this.gl && !this.contextLost && (this.sourcePending(this.activeWorld) || this.awaitingBuild(this.activeWorld))) {
+      // the first frames after load: the scene's shader chunk is still on its way, or the music is getting ahead of
+      // its build; the canvas waits as it is
     } else {
       this.fadeAlpha = 0;
       this.renderCanvas2DFallback(metrics);
@@ -1402,6 +1558,15 @@ export class WorldRenderer {
 
     this.fadeOverlay(k);
     this.renderWeatherOverlay(dt, this.simTime, metrics);
+  }
+
+  /** Follow the engine's glow. It eases out if the rain is cut short, and there is none under reduced motion. */
+  private stormGlow(dt: number, metrics: AudioMetrics): void {
+    const g = metrics.thunder;
+    const want = g && !this.reducedMotion ? g.level : 0;
+    if (g && want > 0) this.storm.x = g.x;
+    this.storm.level += (want - this.storm.level) * (1 - Math.exp(-dt * 6));
+    if (this.storm.level < 0.002) this.storm.level = 0;
   }
 
   private renderWebGL(prog: WorldProgram, metrics: AudioMetrics, intensity: number): void {
@@ -1421,15 +1586,17 @@ export class WorldRenderer {
 
     gl.uniform2f(u.u_resolution, w, h);
     gl.uniform1f(u.u_time, this.simTime);
+    gl.uniform4fv(u.u_evE, this.ev.uni); // sceneEvents (no such uniform in the other scenes)
     gl.uniform1f(u.u_bass, metrics.bass * calm);
     gl.uniform1f(u.u_energy, metrics.energy * calm);
     gl.uniform1f(u.u_highs, metrics.highs * calm);
     gl.uniform1f(u.u_intensity, intensity);
     gl.uniform1f(u.u_onCall, this.onCall);
     if (this.activeWorld === 1) gl.uniform1f(u.u_veranda, this.veranda); // tropicalCoast
-    if (this.activeWorld <= 4) { const g = this.postcardGlow(); gl.uniform2f(u.u_sprintGlow, g[0], g[1]); } // the classic postcards
+    if (this.activeWorld <= 3) { const g = this.postcardGlow(); gl.uniform2f(u.u_sprintGlow, g[0], g[1]); } // the classic postcards
     gl.uniform2f(u.u_pointer, this.pointerX, this.pointerY);
     gl.uniform1f(u.u_rain, this.wetness());
+    gl.uniform4f(u.u_storm, NO_STORM_LIFT.has(this.activeWorld) ? 0 : this.storm.level * (this.activeWorld === 3 ? STORM_LIFT + (STORM_LIFT_NEON - STORM_LIFT) * Math.max(0, (s.night - 0.7) / 0.3) : STORM_LIFT), this.storm.x, this.storm.level, 0);
     gl.uniform3fv(u.u_skyTop, s.skyTop);
     gl.uniform3fv(u.u_skyMid, s.skyMid);
     gl.uniform3fv(u.u_horizon, s.horizon);
@@ -1518,6 +1685,9 @@ export class WorldRenderer {
       this.rainCorridorUniforms(u); // rainCorridor
       this.rcState.upload(gl, u, { zc: j.cell[1], zf: j.frac[1], pA: j.pA, lowPower: this.config.lowPower }); // rainCorridor
       gl.uniform4fv(u.u_rcMot, this.rcMot.uni); // rcMotorcade
+      this.journey.rcTurns.uniform(j.cell[1], this.rcTurnU); // rcTurns
+      gl.uniform4fv(u.u_rcTurn, this.rcTurnU); // rcTurns
+      gl.uniform4iv(u.u_rcFA, this.journey.rcTurns.A); // rcTurns
     } else if (world === 10) {
       const j = this.journey.pixelForest();
       gl.uniform1iv(u.u_layerCell, j.layerCell);
@@ -1539,6 +1709,12 @@ export class WorldRenderer {
       gl.uniform4fv(u.u_poolW, this.pool.w); // poolside
       gl.uniform4fv(u.u_poolE, this.pool.uni); // poolside
       gl.uniform4f(u.u_poolS, this.config.lowPower ? 1 : 0, wx, this.reducedMotion ? 0 : 1, this.poolSprintSec()); // poolside
+    } else if (world === 17) { // borderPost
+      const wx = { clear: 0, rain: 1, mist: 2, starlight: 3 }[this.config.weather] ?? 0; // borderPost
+      gl.uniform4fv(u.u_bpW, this.bp.w); // borderPost
+      gl.uniform4fv(u.u_bpE, this.bp.uni); // borderPost
+      gl.uniform4fv(u.u_bpR, this.bp.ride()); // borderPost
+      gl.uniform4f(u.u_bpS, this.config.lowPower ? 1 : 0, wx, this.reducedMotion ? 0 : 1, this.bp.flagsUp); // borderPost
     } else if (world === 16) { // farStation
       gl.uniform4fv(u.u_fsA, this.fs.a); // farStation
       gl.uniform4fv(u.u_fsB, this.fs.b); // farStation
@@ -1549,6 +1725,8 @@ export class WorldRenderer {
     } else if (world === 3) { // neonCity
       gl.uniform4fv(u.u_neonE, this.neon.uni); // neonCity
       gl.uniform4f(u.u_neonS, this.neon.wet, this.config.lowPower ? 1 : 0, this.reducedMotion ? 0 : 1, this.neonBeat()); // neonCity
+    } else if (world === 0) { // studyWindow: x Low Power (the city's small extras stay off), y motion allowed
+      gl.uniform4f(u.u_pA, this.config.lowPower ? 1 : 0, this.reducedMotion ? 0 : 1, 0, 0);
     } else if (world === 14) { // packout
       this.po.upload(gl, u, this.config.lowPower, this.reducedMotion, this.sprintProgress, performance.now()); // packout
     }
@@ -1556,7 +1734,7 @@ export class WorldRenderer {
     if (world === 13) this.resUniforms(u); // residence
     gl.drawArrays(gl.TRIANGLES, 0, 6);
     if (world === 9) this.rcState.drawLens(gl, w, h, this.config.weather === 'mist'); // rainCorridor: drops on the lens, over the finished frame
-    if (world === 4 || world === 8) this.sd?.draw(gl, w, h, this.simTime, this.wetness(), s); // spaceDrift: a passing object, over the finished frame
+    if (world === 8) this.sd?.draw(gl, w, h, this.simTime, this.wetness(), s); // spaceDrift: a passing object, over the finished frame
   }
 
   /**
@@ -1636,7 +1814,8 @@ export class WorldRenderer {
       this.fadeAlpha = 0;
       return;
     }
-    this.fadeAlpha = Math.max(0, this.fadeAlpha - dt / TRANSITION_SEC);
+    this.fadeAlpha = Math.max(0, this.fadeAlpha - dt / this.fadeSec);
+    if (this.fadeAlpha <= 0) this.fadeSec = TRANSITION_SEC;
     if (this.fadeAlpha <= 0) {
       // the dissolve is over: give the full-screen snapshot's memory back (6-14 MB of VRAM) until the next one
       gl.activeTexture(gl.TEXTURE1);
@@ -1688,7 +1867,7 @@ export class WorldRenderer {
     };
     const s = this.sky;
     const world = this.activeWorld;
-    const space = world === 4 || world === 8;
+    const space = world === 8;
     const horizonY = space ? 1 : world === 0 ? 0.66 : world === 2 ? 0.74 : 0.56;
 
     const grad = ctx.createLinearGradient(0, 0, 0, h * horizonY);

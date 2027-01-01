@@ -17,6 +17,7 @@ export class DeskInboxHost {
   private courierArmed = false;
   private quiet = false;
   private seenFn: ((id: string) => void) | null = null;
+  private wholeDayFn: (() => void) | null = null;
 
   private audioOnly: boolean;
 
@@ -42,6 +43,7 @@ export class DeskInboxHost {
         d.setOptions(this.cfg.lowPower, this.cfg.weather);
         d.setTheme(this.theme);
         d.onSeen = this.seenFn;
+        d.onWholeDay = this.wholeDayFn;
         d.setQuiet(this.quiet);
         if (this.courierArmed) d.armCourier();
         d.setNight(this.night);
@@ -91,6 +93,12 @@ export class DeskInboxHost {
   set onSeen(fn: ((id: string) => void) | null) {
     this.seenFn = fn;
     if (this.desk) this.desk.onSeen = fn;
+  }
+
+  /** The whole day at the desk has been sat through, for the Passport's INBOX ZERO. */
+  set onWholeDay(fn: (() => void) | null) {
+    this.wholeDayFn = fn;
+    if (this.desk) this.desk.onWholeDay = fn;
   }
 
   /** The courier's very rare visit, rolled at load (encounters.ts: rare:inboxBurnBag). */

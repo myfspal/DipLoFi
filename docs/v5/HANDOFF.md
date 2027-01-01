@@ -232,3 +232,10 @@ Also in 5.3.0:
 - **Scenes:** Cascade Valley's valley mist is a warped 2D field with a wandering top; Endless Range blends sky pixels that only just clear a far ridge toward it, and has a low-sun bloom; Tropical Coast's palm is a raked comb of tapering leaflets and its sun disc has a warmer core; Inbox Desk's Pings fade is 18 px; Night Train's ranges have less haze, and far village lights come on at dusk. orbitalHorizon (world 4) is untouched.
 - **What's new:** the 5.3.0 card keeps 5.2.2's four Highlights.
 - **Tests added to far-station.cjs:** the watch log moves on a resize, and Far Station's frame target is 33.3 ms.
+
+## The shiny pass (20 Dec 2026, unreleased, PR 6)
+
+A detail pass on Embassy Window, Neon Grid City, Rain Corridor and Far Station, merged on top of 5.3.0.
+
+- **Far Station** keeps 5.3's cool grade, seams, sunlit rims and `fsPin()` lights. Additions: deck plating (`fsDeck`, shown at real screen sizes), cool planetshine on the hull's shadow side, an inner moon (`fsMoonPos`, about 17 minutes an orbit on `u_fsA.z`) that transits the giant and casts its shadow, a far crescent moon, coloured stars with a few glinting bright ones, violet dust lanes, a pale glow along the terminator, solar wings, a spindle lift, a work pod, the odd weld, a docking tug (every 150 s, never with the shuttle in) and a far convoy (every 200 s). Every new light uses `fsPin()`. Every period divides the 600 s clock wrap.
+- **Rain Corridor** turns corners (`src/visuals/rcTurns.ts`; `u_rcTurn`, `u_rcFA`) and has a maglev line. **Embassy Window** reads Low Power from `u_pA.x`. **Neon Grid City** has no palms (the owner's call) and no tail-light streams.

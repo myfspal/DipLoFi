@@ -1,12 +1,14 @@
 /**
- * The five "postcard" worlds:
- *   0 Embassy Window · 1 Tropical Coast · 2 Cascade Valley · 3 Neon Grid City · 4 Orbital Horizon
+ * The four "postcard" worlds:
+ *   0 Embassy Window · 1 Tropical Coast · 2 Cascade Valley · 3 Neon Grid City
  *
  * v2 changes: palette comes from CPU-blended uniforms (continuous time of day),
  * horizontal features use an aspect-stable coordinate so ultrawide and portrait
  * screens add / remove scenery instead of stretching it, and the synthwave grid
  * scroll uses a wrapped phase so it stays sharp after a full working day.
  */
+import { WINDOW_EVENTS } from './sceneEvents';
+
 // Neon Grid City's airship sign: a 3 x 5 LED font (rows top first, bit = row * 3 + column).
 const LED_FONT: Record<string, string[]> = {
   A: ['010', '101', '111', '101', '101'], C: ['011', '100', '100', '100', '011'], D: ['110', '101', '101', '101', '110'],
@@ -24,10 +26,10 @@ const NEON_NOTICES = ['QUIET HOURS 22:00 . TUNE IN . ', 'WELCOME CODEL . WHEELS 
 const NEON_MSG_LEN = 36;
 const neonMsg = (i: number): string => `int[${NEON_MSG_LEN}](${ledCodes(NEON_NOTICES[i]).join(', ')})`;
 
-export const POSTCARD_FN = ['renderStudyWindow', 'renderTropicalCoast', 'renderCascadeValley', 'renderNeonCity', 'renderOrbitalHorizon'];
+export const POSTCARD_FN = ['renderStudyWindow', 'renderTropicalCoast', 'renderCascadeValley', 'renderNeonCity'];
 
 export const POSTCARDS: string[] = [
-  `
+  `${WINDOW_EVENTS}
 // Rain on the windowpane (lean single-pass, Low-Power friendly). p is aspect-correct (x scaled by the
 // aspect), so drops stay round on any screen. Two parts, as real glass shows them: still beads that slowly
 // form and dry, and a few drops that slide down in stops and starts and leave a broken line of tiny beads.
@@ -73,8 +75,13 @@ float paneRunnel(vec2 p, float t, float scale) {
 
 vec3 renderStudyWindow(vec2 uv) {
   float t = u_time;
+  // The room sits a little farther back from the glass, hung from the top of the screen, so the avenue and the
+  // ledge are above the player bar (and, on a phone held upright, above the caption too).
+  float shape = u_resolution.x / u_resolution.y;
+  float back = mix(1.33, 1.09, smoothstep(0.6, 1.3, shape)) + 0.07 * smoothstep(1.9, 2.15, shape);
+  uv.y = 1.0 - (1.0 - uv.y) * back;
   vec3 skyTop = u_skyTop, skyMid = u_skyMid, horizon = u_horizon, accent = u_accent, sunCol = u_sunCol;
-  float asp = u_resolution.x / u_resolution.y;
+  float asp = shape * back;
   float aw = asp / 1.7778;              // 1.0 on a 16:9 screen
   float ax = (uv.x - 0.5) * aw + 0.5;   // aspect-stable horizontal coordinate
   float night = u_sky.x;
@@ -107,6 +114,16 @@ vec3 renderStudyWindow(vec2 uv) {
   float disc = smoothstep(0.048, 0.043, md);
   col = mix(col, sunCol * 1.08, disc * 0.72);
 
+  // now and then (visuals/sceneEvents.ts)
+  float ev = u_evE.x, et = u_evE.y, evA = u_evE.w;
+  if (ev > 1.5 && ev < 2.5 && uv.y > 0.3) col += evFireworks(vec2((uv.x - 0.5) * asp, uv.y), et) * evA; // behind the skyline
+  // the power cut: it goes along the avenue block by block, and comes back the same way
+  float cut = 0.0;
+  if (ev > 2.5 && ev < 3.5) {
+    float blk = floor((ax + 1.0) * 12.5);
+    cut = smoothstep(4.0, 4.25, et - (blk - 9.0) * 0.22) * (1.0 - smoothstep(20.0, 20.5, et - (blk - 9.0) * 0.32)) * evA;
+  }
+
   // ---- Layer 1: Distant capital skyline (spires, domes & misty roofs) ----
   float farX = (ax + u_pointer.x * 0.012 + 0.18) * 30.0;
   float bxFar = floor(farX);
@@ -134,6 +151,84 @@ vec3 renderStudyWindow(vec2 uv) {
   float mistBand = exp(-pow((uv.y - (hor + 0.025)) * 16.0, 2.0));
   col += mix(horizon, accent, 0.25) * mistBand * (0.14 + damp * 0.08);
 
+  // ---- Layer 1b (shiny pass): a few newer towers between the old town and the avenue ----
+  // Office floors lit in cool strips, a slow red aircraft light on each mast, and haze that thickens in rain.
+  float lowP = u_pA.x;
+  float midX = (ax + u_pointer.x * 0.019 + 0.07) * 17.0;
+  float bxMid = floor(midX), fxMid = fract(midX);
+  float rMid = hash11(bxMid * 5.31 + 7.7);
+  if (rMid > 0.6 && uv.y > hor - 0.02) {
+    float hM = (rMid - 0.6) / 0.4;
+    float topM = hor + 0.1 + hM * 0.19;
+    float wM = 0.2 + 0.18 * hash11(bxMid * 2.9);
+    float cxM = abs(fxMid - 0.5);
+    float crown = step(cxM, wM * 0.55) * 0.016;
+    float mastTop = topM + crown + 0.038;
+    bool body = cxM < wM && uv.y < topM + crown;
+    bool mast = cxM < 0.012 && uv.y < mastTop;
+    if (body || mast) {
+      float hazeM = smoothstep(hor - 0.02, mastTop, uv.y);
+      vec3 tCol = mix(mix(horizon, skyMid, 0.4) * 0.42, mix(skyTop, skyMid, 0.3) * 0.46, hazeM);
+      tCol += mix(skyMid, sunCol, 0.3) * 0.05 * smoothstep(0.0, wM, fxMid - 0.5 + wM); // the side the sky lights
+      if (body && uv.y < topM - 0.008) {
+        float fl = uv.y * 96.0;
+        float row = floor(fl);
+        float strip = smoothstep(0.25, 0.4, fract(fl)) * smoothstep(0.85, 0.7, fract(fl));
+        float seg = step(0.12, fract((fxMid - 0.5 + wM) / (2.0 * wM) * 6.0));
+        float on = step(0.52, hash21(vec2(bxMid * 13.0, row)));
+        vec3 office = mix(vec3(0.72, 0.84, 1.0), accent, 0.2);
+        tCol += office * strip * seg * on * (0.07 + 0.2 * night);
+      }
+      col = mix(col, tCol, 1.0 - 0.35 * damp * (1.0 - hazeM));
+    }
+    // the aircraft light: a slow breath, never a flash
+    vec2 ap = vec2((fxMid - 0.5) / 17.0 * 1.7778, uv.y - mastTop);
+    float breathe = 0.5 + 0.5 * sin(t * 1.4 + rMid * 37.0);
+    col += vec3(1.0, 0.16, 0.1) * (exp(-dot(ap, ap) * 9.0e4) * 0.9 + exp(-length(ap) * 140.0) * 0.18) * breathe * (0.25 + 0.75 * night);
+  }
+
+  // The chancery itself: a floodlit dome on the old town's roofline, the flag lifting in the wind.
+  {
+    vec2 dp = vec2((ax - (0.29 - u_pointer.x * 0.019)) * 1.7778, uv.y - (hor + 0.15)) / 1.35;
+    if (abs(dp.x) < 0.09 && dp.y > -0.14 && dp.y < 0.16) {
+      float drum = sdBox2(dp - vec2(0.0, 0.016), vec2(0.036, 0.016));
+      float dome = max(length(dp / vec2(0.034, 0.042) - vec2(0.0, 0.76)) - 1.0, 0.032 - dp.y);
+      float lantern = sdBox2(dp - vec2(0.0, 0.083), vec2(0.0045, 0.007));
+      float pole = sdBox2(dp - vec2(0.0, 0.11), vec2(0.0009, 0.022));
+      float base = sdBox2(dp - vec2(0.0, -0.075), vec2(0.07, 0.075));
+      float bld = min(min(min(drum, dome), min(lantern, base)), pole);
+      float ia = 1.5 / u_resolution.y / 1.35;
+      if (bld < ia) {
+        float flood = (0.25 + 0.75 * night) * smoothstep(0.1, 0.0, dp.y) * step(0.0, dp.y);
+        vec3 stone = mix(mix(horizon, skyMid, 0.5) * 0.36, vec3(0.95, 0.82, 0.6) * 0.34, flood * 0.8);
+        stone *= 0.82 + 0.18 * smoothstep(0.03, -0.03, dp.x); // lit from the left
+        stone += vec3(0.08, 0.07, 0.05) * smoothstep(0.002, 0.0, abs(dp.y - 0.032)) * step(abs(dp.x), 0.036); // the cornice
+        float colm = step(0.5, fract(dp.x * 140.0 + 0.25)) * step(dp.y, 0.03) * step(0.003, dp.y) * step(abs(dp.x), 0.033);
+        stone *= 1.0 - 0.3 * colm; // the drum's columns
+        if (dp.y < 0.0) {
+          // the chancery block under the dome: tall lit windows behind the old town's roofs
+          vec2 cw = vec2(dp.x * 90.0, dp.y * 60.0);
+          float cwin = step(0.35, fract(cw.x)) * step(0.3, fract(cw.y)) * step(fract(cw.y), 0.8) * step(abs(dp.x), 0.062);
+          stone = mix(mix(horizon, skyMid, 0.5) * 0.3, vec3(0.04, 0.045, 0.06), 0.4) + vec3(1.0, 0.84, 0.6) * cwin * step(0.45, hash21(floor(cw))) * (0.18 + 0.3 * night);
+        }
+        col = mix(col, stone, aaFill(bld, ia));
+      }
+      // the flag, waving from the pole top: folds travel along it, darker in their troughs
+      vec2 fp = dp - vec2(0.0009, 0.132);
+      if (fp.x > 0.0 && fp.x < 0.036) {
+        float ph = fp.x * 170.0 - t * 2.4;
+        float wave = 0.0022 * sin(ph) * (fp.x / 0.036) + 0.0012 * sin(ph * 1.7 + 1.0) * (fp.x / 0.036);
+        float fy = fp.y - wave + fp.x * 0.05;
+        if (abs(fy) < 0.011) {
+          float shade = 0.72 + 0.28 * cos(ph);
+          vec3 cloth = mix(vec3(0.08, 0.14, 0.36), vec3(0.92, 0.86, 0.7), smoothstep(0.0052, 0.0044, length(vec2(fp.x - 0.018, fy)))); // the service's own: navy, a pale seal
+          float lit = 0.18 + 0.6 * (0.25 + 0.75 * night) * 0.8;
+          col = mix(col, cloth * shade * lit, aaFill(abs(fy) - 0.011, ia) * smoothstep(0.0, 0.002, fp.x));
+        }
+      }
+    }
+  }
+
   // ---- Layer 2: Mid-ground Haussmann / diplomatic row buildings ----
   float nearX = (ax + u_pointer.x * 0.026) * 12.5;
   float bxNear = floor(nearX);
@@ -156,6 +251,11 @@ vec3 renderStudyWindow(vec2 uv) {
     roofH = max(0.0, 1.0 - abs(fxNear - 0.5) * 2.2) * 0.032;
   }
   float nearTop = eaveY + roofH;
+  // between two houses: a recessed party wall, up to just under the lower of the two eaves
+  if (fxNear <= 0.03 || fxNear >= 0.97) {
+    float other = hor - 0.015 + hash11((bxNear + (fxNear > 0.5 ? 1.0 : -1.0)) * 3.17 + 11.4) * 0.135;
+    if (uv.y < min(eaveY, other) - 0.006) col = mix(skyTop * 0.30, vec3(0.04, 0.05, 0.075), 0.55) * 0.55;
+  }
   if (uv.y < nearTop && fxNear > 0.03 && fxNear < 0.97) {
     vec3 facade = mix(skyTop * 0.30, vec3(0.04, 0.05, 0.075), 0.55);
     // Subtle roof ridge highlight catching moonlight/sky
@@ -165,31 +265,115 @@ vec3 renderStudyWindow(vec2 uv) {
     float cornice = smoothstep(0.004, 0.0, abs(uv.y - eaveY));
     facade += vec3(0.07, 0.075, 0.09) * cornice;
 
+    // Shiny pass: stone courses at each floor and a little shading toward each building's edges
+    facade *= 0.86 + 0.14 * smoothstep(0.03, 0.2, min(fxNear, 1.0 - fxNear));
+    facade += vec3(0.02, 0.021, 0.026) * smoothstep(0.0025, 0.0, abs(fract((uv.y - 0.085) * 22.0) - 0.06)) * step(uv.y, eaveY - 0.018);
+    // the streetlamps light the lower floors from below
+    facade += vec3(0.5, 0.36, 0.2) * 0.07 * smoothstep(0.2, 0.1, uv.y) * (0.4 + 0.6 * night);
+
     // Multi-pane tall embassy windows (3 columns per building)
     vec2 wGrid = vec2((fxNear - 0.08) / 0.84 * 3.0, (uv.y - 0.085) * 22.0);
     vec2 wCell = floor(wGrid);
     vec2 wF = fract(wGrid);
     float wSeed = hash21(vec2(bxNear * 5.0 + wCell.x, wCell.y + 3.0));
+    // the ground floor of some buildings is a shop or a café, lit late, under an awning
+    bool shop = hash11(bxNear * 9.7 + 1.3) > 0.42 && uv.y < 0.142;
     bool inFacade = fxNear > 0.10 && fxNear < 0.90 && uv.y < eaveY - 0.018 && uv.y > 0.09;
     bool inPane = wF.x > 0.20 && wF.x < 0.80 && wF.y > 0.16 && wF.y < 0.82;
-    if (inFacade && inPane) {
+    if (inFacade && shop) {
+      float sy = (uv.y - 0.105) / 0.026;
+      if (sy > 0.0 && sy < 1.0 && fxNear > 0.13 && fxNear < 0.87) {
+        float sh = hash11(bxNear * 4.3 + 0.7);
+        vec3 shopCol = sh < 0.5 ? vec3(1.0, 0.74, 0.42) : sh < 0.8 ? vec3(1.0, 0.86, 0.66) : mix(vec3(0.9, 0.95, 1.0), accent, 0.3);
+        float mull = step(0.08, fract((fxNear - 0.13) / 0.74 * 4.0)) ;
+        float open = 0.5 + 0.5 * step(0.35, hash21(vec2(bxNear, floor(t / 420.0)))); // some close for the night now and then
+        facade = mix(facade, shopCol * (0.32 + 0.3 * night) * (0.75 + 0.25 * sy) * open, mull);
+      }
+      if (sy >= 1.0 && sy < 1.42 && fxNear > 0.11 && fxNear < 0.89) {
+        float sh = hash11(bxNear * 6.1 + 2.0);
+        vec3 awn = sh < 0.33 ? vec3(0.42, 0.08, 0.08) : sh < 0.66 ? vec3(0.06, 0.24, 0.16) : vec3(0.1, 0.12, 0.3);
+        float stripe = step(0.5, fract(fxNear * 38.0));
+        awn = mix(awn, vec3(0.75, 0.72, 0.66), stripe * step(0.5, hash11(bxNear * 3.3)) * 0.8);
+        float scallop = step(sy, 1.06 + 0.05 * abs(sin(fxNear * 120.0)));
+        facade = mix(facade, awn * (0.55 + 0.6 * night) * (1.25 - (sy - 1.0) * 1.5), max(scallop, step(1.06, sy)));
+      }
+    } else if (inFacade && inPane) {
       // Dark glass recess even for unlit rooms
       facade = mix(facade, skyMid * 0.16, 0.45);
-      // Warm occupied rooms (~32% lit, steady lamp glow with soft curtains — zero bass flicker)
-      if (wSeed > 0.68) {
+      // Shiny pass: half the rooms keep their light all evening; the rest switch on and off every few minutes
+      float lit = step(0.68, wSeed);
+      if (hash11(wSeed * 5.3) < 0.5) {
+        float per = 240.0 + 480.0 * hash11(wSeed * 13.1);
+        float ep = floor((t + wSeed * 997.0) / per);
+        lit = step(0.66, hash21(vec2(wSeed * 71.0, ep)));
+      }
+      if (lit > 0.5) {
+        float kind = hash11(wSeed * 29.3);
         float warmHue = hash11(wSeed * 91.7);
         vec3 roomCol = mix(vec3(1.0, 0.79, 0.46), vec3(0.96, 0.88, 0.72), warmHue * 0.45);
+        if (kind > 0.9) roomCol = vec3(0.8, 0.9, 0.95); // a cool office strip light
         roomCol = mix(roomCol, accent, 0.16);
+        float px = (wF.x - 0.2) / 0.6, py = (wF.y - 0.16) / 0.66;
         // Subtle vertical gradient (brighter toward desk lamp at bottom) + cross sash bar
         float grad = 0.78 + 0.26 * (1.0 - wF.y);
         float sash = (1.0 - smoothstep(0.03, 0.06, abs(wF.x - 0.5))) + (1.0 - smoothstep(0.03, 0.06, abs(wF.y - 0.52)));
-        float litAmt = (0.52 + 0.34 * night) * grad * (1.0 - clamp(sash, 0.0, 0.75));
-        facade += roomCol * litAmt;
+        float litAmt = (0.52 + 0.34 * night) * grad;
+        vec3 room = roomCol * litAmt;
+        if (kind > 0.8 && kind <= 0.9 && lowP < 0.5) {
+          // a television: the room takes its slow blue changes
+          float tv = 0.55 + 0.45 * noise(vec2(t * 0.9, wSeed * 50.0)) * noise(vec2(t * 2.3 + 4.0, wSeed * 21.0));
+          room = mix(vec3(0.35, 0.5, 1.0), vec3(0.75, 0.85, 1.0), 0.3 * tv) * (0.3 + 0.32 * tv) * (0.5 + 0.5 * night);
+        }
+        // curtains drawn back to the sides, or a blind half down
+        float cs = hash11(wSeed * 41.7);
+        if (cs > 0.42) {
+          float cw = 0.1 + 0.22 * hash11(wSeed * 7.7);
+          float cm = max(smoothstep(cw, cw - 0.04, px), smoothstep(1.0 - cw, 1.0 - cw + 0.04, px));
+          float folds = 0.78 + 0.22 * sin(px * 70.0 + wSeed * 9.0);
+          vec3 fabric = mix(roomCol, vec3(0.9, 0.45, 0.3), 0.35 * step(0.7, cs)) * litAmt * 0.5 * folds;
+          room = mix(room, fabric, cm);
+        } else if (cs < 0.16) {
+          float drop = 0.45 + 0.4 * hash11(wSeed * 3.9);
+          float slat = 0.75 + 0.25 * step(0.5, fract(py * 14.0));
+          room = mix(room, roomCol * litAmt * 0.42 * slat, step(drop, py));
+        }
+        // someone crossing the room now and then: a soft silhouette, head and shoulders
+        if (kind > 0.55 && kind <= 0.8 && lowP < 0.5) {
+          float cyc = 50.0 + 70.0 * hash11(wSeed * 17.3);
+          float ph = fract(t * u_pA.y / cyc + wSeed * 7.0);
+          float fx = ph * 3.0 - 0.9;
+          vec2 q = vec2((px - fx) * 0.78, py);
+          float head = length(q - vec2(0.0, 0.6)) - 0.11;
+          float shoulders = sdRBox2(q - vec2(0.0, 0.18), vec2(0.17, 0.3), 0.12);
+          float fig = min(head, shoulders);
+          room = mix(room, room * 0.22, smoothstep(0.03, -0.03, fig) * step(ph, 0.6));
+        }
+        room *= 1.0 - clamp(sash, 0.0, 0.75);
+        // a wrought-iron balcony rail across the bottom of some windows
+        if (hash21(vec2(bxNear * 2.0, wCell.y * 3.1)) > 0.62 && wCell.y > 0.5) {
+          float rail = max(step(abs(py - 0.3), 0.025), step(abs(fract(px * 7.0) - 0.5), 0.09) * step(py, 0.3));
+          room = mix(room, vec3(0.012, 0.012, 0.016), rail * 0.92);
+        }
+        facade += room;
+        // the room's light spills a little onto the stone around it (added below, outside the pane)
       }
+    }
+    // a soft spill of light around lit windows, so the facade is not a cut-out
+    if (inFacade && !inPane && !shop) {
+      float nb = step(0.68, wSeed);
+      facade += mix(vec3(1.0, 0.79, 0.46), accent, 0.2) * nb * 0.035 * (0.4 + 0.6 * night);
+    }
+    if (cut > 0.0) {
+      // unlit stone and glass; a candle here and there after a while
+      vec3 unlit = min(facade, mix(skyTop * 0.3, vec3(0.04, 0.05, 0.075), 0.55) * 1.15 + skyMid * 0.03);
+      float cd = step(0.86, hash11(wSeed * 63.0)) * smoothstep(9.0, 11.0, et - wSeed * 4.0);
+      if (inFacade && inPane && !shop) unlit += vec3(1.0, 0.55, 0.2) * cd * exp(-length((wF - vec2(0.5, 0.32)) * vec2(1.0, 0.8)) * 6.0) * (0.42 + 0.06 * sin(et * 5.0 + wSeed * 30.0));
+      facade = mix(facade, unlit, cut);
     }
     col = facade;
   }
 
+  vec3 unlitRoad = mix(vec3(0.03, 0.035, 0.05), skyTop * 0.16, 0.4);
   // ---- Layer 3: Quiet avenue streetlamps, distant traffic & wet asphalt sheen ----
   float streetY = 0.105;
   if (uv.y < streetY) {
@@ -205,15 +389,39 @@ vec3 renderStudyWindow(vec2 uv) {
     float colW = 0.0035 + 0.006 * (streetY - uv.y) / streetY;
     float lampCol = exp(-pow((fract(lx2) - 0.5 + wob) * 0.32 / colW, 2.0));
     col += vec3(1.0, 0.8, 0.5) * lampCol * smoothstep(streetY, streetY - 0.012, uv.y) * (0.6 + 0.4 * sin(uv.y * 420.0 - t * 0.9)) * (0.12 + 0.4 * damp) * (0.4 + 0.6 * night);
+    // Shiny pass: the lit windows above mirrored in long broken streaks down the wet road
+    float rxc = (fract(nearX) - 0.08) / 0.84 * 3.0;
+    float rcol = floor(rxc);
+    float colLit = 0.0;
+    if (lowP < 0.5) for (int k = 0; k < 4; k++) colLit += step(0.68, hash21(vec2(bxNear * 5.0 + rcol, float(k) + 4.0)));
+    float rw = 0.06 * sin(uv.y * 210.0 + t * 1.1 + bxNear);
+    float streakR = exp(-pow((fract(rxc) - 0.5 + rw) * 4.0, 2.0)) * step(0.0, rcol) * step(rcol, 2.0) * step(0.1, fract(nearX)) * step(fract(nearX), 0.9);
+    float broken = 0.55 + 0.45 * noise(vec2(ax * 30.0, uv.y * 140.0 - t * 0.6));
+    col += mix(vec3(1.0, 0.78, 0.46), accent, 0.2) * streakR * colLit * 0.025 * broken * (0.25 + 0.75 * damp) * (0.3 + 0.7 * night) * smoothstep(0.0, 0.05, uv.y);
     col *= 1.0 - roadFade * 0.22;
+    col = mix(col, min(col, unlitRoad * 1.1), cut);
   }
 
   // Calm avenue streetlamps spaced along the boulevard
   float lampX = (ax + u_pointer.x * 0.032) * 5.2;
   float lFrac = fract(lampX) - 0.5;
   float lDist = length(vec2(lFrac * 0.32, (uv.y - 0.125) * 1.15));
-  col += vec3(1.0, 0.80, 0.48) * exp(-lDist * 26.0) * (0.35 + 0.30 * night);
-  col += vec3(1.0, 0.92, 0.74) * smoothstep(0.011, 0.004, lDist) * (0.45 + 0.45 * night);
+  col += vec3(1.0, 0.80, 0.48) * exp(-lDist * 26.0) * (0.35 + 0.30 * night) * (1.0 - cut);
+  col += vec3(1.0, 0.92, 0.74) * smoothstep(0.011, 0.004, lDist) * (0.45 + 0.45 * night) * (1.0 - cut);
+  // Shiny pass: the posts under the lamps, and the tram's two wires sagging from post to post
+  {
+    float pxw = abs(lFrac) / 5.2 * 1.7778; // screen-height units from the post
+    float pw = 1.4 / u_resolution.y;
+    float post = smoothstep(pw * 1.6, pw * 0.6, pxw) * step(uv.y, 0.122) * step(0.098, uv.y);
+    col = mix(col, vec3(0.02, 0.02, 0.026), post * 0.9);
+    float sag = 1.0 - pow(2.0 * abs(lFrac), 2.0);
+    for (int k = 0; k < 2; k++) {
+      float wy = 0.172 - float(k) * 0.006 - 0.011 * sag;
+      float wl = smoothstep(pw * 1.2, pw * 0.3, abs(uv.y - wy));
+      col = mix(col, vec3(0.025, 0.025, 0.032), wl * 0.6);
+      col += vec3(1.0, 0.82, 0.55) * wl * exp(-abs(lFrac) * 9.0) * 0.06 * (0.4 + 0.6 * night); // lamplight along the wire
+    }
+  }
 
   // Slow distant car headlights / red taillights gliding quietly along the boulevard
   float carA = fract(ax * 0.65 - t * 0.026 + 0.15) - 0.5;
@@ -222,16 +430,43 @@ vec3 renderStudyWindow(vec2 uv) {
   float dCarB = length(vec2(carB * 1.6, (uv.y - 0.088) * 6.5));
   col += vec3(1.0, 0.90, 0.72) * exp(-dCarA * 18.0) * (0.22 + 0.25 * night);
   col += vec3(0.95, 0.28, 0.24) * exp(-dCarB * 18.0) * (0.20 + 0.25 * night);
-  if (sg > 0.001) {
-    // the late tram: a lit carriage gliding along the avenue, left to right
-    float tx = ax - (-0.25 + ss * 0.048);
-    if (abs(tx) < 0.1 && uv.y > 0.068 && uv.y < 0.1) {
-      float win = step(0.3, fract(tx * 70.0)) * step(uv.y, 0.093) * step(0.076, uv.y);
-      vec3 body = vec3(0.05, 0.06, 0.08) + vec3(1.0, 0.82, 0.55) * win * (0.55 + 0.35 * night);
-      col = mix(col, body, sg * smoothstep(0.1, 0.095, abs(tx)));
+  // Shiny pass: a tram every five minutes or so (and always after a finished sprint), its pole on the
+  // wire and a blue spark where it touches; its light runs along the wet road beneath it.
+  {
+    float cycT = mod(t, 300.0); // 300 divides the clock's 600 s wrap, so a pass is never cut
+    float tramOn = sg > 0.001 ? sg : smoothstep(0.0, 3.0, cycT) * smoothstep(58.0, 55.0, cycT) * u_pA.y;
+    float tramX = sg > 0.001 ? -0.25 + ss * 0.048 : 1.3 - cycT * 0.028;
+    if (tramOn > 0.001) {
+      float tx = ax - tramX;
+      if (abs(tx) < 0.1 && uv.y > 0.068 && uv.y < 0.1) {
+        float win = step(0.3, fract(tx * 70.0)) * step(uv.y, 0.093) * step(0.076, uv.y);
+        vec3 body = vec3(0.05, 0.06, 0.08) + vec3(1.0, 0.82, 0.55) * win * (0.55 + 0.35 * night);
+        body += vec3(0.7, 0.12, 0.08) * 0.25 * step(uv.y, 0.073); // its red skirt
+        col = mix(col, body, tramOn * smoothstep(0.1, 0.095, abs(tx)));
+      }
+      // the trolley pole, leaning back to the lower wire
+      vec2 tp = vec2(tx * 1.7778, uv.y);
+      float tw = 1.3 / u_resolution.y;
+      float poleD = sdSeg2(tp, vec2(0.02, 0.1), vec2(0.075, 0.161));
+      col = mix(col, vec3(0.03, 0.03, 0.04), smoothstep(tw * 1.5, tw * 0.4, poleD) * tramOn);
+      float sparkOn = step(0.9, hash11(floor(t * 9.0) + 3.7)) * u_pA.y;
+      float sd = length(tp - vec2(0.075, 0.162));
+      col += vec3(0.6, 0.75, 1.0) * (exp(-sd * 900.0) * 1.2 + exp(-sd * 120.0) * 0.12) * sparkOn * tramOn;
+      col += vec3(1.0, 0.8, 0.5) * exp(-abs(uv.y - 0.06) * 30.0) * exp(-tx * tx * 120.0) * 0.12 * tramOn; // its light on the wet road
     }
-    col += vec3(1.0, 0.8, 0.5) * exp(-abs(uv.y - 0.06) * 30.0) * exp(-tx * tx * 120.0) * 0.12 * sg; // its light on the wet road
   }
+
+  if (ev > 0.5 && ev < 1.5) col = mix(col, evMotorcade(col, (uv.x - 0.5) * asp, uv.y, asp * 0.5, et, night, 1.5 / u_resolution.y), evA);
+  if (ev > 5.5) {
+    // the courier goes up the tallest building opposite the middle of the window
+    float midB = 6.0, tall = -1.0, at = midB;
+    for (int i = -1; i <= 1; i++) { if (asp < 0.8 && i != 0) continue; float r = hash11((midB + float(i)) * 3.17 + 11.4); if (r > tall) { tall = r; at = midB + float(i); } }
+    if (bxNear == at) {
+      vec4 lc = evLift(vec2((fxNear - 0.5) / 12.5 * asp / aw, uv.y), eaveY, nearTop, et, vec3(1.0, 0.72, 0.42), skyMid, 1.5 / u_resolution.y);
+      col = mix(col, lc.rgb, lc.a * evA);
+    }
+  }
+  if (ev > 4.5 && ev < 5.5) col = mix(col, evPlane(col, vec2((uv.x - 0.5) * asp, uv.y), asp * 0.5, et, skyMid, vec3(1.0, 0.72, 0.42), 1.5 / u_resolution.y), evA);
 
   // ---- Rain falling outside, beyond the glass (the room itself stays dry: the world is sheltered) ----
   if (damp > 0.10) {
@@ -254,6 +489,31 @@ vec3 renderStudyWindow(vec2 uv) {
     vec2 lg = vec2((uv.x - 0.5) * asp - (-asp * 0.5 + 0.2 * clamp(aw, 0.6, 1.0)), uv.y - 0.27);
     col += glassSpec * droplets * (0.24 + 0.5 * exp(-dot(lg, lg) * 30.0) * (0.4 + 0.6 * night));
   }
+
+  // ---- Shiny pass: out-of-focus lights on the wet glass, and a breath of mist low on the pane ----
+  if (damp > 0.1) {
+    if (lowP < 0.5 && uv.y < 0.52) {
+      vec2 bp = vec2(uv.x * asp, uv.y) * 7.0;
+      vec2 bi = floor(bp);
+      vec2 bf = fract(bp) - 0.5;
+      float bh = hash21(bi + 31.0);
+      if (bh > 0.6) {
+        vec2 o = (vec2(hash21(bi + 7.0), hash21(bi + 13.0)) - 0.5) * 0.3;
+        float r = 0.16 + 0.17 * hash21(bi + 3.0);
+        float d = length(bf - o);
+        float disc = smoothstep(r, r - 0.03, d);
+        float rim = smoothstep(r - 0.08, r - 0.015, d) * disc;
+        vec3 bc = bh > 0.93 ? vec3(1.0, 0.3, 0.25) : bh > 0.84 ? vec3(0.85, 0.9, 1.0) : vec3(1.0, 0.76, 0.45);
+        float drift = 0.75 + 0.25 * sin(t * 0.15 + bh * 40.0);
+        col += bc * (disc * 0.55 + rim * 0.6) * 0.06 * smoothstep(0.1, 0.6, damp) * (0.25 + 0.75 * night) * smoothstep(0.52, 0.2, uv.y) * drift;
+      }
+    }
+    float mist = uv.y > 0.24 ? 0.0 : smoothstep(0.24, 0.055, uv.y) * (lowP > 0.5 ? 0.8 : 0.6 + 0.4 * fbm(vec2(uv.x * asp * 4.0, uv.y * 9.0 + t * 0.01)));
+    col = mix(col, mix(horizon, vec3(0.5, 0.55, 0.62), 0.5) * 0.3, mist * 0.16 * smoothstep(0.1, 0.6, damp));
+  }
+
+  // the cat, on the ledge just outside the glass
+  if (ev > 3.5 && ev < 4.5) col = mix(col, evCat(col, vec2((uv.x - 0.5) * asp, uv.y), asp * 0.5, et, vec3(1.0, 0.72, 0.42) * (0.7 + 0.3 * night), 1.5 / u_resolution.y), evA);
 
   // ---- Interior Chancery Window Frame & Desk-Lamp Warmth ----
   // Soft warm desk-lamp reflection hugging the lower-left pane
@@ -282,6 +542,20 @@ vec3 renderStudyWindow(vec2 uv) {
   float oa = 1.2 / u_resolution.y / os;
   vec3 warm = vec3(1.0, 0.72, 0.42) * (0.55 + 0.3 * night) * (1.0 + 0.6 * sg);
   vec2 L = (Q - vec2(-asp * 0.5 + 0.15 * os, 0.052)) / os;
+  // the wood of the ledge, and the panelling under it: there is more of it on a phone held upright
+  if (uv.y < 0.049) {
+    float dn = 0.049 - uv.y;
+    float grain = noise(vec2(mx * 5.0 + 3.0, uv.y * 110.0)) * 0.6 + noise(vec2(mx * 13.0, uv.y * 320.0)) * 0.4;
+    vec3 plank = mix(vec3(0.05, 0.031, 0.022), vec3(0.075, 0.046, 0.03), grain);
+    float px1 = 1.5 * back / u_resolution.y;
+    float nose = smoothstep(0.03 + px1, 0.03 - px1, dn);                     // the ledge's own edge, over the panels
+    plank *= mix(0.62 - 0.3 * smoothstep(0.03, 0.0, dn - 0.03), 1.0, nose);
+    vec2 pc = vec2((fract(mx / 0.44 + 0.5) - 0.5) * 0.44, uv.y + 0.19);      // panels, their mouldings catching the lamp
+    float pd = sdBox2(pc, vec2(0.18, 0.15));
+    plank += (vec3(0.035, 0.022, 0.014) * smoothstep(0.006, 0.0, abs(pd + 0.004)) - vec3(0.02, 0.013, 0.01) * smoothstep(0.006, 0.0, abs(pd - 0.006))) * (1.0 - nose);
+    float lampL = exp(-length(vec2(mx + asp * 0.5 - 0.15 * os, dn * 1.6)) * 3.4);
+    col = mix(col, plank * (0.55 + 2.4 * warm * lampL), smoothstep(0.0, 0.003, dn));
+  }
   // the lamp's faint ghost in the glass, up and to the right of it
   vec2 gq = (L - vec2(0.07, 0.24)) / vec2(0.075, 0.03);
   col += vec3(0.55, 0.75, 0.45) * exp(-dot(gq, gq) * 1.2) * 0.035 * (0.3 + 0.7 * night) + warm * exp(-dot(gq + vec2(0.0, 1.4), gq + vec2(0.0, 1.4)) * 2.5) * 0.03;
@@ -766,7 +1040,9 @@ vec3 renderCascadeValley(vec2 uv) {
   col += vec3(0.95, 0.94, 0.90) * stars * smoothstep(0.5, 0.9, suv.y) * (0.12 + 0.75 * night);
   float ribbonWave = sin(sax * 3.6 + t * 0.24 + fbmr(vec2(sax * 2.0, t * 0.08)) * 2.2);
   float ribbonDist = abs(suv.y - (0.80 + ribbonWave * 0.06));
-  float curtain = 0.6 + 0.4 * sin(sax * 38.0 + ribbonWave * 5.0 + t * 0.5);
+  // its rays: uneven folds that drift and open, never a row of evenly spaced ones
+  float folds = noiset(vec2(sax * 5.3 + ribbonWave * 0.8 + t * 0.03, t * 0.04), ivec2(0)) * 0.65 + noiset(vec2(sax * 17.0 + ribbonWave * 1.7 - t * 0.05, 3.7 + t * 0.06), ivec2(0)) * 0.35;
+  float curtain = 0.3 + 0.7 * smoothstep(0.2, 0.85, folds);
   col += mix(accent, sunCol, 0.3) * exp(-ribbonDist * 13.0) * curtain * 0.56 * smoothstep(0.35, 0.9, night) * (0.5 + u_energy * 0.4 + u_highs * 0.3); // only once it is properly dark
 
   // High cloud streaks catching the light
@@ -777,6 +1053,9 @@ vec3 renderCascadeValley(vec2 uv) {
   // Six ranges, far to near. Far ranges are sharp, snow-capped and washed out by haze;
   // near ones are dark, forested, and sit in drifting valley mist.
   vec3 hazeCol = mix(mix(horizon, skyMid, 0.45), vec3(0.42, 0.50, 0.64) * (0.25 + 0.75 * u_sky.z), 0.22) + sunCol * exp(-abs(ld.x) * 1.6) * 0.2;
+  // Skylines first: a range is painted only where no nearer one covers it whole, the biggest saving in the frame.
+  float ridges[6], hs[6];
+  int first = 0;
   for (int i = 0; i < 6; i++) {
     float fi = float(i);
     float f = fi / 5.0;
@@ -792,6 +1071,18 @@ vec3 renderCascadeValley(vec2 uv) {
       float tooth = abs(fract(tx) - 0.5) * 2.0;
       ridge += (1.0 - tooth) * (0.004 + 0.0055 * hash11(floor(tx) + fi * 31.0)) * (0.5 + f);
     }
+    ridges[i] = ridge;
+    hs[i] = h;
+    if (ridge - suv.y >= 0.0022) first = i;
+  }
+  for (int i = first; i < 6; i++) {
+    float fi = float(i);
+    float f = fi / 5.0;
+    float x = sax * (1.5 + fi * 0.85) + fi * 13.7 + u_pointer.x * (fi + 1.0) * 0.012 + t * 0.0025 * (fi + 1.0);
+    float sharp = 1.0 - f;
+    float baseY = lakeY + mix(0.30, 0.012, pow(f, 0.8));
+    float amp = mix(0.24, 0.085, f);
+    float ridge = ridges[i];
     if (suv.y < ridge) {
       float below = ridge - suv.y;
       // which way the slope faces: light comes from the right
@@ -800,7 +1091,7 @@ vec3 renderCascadeValley(vec2 uv) {
       vec2 gp = vec2(x * 5.0 + below * 9.0, below * 34.0 + fi * 5.0);
       float gully = fbmr(gp);
       float gully2 = fbmr(gp + vec2(0.22, 0.0));
-      float facing = clamp(mix((gully - gully2) * 7.0, (h - h2) * 9.0, exp(-below * 16.0)), -1.0, 1.0);
+      float facing = clamp(mix((gully - gully2) * 7.0, (hs[i] - h2) * 9.0, exp(-below * 16.0)), -1.0, 1.0);
       vec3 rock = mix(mix(skyMid * 0.7, vec3(0.16, 0.2, 0.3) * (0.3 + u_sky.z), 0.35), mix(skyTop * 0.3, vec3(0.03, 0.06, 0.05), 0.4), 0.2 + 0.8 * f);
       rock *= 0.82 + 0.36 * gully;
       rock += sunCol * max(facing, 0.0) * (0.34 - 0.24 * f) * (0.45 + 0.55 * gully);
@@ -959,9 +1250,9 @@ vec3 renderCascadeValley(vec2 uv) {
   float lsx = 0.72 * eL;
   float lsy = 0.958 + 0.03 * pow(0.72, 5.0);
   vec2 lc = vec2(lsx + sin(t * 0.4) * 0.002, lsy - 0.12);
-  if (abs(P.x - lc.x) < 0.04 && uv.y > lc.y - 0.04 && uv.y < lsy + 0.002) {
-    float cord = max(abs(P.x - mix(lsx, lc.x, (lsy - uv.y) / 0.12)) - 0.0011, uv.y - lsy);
+  if (abs(P.x - lc.x) < 0.1 && uv.y > lc.y - 0.1 && uv.y < lsy + 0.002) {
     vec2 lq = P - lc;
+    float cord = max(abs(P.x - mix(lsx, lc.x, (lsy - uv.y) / 0.12)) - 0.0011, max(uv.y - lsy, -lq.y));
     float body = length(lq / vec2(1.0, 1.25)) - 0.016;
     float caps = sdBox2(vec2(lq.x, abs(lq.y) - 0.02), vec2(0.008, 0.0025));
     vec3 warmL = vec3(1.0, 0.62, 0.3);
@@ -969,7 +1260,7 @@ vec3 renderCascadeValley(vec2 uv) {
     vec3 paper = warmL * glowK * (0.9 + 0.3 * smoothstep(0.016, 0.0, abs(lq.x))) * (1.0 - 0.18 * step(0.5, fract(lq.y * 160.0)));
     col = mix(col, vec3(0.03, 0.022, 0.02), smoothstep(0.001, 0.0, min(cord, caps)));
     col = mix(col, paper, smoothstep(0.0012, -0.0008, body));
-    col += warmL * exp(-dot(lq, lq) * 900.0) * 0.18 * glowK;
+    col += warmL * exp(-dot(lq, lq) * 900.0) * smoothstep(0.1, 0.05, length(lq)) * 0.18 * glowK;
   }
 
   return col;
@@ -1013,14 +1304,40 @@ vec4 ngBuildings(vec2 uv, float hor, float aw, float asp, float t, vec3 skyTop, 
     if (u_neonS.w >= 0.0) blink = 0.42 + 0.58 * u_neonS.w * (0.75 + 0.25 * hash11(bid * 3.3));
     float dd = length(vec2(sx, uv.y - bH - sh - 0.002 * bk));
     float core = max(0.0034 * bk, 3.0 * px);
-    // the halo fades out before the edge of this tower's column, so it never shows as a box
+    // the halo is a disc that fades out before the edge of this tower's column, so it never shows as a box or a strip
     float hw = 0.48 / 26.0 / aw * asp;
-    float halo = exp(-dd * 55.0 / bk) * 0.75 * (1.0 - smoothstep(0.45 * hw, 0.92 * hw, abs(sx)));
+    float halo = exp(-dd * 70.0 / bk) * 0.75 * (1.0 - smoothstep(0.15 * hw, 0.95 * hw, dd));
     glow += vec3(1.0, 0.1, 0.12) * (exp(-dd * dd / (core * core)) * 3.4 + halo) * blink;
     glow += vec3(1.0, 0.55, 0.5) * exp(-dd * dd / (core * core * 0.2)) * 1.4 * blink; // a hot centre, so it reads as a lamp
   }
+  // Shiny pass: a neon billboard on the roof of some towers, framed in light, with bars of colour
+  // sliding slowly across it; its glow spills onto the sky around it.
+  float bbK = hash11(bid * 8.13 + 2.0);
+  if (!spire0 && bbK > 0.55 && bH > hor + 0.04) {
+    float bw = 0.36;
+    float bx = (bWidthGap - 0.52) / bw;
+    float by = (uv.y - bH - 0.006) / 0.034;
+    vec3 neonA = bbK > 0.86 ? vec3(1.0, 0.22, 0.7) : vec3(0.2, 0.9, 1.0);
+    if (abs(bx) < 1.0 && by > 0.0 && by < 1.0) {
+      float frame = step(0.88, abs(bx)) + step(by, 0.1) + step(0.9, by);
+      float bars = step(0.5, fract(bx * 2.0 + by * 0.6 - t * 0.12 * u_neonS.z + bbK * 9.0));
+      vec3 face = mix(vec3(0.03, 0.02, 0.06), neonA * 0.55, bars * 0.7) + neonA * 1.6 * clamp(frame, 0.0, 1.0);
+      return vec4(face, 1.0);
+    }
+    if (abs(bx) < 0.08 && uv.y >= bH && by <= 0.0) return vec4(skyTop * 0.25, 1.0); // its post
+    float gd = length(vec2(max(abs(bx) - 1.0, 0.0) * bw / 26.0 / aw * asp, max(abs(by - 0.5) - 0.5, 0.0) * 0.034));
+    glow += neonA * exp(-gd * 140.0) * 0.12 * step(abs(bWidthGap - 0.52), 0.47);
+  }
   if (uv.y < bH && bWidthGap > 0.12 && bWidthGap < 0.92) {
     vec3 bCol = skyTop * 0.32;
+    // Shiny pass: neon trim down the edges of some towers, and a little sheen on the glass between
+    float trimK = hash11(bid * 3.77 + 5.0);
+    float edge = min(bWidthGap - 0.12, 0.92 - bWidthGap);
+    vec3 trimC = trimK > 0.75 ? vec3(1.0, 0.25, 0.72) : vec3(0.25, 0.9, 1.0);
+    if (trimK > 0.45) bCol += trimC * smoothstep(0.06, 0.0, edge) * (0.35 + 0.65 * smoothstep(hor, bH, uv.y)) * 1.3;
+    // and on others, bands of light wrapping the tower every few floors
+    if (trimK < 0.2) bCol += trimC * 0.7 * smoothstep(0.004, 0.0, abs(fract((uv.y - hor) * 22.0 + trimK * 5.0) - 0.5) - 0.06) * step(0.004, bH - uv.y);
+    bCol += mix(skyTop, accent, 0.3) * 0.06 * smoothstep(0.12, 0.92, bWidthGap);
     if (bH - uv.y < 0.004) {
       bCol += accent * 0.75;
     } else {
@@ -1028,7 +1345,7 @@ vec4 ngBuildings(vec2 uv, float hor, float aw, float asp, float t, vec3 skyTop, 
       vec2 wf = fract(winGrid);
       float wr = hash21(floor(winGrid));
       float lit = hash21(floor(winGrid) + floor(t / (5.0 + wr * 18.0) + wr * 13.0) * vec2(0.37, 1.91));
-      if (lit > 0.7 && wf.x > 0.25 && wf.x < 0.75 && wf.y > 0.3 && wf.y < 0.72) {
+      if (lit > 0.62 && wf.x > 0.25 && wf.x < 0.75 && wf.y > 0.3 && wf.y < 0.72) {
         bCol += mix(accent, sunCol, hash11(wr * 17.0)) * (0.55 + u_highs * 0.3);
       }
     }
@@ -1079,18 +1396,72 @@ vec3 renderNeonCity(vec2 uv) {
     // Classic synthwave horizontal slices on lower half of sun
     float slice = 1.0;
     if (grad < 0.55) {
-      float band = fract((uv.y - hor) * 28.0 - t * 0.15);
+      float shim = u_neonS.y < 0.5 ? sin(uv.y * 340.0 + t * 2.2) * 0.004 * (0.55 - grad) : 0.0; // shiny pass: heat shimmer
+      float band = fract((uv.y - hor) * 28.0 - t * 0.15 + shim * 40.0);
       slice = smoothstep(0.18 + (0.55 - grad) * 0.48, 0.24 + (0.55 - grad) * 0.48, band);
     }
     col = mix(col, discCol, slice * smoothstep(r, r - 0.004, sd));
   }
 
-  // Distant mountain range behind city
+  // Distant mountain range behind city. Shiny pass: drawn as glowing wireframe after dark, contour lines
+  // that follow each slope and ribs running up to the ridge, rising toward the sides to frame the sun.
   if (uv.y > hor) {
     float mx = ax * 7.5 + u_pointer.x * 0.04;
-    float mHeight = hor + 0.02 + abs(sin(mx) * 0.055) + fbm(vec2(mx * 1.4, 2.0)) * 0.065;
+    float side = smoothstep(0.1, 0.45, abs(ax - 0.5));
+    float mRaw = abs(sin(mx) * 0.055) + fbm(vec2(mx * 1.4, 2.0)) * 0.065;
+    float mHeight = hor + 0.02 + mRaw * (0.75 + 0.9 * side);
+    float mh = (uv.y - hor) / max(mHeight - hor, 0.001);
     if (uv.y < mHeight) {
       col = mix(skyTop * 0.6, horizon * 0.26, smoothstep(hor, mHeight, uv.y));
+      if (u_neonS.y < 0.5) {
+        float cl = mh * 7.0;
+        float rib = mx * 5.0 + (mh - 0.5) * 1.5 * sin(mx * 2.0);
+        float lc = abs(fract(cl) - 0.5) / max(fwidth(cl), 0.001);
+        float lr = abs(fract(rib) - 0.5) / max(fwidth(rib), 0.001);
+        float wire = 1.0 - min(min(lc, lr), 1.0);
+        vec3 wireC = mix(vec3(1.0, 0.25, 0.75), vec3(0.3, 0.9, 1.0), smoothstep(0.2, 1.0, mh));
+        col += mix(mix(horizon, accent, 0.5) * 0.25, wireC * 0.55, nn) * wire * (0.25 + 0.75 * smoothstep(0.0, 0.6, mh)) * (0.3 + 0.7 * smoothstep(0.0, 0.3, side + nn * 0.3));
+      }
+    }
+    // the ridge line itself, lit
+    float ridgeD = abs(uv.y - mHeight);
+    col += mix(mix(horizon, accent, 0.5), vec3(1.0, 0.35, 0.8), nn) * exp(-ridgeD * 900.0) * (0.25 + 0.5 * nn) * step(hor + 0.003, uv.y);
+  }
+
+  // Shiny pass: now and then a meteor scratches across the high sky (never under reduced motion or Low Power)
+  if (uv.y > hor + 0.25 && u_neonS.z > 0.5 && u_neonS.y < 0.5) {
+    float per = 17.0;
+    float k = floor(t / per);
+    float lt = t - k * per;
+    if (hash11(k * 3.1 + 0.4) > 0.45 && lt < 1.1) {
+      vec2 P0 = vec2((hash11(k * 7.7) - 0.5) * asp * 0.8, 0.8 + hash11(k * 5.3) * 0.15);
+      vec2 dir = normalize(vec2(hash11(k * 1.9) > 0.5 ? 1.0 : -1.0, -0.45));
+      vec2 head = P0 + dir * lt * 0.55;
+      vec2 P = vec2((uv.x - 0.5) * asp, uv.y);
+      vec2 rel = P - head;
+      float al = -dot(rel, dir);
+      float acr = length(rel + dir * al);
+      float tail = step(0.0, al) * exp(-al * 14.0) * smoothstep(0.0012, 0.0, acr);
+      float fadeM = smoothstep(0.0, 0.15, lt) * smoothstep(1.1, 0.7, lt);
+      col += mix(vec3(1.0), accent, 0.3) * (tail * 0.9 + exp(-length(rel) * 600.0)) * fadeM * starK;
+    }
+  }
+
+  // Shiny pass: hover traffic in three slow lanes between the towers, white lamps one way, red the other
+  if (uv.y > hor && uv.y < hor + 0.2) {
+    for (int l = 0; l < 3; l++) {
+      float fl = float(l);
+      float ly = hor + 0.06 + fl * 0.045 + sin(ax * 6.0 + fl) * 0.006;
+      float dir = mod(fl, 2.0) < 0.5 ? 1.0 : -1.0;
+      float lane = ax * (5.0 - fl) - t * (0.012 + 0.006 * fl) * dir * u_neonS.z + fl * 3.7;
+      float lid = floor(lane);
+      float lf = fract(lane) - 0.5;
+      if (hash11(lid * 9.1 + fl) > 0.45) {
+        float d = length(vec2(lf * (1.0 / (5.0 - fl)) * asp / aw, uv.y - ly));
+        vec3 lc = dir > 0.0 ? vec3(1.0, 0.9, 0.8) : vec3(1.0, 0.18, 0.2);
+        col += lc * (exp(-d * d * 5.0e4) * 1.6 + exp(-d * 150.0) * 0.16) * (0.4 + 0.6 * nn);
+        col += lc * exp(-pow(lf * 3.0 * dir + 0.35, 2.0) * 60.0) * exp(-abs(uv.y - ly) * 2500.0) * 0.25 * (0.4 + 0.6 * nn) * step(0.0, -lf * dir); // its short glow trail
+      }
     }
   }
 
@@ -1136,6 +1507,21 @@ vec3 renderNeonCity(vec2 uv) {
     float zs = mix(28.0, 0.6, clamp(ss / 30.0, 0.0, 1.0));
     float run = 1.0 + 1.8 * exp(-abs(z - zs) * 0.9) * sg;
     col = ground + gridCol * grid * fade * (0.72 + u_bass * 0.35) * run;
+    if (u_neonS.y < 0.5) {
+      // Shiny pass: a faint finer grid close up, and motes of light lifting off the floor
+      float lx2 = abs(fract(gx * 4.0 - 0.5) - 0.5) / max(fwx * 4.0, 0.001);
+      float lz2 = abs(fract(gz * 4.0 - 0.5) - 0.5) / max(fwz * 4.0, 0.001);
+      float fine = 1.0 - min(min(lx2, lz2), 1.0);
+      col += gridCol * fine * 0.12 * smoothstep(0.12, 0.3, dy);
+      vec2 mg = vec2((uv.x - 0.5) * asp * 26.0, uv.y * 26.0 - t * 0.35 * u_neonS.z);
+      vec2 mi = floor(mg);
+      float mk = hash21(mi + 17.0);
+      if (mk > 0.94) {
+        vec2 mo = fract(mg) - 0.5 - (vec2(hash21(mi + 3.0), hash21(mi + 9.0)) - 0.5) * 0.6;
+        float md = length(mo);
+        col += mix(vec3(0.3, 0.9, 1.0), vec3(1.0, 0.3, 0.8), hash21(mi)) * exp(-md * md * 260.0) * 0.35 * smoothstep(0.03, 0.2, dy) * (0.3 + 0.7 * nn) * (0.6 + 0.4 * sin(t * 2.0 + mk * 50.0));
+      }
+    }
     float wetS = u_neonS.x;
     if (wetS > 0.001) {
       // rain: the wet grid mirrors the city, broken up by ripples
@@ -1164,11 +1550,16 @@ vec3 renderNeonCity(vec2 uv) {
     vec2 q = (P - C) / vec2(0.23, 0.066);
     float e = length(q);
     float hull = smoothstep(1.0, 0.96, e);
-    float fin = step(0.78, q.x) * step(q.x, 1.08) * step(abs(q.y), 0.55 + (q.x - 0.78) * 2.2) * step(0.0, 1.08 - q.x);
+    // swept tail fins above and below, and one seen edge-on
+    vec2 tq = vec2(P.x - C.x, abs(P.y - C.y));
+    float finD = max(max(dot(tq - vec2(0.135, 0.044), vec2(-0.514, 0.857)), tq.y - 0.079), max(dot(tq - vec2(0.247, 0.079), vec2(0.963, -0.27)), 0.02 - tq.y));
+    finD = min(finD, sdBox2(tq - vec2(0.217, 0.0), vec2(0.027, 0.0022)));
+    float fin = smoothstep(0.0012, -0.0006, finD) * (1.0 - hull);
     float gond = step(abs(P.x - C.x + 0.01), 0.035) * step(abs(P.y - C.y + 0.058), 0.009);
     float ship = max(max(hull, fin), gond);
     vec3 hc = mix(skyTop * 0.1, skyTop * 0.32, smoothstep(-1.0, 1.0, q.y));
-    hc += accent * smoothstep(0.86, 1.0, e) * smoothstep(0.0, 0.6, q.y) * 0.6;
+    hc += accent * smoothstep(0.86, 1.0, e) * smoothstep(0.0, 0.6, q.y) * 0.6 * (1.0 - fin);
+    hc += accent * fin * (0.06 + 0.4 * smoothstep(0.004, 0.0, abs(finD)) * step(0.0, q.y));   // the light catches their edges
     col = mix(col, hc, ship);
     // the LED band
     float px = 0.0072;
@@ -1199,146 +1590,6 @@ vec3 renderNeonCity(vec2 uv) {
 
   // Horizon bloom line
   col += mix(horizon, accent, 0.4) * exp(-abs(uv.y - hor) * 46.0) * 0.48;
-  return col;
-}
-`,
-  `
-// the auroral oval round the night-side pole: emerald low, violet fringe above, slow curtains
-vec3 orbAurora(vec3 n, float t) {
-  vec3 Pn = normalize(vec3(-0.6, 0.78, 0.12));   // just inside the upper-left limb
-  float ang = acos(clamp(dot(n, Pn), -1.0, 1.0));
-  vec3 e1 = normalize(cross(Pn, vec3(0.0, 0.0, 1.0)));
-  float az = atan(dot(n, cross(Pn, e1)), dot(n, e1));
-  float cur = 0.55 + 0.45 * sin(az * 13.0 + sin(az * 5.0 + t * 0.05) * 1.6 + t * 0.03);
-  float x = ang - 0.32 - 0.014 * sin(az * 4.0 + t * 0.02);
-  return (vec3(0.18, 1.0, 0.56) * exp(-x * x / 0.0005) + vec3(0.62, 0.32, 1.0) * 0.45 * exp(-(x - 0.035) * (x - 0.035) / 0.0011)) * cur;
-}
-vec3 renderOrbitalHorizon(vec2 uv) {
-  float t = u_time;
-  vec3 skyTop = u_skyTop, skyMid = u_skyMid, horizon = u_horizon, accent = u_accent, sunCol = u_sunCol;
-  float asp = u_resolution.x / u_resolution.y;
-  vec2 sp = (uv - 0.5) * vec2(asp, 1.0);
-
-  // Deep space
-  vec3 col = skyTop * 0.34;
-
-  // The galactic band: a diagonal river of dust and unresolved stars
-  vec2 bd = normalize(vec2(0.82, 0.57));
-  float across = dot(sp - vec2(-0.1, 0.2), vec2(-bd.y, bd.x));
-  float along = dot(sp, bd);
-  float band = exp(-across * across * 15.0);
-  float core = exp(-across * across * 60.0);
-  float dust = fbmr(vec2(along * 3.2 + t * 0.006, across * 7.0 + 1.7));
-  float lanes = smoothstep(0.42, 0.7, fbmr(vec2(along * 5.5 - 4.0, across * 16.0 + dust * 2.0)));
-  vec3 bandCol = mix(mix(skyMid, accent, 0.55), vec3(0.26, 0.32, 0.66), 0.5) * (0.2 + 0.6 * dust) * band + mix(mix(horizon, sunCol, 0.5), vec3(0.95, 0.66, 0.46), 0.45) * core * (0.22 + 0.34 * dust);
-  col += bandCol * (1.0 - 0.8 * lanes * band) * (0.5 + u_energy * 0.2);
-  // a wider, fainter nebula so the corners are never empty
-  float neb = fbmr(sp * 1.7 + vec2(t * 0.01, -t * 0.007));
-  col += mix(accent, horizon, 0.5) * smoothstep(0.5, 0.9, neb) * 0.1;
-
-  // Stars at three depths; they crowd into the band
-  float s1 = starField(sp + u_pointer * 0.01 + vec2(t * 0.002, 0.0), 26.0, t);
-  float s2 = starField(sp * 1.4 + u_pointer * 0.02 + vec2(t * 0.004, 0.0), 46.0, t + 10.0);
-  float s3 = starField(sp * 2.3 + vec2(3.1, 1.7) + u_pointer * 0.03, 70.0, t + 4.0);
-  col += vec3(0.92, 0.95, 1.0) * s1 * 0.9;
-  col += mix(sunCol, vec3(1.0), 0.5) * s2 * (0.5 + u_highs * 0.5);
-  col += mix(accent, vec3(1.0), 0.6) * s3 * (0.25 + 0.9 * band) * (1.0 - 0.6 * lanes * band);
-
-  // Planet. The sun sits just behind the right limb, so the right of the globe is in daylight,
-  // a warm terminator runs down the middle and the left is night with city lights.
-  vec2 planetCenter = vec2(0.0 + u_pointer.x * 0.06, -1.62 + u_pointer.y * 0.03);
-  float planetR = 1.44;
-  vec2 pl = sp - planetCenter;
-  float pd = length(pl);
-  vec3 L = normalize(vec3(0.40, 0.46, -0.80));
-  vec2 sunDir = normalize(vec2(0.33, 0.944));
-  vec2 flarePos = planetCenter + sunDir * (planetR + 0.012);
-  vec2 fdv = sp - flarePos;
-  float fd = length(fdv);
-  float limbAngle = dot(normalize(pl), sunDir);            // 1 at the sunrise point
-  // a completed sprint (V4V-06): a warm flare slides a few degrees along the limb, toward the sunrise
-  float sg = u_sprintGlow.x;
-  vec2 f2dir = sunDir * rot2(0.16 - u_sprintGlow.y * 0.005);
-  vec2 f2 = sp - (planetCenter + f2dir * (planetR + 0.006));
-  float f2d = length(f2);
-  float sunSide = smoothstep(-0.25, 0.95, limbAngle);
-
-  // A small moon, lit from the same side
-  vec2 mc = vec2(-0.52 * min(asp, 1.6) / 1.6, 0.27);
-  vec2 mv = sp - mc + u_pointer * 0.012;
-  float mr = 0.042;
-  float md = length(mv);
-  if (md < mr + 0.003) {
-    vec3 mn = vec3(mv / mr, sqrt(max(0.0, 1.0 - dot(mv, mv) / (mr * mr))));
-    float mday = smoothstep(-0.08, 0.3, dot(mn, normalize(vec3(0.75, -0.35, 0.3))));
-    float craters = fbmr(mv * 70.0 + 3.0);
-    vec3 moonCol = mix(vec3(0.5, 0.52, 0.56), sunCol, 0.25) * (0.55 + 0.6 * craters) * (0.03 + 0.85 * mday);
-    col = mix(col, moonCol, smoothstep(mr + 0.002, mr - 0.002, md));
-  }
-
-  if (pd >= planetR) {
-    // Atmosphere seen edge-on: a tight bright line, then a blue shell fading into space
-    float hgt = pd - planetR;
-    vec3 airCol = mix(mix(skyMid, accent, 0.6), sunCol, 0.55 * pow(sunSide, 3.0));
-    col += airCol * exp(-hgt * 85.0) * (0.25 + 1.25 * sunSide) * (0.9 + u_energy * 0.3);
-    col += mix(skyMid, accent, 0.7) * exp(-hgt * 13.0) * (0.08 + 0.36 * sunSide);
-    // the aurora seen edge-on just above the dark limb
-    col += orbAurora(vec3(pl / pd, 0.0), t) * exp(-hgt * 45.0) * 0.3 * (1.0 - 0.6 * sunSide);
-    // Sunrise: the star itself, a soft bloom and a few long rays along and across the limb
-    float rays = 0.55 + 0.45 * sin(atan(fdv.y, fdv.x) * 9.0 + 1.3) * sin(atan(fdv.y, fdv.x) * 5.0 - 0.6);
-    col += sunCol * (exp(-fd * 26.0) * 2.2 + exp(-fd * 6.0) * 0.62 * (0.75 + 0.25 * rays) + exp(-fd * 1.9) * 0.16) * (0.85 + u_bass * 0.25);
-    col += mix(sunCol, vec3(1.0), 0.5) * exp(-abs(dot(fdv, sunDir)) * 120.0) * exp(-fd * 5.0) * 0.4;
-    col += mix(sunCol, vec3(1.0, 0.6, 0.35), 0.4) * (exp(-f2d * 30.0) * 1.2 + exp(-hgt * 60.0) * exp(-f2d * 5.0) * 0.6) * sg;
-  } else {
-    vec3 n = vec3(pl / planetR, sqrt(max(0.0, 1.0 - pd * pd / (planetR * planetR))));
-    float day = dot(n, L);
-    float lit = smoothstep(0.0, 0.3, day);
-    float grazing = 1.0 - n.z;                                 // 1 at the limb
-    // Surface coordinates: we look across the top of the globe, so n.x / n.z are "east" and "away"
-    vec2 sc = vec2(n.x * 2.6 + t * 0.006, n.z * 2.6) + vec2(4.0, 1.3);
-    float landH = fbmr(sc * 1.4) + 0.12 * fbmr(sc * 6.0);         // once: the coastline reuses it
-    float land = smoothstep(0.5, 0.58, landH);
-    vec2 warp = vec2(fbmr(sc * 1.1 + 9.0), fbmr(sc * 1.1 - 5.0)) - 0.5;
-    float cl = fbmr(sc * 2.6 + warp * 2.4 + vec2(t * 0.012, 0.0));
-    float clouds = smoothstep(0.52, 0.78, cl);
-    float relief = fbmr(sc * 9.0);
-
-    vec3 ocean = mix(vec3(0.015, 0.09, 0.26), skyMid * 0.55, 0.2);
-    vec3 ground = mix(mix(vec3(0.10, 0.16, 0.08), vec3(0.30, 0.24, 0.15), relief), horizon * 0.45, 0.25);
-    vec3 surf = mix(ocean, ground, land);
-    // each side is only worked out where it shows
-    vec3 dayCol = vec3(0.0), nightCol = vec3(0.0);
-    if (lit > 0.001) {
-      // sun glint on open water, near the sunrise point
-      float glint = pow(max(dot(reflect(-L, n), vec3(0.0, 0.0, 1.0)), 0.0), 10.0) * (1.0 - land) * (1.0 - clouds);
-      // clouds cast shadows away from the sun, longest near the terminator
-      vec2 toSun = normalize(vec2(L.x, L.z)) * (0.035 / max(day, 0.12));
-      float cs = smoothstep(0.52, 0.78, fbmr(sc * 2.6 + warp * 2.4 + vec2(t * 0.012, 0.0) + toSun * 2.6));
-      surf *= 1.0 - 0.5 * cs * (1.0 - clouds);
-      dayCol = surf * (0.35 + 2.6 * max(day, 0.0)) + sunCol * glint * 0.9;
-      vec3 cloudDay = mix(vec3(0.82, 0.86, 0.92), sunCol, 0.3 + 0.5 * (1.0 - smoothstep(0.0, 0.5, day))) * (0.34 + 1.6 * max(day, 0.0));
-      dayCol = mix(dayCol, cloudDay, clouds * 0.9);
-    }
-    if (lit < 0.999) {
-      // Night side: dark continents picked out by city lights, moonlit cloud tops
-      nightCol = skyTop * 0.16 + surf * 0.05 + vec3(0.06, 0.08, 0.12) * clouds * 0.5;
-      float towns = smoothstep(0.55, 0.8, fbmr(sc * 5.0 + 2.1)) * smoothstep(0.7, 0.9, noiset(sc * 60.0 + 4.2, ivec2(0))) * smoothstep(0.5, 0.85, noiset(sc * 130.0, ivec2(0)));
-      float coast = smoothstep(0.42, 0.52, landH) * (1.0 - land * 0.4);
-      nightCol += vec3(1.0, 0.78, 0.42) * towns * coast * (1.0 - clouds * 0.8) * 1.9 * smoothstep(0.02, 0.2, n.z);
-    }
-
-    vec3 planet = mix(nightCol, dayCol, lit);
-    planet += orbAurora(n, t) * (1.0 - lit) * (0.3 + 0.3 * pow(grazing, 2.0)) * (1.0 - 0.4 * clouds);
-    // warm band along the terminator
-    planet += mix(sunCol, vec3(1.0, 0.45, 0.25), 0.5) * exp(-pow((day - 0.06) * 9.0, 2.0)) * (0.05 + 0.12 * clouds);
-    // air thickens toward the limb: blue on the day side, a faint glow at night
-    vec3 airCol = mix(mix(skyMid, accent, 0.6), sunCol, 0.45 * pow(sunSide, 3.0));
-    planet = mix(planet, airCol * (0.22 + 1.05 * sunSide), pow(grazing, 3.2) * 0.85);
-    planet += airCol * pow(grazing, 12.0) * (0.2 + 1.1 * sunSide);
-    planet += sunCol * exp(-fd * 7.0) * 0.4;
-    planet += mix(sunCol, vec3(1.0, 0.6, 0.35), 0.4) * exp(-f2d * 9.0) * pow(grazing, 4.0) * 0.6 * sg;
-    col = planet;
-  }
 
   return col;
 }

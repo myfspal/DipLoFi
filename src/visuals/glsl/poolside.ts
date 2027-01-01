@@ -136,6 +136,7 @@ vec3 renderPoolside(vec2 uv) {
     vec3 cloudLit = plLin(plMix4(vec3(0.98, 0.98, 0.97), vec3(0.99, 0.99, 0.97), vec3(0.7, 0.74, 0.92), vec3(0.12, 0.15, 0.27)));
     vec3 cloudSh = plLin(plMix4(vec3(0.7, 0.8, 0.92), vec3(0.64, 0.76, 0.92), vec3(0.3, 0.33, 0.6), vec3(0.05, 0.07, 0.15)));
     col = mix(col, mix(cloudSh, cloudLit, smoothstep(0.5, 0.82, cl)), cm * 0.9);
+    col += stLift * mix(1.0, 0.4, s);   // the glow before distant thunder (storm.ts): this sky has its own colours
     // mist: haze over the lower sky
     col = mix(col, skyHor * 1.05, mist * 0.5 * (1.0 - smoothstep(0.0, 0.5, s)));
   } else if (P.y >= edgeY) {

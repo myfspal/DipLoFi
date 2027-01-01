@@ -19,6 +19,8 @@ export const LAYERS: LayerId[] = ['drums', 'bass', 'chords', 'melody', 'vocals',
 export type Mix = Record<LayerId, AudioNode> & {
   /** Extra-wet inputs: reverb only, still scaled by the layer slider. */
   wet: Record<LayerId, AudioNode>;
+  /** A station's own reverb: `from` taps each layer after its slider, `into` takes the reverb back to the mix. */
+  hall: { from: Record<LayerId, AudioNode>; into: AudioNode };
 };
 
 export interface LayerRouting {
@@ -134,7 +136,7 @@ export function createEffectsBus(ctx: BaseAudioContext): AudioEffectsBus {
   const reverbReturn = ctx.createGain();
   reverbReturn.gain.value = 0.8;
   reverbIn.connect(reverbHP);
-  reverbHP.connect(convolver);
+  reverbHP.connect(convolver); // unplugged while a station sends nothing here (setRouting)
   convolver.connect(reverbLP);
   reverbLP.connect(reverbReturn);
 
@@ -271,6 +273,8 @@ export function createEffectsBus(ctx: BaseAudioContext): AudioEffectsBus {
 
   let currentEpoch: { ins: GainNode[] } | null = null;
   let lastGrit = -1;
+  let hallUsed = true;
+  let hallTimer: number | null = null;
 
   const bus: AudioEffectsBus = {
     ambienceIn,
@@ -286,14 +290,24 @@ export function createEffectsBus(ctx: BaseAudioContext): AudioEffectsBus {
           g.gain.setValueAtTime(g.gain.value, now);
           g.gain.linearRampToValueAtTime(0, now + fadeSec);
         }
-        // Voices are scheduled at most a few hundred ms ahead; once the fade is
-        // done nothing audible can reach these nodes, so detach them for GC.
+        // Ducks, gaps and filter moves the old piece had scheduled ahead (seconds of them, around a scene's build).
+        for (const id of LAYERS) {
+          layers[id].duck.gain.cancelScheduledValues(now);
+          layers[id].duck.gain.setTargetAtTime(1, now, 0.05);
+          layers[id].scT = -1;
+        }
+        preMaster.gain.cancelScheduledValues(now);
+        preMaster.gain.setTargetAtTime(1, now, 0.02);
+        chordTone.frequency.cancelScheduledValues(now);
+        lift.frequency.cancelScheduledValues(now);
+        // Voices are scheduled at most about seven seconds ahead (engine.ts, RESERVE_SEC); once
+        // that has passed nothing audible can reach these nodes, so detach them for GC.
         if (typeof window !== 'undefined' && ctx instanceof AudioContext) {
           window.setTimeout(() => old.forEach((g) => g.disconnect()), (fadeSec + 8) * 1000);
         }
       }
       const ins: GainNode[] = [];
-      const mix = { wet: {} } as Mix;
+      const mix = { wet: {}, hall: { from: {}, into: lift } } as unknown as Mix;
       for (const id of LAYERS) {
         const dry = ctx.createGain();
         const wet = ctx.createGain();
@@ -302,6 +316,7 @@ export function createEffectsBus(ctx: BaseAudioContext): AudioEffectsBus {
         ins.push(dry, wet);
         mix[id] = dry;
         mix.wet[id] = wet;
+        mix.hall.from[id] = layers[id].duck;
       }
       currentEpoch = { ins };
       return mix;
@@ -321,6 +336,20 @@ export function createEffectsBus(ctx: BaseAudioContext): AudioEffectsBus {
         layers[id].reverbSend.gain.setTargetAtTime(r.reverb, now, 0.1);
         layers[id].delaySend.gain.setTargetAtTime(r.delay, now, 0.1);
         layers[id].duckDepth = r.duck;
+      }
+      // A station with a hall of its own (Space Ambient) sends nothing, and then this one rests: a hall works as hard on
+      // next to nothing as on music. Its predecessor's sends fade first. (Only live: an offline render has no timers.)
+      hallUsed = LAYERS.some((id) => { const r = routing[id] ?? DEFAULT_ROUTING[id]; return r.reverb > 0 || r.delay > 0; });
+      if (hallTimer !== null) {
+        window.clearTimeout(hallTimer);
+        hallTimer = null;
+      }
+      if (hallUsed) reverbHP.connect(convolver);
+      else if (typeof window !== 'undefined' && ctx instanceof AudioContext) {
+        hallTimer = window.setTimeout(() => {
+          hallTimer = null;
+          if (!hallUsed) reverbHP.disconnect();
+        }, 2000);
       }
     },
 

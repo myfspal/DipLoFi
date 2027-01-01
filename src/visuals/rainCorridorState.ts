@@ -85,6 +85,18 @@ export class RainCorridorState {
     this.playing = on;
   }
 
+  /**
+   * The flight turned a corner (rcTurns.ts): the new avenue starts flat at the district the
+   * crossroads stood in, so the towers along it keep the heights they had down the boulevard.
+   */
+  rebase(): void {
+    const v = Number.isFinite(this.z) ? this.knots.get(Math.floor(this.z / KNOT)) ?? this.distNow : this.distNow;
+    this.distA = v;
+    this.distNow = v;
+    this.knots.clear();
+    this.z = NaN;
+  }
+
   /** Real-time step: eases the district and runs the lens drops. */
   tick(dt: number, o: { weather: string; lowPower: boolean; reducedMotion: boolean; journey: number; aspect: number }): void {
     const step = Math.min(Math.max(dt, 0), 0.25);

@@ -7,7 +7,12 @@
 const ITEM = 'button:not([hidden]):not([disabled])';
 
 function itemsOf(group: HTMLElement): HTMLElement[] {
-  return Array.from(group.querySelectorAll<HTMLElement>(ITEM)).filter((el) => el.closest('[data-roving]') === group);
+  // A button CSS hides (display: none, such as the More menu's Passport on desktop) is skipped. While the
+  // group itself isn't rendered (a closed menu) nothing has a box, so every item counts.
+  const shown = group.getClientRects().length > 0;
+  return Array.from(group.querySelectorAll<HTMLElement>(ITEM)).filter(
+    (el) => el.closest('[data-roving]') === group && (!shown || el.getClientRects().length > 0),
+  );
 }
 
 /** Makes `current` (or, failing that, the first item) the group's one Tab stop. */

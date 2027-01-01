@@ -1,11 +1,16 @@
 import type { DipLoFiAudioEngine } from '../audio/engine';
+import { STYLES } from '../audio/styles';
 import { MILESTONE_LINES, pickSprintLine } from '../dispatches';
 import { onFieldLogFiled } from '../fieldLog'; // deepField
 import {
   AMBIENCE_META,
   AmbienceModeId,
   AppState,
+  CHOIR_VOICES,
+  type ChoirVoiceId,
   decodeConfigFromHash,
+  DESERT_VOICES,
+  type DesertVoiceId,
   DipLoFiConfig,
   DrawerTab,
   DrumPatternId,
@@ -13,13 +18,18 @@ import {
   GENRE_ORDER,
   GENRES,
   GenreId,
+  isSpa,
   LockKey,
   PianoVoiceId,
   POUCH_LIMIT,
   sanitizeSeed,
   STATION_MODES,
+  defaultStationStyle,
+  DEFAULT_SPACE_LAYERS,
+  SPACE_LAYER_META,
+  SPACE_LAYER_ORDER,
+  type SpaceLayerId,
   SKYLESS_WORLDS,
-  DRIFT_WORLDS,
   StationStyleId,
   StationsView,
   Store,
@@ -34,7 +44,8 @@ import {
 import { ICONS } from './icons';
 import { setVia, track, trackError } from '../analytics'; // analytics
 import { renderFieldLog } from './fieldLogView'; // deepField
-import { ALL_SLIDERS, PctKey, skeleton } from './markup';
+import { ALL_SLIDERS, PctKey, skeleton, SPACE_PRESETS } from './markup';
+import { CommandPalette } from './palette';
 import { initRest, RestController } from './rest';
 import { initRoving, setRovingStop } from './roving';
 
@@ -64,6 +75,8 @@ export function sectionLabel(type: string): string {
 export interface UIOptions {
   /** True when the opening mix is the one the previous visit ended on. */
   resumed: boolean;
+  /** v6.0: the mix the previous visit ended on, when this visit opened on something else (a shared link). */
+  lastConfig?: DipLoFiConfig | null;
 }
 
 export interface ToastOptions {
@@ -102,8 +115,19 @@ function focusedControl(): HTMLElement | null {
 }
 
 
-/** Stations whose band ignores the Chiptune slider; it is hidden there. */
-const NO_CHIPTUNE: GenreId[] = ['jazz', 'packout'];
+/** Worlds whose events happen low in the picture: the caption's darkness stays close to the caption (player.css). */
+const LOW_WORLDS: ReadonlySet<string> = new Set(['studyWindow', 'pixelForest', 'packout', 'residence']);
+
+/**
+ * Layer sliders that would change nothing on a station that plays every part itself; they are hidden there.
+ * Without `drumsLevel` the Drum pattern list and the Beat lock go too.
+ */
+const UNUSED_LAYERS: Partial<Record<GenreId, readonly PctKey[]>> = {
+  jazz: ['chiptune'],
+  packout: ['chiptune'],
+  ambient: ['drumsLevel', 'chiptune'], // no beat: its six layers are in the Sound Lab, its far-off voice on Voices
+  desert: ['vocals'], // top-level #desert-voices-section exposes the single Desert Voices slider
+};
 export class DipLoFiUI {
   private toastTimeout: number | null = null;
   private toastIsAudioNotice = false;
@@ -130,6 +154,9 @@ export class DipLoFiUI {
   private readonly rest: RestController;
   private readonly resumeHash: string;
   private readonly baseTitle = document.title;
+  /** v6.0: the quick switcher (/ or Cmd/Ctrl+K). */
+  readonly palette: CommandPalette;
+  private labTimer: number | null = null;
 
   constructor(
     private readonly root: HTMLElement,
@@ -139,6 +166,7 @@ export class DipLoFiUI {
   ) {
     this.resumeHash = encodeConfigToHash(this.store.get().config);
     this.root.innerHTML = skeleton();
+    this.palette = new CommandPalette(this.root, this.store, () => this.store.updateUI({ menuOpen: false, stationsOpen: false, drawerOpen: false }));
     initRoving(this.root);
     this.bindEvents();
     this.rest = initRest(this.el('control-dock'), () => this.mayRest());
@@ -170,6 +198,7 @@ export class DipLoFiUI {
     this.popOutHandler = handler;
     this.el('popout-label').textContent = label;
     this.el('btn-popout').title = label; // the name shows as a tooltip where the bar has room for its icon only
+    this.el('btn-popout').setAttribute('aria-label', label);
     this.el('btn-popout').hidden = !handler;
   }
 
@@ -215,6 +244,14 @@ export class DipLoFiUI {
     $('btn-landing-stations').addEventListener('click', () => this.openStations('station'));
     $('btn-landing-daily').addEventListener('click', () => this.dailyMix());
     $('btn-landing-random').addEventListener('click', () => this.randomDispatch());
+    // v6.0: a returning listener who arrived on someone else's link can go back to their own last post
+    $('btn-landing-resume').addEventListener('click', () => {
+      const last = this.options.lastConfig;
+      if (!last) return;
+      setVia('button'); // analytics
+      this.store.loadMix({ ...last, lowPower: this.store.get().config.lowPower });
+      void this.enterAndPlay();
+    });
 
     this.root.querySelectorAll<HTMLButtonElement>('[data-genre]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -256,7 +293,20 @@ export class DipLoFiUI {
     $('btn-popout').addEventListener('click', () => this.popOutHandler?.($('btn-popout')));
 
     // ---- More menu
-    $('btn-more').addEventListener('click', () => this.store.updateUI({ menuOpen: !this.store.get().menuOpen }));
+    // v6.0: the stations panel fades at its foot while there is more list below
+    const sheetBody = this.root.querySelector<HTMLElement>('#stations-sheet .sheet-body');
+    if (sheetBody) {
+      const fade = (): void => { sheetBody.classList.toggle('can-scroll-more', sheetBody.scrollTop + sheetBody.clientHeight < sheetBody.scrollHeight - 4); };
+      sheetBody.addEventListener('scroll', fade, { passive: true });
+      window.addEventListener('resize', fade);
+      this.store.subscribe((_s, changed) => { if (!changed || changed.has('stationsOpen') || changed.has('stationsView') || changed.has('pouches')) requestAnimationFrame(fade); });
+    }
+
+    // v6.0: the menu, the stations panel and the settings panel never stack: opening one puts the others away
+    $('btn-more').addEventListener('click', () => {
+      const open = !this.store.get().menuOpen;
+      this.store.updateUI(open ? { menuOpen: true, stationsOpen: false, drawerOpen: false } : { menuOpen: false });
+    });
     const fromMenu = (id: string, run: () => void): void => {
       $(id).addEventListener('click', () => {
         this.store.updateUI({ menuOpen: false });
@@ -271,6 +321,7 @@ export class DipLoFiUI {
     fromMenu('btn-shortcuts', () => this.store.updateUI({ shortcutsOpen: true }));
     $('menu-lowpower').addEventListener('click', () => this.toggleLowPower());
     $('menu-audioonly').addEventListener('click', () => this.toggleAudioOnly());
+    $('menu-wakelock').addEventListener('click', () => this.toggleKeepAwake());
     // A press anywhere else puts the menu away.
     document.addEventListener('pointerdown', (e) => {
       if (!this.store.get().menuOpen) return;
@@ -430,9 +481,78 @@ export class DipLoFiUI {
         } else {
           const style = opt.value as StationStyleId;
           if (cfg.stationStyle === style) return;
-          this.store.updateConfig({ stationStyle: style });
+          const other = spec.options[1 - idx];
+          this.store.updateConfig({ stationStyle: style, ...(opt.bpm && cfg.bpm === other.bpm ? { bpm: opt.bpm } : {}) });
         }
         this.showToast(opt.toast);
+      });
+    });
+
+    // v6: Desert Acoustic's physically modeled dusk voices & throat chants
+    this.root.querySelectorAll<HTMLButtonElement>('[data-desert-voice]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.desertVoice as DesertVoiceId;
+        const opt = DESERT_VOICES.find((v) => v.id === id);
+        if (!opt) return;
+        const cfg = this.store.get().config;
+        const patch: Partial<DipLoFiConfig> = { desertVoice: id };
+        if (cfg.vocals < 0.05) {
+          patch.vocals = 0.6;
+          this.store.updateConfig(patch);
+          this.showToast(`Desert voices: ${opt.label}. Voices raised to 60%.`);
+          return;
+        }
+        if (cfg.desertVoice === id) return;
+        this.store.updateConfig(patch);
+        this.showToast(opt.toast);
+      });
+    });
+    $('slider-desert-vocals').addEventListener('input', (e) => {
+      const v = Number((e.target as HTMLInputElement).value) / 100;
+      if (this.store.get().quietHours.active) {
+        this.store.updateQuietHours({ active: false, startedAt: null, endsAt: null });
+        this.showToast('Quiet hours ended. The mixer is yours again.');
+      }
+      this.store.updateConfig({ vocals: v });
+    });
+
+    // Global choir voice selector (Fine-tune -> Layers)
+    this.root.querySelectorAll<HTMLButtonElement>('[data-choir-voice]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.choirVoice as ChoirVoiceId;
+        const opt = CHOIR_VOICES.find((v) => v.id === id);
+        if (!opt) return;
+        const cfg = this.store.get().config;
+        const patch: Partial<DipLoFiConfig> = { choirVoice: id };
+        if (cfg.vocals < 0.05) {
+          patch.vocals = 0.55;
+          this.store.updateConfig(patch);
+          this.showToast(`Choir voice: ${opt.label}. Voices raised to 55%.`);
+          return;
+        }
+        if (cfg.choirVoice === id) return;
+        this.store.updateConfig(patch);
+        this.showToast(opt.toast);
+      });
+    });
+
+    // v6: Space Ambient's lab, five layers switched while it plays (no restart: see ambient.ts)
+    this.root.querySelectorAll<HTMLButtonElement>('[data-space-layer]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.spaceLayer as SpaceLayerId;
+        const cfg = this.store.get().config;
+        const cur = cfg.spaceLayers ?? DEFAULT_SPACE_LAYERS;
+        const on = !cur[id];
+        this.store.updateConfig({ spaceLayers: { ...cur, [id]: on } });
+        this.showToast(`${SPACE_LAYER_META[id].label}: ${on ? 'on' : 'off'}.`);
+      });
+    });
+    this.root.querySelectorAll<HTMLButtonElement>('[data-space-preset]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const p = SPACE_PRESETS.find((x) => x.id === btn.dataset.spacePreset);
+        if (!p) return;
+        this.store.updateConfig({ spaceLayers: { ...p.layers } });
+        this.showToast(`Sound Lab: ${p.label}. ${p.note}.`);
       });
     });
 
@@ -467,7 +587,7 @@ export class DipLoFiUI {
     $('btn-reset-mix').addEventListener('click', () => {
       const meta = GENRES[this.store.get().config.genre];
       this.changeMix(() => {
-        this.store.loadMix({ ...meta.defaultMix, bpm: meta.defaultBpm, stationStyle: 'classic', ...(STATION_MODES[meta.id]?.key === 'pianoVoice' ? { pianoVoice: 'felt' as const } : {}) });
+        this.store.loadMix({ ...meta.defaultMix, bpm: meta.defaultBpm, stationStyle: defaultStationStyle(meta.id), spaceLayers: { ...DEFAULT_SPACE_LAYERS }, choirVoice: 'classic', desertVoice: 'journey', locks: { chords: false, drums: false, melody: false }, layerSeeds: {}, ...(STATION_MODES[meta.id]?.key === 'pianoVoice' ? { pianoVoice: 'felt' as const } : {}) });
         return `${meta.name}: the whole mix is back to station defaults. Status quo ante.`;
       });
     });
@@ -515,11 +635,6 @@ export class DipLoFiUI {
     });
     $('toggle-crt').addEventListener('click', () => this.store.updateConfig({ crt: !this.store.get().config.crt }));
     $('toggle-oncall').addEventListener('click', () => this.store.updateConfig({ onCall: !this.store.get().config.onCall }));
-    $('toggle-wakelock').addEventListener('click', () => {
-      const next = !this.store.get().keepAwake;
-      this.store.updateUI({ keepAwake: next });
-      this.showToast(next ? 'Keep screen awake: on while DipLoFi is in front and playing.' : 'The screen sleeps as usual again.');
-    });
     $('toggle-pouchstrays').addEventListener('click', () => {
       const next = !this.store.get().pouchStrays;
       this.store.updateUI({ pouchStrays: next });
@@ -527,6 +642,7 @@ export class DipLoFiUI {
     });
     $('toggle-lowpower').addEventListener('click', () => this.toggleLowPower());
     $('toggle-audioonly').addEventListener('click', () => this.toggleAudioOnly());
+    $('toggle-wakelock').addEventListener('click', () => this.toggleKeepAwake());
     $('btn-audioonly-off').addEventListener('click', () => this.toggleAudioOnly());
 
     // ---- Sprint timer, Handover Note & Quiet Hours
@@ -563,11 +679,26 @@ export class DipLoFiUI {
     $('shortcuts-modal').addEventListener('click', (e) => {
       if (e.target === $('shortcuts-modal')) this.store.updateUI({ shortcutsOpen: false });
     });
-    // One control and one scrolling page inside: Tab stays between the two.
+    // Keep Tab inside the guide modal while allowing keyboard access to all links, checkboxes, and buttons inside it.
     $('shortcuts-modal').addEventListener('keydown', (e) => {
       if (e.key !== 'Tab') return;
-      e.preventDefault();
-      (document.activeElement === $('btn-close-shortcuts') ? $('shortcuts-card') : $('btn-close-shortcuts')).focus();
+      const modal = $('shortcuts-modal');
+      const focusable = Array.from(
+        modal.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]):not([hidden]), input:not([disabled]):not([hidden]), [tabindex]:not([tabindex="-1"])'
+        )
+      ).filter((el) => el.getClientRects().length > 0);
+      if (!focusable.length) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const active = document.activeElement as HTMLElement | null;
+      if (e.shiftKey && (active === first || !modal.contains(active))) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && (active === last || !modal.contains(active))) {
+        e.preventDefault();
+        first.focus();
+      }
     });
 
     // ---- Toast
@@ -685,6 +816,18 @@ export class DipLoFiUI {
     });
   }
 
+  /** v6.0, the Passport's bid list: tune straight into a post not yet served ("New posting: ..." with Undo). */
+  postTo(genre: GenreId): void {
+    setVia('button'); // analytics
+    this.changeMix(() => {
+      this.store.selectGenre(genre);
+      return `New posting: ${GENRES[genre].postTitle}`;
+    });
+    const s = this.store.get();
+    if (!s.hasEntered) void this.enterAndPlay();
+    else if (!s.isPlaying) void this.togglePlayback();
+  }
+
   stepStation(delta: number): void {
     setVia(delta > 0 ? 'next' : 'previous'); // analytics
     const i = GENRE_ORDER.indexOf(this.store.get().config.genre);
@@ -710,10 +853,13 @@ export class DipLoFiUI {
   }
 
   newVariation(): void {
-    const locks = this.store.get().config.locks;
-    const lockedCount = (locks.chords ? 1 : 0) + (locks.drums ? 1 : 0) + (locks.melody ? 1 : 0);
-    if (lockedCount === 3) {
-      this.showToast('All 3 parts are locked. The delegation refuses to budge: unlock one for a new variation.', 3600);
+    const cfg = this.store.get().config;
+    const locks = cfg.locks;
+    const beatless = (UNUSED_LAYERS[cfg.genre] ?? []).includes('drumsLevel');
+    const activeKeys: LockKey[] = beatless ? ['chords', 'melody'] : ['chords', 'drums', 'melody'];
+    const lockedCount = activeKeys.filter((k) => locks[k]).length;
+    if (lockedCount === activeKeys.length) {
+      this.showToast(`All ${activeKeys.length} parts are locked. The delegation refuses to budge: unlock one for a new variation.`, 3600);
       return;
     }
     this.changeMix(() => {
@@ -799,6 +945,34 @@ export class DipLoFiUI {
     this.showToast(next ? 'Laptop saver on. Lower resolution, quieter fan.' : 'Laptop saver off. Full visual detail.');
   }
 
+  private toggleKeepAwake(): void {
+    const next = !this.store.get().keepAwake;
+    this.store.updateUI({ keepAwake: next });
+    this.showToast(next ? 'Keep screen awake: on while DipLoFi is in front and playing.' : 'The screen sleeps as usual again.');
+  }
+
+  /* ---- Space Ambient's Sound Lab: live activity dots ---------------------- */
+
+  /** While the Mix tab shows the lab and the music plays, a dot on each layer's switch follows its level. */
+  private syncLabMeter(on: boolean): void {
+    if (on && this.labTimer === null) {
+      const tick = (): void => {
+        const a = this.audio.spaceActivity();
+        this.root.querySelectorAll<HTMLElement>('[data-layer-dot]').forEach((dot) => {
+          const v = a ? a[dot.dataset.layerDot as SpaceLayerId] : 0;
+          dot.style.setProperty('--level', v.toFixed(2));
+          dot.classList.toggle('is-live', v > 0.08);
+        });
+      };
+      tick();
+      this.labTimer = window.setInterval(tick, 160);
+    } else if (!on && this.labTimer !== null) {
+      window.clearInterval(this.labTimer);
+      this.labTimer = null;
+      this.root.querySelectorAll<HTMLElement>('[data-layer-dot]').forEach((dot) => { dot.classList.remove('is-live'); dot.style.setProperty('--level', '0'); });
+    }
+  }
+
   /* ---- Panels ------------------------------------------------------------ */
 
   /** Opens the stations panel on one of its three lists (the last one used when none is named). */
@@ -809,7 +983,7 @@ export class DipLoFiUI {
       stationsView: view ?? s.stationsView,
       menuOpen: false,
       zenMode: false,
-      drawerOpen: s.drawerOpen && window.matchMedia(SIDE_BY_SIDE).matches,
+      drawerOpen: false,
     });
   }
 
@@ -820,7 +994,7 @@ export class DipLoFiUI {
       drawerTab: tab ?? s.drawerTab,
       menuOpen: false,
       zenMode: false,
-      stationsOpen: s.stationsOpen && window.matchMedia(SIDE_BY_SIDE).matches,
+      stationsOpen: false,
     });
   }
 
@@ -999,6 +1173,8 @@ export class DipLoFiUI {
     this.el('toast-close').hidden = !opts.persistent;
     el.classList.toggle('is-persistent', !!opts.persistent);
     el.classList.add('is-visible');
+    document.body.classList.add('toast-up');
+    document.body.style.setProperty('--toast-foot', `${el.offsetTop + el.offsetHeight}px`); // on a phone the stamp chip waits below it
     this.toastIsAudioNotice = false;
     if (this.toastTimeout !== null) clearTimeout(this.toastTimeout);
     this.toastTimeout = opts.persistent ? null : window.setTimeout(() => this.hideToast(), ms);
@@ -1008,6 +1184,7 @@ export class DipLoFiUI {
     const el = this.el('toast');
     if (el.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
     el.classList.remove('is-visible', 'is-persistent');
+    document.body.classList.remove('toast-up');
     this.el('toast-action').hidden = true;
     this.el('toast-close').hidden = true;
     this.toastIsAudioNotice = false;
@@ -1022,7 +1199,7 @@ export class DipLoFiUI {
   /** The bar may dim to the resting line only while music plays and nothing is open. */
   private mayRest(): boolean {
     const s = this.store.get();
-    return s.hasEntered && s.isPlaying && !s.zenMode && !s.drawerOpen && !s.stationsOpen && !s.menuOpen && !s.shortcutsOpen;
+    return s.hasEntered && s.isPlaying && !s.zenMode && !s.drawerOpen && !s.stationsOpen && !s.menuOpen && !s.shortcutsOpen && !this.palette.isOpen;
   }
 
   private syncTimerUI(state: AppState): void {
@@ -1124,6 +1301,8 @@ export class DipLoFiUI {
     document.body.classList.toggle('drawer-is-open', state.drawerOpen);
     document.body.classList.toggle('sheet-is-open', state.stationsOpen);
     document.body.classList.toggle('world-far', config.world === 'farStation'); // the shuttle's sill and pouch show past the scrim
+    document.body.classList.toggle('world-border', config.world === 'borderPost'); // the crossing's events show past the scrim
+    document.body.classList.toggle('world-low', LOW_WORLDS.has(config.world)); // and so do the events of these four
 
     // ---- Welcome screen
     $('landing-overlay').classList.toggle('is-hidden', state.hasEntered);
@@ -1131,6 +1310,10 @@ export class DipLoFiUI {
     const resuming = this.options.resumed && encodeConfigToHash(config) === this.resumeHash;
     $('tune-in-label').textContent = `${resuming ? 'Resume' : 'Play'} ${meta.name}`;
     $('tune-in-what').textContent = resuming ? `${tasking ? `${tasking.label} · ` : ''}${meta.postTitle} · where you left off` : meta.postTitle;
+    const last = this.options.lastConfig;
+    const offerLast = !!last && !state.hasEntered && encodeConfigToHash(last) !== encodeConfigToHash(config);
+    $('btn-landing-resume').hidden = !offerLast;
+    if (offerLast && last) $('landing-resume-label').textContent = `${GENRES[last.genre].name} · ${GENRES[last.genre].postTitle}`;
     const world = WORLDS[config.world];
     const when = config.timeOfDay === 'dawn' ? 'This morning’s' : config.timeOfDay === 'golden' ? 'This evening’s' : 'Tonight’s';
     $('landing-view').textContent = `${when} view: ${world.view ?? `${world.name}, ${world.subtitle.charAt(0).toLowerCase()}${world.subtitle.slice(1)}`}`;
@@ -1255,6 +1438,8 @@ export class DipLoFiUI {
     const ambMeta = AMBIENCE_META[config.ambienceMode];
     $('lbl-slider-rain').textContent = ambMeta.sliderLabel;
     $('sub-slider-rain').textContent = ambMeta.sub;
+    $('sub-slider-vocals').textContent = config.genre === 'ambient' ? 'far-off voice' : 'chops & choir';
+    $('lbl-slider-drumsLevel').textContent = isSpa(config) ? 'Singing bowls' : 'Drums';
 
     for (const spec of ALL_SLIDERS) {
       const input = $<HTMLInputElement>(`slider-${spec.key}`);
@@ -1265,8 +1450,12 @@ export class DipLoFiUI {
       input.setAttribute('aria-valuetext', spec.ends ? `${pct}% between ${spec.ends[0]} and ${spec.ends[1]}` : text);
       this.fill(input);
     }
-    // Café Jazz and Packout play every part themselves: the 8-bit blend has nothing to change there (DP-5).
-    $('slider-chiptune').closest<HTMLElement>('.slider-row')!.hidden = NO_CHIPTUNE.includes(config.genre);
+    // A slider with nothing to change on this station is not shown (DP-5).
+    const unused = UNUSED_LAYERS[config.genre] ?? [];
+    for (const key of ['vocals', 'drumsLevel', 'chiptune'] as const) $(`slider-${key}`).closest<HTMLElement>('.slider-row')!.hidden = unused.includes(key);
+    const beatless = unused.includes('drumsLevel');
+    $('select-drum-pattern').closest<HTMLElement>('.slider-row')!.hidden = beatless;
+    this.root.querySelector<HTMLElement>('[data-lock="drums"]')!.hidden = beatless;
     const bpm = $<HTMLInputElement>('slider-bpm');
     bpm.min = String(meta.bpmMin);
     bpm.max = String(meta.bpmMax);
@@ -1311,6 +1500,59 @@ export class DipLoFiUI {
       mark('[data-station-mode]', 'stationMode', activeIdx);
     }
 
+    // v6: Desert Acoustic's dusk voices & throat chants
+    const isDesert = config.genre === 'desert';
+    $('desert-voices-section').hidden = !isDesert;
+    if (isDesert) {
+      const dv = config.desertVoice ?? 'journey';
+      this.root.querySelectorAll<HTMLButtonElement>('[data-desert-voice]').forEach((btn) => {
+        const on = btn.dataset.desertVoice === dv;
+        btn.classList.toggle('is-active', on);
+        btn.setAttribute('aria-pressed', String(on));
+      });
+      const vPct = Math.round(config.vocals * 100);
+      const dvSlider = $('slider-desert-vocals') as HTMLInputElement;
+      if (document.activeElement !== dvSlider) dvSlider.value = String(vPct);
+      const dvText = config.vocals < 0.02 ? 'Off' : `${vPct}%`;
+      $('val-desert-vocals').textContent = dvText;
+      dvSlider.setAttribute('aria-valuetext', dvText);
+      this.fill(dvSlider);
+    }
+
+    // Global choir voice selector (Fine-tune -> Layers, only on choir-enabled stations)
+    const showChoirVoice = config.genre !== 'desert' && config.genre !== 'ambient' && STYLES[config.genre].vocal.oohs <= 1;
+    $('choir-voice-row').hidden = !showChoirVoice;
+    if (showChoirVoice) {
+      const cv = config.choirVoice ?? 'classic';
+      const cvMeta = CHOIR_VOICES.find((x) => x.id === cv) ?? CHOIR_VOICES[0];
+      $('val-choir-voice').textContent = cvMeta.label;
+      this.root.querySelectorAll<HTMLButtonElement>('[data-choir-voice]').forEach((btn) => {
+        const on = btn.dataset.choirVoice === cv;
+        btn.classList.toggle('is-active', on);
+        btn.setAttribute('aria-pressed', String(on));
+      });
+    }
+
+    // v6: Space Ambient's lab, only on Space Ambient
+    const lab = config.genre === 'ambient';
+    $('space-layers-section').hidden = !lab;
+    if (lab) {
+      const sl = config.spaceLayers ?? DEFAULT_SPACE_LAYERS;
+      this.root.querySelectorAll<HTMLButtonElement>('[data-space-layer]').forEach((btn) => {
+        const on = sl[btn.dataset.spaceLayer as SpaceLayerId] !== false;
+        btn.classList.toggle('is-active', on);
+        btn.setAttribute('aria-pressed', String(on));
+      });
+      $('space-layers-hint').hidden = SPACE_LAYER_ORDER.some((id) => sl[id] !== false);
+      this.root.querySelectorAll<HTMLButtonElement>('[data-space-preset]').forEach((btn) => {
+        const p = SPACE_PRESETS.find((x) => x.id === btn.dataset.spacePreset);
+        const on = !!p && SPACE_LAYER_ORDER.every((id) => (sl[id] !== false) === p.layers[id]);
+        btn.classList.toggle('is-active', on);
+        btn.setAttribute('aria-pressed', String(on));
+      });
+    }
+    this.syncLabMeter(lab && state.drawerOpen && state.drawerTab === 'sound' && state.isPlaying);
+
     mark('[data-world]', 'world', config.world);
     renderFieldLog(config.world, config.seed); // deepField
     mark('[data-tod]', 'tod', config.timeOfDay);
@@ -1324,16 +1566,17 @@ export class DipLoFiUI {
     $('oncall-section').hidden = config.world !== 'tropicalCoast';
     $('desktheme-section').hidden = config.world !== 'deskInbox';
     // v5 WO-0.6; Far Station on any station: the moving box drifts past there only with this on
-    $('pouchstrays-section').hidden = !(config.world === 'farStation' || (DRIFT_WORLDS.includes(config.world) && GENRES[config.genre].driftJokes === false));
+    $('pouchstrays-section').hidden = !(config.world === 'farStation' || (config.world === 'deepField' && GENRES[config.genre].driftJokes === false));
     setSwitch('toggle-pouchstrays', state.pouchStrays);
-    $('wakelock-row').hidden = !('wakeLock' in navigator); // v5 WO-0.5
-    setSwitch('toggle-wakelock', state.keepAwake);
     mark('[data-desktheme]', 'desktheme', state.deskTheme);
     $('weather-section').hidden = SKYLESS_WORLDS.includes(config.world);
     setSwitch('toggle-lowpower', config.lowPower);
     setSwitch('menu-lowpower', config.lowPower);
     setSwitch('toggle-audioonly', state.audioOnly);
     setSwitch('menu-audioonly', state.audioOnly);
+    $('wakelock-row').hidden = $('menu-wakelock').hidden = !('wakeLock' in navigator); // v5 WO-0.5
+    setSwitch('toggle-wakelock', state.keepAwake);
+    setSwitch('menu-wakelock', state.keepAwake);
     $('audio-only-card').hidden = !state.audioOnly;
     setSwitch('toggle-quiet', quietHours.active);
     if (!quietHours.active) {

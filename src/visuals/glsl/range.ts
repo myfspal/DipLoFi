@@ -195,6 +195,118 @@ vec3 rLight(vec3 n, vec3 alb) {
   return alb * lin;
 }
 
+// ---- Lights out on the water: a small boat fishing by lamplight; where there is no water, a camp ----
+// One cell every 3 units of travel holds one or not (hashed, so it is always the same boat in the same place).
+// Drawn on an upright card facing us; the water mirrors it. q: units of the boat's half length, its waterline at y 0.
+vec4 rBoat(vec2 q, float aa, float kind, float lit, vec3 warm) {
+  vec4 o = vec4(0.0);
+  #define rPut(c_, d_) { float m_ = clamp(0.5 - (d_) / aa, 0.0, 1.0); o = vec4(mix(o.rgb, c_, m_), max(o.a, m_)); }
+  vec3 sky = u_skyMid * 0.7 + u_horizon * 0.25;
+  if (kind > 0.5) {
+    // a tent, lit from inside
+    float tent = max(abs(q.x) * 0.86 + q.y * 0.62 - 0.6, -q.y - 0.2);
+    rPut(mix(vec3(0.62, 0.5, 0.36) * sky, warm * (0.5 + 0.5 * exp(-dot(q - vec2(0.0, 0.2), q - vec2(0.0, 0.2)) * 4.0)), lit * 0.8), tent);
+    rPut(mix(vec3(0.1) * sky, warm * 1.5, lit), max(abs(q.x) * 1.9 + q.y * 0.62 - 0.36, -q.y - 0.2));
+    return o;
+  }
+  // the hull: a sheer that rises to the bow (left) and a little to the stern
+  float sheer = 0.17 + 0.17 * q.x * q.x + (q.x < 0.0 ? 0.13 * q.x * q.x : 0.0);
+  float hull = max(max(q.y - sheer, -q.y - 0.03), abs(q.x + 0.02) - 0.78 - 0.55 * q.y);
+  // someone sitting amidships, a stub of a cabin aft, and the lamp's pole over the side
+  rPut(vec3(0.16, 0.12, 0.1) * sky + warm * 0.3 * lit, min(length((q - vec2(-0.12, 0.3)) * vec2(1.25, 0.8)) - 0.14, length(q - vec2(-0.13, 0.54)) - 0.085));
+  rPut(vec3(0.75, 0.7, 0.6) * sky + warm * 0.12 * lit, max(abs(q.x - 0.45) - 0.2, max(q.y - 0.56, 0.1 - q.y)));
+  rPut(vec3(0.3, 0.12, 0.09) * sky, max(abs(q.x - 0.45) - 0.25, abs(q.y - 0.585) - 0.035));
+  rPut(vec3(0.12) * sky, max(abs(q.x + 0.5) - 0.018, max(q.y - 0.8, -q.y)));
+  rPut(mix(vec3(0.14, 0.26, 0.3), vec3(0.72, 0.68, 0.6), step(sheer - 0.075, q.y)) * sky + warm * lit * 0.22 * exp(-dot(q - vec2(-0.5, 0.3), q - vec2(-0.5, 0.3)) * 3.0), hull);
+  return o;
+}
+vec3 rFleet(vec3 col, vec3 ro, vec3 rd, float tScene, float tWater, float focal, float dusk) {
+  vec3 warm = vec3(1.0, 0.72, 0.38);
+  int kz0 = u_cell.y / 3;
+  for (int j = 7; j >= 0; j--) {
+    int kz = kz0 + j;
+    bool sea = u_pA.w > 0.0;
+    if (rSeed(kz, 607) > (sea ? 0.72 : 0.34)) continue;
+    float dz = float(j * 3 - (u_cell.y - kz0 * 3)) - u_frac.y + 3.0 * rSeed(kz, 613);
+    if (dz < 0.9) continue;
+    float o = (rSeed(kz, 617) < 0.5 ? -1.0 : 1.0) * u_pB.y * (0.3 + 1.15 * rSeed(kz, 619));
+    // world-fixed, as the outposts are; where that is dry land, a small lake nearer the lane may do instead
+    float lane = pathX(dz) + 0.031 * dz;
+    vec2 xz = vec2(lane + o, dz), xz2 = vec2(lane + o * 0.22, dz);
+    bool n1 = rNear(ro, rd, xz, 0.16), n2 = rNear(ro, rd, xz2, 0.3);
+    if (!n1 && !n2) continue;
+    float base = u_pA.w;
+    // open water all round, judged on the arrival geometry so that none comes or goes as we near it
+    float g = 0.0;
+    vec2 v = vec2(0.031 * dz, 0.0);
+    if (sea) {
+      for (int i = 0; i < 6; i++) {
+        if (i == 3) {
+          if (g < base * 0.8) break;
+          if (!n2) { g = 1e3; break; }
+          xz = xz2;
+          g = 0.0;
+        }
+        int e = i % 3;
+        vec2 p = xz + (e == 0 ? vec2(0.0) : e == 1 ? vec2(-0.09, 0.0) : vec2(0.09, 0.0));
+        g = max(g, shapeHeight(p - v, mtnM(p + u_frac.xy, 0.0)));
+      }
+      if (g >= base * 0.8) {
+        // the mountains and the mesas have little water: there it may be a camp on the shore
+        if (base > 0.1 || rSeed(kz, 653) > 0.45) continue;
+        sea = false;
+      }
+    }
+    if (!sea) {
+      // on fairly level ground, judged as the water is
+      xz = vec2(lane + o * 0.45, dz);
+      if (!rNear(ro, rd, xz, 0.16)) continue;
+      float gl = shapeHeight(xz - v - vec2(0.05, 0.0), mtnM(xz - vec2(0.05, 0.0) + u_frac.xy, 0.0));
+      float gr = shapeHeight(xz - v + vec2(0.05, 0.0), mtnM(xz + vec2(0.05, 0.0) + u_frac.xy, 0.0));
+      if (abs(gl - gr) > 0.035 || min(gl, gr) < u_pA.w + 0.01) continue;
+      base = hM(xz);
+    }
+    float S = (sea ? 0.056 : 0.06) * (0.85 + 0.3 * rSeed(kz, 631));
+    vec2 n = normalize(xz - ro.xz);
+    float den = dot(rd.xz, n);
+    if (den < 0.05) continue;
+    float t = dot(xz - ro.xz, n) / den;
+    vec3 h = ro + rd * t;
+    float turn = rSeed(kz, 641) < 0.5 ? -1.0 : 1.0, ph = rSeed(kz, 643) * 6.28;
+    float calm = u_rangeX.w;
+    vec2 q = vec2(dot(h.xz - xz, vec2(n.y, -n.x)) * turn, h.y - base) / S;
+    float px = t / (focal * u_resolution.y) / S;           // a pixel, in the boat's units
+    float show = smoothstep(21.0, 16.0, dz) * smoothstep(0.9, 1.3, dz);
+    float lit = dusk;
+    // the picture, or below the waterline its mirror image
+    bool mirror = sea && q.y < 0.0 && tWater > 0.0;
+    vec2 b = vec2(q.x, abs(q.y));
+    if (mirror) b.x += 0.06 * sin(q.y * 16.0 + u_time * 1.7 * calm + ph);
+    b.y -= 0.02 * sin(u_time * 0.9 * calm + ph);
+    b = rot2(0.03 * sin(u_time * 0.7 * calm + ph * 2.0)) * b;
+    bool open = mirror || t < tScene + 0.02;
+    if (open && abs(b.x) < 1.5 && b.y < 1.1) {
+      vec4 bt = rBoat(b, max(px * 1.4, 0.03), sea ? 0.0 : 1.0, lit, warm);
+      col = mix(col, rangeFog(bt.rgb, rd, t, base), bt.a * show * (mirror ? 0.42 * exp(q.y * 1.6) : 1.0));
+    }
+    if (lit > 0.0) {
+      // the lamp, its halo, and its long broken reflection toward us
+      vec2 lp = sea ? vec2(-0.5, 0.86) : vec2(0.0, 0.16);
+      float far = exp(-t * 0.03 * u_pC.w) * lit * show;
+      vec2 d = q - lp;
+      float r = max(px * 1.5, 0.08);
+      if (open && !mirror) col += warm * (exp(-dot(d, d) / (r * r)) * (sea ? 1.9 : 0.9) + exp(-dot(d, d) / (r * r * 14.0 + 0.6)) * 0.26) * far;
+      if (mirror) {
+        float w = max(px * 1.4, 0.1 + 0.07 * -q.y);
+        float x = q.x - lp.x + 0.1 * sin(q.y * 9.0 + u_time * 2.1 * calm + ph) * min(-q.y, 1.0);
+        float dash = 0.55 + 0.45 * sin(q.y * 21.0 / (1.0 - q.y * 0.4) - u_time * 1.6 * calm + ph);
+        col += warm * exp(-x * x / (w * w)) * exp(q.y * 0.42) * mix(0.7, dash, smoothstep(0.35, 0.1, px)) * 0.95 * far;
+      }
+    }
+  }
+  return col;
+}
+
 vec3 rDiscover(vec3 col, vec3 ro, vec3 rd, float tScene, float focal) {
   float px = 1.0 / focal;
   float night = smoothstep(0.3, 0.75, u_sky.x);
@@ -700,6 +812,7 @@ vec3 renderRange(vec2 uv) {
     float low = smoothstep(0.32, 0.03, u_sun.y) * smoothstep(-0.1, 0.0, u_sun.y) * (1.0 - 0.7 * u_sky.w) * (1.0 - 0.75 * ov) * (1.0 - 0.6 * u_rain);
     col += u_sunCol * (pow(sd, 14.0) * 0.10 + pow(sd, 90.0) * 0.12) * low;
   }
+  col = rFleet(col, ro, rd, tw > 0.0 ? tw : (hit > 0.0 ? hit : 1e9), tw, focal, max(smoothstep(0.2, 0.6, u_sky.x), u_onCall));
   col = rDiscover(col, ro, rd, tw > 0.0 ? tw : (hit > 0.0 ? hit : 1e9), focal);
   // exposure + a touch of saturation: the shared filmic curve is tuned for the flat postcards
   col *= 1.5;

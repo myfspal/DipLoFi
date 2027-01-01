@@ -17,7 +17,8 @@ export type GenreId =
   | 'zen'
   | 'chiptune'
   | 'jazz'
-  | 'downtempo';
+  | 'downtempo'
+  | 'desert'; // v6
 
 export type DrumPatternId =
   | 'auto'
@@ -36,6 +37,7 @@ export type WorldId =
   | 'farStation' // farStation
   | 'packout' // packout
   | 'poolside' // poolside
+  | 'borderPost' // v6: Desert Acoustic
   | 'rainCorridor'
   | 'pixelForest'
   | 'endlessRange'
@@ -48,8 +50,7 @@ export type WorldId =
   | 'cascadeValley'
   | 'neonCity'
   | 'visaWindow' // visaWindow
-  | 'deskInbox' // deskInbox
-  | 'orbitalHorizon';
+  | 'deskInbox'; // deskInbox
 
 /** 'infinite' worlds are seed-generated and travel forever; 'postcard' worlds are the fixed v1 scenes. */
 export type WorldKind = 'infinite' | 'postcard';
@@ -69,13 +70,67 @@ export type PianoVoiceId = 'felt' | 'grand';
 /** Contextual per-station timbre/ensemble character toggle (e.g. Brushes vs Ride in Jazz, Nylon vs electric piano in Bossa). */
 export type StationStyleId = 'classic' | 'alt';
 
+/** Global choir voice character for choir-enabled stations (Fine-tune -> Layers). */
+export type ChoirVoiceId = 'classic' | 'satb' | 'baritone';
+export const CHOIR_VOICES: ReadonlyArray<{ id: ChoirVoiceId; label: string; sub: string; toast: string }> = [
+  { id: 'classic', label: 'Classic', sub: 'Warm alto choir', toast: 'Choir voice: Classic. Warm alto blend.' },
+  { id: 'satb', label: 'Wide SATB', sub: 'Stereo cathedral', toast: 'Choir voice: Wide SATB. Eight-voice stereo cathedral.' },
+  { id: 'baritone', label: 'Baritone', sub: 'Deep modal 5ths', toast: 'Choir voice: Baritone. Low chest open fifths.' },
+];
+
+/** Desert Acoustic's vocal paths (Mix tab): alternating Journey, rare canyon solo cry, or chants & deep drone. */
+export type DesertVoiceId = 'journey' | 'cry' | 'full';
+export const DESERT_VOICES: ReadonlyArray<{ id: DesertVoiceId; label: string; sub: string; toast: string }> = [
+  { id: 'journey', label: 'Journey', sub: 'Oud songs, now and then a chant', toast: 'Desert voices: Journey. The oud with calls and cries, and now and then a chant song.' },
+  { id: 'cry', label: 'Oud & Solo Cry', sub: 'Oud with calls and long cries', toast: 'Desert voices: Oud & Solo Cry. The oud, with calls and long cries in a canyon hall.' },
+  { id: 'full', label: 'Chants & Drone', sub: 'Chant and oud take turns', toast: 'Desert voices: Chants & Drone. A low chant answered by a cry, then the oud.' },
+];
+
+/** v6: Space Ambient's six layers, each switched on or off by the listener while it plays (the Sound tab's lab). */
+export type SpaceLayerId = 'nebula' | 'pulse' | 'motif' | 'swells' | 'beacon' | 'strings';
+export type SpaceLayers = Record<SpaceLayerId, boolean>;
+export const SPACE_LAYER_ORDER: readonly SpaceLayerId[] = ['nebula', 'pulse', 'motif', 'swells', 'beacon', 'strings'];
+export const DEFAULT_SPACE_LAYERS: SpaceLayers = { nebula: true, pulse: true, motif: true, swells: true, beacon: true, strings: true };
+export const SPACE_LAYER_META: Record<SpaceLayerId, { label: string; sub: string }> = {
+  nebula: { label: 'Deep C2 Nebula', sub: 'Low drone & sub' },
+  pulse: { label: 'Analog Pulse', sub: 'Dark echo arp' },
+  motif: { label: 'CS-80 Motif', sub: 'Mid signal & chimes' },
+  swells: { label: 'Austere Fifths', sub: 'Open 5ths & holo' },
+  beacon: { label: 'Beacon Call', sub: 'Glide & sonar' },
+  strings: { label: 'Horizon Strings', sub: 'Bowed arc & build' },
+};
+
+/** `sl` in a link: one bit a layer (nebula 1, pulse 2, motif 4, swells 8, beacon 16, strings 32), plus bit 6 (64) marking a 6-layer link. All on (63) is left out. */
+export function spaceLayersMask(l: SpaceLayers): number {
+  return SPACE_LAYER_ORDER.reduce((m, id, i) => (l[id] ? m | (1 << i) : m), 0);
+}
+export function spaceLayersFromMask(mask: unknown): SpaceLayers {
+  if (typeof mask !== 'number' || !Number.isInteger(mask) || mask < 0) return { ...DEFAULT_SPACE_LAYERS };
+  const hasV61 = (mask & 64) !== 0;
+  const bits = mask & 63;
+  if ((!hasV61 && mask > 63) || (hasV61 && mask > 127)) return { ...DEFAULT_SPACE_LAYERS };
+  const out = {} as SpaceLayers;
+  SPACE_LAYER_ORDER.forEach((id, i) => {
+    // Legacy 5-bit links (0..31, no bit 6) had no strings layer: default strings on.
+    if (id === 'strings' && !hasV61 && mask <= 31) out[id] = true;
+    else out[id] = (bits & (1 << i)) !== 0;
+  });
+  return out;
+}
+
 export interface StationModeSpec {
   heading: string;
   key: 'pianoVoice' | 'stationStyle';
-  options: [
-    { value: string; label: string; sub: string; toast: string },
-    { value: string; label: string; sub: string; toast: string },
-  ];
+  options: [StationModeOption, StationModeOption];
+}
+
+export interface StationModeOption {
+  value: string;
+  label: string;
+  sub: string;
+  toast: string;
+  /** This style's own tempo: switching moves the slider here, unless the listener has set a tempo of their own. */
+  bpm?: number;
 }
 
 export const STATION_MODES: Partial<Record<GenreId, StationModeSpec>> = {
@@ -101,6 +156,25 @@ export const STATION_MODES: Partial<Record<GenreId, StationModeSpec>> = {
     options: [
       { value: 'classic', label: 'Neon Synth', sub: 'Analog saw & polysynth brass', toast: 'Synthwave: Neon Synth. Analog saw & brass.' },
       { value: 'alt', label: 'Midnight Sax', sub: 'Lush 80s hall tenor sax', toast: 'Synthwave: Midnight Sax. Lush 80s hall tenor sax.' },
+    ],
+  },
+  desert: { // v6
+    heading: 'Lead voice',
+    key: 'stationStyle',
+    options: [
+      { value: 'classic', label: 'Double-Course Oud', sub: 'Warm acoustic pluck', toast: 'Desert: Double-Course Oud. Warm paired strings.' },
+      { value: 'alt', label: 'Desert Guitar', sub: 'Clean spring-echo twang', toast: 'Desert: Desert Guitar. Clean twang and a spring echo.' },
+    ],
+  },
+  zen: {
+    // Spa Calm is what the station opens on, though its value is 'alt'. Temple Garden plays only for a listener
+    // who picked it, and is the one written into links (`sv: 'temple'`): a link or a last visit that names no
+    // style opens on Spa Calm (owner, Dec 29 2026).
+    heading: 'Mood',
+    key: 'stationStyle',
+    options: [
+      { value: 'alt', label: 'Spa Calm', sub: 'Warm strings & singing bowls', toast: 'Zen Garden: Spa Calm. Warm strings and singing bowls.', bpm: 52 },
+      { value: 'classic', label: 'Temple Garden', sub: 'Koto, drum & long silences', toast: 'Zen Garden: Temple Garden. Koto, a far-off drum, and room between them.', bpm: 60 },
     ],
   },
   lofi: {
@@ -133,20 +207,29 @@ export function effectiveSeeds(cfg: { seed: string; layerSeeds?: LayerSeeds }): 
   return { chords: ls.chords ?? cfg.seed, drums: ls.drums ?? cfg.seed, melody: ls.melody ?? cfg.seed };
 }
 
+/** The style a station opens on: the first one offered. */
+export function defaultStationStyle(genre: GenreId): StationStyleId {
+  const spec = STATION_MODES[genre];
+  return spec?.key === 'stationStyle' ? (spec.options[0].value as StationStyleId) : 'classic';
+}
+
+/** Zen Garden's Spa Calm: its own chords, band and levels, not just another instrument. */
+export function isSpa(c: { genre: GenreId; stationStyle?: StationStyleId }): boolean {
+  return c.genre === 'zen' && c.stationStyle === 'alt';
+}
+
 /** True when two configs compose different music (as opposed to the same music mixed differently). */
 export function compositionChanged(
-  a: { seed: string; genre: GenreId; layerSeeds?: LayerSeeds },
-  b: { seed: string; genre: GenreId; layerSeeds?: LayerSeeds }
+  a: { seed: string; genre: GenreId; layerSeeds?: LayerSeeds; stationStyle?: StationStyleId },
+  b: { seed: string; genre: GenreId; layerSeeds?: LayerSeeds; stationStyle?: StationStyleId }
 ): boolean {
   const x = effectiveSeeds(a);
   const y = effectiveSeeds(b);
-  return a.genre !== b.genre || x.chords !== y.chords || x.drums !== y.drums || x.melody !== y.melody;
+  return a.genre !== b.genre || isSpa(a) !== isSpa(b) || x.chords !== y.chords || x.drums !== y.drums || x.melody !== y.melody;
 }
 
 /** Worlds out in space: no sky to have weather in, so the Weather choice is not offered there. */
-export const SKYLESS_WORLDS: readonly WorldId[] = ['orbitalHorizon', 'deepField', 'farStation'];
-/** The space scenes where strays from moving day can drift past (spaceDrift.ts; "Postcards from the Pouch"). */
-export const DRIFT_WORLDS: readonly WorldId[] = ['orbitalHorizon', 'deepField'];
+export const SKYLESS_WORLDS: readonly WorldId[] = ['deepField', 'farStation'];
 
 export const TIMES_OF_DAY: TimeOfDayId[] = ['dawn', 'golden', 'twilight', 'midnight'];
 export const WEATHERS: WeatherId[] = ['clear', 'rain', 'mist', 'starlight'];
@@ -204,7 +287,7 @@ export const GENRES: Record<GenreId, GenreMeta> = {
     defaultMix: { vocals: 0.22, melody: 0.62, chords: 0.72, bass: 0.68, drumsLevel: 0.7, chiptune: 0, rain: 0.42, ambienceMode: 'rain', vinyl: 0.5, warmth: 0.42, energy: 0.5, journey: 0.55, drumPattern: 'auto' },
   },
   piano: {
-    id: 'piano', name: 'Felt Piano', shortName: 'Piano', postTitle: 'The Residence Salon',
+    id: 'piano', name: 'Felt Piano', shortName: 'Piano', postTitle: 'Line Advance Haze',
     tagline: 'Unhurried solo felt piano. No drums, no words — just room to think.',
     defaultBpm: 66, bpmMin: 54, bpmMax: 84,
     defaultWorld: 'cloudSea', defaultTimeOfDay: 'dawn', defaultWeather: 'mist',
@@ -268,16 +351,16 @@ export const GENRES: Record<GenreId, GenreMeta> = {
   },
   ambient: {
     id: 'ambient', name: 'Space Ambient', shortName: 'Ambient', postTitle: 'Orbital Attaché',
-    tagline: 'Haunting slow-motion analog arps, cosmic brass swells and uncharted starlight.',
-    defaultBpm: 64, bpmMin: 50, bpmMax: 84,
-    defaultWorld: 'farStation', defaultTimeOfDay: 'midnight', defaultWeather: 'starlight', // v5 WO-1.4 step 5: Far Station (was deepField, before that orbitalHorizon); links keep their own world
+    tagline: 'Deep-space nebula, dark analog pulse, CS-80 motifs, bowed horizon arcs and distant telemetry.',
+    defaultBpm: 60, bpmMin: 48, bpmMax: 80,
+    defaultWorld: 'farStation', defaultTimeOfDay: 'midnight', defaultWeather: 'starlight', // v5 WO-1.4 step 5: Far Station (was deepField); links keep their own world
     driftJokes: false, // v5 WO-0.6: awe, not whimsy; "Postcards from the Pouch" brings the strays back
-    defaultMix: { vocals: 0.42, melody: 0.68, chords: 0.8, bass: 0.64, drumsLevel: 0, chiptune: 0, rain: 0.08, ambienceMode: 'cabin', vinyl: 0.12, warmth: 0.6, energy: 0.52, journey: 0.7, drumPattern: 'auto' },
+    defaultMix: { vocals: 0.6, melody: 0.80, chords: 0.72, bass: 0.74, drumsLevel: 0, chiptune: 0, rain: 0, ambienceMode: 'cabin', vinyl: 0, warmth: 0.86, energy: 0.54, journey: 0.72, drumPattern: 'auto' },
   },
   zen: {
     id: 'zen', name: 'Zen Garden', shortName: 'Zen', postTitle: 'The Tea Protocol',
-    tagline: 'Koto, bamboo flute, a far-off drum. Composure, rendered in pentatonic.',
-    defaultBpm: 60, bpmMin: 48, bpmMax: 76,
+    tagline: 'Koto, bamboo flute, singing bowls. Composure, rendered in pentatonic.',
+    defaultBpm: 52, bpmMin: 48, bpmMax: 76,
     defaultWorld: 'cascadeValley', defaultTimeOfDay: 'dawn', defaultWeather: 'mist',
     defaultMix: { vocals: 0.0, melody: 0.7, chords: 0.7, bass: 0.45, drumsLevel: 0.6, chiptune: 0, rain: 0.2, ambienceMode: 'rain', vinyl: 0.05, warmth: 0.56, energy: 0.4, journey: 0.62, drumPattern: 'auto' },
   },
@@ -309,6 +392,13 @@ export const GENRES: Record<GenreId, GenreMeta> = {
     defaultWorld: 'packout', defaultTimeOfDay: 'golden', defaultWeather: 'clear', // packout
     defaultMix: { vocals: 0.0, melody: 0.66, chords: 0.74, bass: 0.62, drumsLevel: 0.56, chiptune: 0, rain: 0, ambienceMode: 'rain', vinyl: 0.05, warmth: 0.6, energy: 0.5, journey: 0.6, drumPattern: 'auto' }, // packout
   }, // packout
+  desert: { // v6
+    id: 'desert', name: 'Desert Acoustic', shortName: 'Desert', postTitle: 'The Border',
+    tagline: 'Double-course oud, canyon slapback and a soft frame drum at dusk.',
+    defaultBpm: 86, bpmMin: 72, bpmMax: 100,
+    defaultWorld: 'borderPost', defaultTimeOfDay: 'twilight', defaultWeather: 'clear',
+    defaultMix: { vocals: 0.6, melody: 0.68, chords: 0.72, bass: 0.6, drumsLevel: 0.52, chiptune: 0, rain: 0.08, ambienceMode: 'brown', vinyl: 0.06, warmth: 0.66, energy: 0.48, journey: 0.58, drumPattern: 'auto' },
+  },
 };
 
 export const GENRE_ORDER: GenreId[] = [
@@ -328,12 +418,13 @@ export const GENRE_ORDER: GenreId[] = [
   'jazz',
   'downtempo',
   'packout', // packout
+  'desert', // v6: new stations go last, so number keys and older orders stay put
 ];
 
-/** The stations panel lists the sixteen in four groups of four, named from the music itself. */
+/** The stations panel lists the seventeen in four groups, named from the music itself. */
 export const STATION_GROUPS: Array<{ name: string; note: string; ids: GenreId[] }> = [
   { name: 'Unhurried', note: 'little or no drums', ids: ['piano', 'zen', 'ambient', 'packout'] },
-  { name: 'Steady', note: 'an easy backbeat', ids: ['lofi', 'bossa', 'jazz', 'downtempo'] },
+  { name: 'Steady', note: 'an easy backbeat', ids: ['lofi', 'bossa', 'jazz', 'downtempo', 'desert'] },
   { name: 'Moving', note: 'a pulse you can lean on', ids: ['tropical', 'indie', 'dub', 'garage'] },
   { name: 'Driving', note: 'fast and bright', ids: ['synthwave', 'stutter', 'liquid', 'chiptune'] },
 ];
@@ -351,12 +442,12 @@ export const WORLDS: Record<WorldId, { name: string; subtitle: string; kind: Wor
   tropicalCoast: { name: 'Tropical Coast', subtitle: 'Shimmering dusk ocean', kind: 'postcard' },
   cascadeValley: { name: 'Cascade Valley', subtitle: 'Misty alpine twilight', kind: 'postcard' },
   neonCity: { name: 'Neon Grid City', subtitle: 'Retro-future horizon', kind: 'postcard' },
-  orbitalHorizon: { name: 'Orbital Horizon', subtitle: 'Planetary starlight', kind: 'postcard' },
   visaWindow: { name: 'Visa Window', subtitle: 'Interview window, slow queue', kind: 'postcard' }, // visaWindow
   residence: { name: 'The Residence', subtitle: 'Reception room, quartet in the corner', kind: 'postcard' }, // residence
   deskInbox: { name: 'Inbox Desk', subtitle: 'A very busy morning, forever', kind: 'postcard' }, // deskInbox
   packout: { name: 'Packout Day', subtitle: 'Boxes, tape, one last look', kind: 'postcard' }, // packout
   poolside: { name: 'Poolside', subtitle: 'Infinity pool, out of office', kind: 'postcard' }, // poolside
+  borderPost: { name: 'The Border', subtitle: 'A mountain crossing, one lit window', kind: 'postcard', view: 'The Border, where the desert meets the pass' }, // v6: Desert Acoustic
 };
 
 export const WORLD_ORDER: WorldId[] = [
@@ -372,11 +463,11 @@ export const WORLD_ORDER: WorldId[] = [
   'poolside', // poolside
   'cascadeValley',
   'neonCity',
-  'orbitalHorizon',
   'visaWindow', // visaWindow
   'residence', // residence
   'deskInbox', // deskInbox
   'packout', // packout
+  'borderPost', // v6: Desert Acoustic
 ];
 
 export const DRUM_PATTERNS: Record<DrumPatternId, string> = {
@@ -422,6 +513,12 @@ export interface DipLoFiConfig {
   stationStyle: StationStyleId;
   /** Staffer on Duty: the work laptop and phone are out (on the beach, and lit up elsewhere). Visual only. */
   onCall: boolean;
+  /** v6: Space Ambient's six layers (the Sound tab's lab). A listener preference, kept across stations. */
+  spaceLayers: SpaceLayers;
+  /** Global choir voice character for choir-enabled stations. Kept across stations. */
+  choirVoice: ChoirVoiceId;
+  /** Desert Acoustic's physically modeled LF-glottal vocal mode. Kept across stations. */
+  desertVoice: DesertVoiceId;
 }
 
 export const BPM_MIN = 48;
@@ -456,8 +553,11 @@ export function createDefaultConfig(genre: GenreId = 'lofi', seed = generateDipl
     lowPower: false,
     skyDrift: false,
     pianoVoice: 'felt',
-    stationStyle: 'classic',
+    stationStyle: defaultStationStyle(genre),
     onCall: false,
+    spaceLayers: { ...DEFAULT_SPACE_LAYERS },
+    choirVoice: 'classic',
+    desertVoice: 'journey',
   };
 }
 
@@ -572,7 +672,13 @@ export function encodeConfigToHash(cfg: DipLoFiConfig): string {
   // Only written when it differs from the default, so older links stay compact.
   if (cfg.pianoVoice === 'grand') compact.pv = 'grand';
   if (cfg.stationStyle === 'alt') compact.sv = 'alt';
+  else if (cfg.genre === 'zen') compact.sv = 'temple';
+  if (cfg.choirVoice && cfg.choirVoice !== 'classic') compact.cv = cfg.choirVoice;
+  if (cfg.desertVoice && cfg.desertVoice !== 'journey') compact.dv = cfg.desertVoice;
   if (cfg.onCall) compact.oc = 1;
+  // v6: only when a Space Ambient layer is off, so every older (and every default) link stays as it was.
+  const sl = spaceLayersMask(cfg.spaceLayers ?? DEFAULT_SPACE_LAYERS);
+  if (sl !== 63) compact.sl = sl | 64;
   if (cfg.layerSeeds.chords || cfg.layerSeeds.drums || cfg.layerSeeds.melody) {
     compact.ls = cfg.layerSeeds;
   }
@@ -606,6 +712,9 @@ export function decodeConfigFromHash(hash: string): DipLoFiConfig | null {
     const pct = (v: unknown, fallback: number) =>
       typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(1, v / 100)) : fallback;
 
+    // A Zen Garden link with no style is from before it had two. It opens on Spa Calm, and at Spa Calm's tempo
+    // unless the listener had moved it off the 60 BPM the station used to open at.
+    const zenOld = genre === 'zen' && f.sv !== 'alt' && f.sv !== 'temple';
     const layerSeeds: LayerSeeds = {};
     if (typeof f.ls === 'object' && f.ls !== null && !Array.isArray(f.ls)) {
       const ls = f.ls as Record<string, unknown>;
@@ -628,7 +737,7 @@ export function decodeConfigFromHash(hash: string): DipLoFiConfig | null {
       layerSeeds,
       locks,
       bpm:
-        typeof f.b === 'number' && Number.isFinite(f.b)
+        typeof f.b === 'number' && Number.isFinite(f.b) && !(zenOld && Math.round(f.b) === 60)
           ? Math.max(meta.bpmMin, Math.min(meta.bpmMax, Math.round(f.b)))
           : base.bpm,
       vocals: pct(f.v, base.vocals),
@@ -644,7 +753,7 @@ export function decodeConfigFromHash(hash: string): DipLoFiConfig | null {
       warmth: pct(f.w, base.warmth),
       energy: pct(f.e, base.energy),
       journey: pct(f.j, base.journey),
-      world: own(WORLDS, f.sc) ? f.sc : f.sc === LEGACY_RAIN_WORLD ? 'rainCorridor' : base.world,
+      world: own(WORLDS, f.sc) ? f.sc : (typeof f.sc === 'string' && FORMER_WORLDS.get(f.sc)) || base.world,
       timeOfDay: TIMES_OF_DAY.includes(f.t as TimeOfDayId) ? (f.t as TimeOfDayId) : base.timeOfDay,
       weather: WEATHERS.includes(f.wt as WeatherId) ? (f.wt as WeatherId) : base.weather,
       crt: f.crt === 1 || f.crt === true,
@@ -652,9 +761,13 @@ export function decodeConfigFromHash(hash: string): DipLoFiConfig | null {
       // Links from before the option existed carry no `pv`/`sv`: they open on the classic voice.
       pianoVoice: f.pv === 'grand' ? 'grand' : 'felt',
       // A station without a second sound (Café Jazz had one once) opens on its only one.
-      stationStyle: f.sv === 'alt' && STATION_MODES[genre]?.key === 'stationStyle' ? 'alt' : 'classic',
+      stationStyle: zenOld ? defaultStationStyle(genre) : f.sv === 'alt' && STATION_MODES[genre]?.key === 'stationStyle' ? 'alt' : 'classic',
       // Links from before Staffer on Duty could be shared carry no `oc`: off.
       onCall: f.oc === 1 || f.oc === true,
+      // Links from before v6 carry no `sl`: every layer on.
+      spaceLayers: spaceLayersFromMask(f.sl ?? 63),
+      choirVoice: f.cv === 'satb' || f.cv === 'baritone' ? f.cv : 'classic',
+      desertVoice: f.dv === 'full' || f.dv === 'kargyraa' || f.dv === 'monastery' || f.dv === 'sygyt' ? 'full' : f.dv === 'cry' ? 'cry' : 'journey',
     };
   } catch {
     return null;
@@ -710,8 +823,11 @@ const todayKey = (): string => {
   return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
 };
 
-/** Links and pouches saved before the rain-city world was renamed still carry its old id. */
-const LEGACY_RAIN_WORLD = 'blade' + 'Runner';
+/** Links and pouches keep the scene id they were saved with. Where each id no longer in use opens now. */
+const FORMER_WORLDS: ReadonlyMap<string, WorldId> = new Map<string, WorldId>([
+  ['blade' + 'Runner', 'rainCorridor'], // renamed
+  ['orbitalHorizon', 'farStation'], // retired (owner, 23 Dec 2026): Far Station has the view from orbit
+]);
 
 export function loadPrefs(): Prefs {
   const defaults: Prefs = {
@@ -865,10 +981,15 @@ export class Store {
   private listeners = new Set<Listener>();
   private prefs: Prefs;
   private saveTimer: number | null = null;
+  private hashTimer: number | null = null;
 
   /** `resumeTasking`: the opening mix is the last visit's, so the tasking it was picked by still stands. */
   constructor(initialConfig: DipLoFiConfig, prefs: Prefs, resumeTasking = false) {
     this.prefs = prefs;
+    window.addEventListener('pagehide', () => {
+      this.flushHash();
+      this.flushPersist();
+    });
     const tasking = resumeTasking ? TASKINGS.find((t) => t.id === prefs.lastTasking && t.genre === initialConfig.genre) : undefined;
     // A resumed Staffer on Duty from before the link carried it keeps its laptop on the beach.
     const onCall = initialConfig.onCall || tasking?.id === ON_CALL_TASKING;
@@ -942,34 +1063,41 @@ export class Store {
 
   private persist(): void {
     if (this.saveTimer !== null) return;
-    this.saveTimer = window.setTimeout(() => {
+    this.saveTimer = window.setTimeout(() => this.flushPersist(), 400);
+  }
+
+  private flushPersist(): void {
+    if (this.saveTimer !== null) {
+      window.clearTimeout(this.saveTimer);
       this.saveTimer = null;
-      const s = this.state;
-      const q = s.quietHours;
-      // While Quiet Hours fades (or its hush stands), the last mix is the one from before the fade.
-      const lastConfig = q.active || q.hushed ? { ...s.config, energy: q.startEnergy, drumsLevel: q.startDrums, vocals: q.startVocals } : s.config;
-      this.prefs = {
-        volume: s.volume,
-        lowPower: s.config.lowPower,
-        keepBackdrop: !s.followStation,
-        lastHash: encodeConfigToHash(lastConfig),
-        focusMinutes: s.timer.focusMinutes,
-        breakMinutes: s.timer.breakMinutes,
-        sprintDate: todayKey(),
-        sprintCount: s.timer.completedSprints,
-        pouches: s.pouches,
-        lifetimeSprints: this.prefs.lifetimeSprints,
-        milestones: this.prefs.milestones,
-        stationsHeard: this.prefs.stationsHeard,
-        questIntroDate: this.prefs.questIntroDate, // questIntro
-        lastTasking: s.taskingId ?? '',
-        audioOnly: s.audioOnly,
-        deskTheme: s.deskTheme,
-        pouchStrays: s.pouchStrays,
-        keepAwake: s.keepAwake,
-      };
-      savePrefs(this.prefs);
-    }, 400);
+    } else {
+      return;
+    }
+    const s = this.state;
+    const q = s.quietHours;
+    // While Quiet Hours fades (or its hush stands), the last mix is the one from before the fade.
+    const lastConfig = q.active || q.hushed ? { ...s.config, energy: q.startEnergy, drumsLevel: q.startDrums, vocals: q.startVocals } : s.config;
+    this.prefs = {
+      volume: s.volume,
+      lowPower: s.config.lowPower,
+      keepBackdrop: !s.followStation,
+      lastHash: encodeConfigToHash(lastConfig),
+      focusMinutes: s.timer.focusMinutes,
+      breakMinutes: s.timer.breakMinutes,
+      sprintDate: todayKey(),
+      sprintCount: s.timer.completedSprints,
+      pouches: s.pouches,
+      lifetimeSprints: this.prefs.lifetimeSprints,
+      milestones: this.prefs.milestones,
+      stationsHeard: this.prefs.stationsHeard,
+      questIntroDate: this.prefs.questIntroDate, // questIntro
+      lastTasking: s.taskingId ?? '',
+      audioOnly: s.audioOnly,
+      deskTheme: s.deskTheme,
+      pouchStrays: s.pouchStrays,
+      keepAwake: s.keepAwake,
+    };
+    savePrefs(this.prefs);
   }
 
   /** Marks a one-time note as shown. True only the first time, so the caller shows it once. */
@@ -1005,6 +1133,30 @@ export class Store {
     return true; // questIntro
   } // questIntro
 
+  private flushHash(): void {
+    if (this.hashTimer !== null) {
+      window.clearTimeout(this.hashTimer);
+      this.hashTimer = null;
+    }
+    const hash = encodeConfigToHash(this.state.config);
+    if (hash && window.location.hash !== hash) {
+      try {
+        history.replaceState(null, '', hash);
+      } catch {
+        // Sandboxed iframes or file:// origins may restrict replaceState
+      }
+    }
+  }
+
+  private scheduleHash(immediate: boolean): void {
+    if (immediate) {
+      this.flushHash();
+      return;
+    }
+    if (this.hashTimer !== null) window.clearTimeout(this.hashTimer);
+    this.hashTimer = window.setTimeout(() => this.flushHash(), 150);
+  }
+
   updateConfig(patch: Partial<DipLoFiConfig>, syncUrl = true): void {
     this.state = { ...this.state, config: { ...this.state.config, ...patch } };
     // The fade itself never syncs the URL; any other change to the levels or station is the listener's.
@@ -1012,14 +1164,7 @@ export class Store {
       this.state = { ...this.state, quietHours: { ...this.state.quietHours, hushed: false } };
     }
     if (syncUrl) {
-      const hash = encodeConfigToHash(this.state.config);
-      if (hash && window.location.hash !== hash) {
-        try {
-          history.replaceState(null, '', hash);
-        } catch {
-          // Sandboxed iframes or file:// origins may restrict replaceState
-        }
-      }
+      this.scheduleHash('genre' in patch || 'seed' in patch);
     }
     const onCallChanged = this.state.config.onCall !== this.state.onCall;
     if (onCallChanged) this.state = { ...this.state, onCall: this.state.config.onCall };
@@ -1064,6 +1209,9 @@ export class Store {
     next.lowPower = cur.lowPower;
     next.skyDrift = cur.skyDrift;
     next.pianoVoice = cur.pianoVoice;
+    next.spaceLayers = cur.spaceLayers;
+    next.choirVoice = cur.choirVoice;
+    next.desertVoice = cur.desertVoice;
     if (!this.state.followStation) {
       next.world = cur.world;
       next.timeOfDay = cur.timeOfDay;
@@ -1093,6 +1241,9 @@ export class Store {
     const next = { ...createDefaultConfig(tasking.genre), ...tasking.patch };
     next.lowPower = cur.lowPower;
     next.pianoVoice = cur.pianoVoice;
+    next.spaceLayers = cur.spaceLayers;
+    next.choirVoice = cur.choirVoice;
+    next.desertVoice = cur.desertVoice;
     if (!this.state.followStation) {
       next.world = cur.world;
       next.timeOfDay = cur.timeOfDay;
@@ -1124,6 +1275,9 @@ export class Store {
     const { config, label } = buildDailyCableConfig();
     config.lowPower = cur.lowPower;
     config.pianoVoice = cur.pianoVoice;
+    config.spaceLayers = cur.spaceLayers;
+    config.choirVoice = cur.choirVoice;
+    config.desertVoice = cur.desertVoice;
     config.skyDrift = cur.skyDrift;
     // A pinned backdrop stays, as it does for a station change.
     if (!this.state.followStation) {
@@ -1179,7 +1333,8 @@ export class Store {
         weather,
         crt: follow ? (genre === 'synthwave' ? Math.random() < 0.85 : Math.random() < 0.08) : cur.crt,
         // A station's second mode: Felt Piano's is its voice (Felt or Grand); the others' is the style.
-        stationStyle: STATION_MODES[genre]?.key === 'stationStyle' && Math.random() < 0.35 ? 'alt' : 'classic',
+        // Zen Garden stays on Spa Calm: Temple Garden is only ever the listener's own pick.
+        stationStyle: genre !== 'zen' && STATION_MODES[genre]?.key === 'stationStyle' && Math.random() < 0.35 ? (STATION_MODES[genre]!.options[1].value as StationStyleId) : defaultStationStyle(genre),
         ...(STATION_MODES[genre]?.key === 'pianoVoice' ? { pianoVoice: Math.random() < 0.35 ? ('grand' as const) : ('felt' as const) } : {}),
       },
       true

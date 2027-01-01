@@ -5,11 +5,12 @@ import './styles/player.css';
 import './styles/panels.css';
 import { DipLoFiAudioEngine } from './audio/engine';
 import { pickDispatch } from './dispatches';
+import { EventLine } from './eventLine';
 import { createDefaultConfig, decodeConfigFromHash, encodeConfigToHash, GENRE_ORDER, GENRES, loadPrefs, Store } from './state';
 import { DipLoFiUI, sectionLabel } from './ui/components';
 import { WorldRenderer } from './visuals/renderer';
 import { rollRare } from './encounters';
-import { fieldLogWhisper, onFieldLogFiled, setFieldLogWatch } from './fieldLog'; // deepField
+import { fieldLogWhisper, isStray, onFieldLogFiled, setFieldLogWatch } from './fieldLog'; // deepField
 import { initQuestIntro } from './ui/questIntro'; // questIntro
 import { applySiteFootnote, initAnalytics, noteAudioState, noteFirstNote, noteInterrupted, setVia, trackError, trackUpdate, trackWakeLock } from './analytics'; // analytics
 import { initMiniPlayer, initPassport } from './ui/extras';
@@ -31,6 +32,7 @@ function bootstrap(): void {
   const unreadableLink = window.location.hash.startsWith('#v=') && !fromHash;
 
   const store = new Store(initialConfig, prefs, resumed);
+  const eventLine = new EventLine(store);
   let ui: DipLoFiUI | null = null;
 
   const audio = new DipLoFiAudioEngine(store.get().config, {
@@ -45,7 +47,8 @@ function bootstrap(): void {
       const config = store.get().config;
       const genre = config.genre;
       const sprint = store.sprinting();
-      if (type === 'intro' && chapter > 0) patch.dispatchLine = pickDispatch({ genre, config, sprint, section: 'chapter' });
+      if (eventLine.holding) { /* a scene's event has the line */ }
+      else if (type === 'intro' && chapter > 0) patch.dispatchLine = pickDispatch({ genre, config, sprint, section: 'chapter' });
       else if ((type === 'build' || type === 'peak' || type === 'peak2' || type === 'breakdown') && Math.random() < 0.6) {
         patch.dispatchLine = pickDispatch({ genre, config, sprint, section: type === 'peak2' ? 'peak' : type });
       }
@@ -58,6 +61,9 @@ function bootstrap(): void {
       store.updateUI({ isPlaying: false });
       ui?.showToast('Your device paused the audio. A higher authority, apparently. Press play to resume.', 5000);
     },
+    onStationError: () => {
+      ui?.showToast('Station couldn’t load offline. Pause and press play once you’re back online.', 6000);
+    },
   });
   // The hallway knock: D turns the music down to this share of the slider (its taper makes it about -18 dB).
   const DUCK = 0.35;
@@ -68,15 +74,18 @@ function bootstrap(): void {
   const overlayCanvas = document.getElementById('overlay-canvas') as HTMLCanvasElement;
   const renderer = new WorldRenderer(worldCanvas, overlayCanvas, store.get().config, () => audio.getMetrics(), store.get().audioOnly);
   if (import.meta.env.DEV) (window as unknown as { __renderer: unknown }).__renderer = renderer; // dev-only test hook
+  if (import.meta.env.DEV) (window as unknown as { __audio: unknown }).__audio = audio; // dev-only test hook (v6.0: the storm's shelter)
+  renderer.onBuild(() => audio.reserve()); // music enough to play through a scene's build
   renderer.deskSetTheme(store.get().deskTheme); // deskInbox
   renderer.setPouchStrays(store.get().pouchStrays); // spaceDrift: Postcards from the Pouch
   document.documentElement.classList.toggle('audio-only', store.get().audioOnly);
   let rangeSprints = store.get().timer.completedSprints; // endlessRange
 
   const appRoot = document.getElementById('app') as HTMLElement;
-  ui = new DipLoFiUI(appRoot, store, audio, { resumed });
+  ui = new DipLoFiUI(appRoot, store, audio, { resumed, lastConfig: fromHash && !resumed ? lastConfig : null });
   const view = ui;
   renderer.setOnCall(store.get().onCall); // a resumed "Staffer on Duty" tasking keeps its laptop on the beach
+  renderer.setEntered(store.get().hasEntered);
   if (unreadableLink) {
     view.showToast(`That link could not be read, so it was not followed. ${fromLast ? 'Your last mix is here instead.' : 'Lo-Fi Study is here instead.'}`, 0, { persistent: true });
   }
@@ -90,16 +99,21 @@ function bootstrap(): void {
   const mini = initMiniPlayer(store, view);
   const passport = initPassport(store, view, appRoot, prefs, { fromLink: !!fromHash && !resumed });
   // Encounters seen go in the Passport; one roll per load may arm a very rare one (encounters.ts).
-  renderer.onEncounter((id) => passport.encountered(id));
+  renderer.onEncounter((id) => { if (store.get().hasEntered && !store.get().audioOnly) passport.encountered(id); });
+  renderer.rainCorridorOnTurn(() => { if (store.get().hasEntered && !store.get().audioOnly) passport.endorse('detour'); }); // rainCorridor
+  renderer.onWholeStory((w) => { if (store.get().hasEntered && !store.get().audioOnly) passport.endorse(w === 'cloudSea' ? 'weathered' : 'inboxzero'); });
   const rare = rollRare(passport.get().encounters);
   if (rare) renderer.armRare(rare);
+  if (__DIPLOFI_TEST__) void import('./support/testPanel').then((m) => m.initTestPanel({ store, renderer, audio, view, passport })); // a review build only
   renderer.deskSetQuiet(store.get().quietHours.active); // deskInbox: no courier visit in Quiet hours
   renderer.fsSetQuiet(store.get().quietHours.active); // farStation
   renderer.fsOnShadow((sec) => audio.fsShadow(sec)); // farStation: the music darkens while the shadow passes
-  // farStation: the first arrival stamps the Passport and says where you are (once, ever)
+  renderer.bpOnStorm((sec) => audio.bpStorm(sec)); // borderPost: the dust storm's wind, heard from inside the booth
+  // farStation, borderPost: the first arrival stamps the Passport and says where you are (once, ever)
   const fsArrive = (): void => {
     const s = store.get();
     if (s.hasEntered && !s.audioOnly && s.config.world === 'farStation' && passport.endorse('farstation')) view.showToast('Embassy Far Station. Outer Rim. No POVs.', 6000);
+    if (s.hasEntered && !s.audioOnly && s.config.world === 'borderPost' && passport.endorse('borderpost')) view.showToast('Welcome to The Border. Please have your papers ready.', 6000); // borderPost
   };
   fsArrive();
   store.subscribe((_s, changed) => { if (changed.has('config.world') || changed.has('hasEntered') || changed.has('audioOnly')) fsArrive(); });
@@ -121,14 +135,23 @@ function bootstrap(): void {
   // ---- Store → engines -----------------------------------------------------
   let rcSprints = store.get().timer.completedSprints; // rainCorridor
   let pfSprints = store.get().timer.completedSprints; // pixelForest
-  renderer.pfOnEncounter((line) => { if (store.get().isPlaying && !document.hidden) store.updateUI({ dispatchLine: line }); }); // pfEncounter
-  renderer.poolOnEncounter((line) => { if (store.get().isPlaying && !document.hidden) store.updateUI({ dispatchLine: line }); }); // poolside
-  renderer.neonOnEncounter((line) => { if (store.get().isPlaying && !document.hidden) store.updateUI({ dispatchLine: line }); }); // neonCity
+  const caption = (line: string): void => { if (store.get().isPlaying && !document.hidden) eventLine.say(line); };
+  renderer.pfOnEncounter(caption); // pfEncounter
+  renderer.poolOnEncounter(caption); // poolside
+  renderer.bpOnEncounter(caption); // borderPost
+  renderer.evOnEncounter(caption); // sceneEvents
+  renderer.rangeOnEncounter(caption); // rangeSky
+  renderer.neonOnEncounter(caption); // neonCity
+  renderer.sdOnEncounter(caption); // spaceDrift
   let cloudSeaSprints = store.get().timer.completedSprints; // cloudSea
   let dfSprints = store.get().timer.completedSprints; // deepField
   let poSprints = store.get().timer.completedSprints; // packout
   // deepField: the first landmark of each kind filed under a code gets one quiet whisper line, nothing more
-  onFieldLogFiled((e) => { if (e.announce && store.get().config.seed === e.code) store.updateUI({ dispatchLine: fieldLogWhisper(e) }); }); // deepField
+  onFieldLogFiled((e) => { // deepField
+    if (!e.announce || store.get().config.seed !== e.code) return;
+    if (isStray(e.entry.kind)) eventLine.say(fieldLogWhisper(e)); // spaceDrift: it is going by now
+    else eventLine.sayNext(fieldLogWhisper(e));
+  });
   store.subscribe((state) => setFieldLogWatch(state.hasEntered)); // deepField: nothing is filed behind the welcome screen
   let ntSprints = store.get().timer.completedSprints; // nightTrain
   let vwSprints = store.get().timer.completedSprints; // visaWindow
@@ -143,6 +166,7 @@ function bootstrap(): void {
       if (changed.has('config.genre') || changed.has('config.seed')) describeStation();
     }
     if (changed.has('onCall')) renderer.setOnCall(state.onCall);
+    if (changed.has('hasEntered')) renderer.setEntered(state.hasEntered);
     if (changed.has('audioOnly')) {
       if (!state.audioOnly) audio.brace(); // the world's program is built next
       renderer.setAudioOnly(state.audioOnly);
@@ -191,11 +215,13 @@ function bootstrap(): void {
     }
   });
 
-  // A fresh line every so often, so the whisper never becomes wallpaper.
+  // A fresh line every so often, so the whisper never becomes wallpaper. Never over an event's caption (eventLine.ts).
   window.setInterval(() => {
     const s = store.get();
-    if (s.isPlaying && !document.hidden) store.updateUI({ dispatchLine: pickDispatch({ genre: s.config.genre, config: s.config, sprint: store.sprinting() }) });
-  }, 95_000);
+    if (!s.isPlaying || document.hidden) return;
+    eventLine.tick();
+    if (eventLine.stale) store.updateUI({ dispatchLine: pickDispatch({ genre: s.config.genre, config: s.config, sprint: store.sprinting() }) });
+  }, 5000);
 
   // ---- Keyboard --------------------------------------------------------------
   window.addEventListener('keydown', (e) => {
@@ -211,6 +237,12 @@ function bootstrap(): void {
       }
       return;
     }
+    // v6.0: the quick switcher, on / or Cmd/Ctrl+K (its own keys never reach here while it is open)
+    if (!typing && ((e.key === '/' && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) || ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k'))) {
+      e.preventDefault();
+      view.palette.open();
+      return;
+    }
     // Ctrl/Cmd+Z is Undo here too, outside text fields (where it belongs to the field).
     if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'z' && !typing) {
       e.preventDefault();
@@ -222,7 +254,8 @@ function bootstrap(): void {
 
     const state = store.get();
     if (e.key === 'Escape') {
-      // The ladder: guide, small prompts, text field, menu, stations, settings, hidden controls.
+      // The ladder: palette, guide, small prompts, text field, menu, stations, settings, hidden controls.
+      if (view.palette.isOpen) { view.palette.close(); return; }
       if (view.dismissTransient()) return;
       else if (renderer.deskDismissCourier()) return; // the courier on the Inbox Desk goes on his way
       else if (renderer.pfDismissNote()) return; // 8-Bit Woods: the message in a bottle closes

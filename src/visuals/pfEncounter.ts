@@ -363,21 +363,23 @@ function line(o: Overlay, x0: number, y0: number, x1: number, y1: number, c: (i:
 }
 
 // ---- The carriage procession ---------------------------------------------------------------
-const HORSE_PAL: Record<string, RGB> = { ...P, n: [0.44, 0.28, 0.17], N: [0.28, 0.17, 0.11], x: [0.9, 0.86, 0.78] };
+const HORSE_PAL: Record<string, RGB> = { ...P, n: [0.44, 0.28, 0.17], N: [0.28, 0.17, 0.11], x: [0.9, 0.86, 0.78], X: [0.7, 0.62, 0.54] };
 // a horse facing right (drawn flipped: the procession comes from the right), two gaits
+const HORSE_TOP = ['............N.n..', '...........Nnnnn.', '..........NNnnknn', '..........NnnnnxX', 'N........NNnnn...', 'NN.nnnnnnnnnnn...', 'NNnnnnnnnnnnnn...', 'N.nnnnnnnnnnnn...', 'N.nnnnnnnnnnn....', '..nnnNNNNNnnn....'];
 const HORSE = [
-  sp(['.........NN.', '........Nnnn', 'N.......nnnx', 'Nnnnnnnnnn..', '.nnnnnnnnn..', '.nnnnnnnn...', '.n.n...n.n..', '.k.k...k.k..']),
-  sp(['.........NN.', '........Nnnn', 'N.......nnnx', 'Nnnnnnnnnn..', '.nnnnnnnnn..', '.nnnnnnnn...', '..n.n.n.n...', '..k.k.k.k...']),
+  sp([...HORSE_TOP, '..nn.N....N.nn...', '..n...N..N...n...', '.n....N..N....n..', '.k....k..k....k..']),
+  sp([...HORSE_TOP, '..nnN......Nnn...', '...nN......nN....', '...Nn......nN....', '...kk......kk....']),
 ];
 // an outrider or the coachman: cap, face, tunic, boots
 const RIDER = sp(['.cc.', 'cccc', '.ss.', 'gGgg', 'gGgg', '.dd.']);
 
+const LEAD = 78; // from the lead outrider's nose to the coach
 /** Where the procession is: columns of the lead outrider, the coach's front and the very end. */
 function procession(e: Enc): { head: number; coach: number; tail: number } {
   const speed = 13;
   // reduced motion: one still moment, the coach beside the courier
-  const coachAt = e.t === CARRIAGE_STILL ? 8 : Math.round(Math.max(1, e.env.right) + 6 + 34 - speed * Math.max(0, e.t));
-  return { head: coachAt - 34, coach: coachAt, tail: coachAt + 34 };
+  const coachAt = e.t === CARRIAGE_STILL ? 8 : Math.round(Math.max(1, e.env.right) + 6 + LEAD - speed * Math.max(0, e.t));
+  return { head: coachAt - LEAD, coach: coachAt, tail: coachAt + 38 };
 }
 const CARRIAGE_STILL = -100;
 
@@ -1321,15 +1323,18 @@ const KINDS: Record<EncKind, KindDef> = {
       };
       const outrider = (x: number, a: RGB, b: RGB): void => {
         o.figure(HORSE[gait], x, y, HORSE_PAL, true);
-        o.figure(RIDER, x + 5, y + 5, P, true);
-        pennant(x + 5, y + 9, a, b);
+        o.rect(x + 7, y + 6, 6, 2, a); // the saddle cloth
+        o.figure(RIDER, x + 8, y + 9, P, true);
+        o.rect(x + 9, y + 5, 2, 4, P.d); // a leg down its side, and the boot
+        o.px(x + 8, y + 5, P.d);
+        pennant(x + 6, y + 12, a, b);
       };
       outrider(p.head, P.y, P.G);
-      outrider(p.head + 16, P.w, P.r);
+      outrider(p.head + 21, P.w, P.r);
       // the coach horses in harness, then the coach with its driver up front
-      o.figure(HORSE[gait], p.coach - 30, y, HORSE_PAL, true);
-      o.figure(HORSE[gait ^ 1], p.coach - 16, y, HORSE_PAL, true);
-      o.rect(p.coach - 5, y + 4, 6, 1, [0.3, 0.22, 0.15]);
+      o.figure(HORSE[gait], p.coach - 36, y, HORSE_PAL, true);
+      o.figure(HORSE[gait ^ 1], p.coach - 18, y, HORSE_PAL, true);
+      o.rect(p.coach - 26, y + 6, 27, 1, [0.3, 0.22, 0.15]);
       coach(o, p.coach, y, t);
       outrider(p.coach + 22, P.y, P.G);
     },
@@ -1422,7 +1427,7 @@ const KINDS: Record<EncKind, KindDef> = {
     },
   },
 
-  // ---- On the brook (owner, 16 Dec 2026). Their lines are drafts for the owner. ----
+  // ---- On the brook (owner, 16 Dec 2026). Their lines are the owner's copy, 22 Dec 2026. ----
 
   // A pouch floats down; the courier hooks it out with a pole, checks the seal and takes it on
   pouchOverboard: {
@@ -1551,7 +1556,7 @@ const KINDS: Record<EncKind, KindDef> = {
   // At night: paper lanterns float past, lit, their light broken in the water
   paperLanterns: {
     minX: 40, maxX: 112, fps: 12, ok: (env) => env.night > 0.55, stillT: 8,
-    line: 'Paper lanterns floated past, each one a wish sent down from a post upstream.', lineT: 7,
+    line: 'Paper lanterns floated past, each one a wish from the ICASS Survey.', lineT: 7,
     act: (e) => {
       const t = e.t;
       if (t < 3) return { pose: 'stand' };

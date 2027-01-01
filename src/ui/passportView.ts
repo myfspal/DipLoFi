@@ -7,7 +7,7 @@
  * authority, no real state's design, no emblem.
  */
 
-import { CITY_COUNT, ENDORSEMENTS, rankFor, STATION_COUNT, type EndorsementId, type Passport } from '../passport';
+import { CITY_COUNT, ENDORSEMENTS, EXPIRED_STAMPS, rankFor, STATION_COUNT, type EndorsementId, type Passport } from '../passport';
 import { GENRE_ORDER, GENRES, type GenreId } from '../state';
 import { ICONS } from './icons';
 
@@ -238,6 +238,8 @@ function mrz(code: string, hours: number, posts: number, sprints: number, cities
 
 export class PassportView {
   private root: HTMLElement | null = null;
+  /** v6.0: a post on the bid list was picked: the book closes and that station tunes in (extras.ts). */
+  onBid: ((genre: GenreId) => void) | null = null;
   private opener: HTMLElement | null = null;
   private confirming = false;
   private restoring = false;
@@ -305,7 +307,8 @@ export class PassportView {
     const scroller = this.root.querySelector<HTMLElement>('.pp');
     const top = scroller?.scrollTop ?? 0;
     const active = document.activeElement as HTMLElement | null;
-    const focusClass = active && this.root.contains(active) ? [...active.classList].find((c) => c.startsWith('pp-') || c.startsWith('burn')) ?? '' : '';
+    const bidGenre = active && this.root.contains(active) ? active.dataset.bidGenre ?? '' : '';
+    const focusClass = active && this.root.contains(active) && !bidGenre ? [...active.classList].find((c) => c.startsWith('pp-') || c.startsWith('burn')) ?? '' : '';
     const note = this.root.querySelector<HTMLElement>('.pp-move-note')?.textContent ?? '';
     const codeOut = this.root.querySelector<HTMLTextAreaElement>('.pp-code-out:not([hidden])')?.value ?? '';
     this.render();
@@ -313,7 +316,8 @@ export class PassportView {
     if (sc) sc.scrollTop = top;
     if (note) this.say(note);
     if (codeOut) this.root.querySelectorAll<HTMLTextAreaElement>('.pp-code-out').forEach((t) => { t.value = codeOut; t.hidden = false; });
-    if (focusClass) [...this.root.querySelectorAll<HTMLElement>(`.${focusClass}`)].find((el) => el.getClientRects().length > 0)?.focus({ preventScroll: true });
+    if (bidGenre) this.root.querySelector<HTMLElement>(`[data-bid-genre="${bidGenre}"]`)?.focus({ preventScroll: true });
+    else if (focusClass) [...this.root.querySelectorAll<HTMLElement>(`.${focusClass}`)].find((el) => el.getClientRects().length > 0)?.focus({ preventScroll: true });
   }
 
   get isOpen(): boolean {
@@ -423,12 +427,15 @@ export class PassportView {
           return `<div class="endorse-cell">${endorseStamp(e.lines, e.ink as Ink, +rot, id === 'alien' ? `A stamp in a script nobody here can read. ${e.note}` : `${e.lines.join(' ')}. ${e.note}`, id === 'alien')}<p>${e.note}</p></div>`;
         })
         .join('') +
+      EXPIRED_STAMPS.filter((e) => e.ids.some((k) => k in r.encounters))
+        .map((e) => `<div class="endorse-cell"><div class="endorse-expired">${endorseStamp(e.lines, e.ink, -1.4, `${e.lines[0]}. Expired. ${e.note}`)}<span aria-hidden="true">Expired</span></div><p>${e.note}</p></div>`)
+        .join('') +
       (blanks
-        ? `<ul class="endorse-blanks" aria-label="${blanks} ${blanks === 1 ? 'space' : 'spaces'} not yet stamped">${'<li class="endorse-blank"></li>'.repeat(blanks)}</ul>`
+        ? `<p class="endorse-more">${blanks} more ${blanks === 1 ? 'endorsement' : 'endorsements'} on file to earn.</p>`
         : '');
 
     const burn = `
-      <p class="pp-kept">Kept only in this browser.</p>
+      <p class="pp-kept">Kept only in this browser.${__DIPLOFI_ANALYTICS__ ? ' Stamps are counted, without names.' : ''}</p>
       <div class="pp-move">
         <div class="pp-move-btns"${this.restoring ? ' hidden' : ''}><button type="button" class="pp-copy">Copy passport</button><button type="button" class="pp-restore">Restore passport</button></div>
         <div class="pp-restore-form"${this.restoring ? '' : ' hidden'}>
@@ -483,7 +490,7 @@ export class PassportView {
             <h3 class="p-h pp-stamps-head">Posts served <small>${heard.length} of ${STATION_COUNT} stations, ${cities.length} cable-code ${cities.length === 1 ? 'city' : 'cities'}</small></h3>
             <div class="stamps">${stampField}</div>
             <section class="bid"${bid.length ? '' : ' hidden'}><h3 class="p-h">Bid list <small>posts not yet served</small></h3>
-              <ul class="bid-grid">${bid.map((g) => `<li class="bid-slot"><b>${esc(GENRES[g].postTitle)}</b>${esc(GENRES[g].name)}</li>`).join('')}</ul>
+              <ul class="bid-grid">${bid.map((g) => `<li><button type="button" class="bid-slot" data-bid-genre="${g}" title="Tune in to ${esc(GENRES[g].name)}"><b>${esc(GENRES[g].postTitle)}</b>${esc(GENRES[g].name)}</button></li>`).join('')}</ul>
             </section>
           </article>
         </div>
@@ -494,6 +501,11 @@ export class PassportView {
   private wire(): void {
     if (!this.root) return;
     this.root.querySelector('.pp-close')?.addEventListener('click', () => this.close());
+    this.root.querySelectorAll<HTMLButtonElement>('[data-bid-genre]').forEach((b) => b.addEventListener('click', () => {
+      const g = b.dataset.bidGenre as GenreId;
+      this.close();
+      this.onBid?.(g);
+    }));
     this.root.querySelectorAll('.burn').forEach((b) => b.addEventListener('click', () => this.setConfirm(true)));
     this.root.querySelectorAll('.burn-keep').forEach((b) => b.addEventListener('click', () => this.setConfirm(false)));
     this.root.querySelectorAll('.burn-yes').forEach((b) =>

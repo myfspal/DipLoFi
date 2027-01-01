@@ -2,12 +2,14 @@ import type { Intensities, SectionType } from '../arrangement';
 import type { Mix } from '../effects';
 import { playVocalChop, StationVoice as Voice, type NoiseBuffers, type SampleBank } from '../instruments';
 import { SeededRng } from '../prng';
-import { grandHard, grandReady, grandWant, playGrand, prewarmGrandIdle, type GrandKey, type GrandNote } from '../grandPiano';
+import { grandHard, grandReady, grandWant, playGrand, prewarmGrandIdle, setClubPiano, type GrandKey, type GrandNote } from '../grandPiano';
+import { renderClubKey } from '../clubPiano';
 import { runNow, runSliced, slicesChanged, type SliceJob } from '../slices';
 import { clubRoomIR, convolver } from '../roomIR';
 import { midiToFreq, type ChordStep, type Progression } from '../theory';
 import type { DipLoFiConfig } from '../../state';
-import { isBlues, jazzInfo, type JazzChordInfo } from './jazzChart';
+import { balladChapter, isBlues, jazzInfo, type JazzChordInfo } from './jazzChart';
+export { jazzChapterTempo } from './jazzChart'; // v6: lives in the always-loaded chart file, so the station itself can load late
 
 /**
  * Café Jazz: a small band in the corner of a reception room, early evening (procedural, no samples).
@@ -111,27 +113,6 @@ export function swingFraction(bpm: number): number {
 
 /** The soloist swings a little straighter than the drummer (a third of the way back toward even eighths). */
 export const soloSwing = (sw: number): number => sw - (sw - 0.5) * 0.33;
-
-/** Ballads: chapter 0 never, then about one chapter in three, never two in a row. */
-function balladChapter(seed: string, chapter: number): boolean {
-  let prev = false;
-  for (let c = 1; c <= chapter; c++) {
-    const now: boolean = !prev && new SeededRng(`${seed}:jazz:ballad:${c}`).chance(0.32);
-    if (c === chapter) return now;
-    prev = now;
-  }
-  return false;
-}
-
-/**
- * Tempo factor for a chapter (StyleSpec.chapterTempo): a ballad plays at 60-78 BPM whatever the
- * slider says (V4-13), and always at most 85 % of the slider's tempo.
- */
-export function jazzChapterTempo(seeds: { chords: string }, chapter: number, bpm = 100): number {
-  if (!balladChapter(seeds.chords, chapter)) return 1;
-  const target = new SeededRng(`${seeds.chords}:jazz:ballad:tempo:${chapter}`).range(60, 78);
-  return Math.min(0.85, target / Math.max(40, bpm));
-}
 
 /** Fallback reading for a chord that did not come from the jazz book. */
 function infoOf(chord: ChordStep): JazzChordInfo {
@@ -876,11 +857,13 @@ function playBass(ctx: BaseAudioContext, out: AudioNode, midi: number, time: num
 }
 
 /* =========================================================================
- * Piano: the shared acoustic grand (src/audio/grandPiano.ts)
+ * Piano: the club grand (src/audio/clubPiano.ts), played through grandPiano.ts
  * ========================================================================= */
 
 /** How bright the band's piano is voiced (playGrand's `bright`). */
 const KEYS_BRIGHT = 0.42;
+
+setClubPiano(renderClubKey);
 
 /** One piano key. `dur` is how long the key is held; `pedal` lifts the dampers (ballads). */
 function playKeys(ctx: BaseAudioContext, out: AudioNode, midi: number, time: number, dur: number, vel: number, pan: number, pedal = false, gain = 1): GrandNote | null {
@@ -889,10 +872,10 @@ function playKeys(ctx: BaseAudioContext, out: AudioNode, midi: number, time: num
     // next: close to the border between the layers, both are written down.
     const vel01 = clamp(vel, 0.04, 1);
     const layers = new Set([grandHard(vel01 * 0.86, KEYS_BRIGHT), grandHard(vel01, KEYS_BRIGHT), grandHard(Math.min(1, vel01 * 1.16), KEYS_BRIGHT)]);
-    for (const hard of layers) noting.grand.push({ midi, hard, pedal });
+    for (const hard of layers) noting.grand.push({ midi, hard, pedal, club: true });
     return null;
   }
-  return playGrand(ctx, out, midi, time, dur, vel, { pan, pedal, bright: KEYS_BRIGHT, gain });
+  return playGrand(ctx, out, midi, time, dur, vel, { pan, pedal, bright: KEYS_BRIGHT, gain, club: true });
 }
 
 /* =========================================================================
@@ -1358,10 +1341,10 @@ function warm(ctx: BaseAudioContext, lineup: LineUp): void {
   if (!isLive(ctx)) return;
   const insts = [lineup.lead, lineup.comp, lineup.second];
   if (insts.includes('piano')) {
-    prewarmGrandIdle(ctx, PIANO_REACH, { hard: [false] });
+    prewarmGrandIdle(ctx, PIANO_REACH, { hard: [false], club: true });
     const keys: number[] = [];
     for (let m = 48; m <= 86; m += 2) keys.push(m);
-    prewarmGrandIdle(ctx, keys);
+    prewarmGrandIdle(ctx, keys, { hard: [false], club: true });
   }
   const { wants } = noted(ctx, () => {
     if (insts.includes('guitar')) {

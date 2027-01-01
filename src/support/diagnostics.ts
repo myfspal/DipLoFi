@@ -8,7 +8,7 @@
  * address, the share link or anything from the Passport. Nothing is sent anywhere: the listener copies
  * it, or opens a pre-filled report on GitHub or in their own mail app and sends it themselves.
  */
-import { GENRES, WORLDS, type AppState } from '../state';
+import { DEFAULT_SPACE_LAYERS, GENRES, isSpa, SPACE_LAYER_ORDER, WORLDS, type AppState } from '../state';
 import { versionLabel, APP_VERSION } from '../version';
 
 export interface DiagnosticsSources {
@@ -83,6 +83,15 @@ export function buildDiagnostics(src: DiagnosticsSources, opts: DiagnosticsOptio
   } catch {
     /* old browser */
   }
+  const v6Parts: string[] = [];
+  if (c.genre === 'desert') v6Parts.push(`voices ${c.desertVoice ?? 'journey'}`);
+  if (c.genre === 'ambient') {
+    const lab = { ...DEFAULT_SPACE_LAYERS, ...(c.spaceLayers ?? {}) };
+    const on = SPACE_LAYER_ORDER.filter((id) => lab[id]);
+    v6Parts.push(`lab ${on.length ? on.join(',') : 'none'}`);
+  }
+  if (c.genre === 'zen') v6Parts.push(`mood ${isSpa(c) ? 'spa' : 'temple'}`);
+  if (c.genre !== 'desert' && c.genre !== 'ambient' && c.choirVoice && c.choirVoice !== 'classic') v6Parts.push(`choir ${c.choirVoice}`);
   const lines = [
     versionLabel(),
     `Build: ${__DIPLOFI_ANALYTICS__ ? 'myfspal.com' : 'standalone'}`,
@@ -92,7 +101,7 @@ export function buildDiagnostics(src: DiagnosticsSources, opts: DiagnosticsOptio
     `Graphics: ${opts.fullRenderer && src.glRenderer ? src.glRenderer.slice(0, 120) : rendererClass(src.glRenderer)}`,
     `Station: ${g.name} (${c.genre}), ${state.isPlaying ? 'playing' : 'paused'}${state.muted ? ', muted' : ''}${state.taskingId ? `, tasking ${state.taskingId}` : ''}`,
     `World: ${WORLDS[c.world]?.name ?? c.world} (${c.world}), ${c.timeOfDay}, ${c.weather}`,
-    `Settings: Laptop saver ${onOff(c.lowPower)}, Audio only ${onOff(state.audioOnly)}, reduced motion ${reduced ? 'yes' : 'no'}, volume ${pct(state.volume)}, Energy ${pct(c.energy)}, Journey ${pct(c.journey)}, Tempo ${Math.round(c.bpm)}`,
+    `Settings: Laptop saver ${onOff(c.lowPower)}, Audio only ${onOff(state.audioOnly)}, reduced motion ${reduced ? 'yes' : 'no'}, volume ${pct(state.volume)}, Energy ${pct(c.energy)}, Journey ${pct(c.journey)}, Tempo ${Math.round(c.bpm)}${v6Parts.length ? `, ${v6Parts.join(', ')}` : ''}`,
     `Sprint: ${state.timer.running ? `${state.timer.mode}, ${state.timer.focusMinutes}/${state.timer.breakMinutes}` : 'not running'}; Quiet hours ${onOff(state.quietHours.active)}`,
   ];
   if (opts.includeCode) lines.push(`Cable code: ${c.seed}`);

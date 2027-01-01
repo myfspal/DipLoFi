@@ -1,13 +1,18 @@
-import { compositionChanged } from '../state';
-import type { DipLoFiConfig, GenreId } from '../state';
+import { compositionChanged, isSpa } from '../state';
+import type { DipLoFiConfig, GenreId, SpaceLayerId } from '../state';
 import type { LayerName, SectionType } from './arrangement';
+import { isMobileDevice } from './budget';
 import { AudioEffectsBus, createEffectsBus, LayerId } from './effects';
 import { AmbienceBed, createNoiseBuffers, NoiseBuffers, playMallet, SampleBank } from './instruments';
 import { Sequencer } from './sequencer';
 import { grandRendering } from './grandPiano';
 import { pumpSlices, slicesPending } from './slices';
-import { packoutRendering } from './stations/packout'; // packout
+import { loadStation, stationModule } from './stations/lazy'; // v6: station engines that load on first use
+const packoutRendering = (ctx: BaseAudioContext): boolean => stationModule('packout')?.packoutRendering(ctx) ?? false; // packout
 import { createShade, ShadowSwell } from './shadow'; // farStation
+import { Shelter } from './shelter'; // borderPost: the dust storm's wind and tuck
+import { Thunder, thunderWeather } from './thunder'; // the rain's distant thunder
+import { spaceActivity } from './stations/ambient'; // v6: the Sound tab's activity dots
 
 /**
  * Live engine: owns the AudioContext, the lookahead clock and the mixer, and
@@ -29,6 +34,8 @@ export interface AudioMetrics {
   intensity: number; // 0..1 slow arrangement energy (intro/breakdown low, peak high)
   /** 0..1, a fast-decaying envelope from the latest kick as it is heard (0 when stopped or without a kick). */
   kick?: number;
+  /** The glow in the clouds before distant thunder: how bright (0..1), and where along the skyline (0..1). */
+  thunder?: { level: number; x: number };
 }
 
 export interface EngineEvents {
@@ -38,6 +45,8 @@ export interface EngineEvents {
   onInterrupted?: () => void;
   /** v5 WO-0.4: the AudioContext changed state (running, suspended, interrupted, closed). For telemetry only. */
   onAudioState?: (state: string) => void;
+  /** v6.0: a lazy-loaded station chunk failed to load (e.g. offline before caching). */
+  onStationError?: (genre: GenreId) => void;
 }
 
 /** Layer loudness at slider = 100%, calibrated with the offline audit so no layer buries another. */
@@ -61,30 +70,38 @@ type MixLayer = 'drums' | 'bass' | 'chords' | 'melody' | 'vocals';
  * at 100 % and reports how far it lands from the target loudness.
  */
 export const STATION_MIX_DB: Record<GenreId, Record<MixLayer, number>> = {
-  lofi: { drums: 0.2, bass: -12.3, chords: 4.1, melody: -0.2, vocals: -16.9 },
-  piano: { drums: -7.2, bass: 3.0, chords: 2.4, melody: 7.0, vocals: -10.1 },
-  bossa: { drums: 1.2, bass: -10.0, chords: 4.9, melody: 7.1, vocals: -12.5 },
-  tropical: { drums: -10.3, bass: -7.3, chords: -2.8, melody: 6.3, vocals: -9.2 },
-  indie: { drums: -5.0, bass: -8.3, chords: -1.2, melody: 13.5, vocals: -12.1 },
-  stutter: { drums: 1.3, bass: -13.3, chords: -6.1, melody: 13.2, vocals: -6.6 },
-  synthwave: { drums: -7.3, bass: -10.5, chords: -7.2, melody: 7.7, vocals: -9.0 },
-  liquid: { drums: -2.2, bass: -10.5, chords: -6.6, melody: 5.6, vocals: -12.0 },
-  garage: { drums: -5.5, bass: -14.3, chords: -12.1, melody: 5.8, vocals: -14.2 },
-  dub: { drums: -7.6, bass: -7.6, chords: 11.3, melody: 22.7, vocals: -3.7 },
-  ambient: { drums: -1.1, bass: -10.2, chords: -9.1, melody: 5.2, vocals: -11.5 },
-  zen: { drums: -0.2, bass: -5.6, chords: 12.4, melody: 13.7, vocals: -10.2 },
-  chiptune: { drums: -10.5, bass: -10.8, chords: 7.4, melody: 8.4, vocals: 1.0 },
-  jazz: { drums: 7.4, bass: -3.5, chords: 0.4, melody: -3.2, vocals: -8.4 },
-  downtempo: { drums: -14.7, bass: -8.4, chords: -9.8, melody: 12.2, vocals: -3.8 },
-  packout: { drums: -4.2, bass: -5.6, chords: 1.9, melody: 5.6, vocals: -9 }, // packout
+  lofi: { drums: 0.6, bass: -12.5, chords: 4, melody: -0.4, vocals: -17.4 },
+  piano: { drums: -7.4, bass: 5.1, chords: 2.4, melody: 5.4, vocals: -10.4 },
+  bossa: { drums: 1.3, bass: -10, chords: 4.7, melody: 5.3, vocals: -12.3 },
+  tropical: { drums: -10.8, bass: -6.8, chords: -3.7, melody: 4.7, vocals: -9.3 },
+  indie: { drums: -5.3, bass: -8.7, chords: -1.4, melody: 14.1, vocals: -12.2 },
+  stutter: { drums: 1.5, bass: -13.3, chords: -6.2, melody: 13, vocals: -7.3 },
+  synthwave: { drums: -7.5, bass: -10.6, chords: -7.3, melody: 7.3, vocals: -9.2 },
+  liquid: { drums: -2.3, bass: -10.5, chords: -6.3, melody: 5.9, vocals: -12.5 },
+  garage: { drums: -5.6, bass: -14.2, chords: -12.4, melody: 5.7, vocals: -15 },
+  dub: { drums: -7.7, bass: -8.3, chords: 10.8, melody: 22.5, vocals: -2.7 },
+  ambient: { drums: 0, bass: -9.1, chords: 4.9, melody: -3.8, vocals: -9.5 }, // v6.2: audition-matched un-squashed ratios (strings lead, nebula warm, pulse/swells supportive); already trimmed together by the 2 dB the owner asked for, so do not trim again
+  zen: { drums: -3, bass: -8.3, chords: 10.4, melody: 9.7, vocals: -13.7 }, // Dec 28 2026: 2.5 dB under the calibration on purpose (owner: "a bit loud")
+  chiptune: { drums: -10.6, bass: -10.7, chords: 7.4, melody: 8.1, vocals: 0.6 },
+  jazz: { drums: 7.5, bass: -4.1, chords: -1.1, melody: -4, vocals: -9.8 },
+  downtempo: { drums: -15, bass: -8.7, chords: -10.4, melody: 12.1, vocals: -4.2 },
+  packout: { drums: -4.7, bass: -6.2, chords: 1.5, melody: 4.4, vocals: -10.6 }, // packout
+  desert: { drums: -5.5, bass: 11.8, chords: 10.0, melody: 9.8, vocals: -3.5 }, // v6.2: recalibrated after removing stock chop leak & adding dedicated canyon hall
 };
+
+/** Zen Garden's Spa Calm: set by ear as the quietest music here, keeping drums bus matched to Temple Garden so crossfades and bells stay balanced. */
+const SPA_MIX_DB: Record<MixLayer, number> = { drums: -3, bass: -6.8, chords: 10, melody: 9.7, vocals: -13.7 };
+
+export function stationMixDb(cfg: Pick<DipLoFiConfig, 'genre' | 'stationStyle'>): Record<MixLayer, number> {
+  return isSpa(cfg) ? SPA_MIX_DB : STATION_MIX_DB[cfg.genre];
+}
 
 const SLIDER_OF: Record<MixLayer, 'drumsLevel' | 'bass' | 'chords' | 'melody' | 'vocals'> = {
   drums: 'drumsLevel', bass: 'bass', chords: 'chords', melody: 'melody', vocals: 'vocals',
 };
 
 export function applyMixer(bus: AudioEffectsBus, cfg: DipLoFiConfig): void {
-  const station = STATION_MIX_DB[cfg.genre];
+  const station = stationMixDb(cfg);
   for (const layer of Object.keys(SLIDER_OF) as MixLayer[]) {
     const trim = LAYER_TRIM[layer] * Math.pow(10, (station?.[layer] ?? 0) / 20);
     bus.setLayerLevel(layer, trim * taper(cfg[SLIDER_OF[layer]]));
@@ -103,6 +120,25 @@ const GRAND_HOLD_SLICE_MS = 12;
 const GRAND_HOLD_LEAD = 0.12;
 /** The wait ran out with keys still missing: the first bar starts this far ahead (s), room for one rendered on the spot. */
 const GRAND_LATE_LEAD = 0.4;
+/**
+ * Building a scene's shader can freeze the whole page for several seconds, and `brace` alone (1.2 s) runs dry in it.
+ * The renderer therefore asks for a `reserve` first: this much music (s) is scheduled before the build may start. It
+ * is kept only around builds, because sounds waiting that far ahead cost the audio thread some work.
+ */
+const RESERVE_SEC = 6.5;
+/**
+ * How much finished sound (s) a phone's browser is asked to keep in hand. 'playback' sounds like the generous choice,
+ * but in Chrome it is only about 20 ms: any moment the phone is busy drawing, compiling or slowing itself down for
+ * longer than that is heard as a gap. With this it takes a sixth of a second. The sound is the same; a slider is
+ * heard that much later.
+ */
+const PHONE_CUSHION_SEC = 0.17;
+/** The reserve is kept this long (ms) after the last time it was asked for: a new scene's first frames can stall too. */
+const RESERVE_KEEP_MS = 2500;
+/** A build waits at most this long (ms) for the reserve; a slow device then goes ahead with what it has. */
+const RESERVE_WAIT_MS = 2000;
+/** A stall of the page's thread is remembered with this half-life (ms), since stalls come in runs. */
+const STALL_HALF_LIFE_MS = 4000;
 /** PCS Packout renders its guitar and bass strings in idle moments; meanwhile the scheduler works further ahead. */ // packout
 const PACKOUT_BRACE_MS = 4000; // packout
 
@@ -123,6 +159,8 @@ export class DipLoFiAudioEngine {
   private bank: SampleBank | null = null;
   private chimeOut: GainNode | null = null;
   private shadow: ShadowSwell | null = null; // farStation
+  private shelter: Shelter | null = null; // borderPost
+  private thunder: Thunder | null = null;
 
   private worker: Worker | null = null;
   private fallbackTimer: number | null = null;
@@ -131,6 +169,9 @@ export class DipLoFiAudioEngine {
   private tickGapMs = 25;
   /** Until this time (performance.now ms) the scheduler works further ahead: heavy visual work is under way. */
   private braceUntilMs = 0;
+  /** Until this time (performance.now ms) `RESERVE_SEC` of music is kept scheduled; and since when it has been asked for. */
+  private reserveUntilMs = 0;
+  private reserveSinceMs = 0;
   private suspendTimer: number | null = null;
   private resumeAttemptMs = 0;
   private pendingUiTimers = new Set<number>();
@@ -151,12 +192,13 @@ export class DipLoFiAudioEngine {
 
   constructor(initialConfig: DipLoFiConfig, private readonly events: EngineEvents = {}) {
     this.config = { ...initialConfig };
+    void loadStation(initialConfig.genre).catch(() => undefined); // v6: the opening station's chunk, before Play is pressed
   }
 
   private ensureContext(): void {
     if (this.ctx) return;
     const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    const ctx = new AudioCtx({ latencyHint: 'playback' });
+    const ctx = new AudioCtx({ latencyHint: isMobileDevice() ? PHONE_CUSHION_SEC : 'playback' });
     this.ctx = ctx;
     this.bus = createEffectsBus(ctx);
     this.buffers = createNoiseBuffers(ctx);
@@ -166,11 +208,15 @@ export class DipLoFiAudioEngine {
     this.sequencer = new Sequencer(ctx, this.bus, this.buffers, this.bank, this.config, {
       onChord: (label, time) => this.atAudioTime(time, () => this.events.onChord?.(label)),
       onSection: (type, chapter, time) => this.atAudioTime(time, () => this.events.onSection?.(type, chapter)),
+      onStationError: (genre) => this.events.onStationError?.(genre),
     });
     this.sequencer.sprintEndsAt = this.sprintEndsAt;
     this.chimeOut = ctx.createGain();
     this.chimeOut.connect(ctx.destination);
-    this.shadow = new ShadowSwell(ctx, createShade(ctx, this.bus.analyser), this.bus.masterGain); // farStation
+    const shade = createShade(ctx, this.bus.analyser); // farStation, borderPost
+    this.shadow = new ShadowSwell(ctx, shade, this.bus.masterGain); // farStation
+    this.shelter = new Shelter(ctx, shade, this.bus.masterGain, this.buffers.pink); // borderPost
+    this.thunder = new Thunder(ctx, this.bus.ambienceIn, this.buffers.brown);
     ctx.addEventListener('statechange', () => this.handleStateChange());
     this.applyRealtimeParams();
   }
@@ -184,7 +230,7 @@ export class DipLoFiAudioEngine {
   private atAudioTime(time: number, fn: () => void): void {
     if (!this.ctx) return;
     const epoch = this.uiEpoch;
-    const delayMs = Math.max(0, (time - this.ctx.currentTime) * 1000);
+    const delayMs = Math.max(0, (time - this.ctx.currentTime + (this.ctx.outputLatency || 0)) * 1000);
     const id = window.setTimeout(() => {
       this.pendingUiTimers.delete(id);
       if (epoch === this.uiEpoch && this.isPlaying) fn();
@@ -195,6 +241,21 @@ export class DipLoFiAudioEngine {
   /* ----------------------------------------------------------------------- *
    * Clock
    * ----------------------------------------------------------------------- */
+
+  /**
+   * With a big cushion the audio clock moves in hops as long as the cushion, one of which can land while a tick is at work.
+   * Notes are placed this much further ahead, so that they still come before it. Nothing with an ordinary one.
+   */
+  private hop(): number {
+    const base = this.ctx?.baseLatency ?? 0;
+    return base > 0.05 ? base : 0;
+  }
+
+  /** Gaps in the sound itself, as the browser counts them (Chrome only, else null): the audio was not ready in time. */
+  dropouts(): { count: number; ms: number } | null {
+    const st = (this.ctx as (AudioContext & { playbackStats?: { underrunEvents: number; underrunDuration: number } }) | null)?.playbackStats;
+    return st ? { count: st.underrunEvents, ms: Math.round(st.underrunDuration * 1000) } : null;
+  }
 
   private startClock(): void {
     if (this.worker || this.fallbackTimer !== null) return;
@@ -264,6 +325,21 @@ export class DipLoFiAudioEngine {
     this.schedulerTick();
   }
 
+  /**
+   * The renderer wants to build a shader, or is building one. True once enough music is scheduled to play through a
+   * page frozen by it (or none is playing, or the wait has been long enough). Ask again every frame until it is, and
+   * go on asking while the build runs.
+   */
+  reserve(): boolean {
+    const ctx = this.ctx;
+    const seq = this.sequencer;
+    if (!this.isPlaying || !ctx || !seq || ctx.state !== 'running') return true;
+    const now = performance.now();
+    if (now > this.reserveUntilMs) this.reserveSinceMs = now;
+    this.reserveUntilMs = now + RESERVE_KEEP_MS;
+    return seq.nextTime >= ctx.currentTime + RESERVE_SEC - 0.5 || now - this.reserveSinceMs > RESERVE_WAIT_MS;
+  }
+
   private schedulerTick(): void {
     const ctx = this.ctx;
     const seq = this.sequencer;
@@ -274,22 +350,29 @@ export class DipLoFiAudioEngine {
       return;
     }
 
+    this.thunder?.tick(thunderWeather(this.config));
+
     const nowMs = performance.now();
     const gap = nowMs - this.lastTickMs;
     this.lastTickMs = nowMs;
-    this.tickGapMs = Math.max(gap, this.tickGapMs * 0.7);
+    // Fades by the clock, not by the tick: the ticks that queue up behind a stall all arrive at once after it, and
+    // would have it forgotten before the next one.
+    this.tickGapMs = Math.max(gap, this.tickGapMs * Math.pow(0.5, gap / STALL_HALF_LIFE_MS));
     // Any station that plays the grand piano: its keys are rendered in the background (a few
     // milliseconds at a time) after a station or chapter change; schedule well ahead meanwhile.
     const grand = grandRendering(ctx);
     const bracedNow = nowMs < this.braceUntilMs;
-    const needed = Math.min(2.6, Math.max(0.16, (this.tickGapMs / 1000) * 2.4));
-    const lookahead = Math.min(2.6, Math.max(needed, bracedNow ? 1.2 : grand ? GRAND_LOOKAHEAD : 0));
+    const needed = Math.min(2.6, Math.max(0.16 + this.hop(), (this.tickGapMs / 1000) * 2.4));
+    const near = Math.min(2.6, Math.max(needed, bracedNow ? 1.2 : grand ? GRAND_LOOKAHEAD : 0));
+    const reserved = nowMs < this.reserveUntilMs;
+    const lookahead = reserved ? RESERVE_SEC : near;
 
     // A piece that opens on the grand waits (briefly) for its first keys instead of starting late.
     // Nothing is scheduled meanwhile, so this tick's time goes to rendering them.
     if (seq.holding()) {
       pumpSlices(GRAND_HOLD_SLICE_MS);
-      if (seq.nextTime < ctx.currentTime + GRAND_HOLD_LEAD) seq.nextTime = ctx.currentTime + GRAND_HOLD_LEAD;
+      const holdLead = GRAND_HOLD_LEAD + this.hop();
+      if (seq.nextTime < ctx.currentTime + holdLead) seq.nextTime = ctx.currentTime + holdLead;
       return;
     }
     if (seq.openingGaveUp() && seq.nextTime < ctx.currentTime + GRAND_LATE_LEAD) seq.nextTime = ctx.currentTime + GRAND_LATE_LEAD;
@@ -302,16 +385,17 @@ export class DipLoFiAudioEngine {
       this.late.count++;
       this.late.maxMs = Math.max(this.late.maxMs, Math.round((ctx.currentTime - seq.nextTime) * 1000));
     }
-    if (seq.nextTime < ctx.currentTime - 0.25) seq.nextTime = ctx.currentTime + 0.05;
+    if (seq.nextTime < ctx.currentTime - 0.25) seq.nextTime = ctx.currentTime + 0.05 + this.hop();
 
-    // The longer horizon while keys render is reached over several ticks, not in one long one (which
+    // The longer horizon while keys render, or for a scene's build, is reached over several ticks, not in one long one (which
     // would itself make the first notes late): past the ordinary lookahead, a tick stops after
     // `GRAND_TICK_MS` of work. An explicit `brace` still fills its whole horizon at once.
-    const paced = grand && !bracedNow;
+    const paced = reserved || (grand && !bracedNow);
+    const atOnce = bracedNow ? near : needed;
     let guard = 0;
     while (seq.nextTime < ctx.currentTime + lookahead && guard++ < 256) {
       seq.scheduleNext();
-      if (paced && seq.nextTime >= ctx.currentTime + needed && performance.now() - nowMs > GRAND_TICK_MS) break;
+      if (paced && seq.nextTime >= ctx.currentTime + atOnce && performance.now() - nowMs > GRAND_TICK_MS) break;
     }
   }
 
@@ -364,7 +448,9 @@ export class DipLoFiAudioEngine {
     }
     if (this.isPlaying) return;
     this.isPlaying = true;
-    this.sequencer.nextTime = ctx.currentTime + 0.08;
+    this.sequencer.retryStation();
+    // Notes already scheduled when the music was paused are still to come: carry on after them, not on top of them.
+    this.sequencer.nextTime = Math.max(this.sequencer.nextTime, ctx.currentTime + 0.08 + this.hop());
     this.applyRealtimeParams();
     this.startClock();
     if (this.config.genre === 'packout' && packoutRendering(ctx)) this.brace(PACKOUT_BRACE_MS); // packout
@@ -375,6 +461,9 @@ export class DipLoFiAudioEngine {
     this.isPlaying = false;
     this.stopClock();
     this.clearPendingUiTimers();
+    this.shadow?.cut(0.5);
+    this.shelter?.cut(0.5);
+    this.thunder?.cut(0.5);
     const ctx = this.ctx;
     if (ctx && this.bus && this.ambience) {
       this.bus.setMasterVolume(0, true, 0.06);
@@ -421,6 +510,29 @@ export class DipLoFiAudioEngine {
     s.start(sec, this.sequencer?.keyPc ?? 2);
   }
 
+  /**
+   * The Border's dust storm (audio/shelter.ts): a warm wind and a mild high cut for `sec` seconds; 0 ends
+   * it (over 1.5 s): the storm cleared early or the listener left the scene. Only while playing.
+   */
+  bpStorm(sec: number): void {
+    const s = this.shelter;
+    if (!s || !this.ctx) return;
+    if (sec <= 0) { s.cut(1.5); return; }
+    if (!this.isPlaying || this.ctx.state !== 'running') return;
+    s.start(sec);
+  }
+
+  /** Tests: nodes the storm's wind still holds (0 once torn down), and whether it is running. */
+  get bpStormState(): { running: boolean; nodes: number } {
+    return { running: this.shelter?.running ?? false, nodes: this.shelter?.liveNodes ?? 0 };
+  }
+
+  /** Space Ambient: how loud each lab layer is right now (0..1), or null when it is not playing. */
+  spaceActivity(): Record<SpaceLayerId, number> | null {
+    if (!this.ctx || !this.isPlaying || this.config.genre !== 'ambient') return null;
+    return spaceActivity(this.ctx);
+  }
+
   setSprintEndTime(endsAt: number | null): void {
     this.sprintEndsAt = endsAt;
     if (this.sequencer) this.sequencer.sprintEndsAt = endsAt;
@@ -431,7 +543,12 @@ export class DipLoFiAudioEngine {
     this.config = { ...next };
     if (!this.sequencer) return;
     const structural = compositionChanged(prev, next);
-    if (structural) this.clearPendingUiTimers();
+    if (structural) {
+      this.clearPendingUiTimers();
+      // The new piece starts now, however far ahead the old one was scheduled.
+      if (this.ctx) this.sequencer.nextTime = Math.min(this.sequencer.nextTime, this.ctx.currentTime + 0.1 + this.hop());
+      this.sequencer.kicks.length = 0;
+    }
     this.sequencer.setConfig(next);
     if (next.genre === 'packout' && this.ctx && packoutRendering(this.ctx)) this.brace(PACKOUT_BRACE_MS); // packout: its strings render in idle moments
     if (!structural) {
@@ -471,7 +588,7 @@ export class DipLoFiAudioEngine {
     if (!ctx || !this.chimeOut || !bank) return;
     const ring = (): void => {
       if (!this.chimeOut) return;
-      const now = ctx.currentTime + 0.05;
+      const now = ctx.currentTime + 0.05 + this.hop();
       const level = this.muted || this.volume <= 0.001 ? 0 : Math.min(0.9, Math.max(0.08, this.volume * this.volume * 1.15));
       this.chimeOut.gain.setValueAtTime(level, now);
       const notes = isBreakStarting ? [67, 71, 74, 79] : [76, 72, 67, 64];
@@ -496,6 +613,7 @@ export class DipLoFiAudioEngine {
     applyMixer(this.bus, this.config);
     if (this.isPlaying) this.bus.setMasterVolume(this.volume, this.muted);
     this.ambience.setLevels(this.ctx, this.config.rain, this.config.vinyl, this.isPlaying, this.config.ambienceMode);
+    if (thunderWeather(this.config)) this.thunder?.setLevel(this.config.rain);
   }
 
   /** The latest kick heard, as an envelope: the sequencer schedules ahead, so its times are compared with the output clock. */
@@ -540,6 +658,7 @@ export class DipLoFiAudioEngine {
     }
     return {
       kick: this.kickNow(),
+      thunder: this.thunder?.glow,
       energy: this.smoothEnergy,
       bass: this.smoothBass,
       highs: this.smoothHighs,

@@ -17,7 +17,7 @@ const root = path.resolve(__dirname, '..');
 const md = fs.readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8');
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
 
-const plain = (s) => s.replace(/`([^`]*)`/g, '$1').replace(/\*\*([^*]*)\*\*/g, '$1').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').trim();
+const plain = (s) => s.replace(/`([^`]*)`/g, '$1').replace(/\*\*([^*]*)\*\*/g, '$1').replace(/\*([^*\s](?:[^*]*[^*\s])?)\*/g, '$1').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').trim();
 
 const versions = [];
 const raw = {};
